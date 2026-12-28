@@ -8,6 +8,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 	import { PageSubmit } from '#lib/form-submit.svelte.js';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import NewPasswordFields from '#lib/components/app/NewPasswordFields.svelte';
 
@@ -22,6 +23,15 @@
 <PageTitle section="{m.setup_title()} · {title}" />
 
 <AuthCard {title} description={m.setup_progress({ step: data.step, total: 2 })}>
+	{#if data.tunnel}
+		{@const { host, port } = data.tunnel}
+		<Notice tone="warn" title={m.setup_plain_title()} testid="setup-plain">
+			{m.setup_plain_desc({
+				command: `ssh -L ${port}:127.0.0.1:${port} root@${host}`,
+				address: `http://localhost:${port}/setup`
+			})}
+		</Notice>
+	{/if}
 	{#if data.step === 1}
 		<Muted>{m.setup_token_intro()}</Muted>
 		<form method="POST" action="?/token" class="flex flex-col gap-4" use:enhance={send.enhance}>

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { keptBackIn, keptBackReasons, upgradeArgs } from './apt.ts';
+import { keptBackIn, keptBackReasons, primaryKeys, upgradeArgs } from './apt.ts';
 
 // regression: the daily patches of the system hold the package lock for minutes, and an
 // upgrade asked meanwhile failed at once instead of waiting its turn
@@ -57,4 +57,19 @@ describe('apt and the package lock', () => {
 				expect(args, args.trim().slice(0, 80)).toMatch(/WAIT_FOR_LOCK|upgradeArgs\(/);
 		}
 	});
+});
+
+// regression: the key of Docker's repository was trusted whatever it was
+it('reads the primary keys of a key file, not their subkeys', () => {
+	const out = [
+		'pub:-:4096:1:8D81803C0EBFCD88:1487788586:::-:::scSC::::::23::0:',
+		'fpr:::::::::9DC858229FC7DD38854AE2D88D81803C0EBFCD88:',
+		'uid:-::::1487792064::X::Docker Release (CE deb) <docker@docker.com>::::::::::0:',
+		'sub:-:4096:1:7EA0A9C3F273FCD8:1487788586::::::s::::::23:',
+		'fpr:::::::::D3306A018370199E527AE7997EA0A9C3F273FCD8:',
+		''
+	].join('\n');
+	expect(primaryKeys(out)).toEqual(['9DC858229FC7DD38854AE2D88D81803C0EBFCD88']);
+	expect(primaryKeys(out + out)).toHaveLength(2);
+	expect(primaryKeys('')).toEqual([]);
 });

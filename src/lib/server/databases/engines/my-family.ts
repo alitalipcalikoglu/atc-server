@@ -27,8 +27,6 @@ export const myFamily = (
 		cmd: myLoadCommand(scripts.load, dbOf(row), foreign),
 		env: asRoot(secrets)
 	}),
-	// it ends a transaction at every table it makes
-	loadsWhole: () => Promise.resolve(false),
 	// The user only: it has no way to rename a database.
 	rename(row, next, secrets) {
 		const out: DbStep[] = [];

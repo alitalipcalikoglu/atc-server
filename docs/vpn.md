@@ -70,7 +70,7 @@ Açıkken cihazlar adları sunucunun VPN adresinden sorar. Yalnız VPN'den açı
 - Panel ya da SSH, yalnız VPN'e açıkken **son izinli cihazı** silemez, devre dışı bırakamaz, yeni anahtar veremez ve VPN'i kapatamazsınız. Önce o kuralı kaldırmanız istenir.
 - Kimsenin zaten giremediği bir sunucuda bu denetimler bir şeyi reddetmez.
 
-Yine de dışarıda kalırsanız root olarak `recover.mjs open-access` komutu panel ve SSH için "Yalnız VPN" kuralını kaldırır; bkz. [Kurulum, Panele yeniden girme](KURULUM.md#12-panele-yeniden-girme).
+Yine de dışarıda kalırsanız sunucuda `sudo atc recover open-access` komutu panel ve SSH için "Yalnız VPN" kuralını kaldırır; bkz. [Kurulum, Panele yeniden girme](KURULUM.md#12-panele-yeniden-girme).
 
 ## Bağlanamayan cihazlar
 

@@ -44,7 +44,6 @@ export const mongodb: DatabaseEngine = {
 		cmd: ['sh', '-c', MONGO_LOAD, 'load', userOf(row), dbOf(row), foreign ? 'yes' : ''],
 		env: [`PASSWORD=${secrets.password}`]
 	}),
-	loadsWhole: () => Promise.resolve(false),
 	// The user only: it has no way to rename a database. An account has none either: the new one is
 	// made with the rights and the password of the old one, which goes after that.
 	rename(row, next, secrets) {

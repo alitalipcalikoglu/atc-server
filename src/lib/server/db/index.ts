@@ -40,8 +40,34 @@ export function createDb(url: string) {
 
 export const MIGRATIONS_FOLDER = './drizzle';
 
+/**
+ * SQLite changes a column by making the table anew and dropping the old one, and a drop deletes the
+ * rows that point at it. The migration switches that off itself, but a `pragma foreign_keys` inside a
+ * transaction does nothing, and all of them run in one: it is switched off here, around it.
+ */
 export function runMigrations(target: Db, folder = MIGRATIONS_FOLDER): void {
-	migrate(target, { migrationsFolder: folder });
+	const client = target.$client;
+	const done = (): number => {
+		try {
+			return Number(client.prepare('select count(*) from __drizzle_migrations').pluck().get());
+		} catch {
+			return 0; // the first start: no such table yet
+		}
+	};
+	const before = done();
+	client.pragma('foreign_keys = OFF');
+	try {
+		migrate(target, { migrationsFolder: folder });
+	} finally {
+		client.pragma('foreign_keys = ON');
+	}
+	if (done() === before) return;
+	const lost = client.pragma('foreign_key_check') as { table: string }[];
+	if (lost.length > 0)
+		log.error(
+			{ tables: [...new Set(lost.map((r) => r.table))], rows: lost.length },
+			'rows without the row they belong to after the migration'
+		);
 }
 
 let instance: Db | undefined;

@@ -6,6 +6,7 @@ import { APP_DIR, CONF_DIR, readEnv } from './lib/env.mjs';
 import { askPanel, panelAt } from './lib/panel-http.mjs';
 import { problemOf, unreadableSettingsOf } from './lib/panel-copies.mjs';
 import { pendingRestore } from './lib/restore-core.mjs';
+import { closedWebPorts } from './lib/reach.mjs';
 import { deepProblems, failedUnits, pinnedNode, spaceProblem } from './lib/doctor-checks.mjs';
 
 const panelEnv = readEnv('panel');
@@ -17,6 +18,8 @@ const ok = (label, good, detail = '') => {
 	console.log(`${good ? 'OK  ' : 'HATA'} ${label}${detail ? `  (${detail})` : ''}`);
 	if (!good) bad++;
 };
+/** Worth knowing and no fault of the installation: said, and the exit code stays. */
+const notes = [];
 const unitActive = (u) => {
 	try {
 		return execFileSync('systemctl', ['is-active', u], { encoding: 'utf8' }).trim() === 'active';
@@ -178,4 +181,22 @@ if (process.getuid?.() === 0) {
 	process.stdout.write(check.stdout ?? '');
 	if (check.status !== 0) bad++;
 }
+// ufw answers root only; a server without it has another firewall or none
+if (process.getuid?.() === 0) {
+	const ufw = spawnSync('ufw', ['status', 'verbose'], {
+		encoding: 'utf8',
+		timeout: 30_000,
+		env: { ...process.env, LC_ALL: 'C' }
+	});
+	const closed = ufw.status === 0 ? closedWebPorts(ufw.stdout) : [];
+	if (closed === null)
+		notes.push(
+			'güvenlik duvarı kapalı: uygulamaların kendi portları da dışarıdan açılır; sitenin parolası, IP listesi ve saldırı koruması orada geçmez. Panelde Güvenlik › Güvenlik duvarı sekmesinden açın'
+		);
+	else if (closed.length > 0)
+		notes.push(
+			`güvenlik duvarında ${closed.join(' ve ')} kapalı: panel ve siteler dışarıdan açılmaz. Açmak için: sudo ufw allow 80,443/tcp`
+		);
+}
+for (const note of notes) console.log(`UYARI ${note}`);
 process.exit(bad ? 1 : 0);

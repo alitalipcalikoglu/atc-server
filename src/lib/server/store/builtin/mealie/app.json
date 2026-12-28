@@ -6,7 +6,7 @@
 		"tr": "Her siteden tarif alan tarif yöneticisi ve yemek planlayıcı."
 	},
 	"category": "productivity",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#e58325",
 	"website": "https://mealie.io",
 	"fields": [

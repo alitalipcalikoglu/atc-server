@@ -70,7 +70,28 @@ trap cleanup EXIT
 fetch() { curl -fsSL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 --retry-delay 2 "$@"; }
 die() { printf '\033[1;31mHATA:\033[0m %s\n' "$*" >&2; exit 1; }
 
+# (not read out of this file: under `curl … | bash` there is no file)
+usage() {
+	cat <<'USAGE'
+ATC Server kurulumu (Ubuntu 22.04, 24.04, 26.04 ve Debian 12, 13; amd64 ve arm64). root olarak çalıştırın.
+  sudo bash install.sh [seçenekler]     (tek satırlık komutta: … | sudo bash -s -- [seçenekler])
+
+  --domain <ad>        panelin alan adı
+  --ssl | --no-ssl     HTTPS açık ya da kapalı
+  --port <n>           panelin iç portu (varsayılan 3900)
+  --yes                soru sormaz
+  --release <vX.Y.Z>   belirli bir sürüm (varsayılan: en son)
+  --replace-caddy      sunucudaki Caddy'nin kendi yapılandırmasını bırakır
+  --token-file <dosya> GitHub belirteci (özel depo ya da dolan istek sınırı için)
+  --repo <sahip/ad>    başka bir depo
+  --from <klasör>      sürüm indirmek yerine bu klasördeki kaynağı kurar
+USAGE
+}
 while [ $# -gt 0 ]; do
+	case "$1" in
+		--from|--release|--repo|--token-file|--port|--domain|--origin)
+			[ $# -ge 2 ] || die "$1 bir değer ister." ;;
+	esac
 	case "$1" in
 		--from) FROM="$2"; shift 2 ;;
 		--from=*) FROM="${1#*=}"; shift ;;
@@ -82,7 +103,7 @@ while [ $# -gt 0 ]; do
 		--replace-caddy) REPLACE_CADDY=1; shift ;;
 		--yes|--port|--port=*|--domain|--domain=*|--ssl|--no-ssl|--origin|--origin=*)
 			if [[ "$1" == --port || "$1" == --domain || "$1" == --origin ]]; then SETUP_ARGS+=("$1" "$2"); shift 2; else SETUP_ARGS+=("$1"); shift; fi ;;
-		-h|--help) sed -n '2,8p' "$0"; exit 0 ;;
+		-h|--help) usage; exit 0 ;;
 		*) die "bilinmeyen parametre: $1" ;;
 	esac
 done
@@ -126,8 +147,19 @@ apt_packages() {
 apt_extras() {
 	apt_install sudo ufw locales unattended-upgrades distro-info-data iproute2 dbus openssh-server
 }
+# The key a package repository signs with is the one known here: everything installed from it later,
+# by root, is trusted for this key alone.
+CADDY_KEY=65760C51EDEA2017CEA2CA15155B6D79CA56EA34
+key_is() { # key_is <file> <fingerprint>: the file holds this primary key and no other
+	[ "$(gpg --batch --show-keys --with-colons "$1" 2>/dev/null | awk -F: '$1 == "pub" { p = 1 } $1 == "fpr" && p { print $10; p = 0 }')" = "$2" ]
+}
 apt_caddy() {
-	fetch --tlsv1.2 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+	local key
+	key="$(mktemp)"
+	SCRATCH+=("$key")
+	fetch --tlsv1.2 -o "$key" 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key'
+	key_is "$key" "$CADDY_KEY" || die "Caddy deposunun imza anahtarı beklenen anahtar değil; hiçbir şey kurulmadı. Yeni bir ATC Server sürümü çıktıysa onu deneyin, çıkmadıysa bunu bildirin."
+	gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg < "$key"
 	fetch --tlsv1.2 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
 	apt-get "${APT_WAIT[@]}" update -qq || log "uyarı: paket listelerinin tamamı yenilenemedi; eldeki listelerle sürülüyor"
 	apt-get "${APT_WAIT[@]}" install -y -qq caddy >/dev/null || die "Caddy kurulamadı."
@@ -182,6 +214,23 @@ web_free() {
 		die "bu sunucuda kendi yapılandırması olan bir Caddy var (/etc/caddy/Caddyfile). Panel Caddy'yi kendi yapılandırmasıyla çalıştırır: o dosyadaki siteler yayından kalkar, dosya silinmez. Siteleri kurulumdan sonra panelde yeniden ekleyecekseniz aynı komutu --replace-caddy ile çalıştırın. Sunucuda hiçbir şey değiştirilmedi."
 	fi
 }
+# What a first installation needs of the system, asked before the minutes of the build and not after.
+can_run() { # can_run <panel port>
+	[ -d "${ATC_SYSTEMD:-/run/systemd/system}" ] || die "bu sistemde systemd çalışmıyor (WSL ya da systemd'siz bir kapsayıcı olabilir). Panel systemd servisi olarak çalışır. Sunucuda hiçbir şey değiştirilmedi."
+	! listens "$1" || die "$1 portunu başka bir program kullanıyor ($(listener "$1")). Panel iç port olarak bunu kullanır; başka bir port için --port <n> ekleyin. Sunucuda hiçbir şey değiştirilmedi."
+}
+if [ ! -e "$APP_DIR/current" ]; then
+	first_port="$(sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" 2>/dev/null | head -n 1 || true)"
+	for ((i = 0; i < ${#SETUP_ARGS[@]}; i++)); do
+		case "${SETUP_ARGS[i]}" in
+			--port) first_port="${SETUP_ARGS[i + 1]}" ;;
+			--port=*) first_port="${SETUP_ARGS[i]#*=}" ;;
+		esac
+	done
+	first_port="${first_port:-3900}"
+	[[ "$first_port" =~ ^[0-9]{1,5}$ ]] || die "geçersiz port: $first_port"
+	can_run "$first_port"
+fi
 [ -e "$APP_DIR/current" ] || web_free
 
 log "Paketler"
@@ -648,6 +697,9 @@ cmp -s "$release/install/caddy-override.conf" "$caddy_unit" || caddy_verb=restar
 install -m 0644 "$release/install/caddy-override.conf" "$caddy_unit"
 systemctl daemon-reload
 fail_point units
+# `atc doctor` is what the documents name first when the panel does not open: a first installation
+# that fails below leaves the command there. An update puts the new one in place at its end.
+if [ -z "$PREV" ] && [ -f "$release/install/atc" ]; then install -m 0755 "$release/install/atc" /usr/local/sbin/atc; fi
 
 log "Yapılandırma"
 (cd "$release" && node scripts/setup.mjs --install "${SETUP_ARGS[@]}")

@@ -41,7 +41,7 @@ Uzun işler (yedek, dağıtım, kopyalama) arka planda düşük öncelikle çal�
 
 - [Desteklenen bir işletim sistemi](#desteklenen-işletim-sistemleri) (amd64 / arm64), root erişimi
 - En az 1 GB RAM, 10 GB disk
-- Dışarıdan erişim için 80 ve 443 portları açık
+- Dışarıdan erişim için 80 ve 443 portları açık. Bu iki port sunucuda boş olmalıdır: panel, çalışan bir nginx ya da Apache ile yan yana kurulmaz
 - İsteğe bağlı: sunucuya yönlendirilmiş bir alan adı (otomatik HTTPS için)
 
 ## Desteklenen işletim sistemleri

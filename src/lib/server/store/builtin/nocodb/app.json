@@ -6,7 +6,7 @@
 		"tr": "Formlu, görünümlü ve API'li, tablo gibi kullanılan veritabanları."
 	},
 	"category": "productivity",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#3366ff",
 	"website": "https://nocodb.com",
 	"fields": [

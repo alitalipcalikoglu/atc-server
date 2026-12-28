@@ -298,3 +298,44 @@ it('a migration that is cut off leaves the database as it was, and the next star
 	runMigrations(whole);
 	expect(shape()).toEqual(all(whole, 'select sql from sqlite_master order by name, sql'));
 });
+
+// regression: `PRAGMA foreign_keys=OFF` in a migration does nothing inside the transaction all of them
+// run in, so making a table anew deleted every row that pointed at it
+it('keeps the rows that point at a table a migration makes anew', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-migrations-'));
+	made.push(dir);
+	mkdirSync(join(dir, 'meta'));
+	const files = [
+		'CREATE TABLE owner (id integer PRIMARY KEY);--> statement-breakpoint\n' +
+			'CREATE TABLE thing (id integer PRIMARY KEY, owner_id integer NOT NULL REFERENCES owner(id) ON DELETE CASCADE);',
+		'PRAGMA foreign_keys=OFF;--> statement-breakpoint\n' +
+			'CREATE TABLE __new_owner (id integer PRIMARY KEY, name text);--> statement-breakpoint\n' +
+			'INSERT INTO __new_owner(id) SELECT id FROM owner;--> statement-breakpoint\n' +
+			'DROP TABLE owner;--> statement-breakpoint\n' +
+			'ALTER TABLE __new_owner RENAME TO owner;--> statement-breakpoint\n' +
+			'PRAGMA foreign_keys=ON;'
+	];
+	const upTo = (n: number) => {
+		files.slice(0, n).forEach((sql, i) => writeFileSync(join(dir, `000${i}_x.sql`), sql));
+		const entries = files.slice(0, n).map((_, idx) => ({
+			idx,
+			version: '6',
+			when: idx + 1,
+			tag: `000${idx}_x`,
+			breakpoints: true
+		}));
+		writeFileSync(
+			join(dir, 'meta/_journal.json'),
+			JSON.stringify({ version: '7', dialect: 'sqlite', entries })
+		);
+	};
+	const db = createDb(':memory:');
+	upTo(1);
+	runMigrations(db, dir);
+	db.$client.exec('insert into owner values (1); insert into thing values (1, 1), (2, 1)');
+	upTo(2);
+	runMigrations(db, dir);
+	expect(db.$client.prepare('select count(*) from thing').pluck().get()).toBe(2);
+	expect(db.$client.pragma('foreign_keys', { simple: true })).toBe(1);
+	expect(() => db.$client.exec('insert into thing values (3, 9)')).toThrow(/FOREIGN KEY/);
+});

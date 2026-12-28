@@ -16,8 +16,6 @@ export type ContainerSpec = {
 	scratch?: string[];
 	healthcheck: NonNullable<OpParams<'docker.container.create'>['healthcheck']>;
 };
-/** The beginning of a dump file, as the agent reads it. */
-export type DumpHead = { binary: boolean; content: string };
 
 export type DatabaseEngine = {
 	/** The scheme of its connection address. */
@@ -46,10 +44,6 @@ export type DatabaseEngine = {
 	 * it starts (`load.ts`). `foreign`: the file is not one the panel wrote.
 	 */
 	load(row: Names, secrets: Secrets, foreign?: boolean): Command | null;
-	/**
-	 * Whether a dump loads all or nothing, so that a load that fails leaves the database as it was.
-	 */
-	loadsWhole(head: () => Promise<DumpHead>): Promise<boolean>;
 	/**
 	 * Steps that rename the database and/or the user inside the running container, in order. Each can
 	 * be run again: a step whose work is done already does nothing. A run that failed half way left

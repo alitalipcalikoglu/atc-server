@@ -13,6 +13,7 @@ import {
 	type SetupState
 } from '#lib/server/auth/setup.js';
 import { isSetupDone, markSetupDone, USERNAME_RE } from '#lib/server/auth/users.js';
+import { config } from '#lib/server/config.js';
 import { audit } from '#lib/server/platform/audit.js';
 import { auditGuest } from '#lib/server/platform/audit-guest.js';
 import { getDb } from '#lib/server/db/index.js';
@@ -30,10 +31,18 @@ function guard(): void {
 	if (isSetupDone()) error(404, 'Not found');
 }
 
-export const load: PageServerLoad = ({ cookies }) => {
+/** The names of this very computer: what goes there crosses no network. */
+const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+export const load: PageServerLoad = ({ cookies, url }) => {
 	guard();
 	const state = openSetupState(cookies.get(SETUP_COOKIE));
-	return { step: state?.step ?? 1 };
+	// (a tunnel through SSH ends at the panel's own port)
+	const plain = url.protocol === 'http:' && !LOCAL.has(url.hostname);
+	return {
+		step: state?.step ?? 1,
+		tunnel: plain ? { host: url.hostname, port: config.PORT } : null
+	};
 };
 
 function saveState(cookies: import('@sveltejs/kit').Cookies, state: SetupState): void {

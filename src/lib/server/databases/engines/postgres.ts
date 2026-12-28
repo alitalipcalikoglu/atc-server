@@ -70,14 +70,6 @@ export const postgres: DatabaseEngine = {
 		cmd: pgLoadCommand(userOf(row), dbOf(row), foreign),
 		env: [`PGPASSWORD=${secrets.password}`]
 	}),
-	// Its own format and plain SQL load in one transaction. A dump of a whole server drops and makes
-	// databases, which no transaction holds.
-	async loadsWhole(read) {
-		const head = await read();
-		if (!head.binary) return !head.content.includes('database cluster dump');
-		// a compressed file does not say what is in it
-		return Buffer.from(head.content, 'base64').subarray(0, 5).toString('latin1') === 'PGDMP';
-	},
 	rename(row, next, secrets, tempPassword) {
 		const out: DbStep[] = [];
 		const oldUser = userOf(row);

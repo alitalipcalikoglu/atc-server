@@ -25,7 +25,6 @@ import {
 	withDataVolume
 } from '#lib/server/databases/containers.js';
 import { DUMPS_DIR } from '#lib/server/databases/dumps.js';
-import { loadsWhole } from '#lib/server/databases/load.js';
 import { restoreDatabase } from '#lib/server/databases/load.js';
 import type { DatabaseRow, DumpRow } from '#lib/server/databases/types.js';
 import { database, dbDump } from '#lib/server/db/schema.js';
@@ -238,20 +237,7 @@ describe('a dump loaded into a database in use', () => {
 	});
 	const dumps = () => db.select().from(dbDump).all();
 
-	it('knows which dumps load all or nothing', async () => {
-		const maria = createDatabase({ name: 'M', engine: 'mariadb', expose: false }, db);
-		const dump = { path: '/x/in' };
-		expect(await loadsWhole(head('PGDMP\x01\x0e\x00', true), row, dump)).toBe(true);
-		expect(await loadsWhole(head('CREATE TABLE a (id int);'), row, dump)).toBe(true);
-		expect(await loadsWhole(head('--\n-- PostgreSQL database cluster dump\n--'), row, dump)).toBe(
-			false
-		);
-		// compressed: nothing says what is in it
-		expect(await loadsWhole(head('\x1f\x8b\x08\x00', true), row, dump)).toBe(false);
-		expect(await loadsWhole(head('anything'), maria, dump)).toBe(false);
-	});
-
-	it('saves what is there before a load that cannot be taken back', async () => {
+	it('saves what is there before a load', async () => {
 		const a = head('-- PostgreSQL database cluster dump');
 		await untilDone(() => restoreDatabase(row, dumpOf(row), { db, agent: a }));
 		// the dump of what was there, then the load
@@ -290,12 +276,17 @@ describe('a dump loaded into a database in use', () => {
 		expect(did('fs.read')).toEqual([]);
 	});
 
-	it('takes no copy for a load that is all or nothing, or into a database made for it', async () => {
+	// regression: PostgreSQL's own format and the files of a key/value store were loaded with only a
+	// word of advice; the wrong dump, loaded well, had replaced everything
+	it('saves it before a load that is all or nothing too, not for a database made for the load', async () => {
 		await untilDone(() => restoreDatabase(row, dumpOf(row), { db, agent: head('PGDMP', true) }));
-		const a = head('-- PostgreSQL database cluster dump');
-		await untilDone(() => restoreDatabase(row, dumpOf(row), { db, agent: a, scratch: true }));
-		expect(did('docker.exec')).toHaveLength(2);
-		expect(dumps()).toEqual([]);
+		expect(dumps()).toHaveLength(1);
+		calls = [];
+		await untilDone(() =>
+			restoreDatabase(row, dumpOf(row), { db, agent: head('PGDMP', true), scratch: true })
+		);
+		expect(did('docker.exec')).toHaveLength(1);
+		expect(dumps()).toHaveLength(1);
 	});
 });
 

@@ -2,6 +2,37 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.79.7] - 2026-12-28
+
+### Güvenlik
+
+- Caddy ile Docker'ın paket depolarının imza anahtarı artık bilinen parmak iziyle karşılaştırılır; başka bir anahtar gelirse kurulum durur. Yeni kurulumları etkiler. Güncelleyin.
+- Mağazadaki Mealie, NocoDB, code-server, Stirling PDF ve Metabase artık belirli bir sürümle kurulur; üreticinin o gün yayınladığı denenmemiş sürüm gelmez. Kuruluysa Uygulama mağazası › Kurulu sekmesinden güncelleyin.
+- Panelin servisi ayrıcalık tutmaz, aygıt açamaz ve çekirdek ayarlarına yazamaz. Güncelleyin.
+- Güvenlik duvarı kapalıyken uygulamaların kendi portlarının da dışarıdan açıldığı artık kurulumun sonunda, `sudo atc doctor` çıktısında ve Güvenlik sayfasında yazar. Duvarınız kapalıysa açın. Güncelleyin.
+- Alan adı olmadan kurulan panelin ilk açılışında bağlantının şifresiz olduğu ve SSH tüneliyle nasıl şifreli açılacağı söylenir. Güncelleyin.
+
+### Eklenenler
+
+- `sudo atc doctor`, güvenlik duvarında 80 ya da 443 kapalıysa uyarır.
+- Kurulum belgesine **Kurulum betiği durduysa** ve **Tam silme** bölümleri eklendi. `install.sh --help` bütün seçenekleri yazar.
+- Katkı kuralları: `CONTRIBUTING.md`.
+
+### Değişenler
+
+- Veritabanına her geri yüklemeden önce mevcut verinin yedeği alınır; PostgreSQL ve Redis'te bu yalnızca öneriliyordu.
+- Mağaza güncellemesi geri alınınca verilerin geri alınmadığı ve hangi yedeğin gerektiği yazılır.
+
+### Düzeltilenler
+
+- AWS, Oracle ve Google Cloud gibi yerlerde kurulum, dışarıdan açılmayan iç adresi gösteriyordu. Varsa genel adres gösterilir, yoksa ne yazılacağı söylenir.
+- systemd olmayan bir sistemde ya da panelin portu doluyken kurulum dakikalar sonra duruyordu; artık hiçbir şeyi değiştirmeden durur.
+- Kurulumu yarıda kalan sunucuda `atc doctor` komutu yoktu.
+- Panelin veritabanı güncellenirken yeniden kurulan bir tablo, ona bağlı kayıtları silebilirdi.
+- İki belge kurtarma komutunu yanlış yazıyordu; doğrusu `sudo atc recover …`.
+- Panelin bekçisi sunucunun günlüğüne dakikada iki satır yazıyordu.
+- Lisans bildirimi pm2'nin nasıl kullanıldığını eksik anlatıyor, koruma bileşeninin parçalarını saymıyordu.
+
 ## [1.79.6] - 2026-12-28
 
 ### Güvenlik

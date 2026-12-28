@@ -6,7 +6,7 @@
 		"tr": "Tarayıcıda VS Code; kapsayıcının içinde kendi terminaliyle."
 	},
 	"category": "development",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#007acc",
 	"website": "https://coder.com/docs/code-server",
 	"fields": [

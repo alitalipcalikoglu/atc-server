@@ -86,7 +86,7 @@ Adrese bağlama, çerezi ele geçiren bir uygulamanın onu sunucunun içinden ku
 - Yedek deposu parolaları, Git ve imaj deposu hesapları, uzak disk bilgileri, bildirim kanalı token'ları, mağaza uygulamalarının cevapları, VPN sunucu anahtarı gibi gizli değerler veritabanında `APP_KEY` ile şifreli durur. Panel parolaları argon2id özeti, API anahtarları SHA-256 özeti olarak saklanır; geri çevrilemez. `APP_KEY` panelin yapılandırmasında (`/etc/atc-server/`) bulunur.
 - Gizli alanlar arayüzde yazma amaçlıdır: değer gösterilmez, yalnız "Ayarlı · Değiştir" ya da "Ayarlı değil" görünür.
 - Gizli değerler günlüklere ve denetim kaydına yazılmaz. Cihaz ve API anahtarı gibi bir kez gösterilenler sunucuda düz hâliyle saklanmaz.
-- Anahtarı değiştirmek için root olarak `recover.mjs new-key` komutu kullanılır; her gizli değeri yeni anahtarla yeniden şifreler.
+- Anahtarı değiştirmek için sunucuda `sudo atc recover new-key` komutu kullanılır; her gizli değeri yeni anahtarla yeniden şifreler.
 
 ## İstek sınırları
 

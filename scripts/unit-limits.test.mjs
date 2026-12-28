@@ -110,3 +110,27 @@ test('pm2 does not start while the agent has put it to rest, and starts without 
 	const agent = readFileSync(new URL('../agent/src/ops/pm2.ts', import.meta.url), 'utf8');
 	assert.match(agent, /PM2_REST_MARK = '\/opt\/atc-server\/pm2-idle'/);
 });
+
+// regression: the panel's unit left open what a Node server never needs
+test('the panel holds no privilege and opens no device', () => {
+	const panel = unit('atc-panel.service');
+	assert.match(panel, /^CapabilityBoundingSet=$/m);
+	for (const key of [
+		'PrivateDevices',
+		'ProtectKernelTunables',
+		'ProtectKernelModules',
+		'ProtectControlGroups',
+		'RestrictNamespaces',
+		'RestrictSUIDSGID'
+	])
+		assert.match(panel, new RegExp(`^${key}=yes$`, 'm'), key);
+	// V8 writes the code it runs
+	assert.doesNotMatch(panel, /^MemoryDenyWriteExecute/m);
+});
+
+// regression: two lines a minute of a timer that had nothing to say filled the journal
+test('the watchdog is heard in the journal only when it did something', () => {
+	const own = unit('atc-watchdog.service');
+	assert.match(own, /^LogLevelMax=notice$/m);
+	assert.match(own, /^SyslogLevel=notice$/m);
+});

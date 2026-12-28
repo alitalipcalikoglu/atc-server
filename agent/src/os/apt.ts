@@ -1,5 +1,5 @@
 // apt and dpkg: the package manager of the Debian family.
-import { chmod, mkdir, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { exec } from '../exec.ts';
 import { forget, followDetached, readState, startDetached } from '../detached.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -273,6 +273,22 @@ export const DEBIAN_PACKAGE_NAMES: Platform['packageNames'] = {
 };
 
 const KEYRING = '/etc/apt/keyrings/docker.asc';
+/** The key Docker signs its packages with, the same for every distribution. */
+const DOCKER_KEY = '9DC858229FC7DD38854AE2D88D81803C0EBFCD88';
+/** The primary keys in the output of `gpg --show-keys --with-colons`; subkeys are not named. */
+export function primaryKeys(text: string): string[] {
+	const out: string[] = [];
+	let primary = false;
+	for (const line of text.split('\n')) {
+		const field = line.split(':');
+		if (field[0] === 'pub') primary = true;
+		else if (field[0] === 'fpr' && primary) {
+			out.push(field[9] ?? '');
+			primary = false;
+		}
+	}
+	return out;
+}
 const SOURCES = '/etc/apt/sources.list.d/docker.sources';
 /** The deb822 apt source for Docker's official repository. */
 export function dockerSources(distro: string, codename: string, arch: string): string {
@@ -315,6 +331,17 @@ export async function installDockerFromApt(
 	await step('curl', ['-fsSL', `https://download.docker.com/linux/${distro}/gpg`, '-o', KEYRING], {
 		timeoutMs: 120_000
 	});
+	// what root installs from there is trusted for this key alone
+	const keys = primaryKeys(
+		(await exec('gpg', ['--batch', '--show-keys', '--with-colons', KEYRING])).stdout
+	);
+	if (keys.length !== 1 || keys[0] !== DOCKER_KEY) {
+		await rm(KEYRING, { force: true });
+		throw new AgentError(
+			'exec_failed',
+			`the signing key of Docker's repository is not the known one (${keys.join(', ') || 'none'}); nothing was installed`
+		);
+	}
 	await chmod(KEYRING, 0o644);
 	await writeFile(SOURCES, dockerSources(distro, codename, arch), { mode: 0o644 });
 	log(`wrote ${SOURCES}`);

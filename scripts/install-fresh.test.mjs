@@ -554,3 +554,96 @@ test('a first installation says what holds the web ports before it changes anyth
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+const shellFunction = (name) =>
+	`${name}() {` + install.split(`\n${name}() {`)[1].split('\n}\n')[0] + '\n}';
+
+// regression: a system without systemd, or with the panel's port taken, was found out after the
+// minutes of the build
+test('a first installation asks for systemd and for its own port before it changes anything', () => {
+	assert.ok(install.indexOf('can_run "$first_port"') < install.indexOf('log "Paketler"'));
+	const dir = mkdtempSync(join(tmpdir(), 'atc-can-run-'));
+	try {
+		const run = (port, systemd = dir) => {
+			writeFileSync(join(dir, 'tcp'), '   0: 0100007F:0F3C 00000000:0000 0A 0\n');
+			writeFileSync(join(dir, 'tcp6'), '');
+			return spawnSync(
+				'bash',
+				[
+					'-c',
+					[
+						'set -euo pipefail',
+						'die() { echo "$*" >&2; exit 1; }',
+						'listener() { echo python3; }',
+						shellFunction('listens'),
+						shellFunction('can_run'),
+						'can_run "$1"; echo ok'
+					].join('\n'),
+					'bash',
+					String(port)
+				],
+				{ encoding: 'utf8', env: { ...process.env, ATC_PROC_NET: dir, ATC_SYSTEMD: systemd } }
+			);
+		};
+		assert.equal(run(4100).stdout, 'ok\n');
+		assert.match(run(3900).stderr, /^3900 portunu .*\(python3\).*--port/);
+		assert.match(run(4100, join(dir, 'none')).stderr, /systemd çalışmıyor/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+// regression: `--port` with nothing after it ended in "$2: unbound variable", and `--help` in an
+// error of sed when the script came through a pipe
+test('an option without its value and the help are answered in words', () => {
+	const run = (...args) =>
+		spawnSync('bash', ['-s', '--', ...args], { input: install, encoding: 'utf8' });
+	assert.match(run('--port').stderr, /--port bir değer ister/);
+	assert.match(run('--domain').stderr, /--domain bir değer ister/);
+	const help = run('--help');
+	assert.equal(help.status, 0);
+	for (const [, option] of install.matchAll(/^\t\t(--[a-z-]+)\) /gm))
+		assert.ok(help.stdout.includes(option), option);
+});
+
+// regression: the key of a package repository was trusted whatever it was
+test('a repository key is taken only when it is the one known', { skip: noGpg() }, () => {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-key-'));
+	const gpg = (...args) =>
+		spawnSync('gpg', ['--batch', '--homedir', dir, '--passphrase', '', ...args], {
+			encoding: 'utf8'
+		});
+	try {
+		chmodSync(dir, 0o700);
+		for (const name of ['one', 'two']) gpg('--quick-gen-key', name, 'ed25519', 'sign', 'never');
+		const print = (name) =>
+			/^fpr:+([0-9A-F]+):/m.exec(gpg('--with-colons', '--list-keys', name).stdout)[1];
+		const check = (file, fingerprint) =>
+			spawnSync('bash', [
+				'-c',
+				`${shellFunction('key_is')}\nkey_is "$1" "$2"`,
+				'bash',
+				file,
+				fingerprint
+			]).status === 0;
+		const one = join(dir, 'one.asc');
+		const both = join(dir, 'both.asc');
+		writeFileSync(one, gpg('--armor', '--export', 'one').stdout);
+		writeFileSync(both, gpg('--armor', '--export').stdout);
+		assert.equal(check(one, print('one')), true);
+		assert.equal(check(one, print('two')), false);
+		assert.equal(check(both, print('one')), false);
+	} finally {
+		spawnSync('gpgconf', ['--homedir', dir, '--kill', 'all']);
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+function noGpg() {
+	return spawnSync('gpg', ['--version']).status === 0 ? false : 'no gpg here';
+}
+
+// regression: the command the documents name first was put in place only after a healthy start
+test('a first installation that fails at the end leaves `atc doctor` there', () => {
+	const early = install.indexOf('if [ -z "$PREV" ] && [ -f "$release/install/atc" ]');
+	assert.ok(early > 0 && early < install.indexOf('log "Yapılandırma"'));
+});

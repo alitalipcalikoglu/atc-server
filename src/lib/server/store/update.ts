@@ -301,16 +301,14 @@ export function updateInstall(
 				try {
 					back = await putBack(s, journal, row, emit);
 				} catch (err) {
-					throw new Error(
-						`update failed (${errorText(e)}) and the rollback failed too: ${errorText(err)}`,
-						{ cause: err }
-					);
+					throw new Error(m.store_update_lost({ why: errorText(e), back: errorText(err) }), {
+						cause: err
+					});
 				}
 				set({ pendingUpdate: null, ...back });
-				throw new Error(
-					`update failed and was rolled back to ${journal.version} with its previous images: ${errorText(e)}`,
-					{ cause: e }
-				);
+				throw new Error(m.store_update_undone({ version: journal.version, why: errorText(e) }), {
+					cause: e
+				});
 			}
 			const now = await s.pins().catch(() => ({}));
 			set({

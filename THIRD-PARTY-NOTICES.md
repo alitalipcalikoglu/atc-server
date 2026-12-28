@@ -6,7 +6,7 @@ ATC Server'ın kendi kodu [MIT lisanslıdır](LICENSE). Aşağıdaki yazılımla
 
 ## pm2 (AGPL-3.0)
 
-Node uygulamalarını çalıştıran süreç yöneticisi [pm2](https://github.com/Unitech/pm2) GNU Affero Genel Kamu Lisansı 3.0 ile dağıtılır. Değiştirilmeden, npm'deki haliyle kullanılır. Ayrı bir süreç olarak çalışır; root ajanı onunla pm2'nin kendi programlama arayüzü üzerinden konuşur. Kaynak kodu yukarıdaki adrestedir. ATC Server'ı değiştirip başkalarına dağıtacak ya da hizmet olarak sunacaksanız bu lisansın koşullarını ayrıca değerlendirin.
+Node uygulamalarını çalıştıran süreç yöneticisi [pm2](https://github.com/Unitech/pm2) GNU Affero Genel Kamu Lisansı 3.0 ile dağıtılır. Değiştirilmeden, npm'deki haliyle kullanılır. Uygulamaları ayrı bir süreçte çalıştırır; o süreçle konuşan pm2 kitaplığı ise root ajanının kendi sürecine yüklenir. Kaynak kodu yukarıdaki adrestedir. ATC Server'ı değiştirip başkalarına dağıtacak ya da hizmet olarak sunacaksanız bu lisansın koşullarını ayrıca değerlendirin.
 
 ## Kurulumun indirdiği programlar
 
@@ -14,6 +14,7 @@ Node uygulamalarını çalıştıran süreç yöneticisi [pm2](https://github.co
 | --- | --- | --- |
 | Node.js | MIT | https://github.com/nodejs/node |
 | Caddy | Apache-2.0 | https://github.com/caddyserver/caddy |
+| Koruma bileşeni (istek sınırı ya da WAF açılınca): Caddy, [Coraza](https://github.com/corazawaf/coraza-caddy), [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) ve [OWASP Core Rule Set](https://github.com/coreruleset/coreruleset) | Apache-2.0 | Derlemesi `caddy/` klasöründedir; bütün parçalarının lisans metinleri [sürüm dosyalarında](https://github.com/alitalipcalikoglu/atc-server/releases) |
 | restic | BSD-2-Clause | https://github.com/restic/restic |
 | rclone (uzak disk eklenince) | MIT | https://github.com/rclone/rclone |
 

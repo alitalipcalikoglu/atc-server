@@ -11,6 +11,9 @@ ExecStart=/opt/atc-server/runtime/node/bin/node --max-old-space-size=32 /opt/atc
 RuntimeDirectory=atc-watchdog
 RuntimeDirectoryPreserve=yes
 TimeoutStartSec=90
+# every minute systemd says that it started and ended: only what the watchdog itself says is kept
+SyslogLevel=notice
+LogLevelMax=notice
 Nice=10
 MemoryMax=96M
 NoNewPrivileges=yes

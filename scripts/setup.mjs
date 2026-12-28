@@ -14,10 +14,12 @@ import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline/promises';
 import { randomBytes } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
+import { isIPv4 } from 'node:net';
 import { needsStartConfig, panelOnlyConfig, panelOrigin } from './lib/caddy-start.mjs';
 import { CliError, parseArgs, underAdminLock } from './lib/cli.mjs';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
 import { agentEnvLines, firstAnswers, hostFromUrl, panelEnvLines } from './lib/setup-answers.mjs';
+import { isPrivateIpv4, primaryAddress } from './lib/reach.mjs';
 import { savedBackupCron, secretsWithoutKey } from './lib/setup-core.mjs';
 import { isValidCron } from '../src/lib/server/platform/cron.ts';
 
@@ -51,11 +53,21 @@ if (has('--print-setup-token')) {
 		console.log('Kurulum sihirbazı tamamlanmış; kurulum anahtarı yok.');
 	} else {
 		const token = readFileSync(file, 'utf8').trim();
-		console.log(
-			'\nKurulum sihirbazı: %s/setup',
-			panel.ORIGIN ?? `http://127.0.0.1:${panel.PORT ?? 3900}`
-		);
+		const port = panel.PORT ?? 3900;
+		const origin = new URL(panel.ORIGIN ?? `http://127.0.0.1:${port}`);
+		console.log('\nKurulum sihirbazı: %s/setup', origin.origin);
 		console.log('Kurulum anahtarı:  %s\n', token);
+		const inner = isIPv4(origin.hostname) && isPrivateIpv4(origin.hostname);
+		if (inner)
+			console.log(
+				`${origin.hostname} sunucunun iç ağdaki adresidir. İnternetten bağlanıyorsanız yerine sunucunun genel IP adresini yazın (sağlayıcınızın panelinde görünür).\n`
+			);
+		if (origin.protocol === 'http:')
+			console.log(
+				'Bu adres şifresizdir: belirleyeceğiniz parola ağda açık gider. Şifreli açmak için kendi bilgisayarınızda şunu çalıştırın:\n' +
+					`  ssh -L ${port}:127.0.0.1:${port} <kullanıcı>@${inner ? '<sunucunun genel adresi>' : origin.hostname}\n` +
+					`ve tarayıcıda http://localhost:${port}/setup adresini açın.\n`
+			);
 	}
 	process.exit(0);
 }
@@ -70,11 +82,6 @@ underAdminLock();
 const panel = readEnv('panel');
 const agentEnv = readEnv('agent');
 
-function primaryIp() {
-	for (const list of Object.values(networkInterfaces()))
-		for (const n of list ?? []) if (n.family === 'IPv4' && !n.internal) return n.address;
-	return '127.0.0.1';
-}
 // where the data is: what the file says stays when the environment names no other place
 const DATA_DIR = process.env.DATA_DIR ?? panel.DATA_DIR ?? DEFAULT_DATA_DIR;
 
@@ -146,7 +153,12 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 	console.error(`Geçersiz port: ${port}`);
 	process.exit(1);
 }
-const origin = panelOrigin({ domain, ssl, saved: panel.ORIGIN, primary: primaryIp() });
+const origin = panelOrigin({
+	domain,
+	ssl,
+	saved: panel.ORIGIN,
+	primary: primaryAddress(networkInterfaces())
+});
 const appKey = panel.APP_KEY ?? randomBytes(32).toString('base64');
 
 // ---- write env files ---------------------------------------------------------------------------

@@ -254,9 +254,7 @@ ownTest(
 		await page.getByRole('menuitem', { name: 'Geri yükle…', exact: true }).click();
 		const confirm = page.getByRole('alertdialog');
 		await expect(confirm).toContainText('üzerine yazılır');
-		await expect(confirm).toContainText('geri alınamaz');
-		// a backup that cannot be loaded all or nothing: the panel saves what is there first,
-		// unless this is ticked
+		// the panel saves what is there first, unless this is ticked
 		const unsaved = confirm.getByLabel('Mevcut verinin yedeğini almadan yükle');
 		await expect(unsaved).not.toBeChecked();
 		await expect(confirm).toContainText('yükleme başlamaz');
@@ -267,8 +265,14 @@ ownTest(
 		await restore.getByRole('button', { name: 'Kapat' }).click();
 		expect(auditActions()).toEqual(expect.arrayContaining(['databases.dump', 'databases.restore']));
 
+		// what was there before the load is a backup of its own in the list
+		await expect(dump).toHaveCount(2);
+
 		// regression: the dump can also go into a database of its own
-		await dump.getByRole('button', { name: /için işlemler$/ }).click();
+		await dump
+			.last()
+			.getByRole('button', { name: /için işlemler$/ })
+			.click();
 		await page.getByRole('menuitem', { name: 'Yeni veritabanına geri yükle…' }).click();
 		const copy = page.getByRole('dialog');
 		await expect(copy).toContainText('dokunulmaz');
@@ -282,11 +286,15 @@ ownTest(
 		await copied.getByRole('button', { name: 'Kapat' }).click();
 		expect(auditActions()).toContain('databases.restore.new');
 
-		await dump.getByRole('button', { name: /için işlemler$/ }).click();
-		await page.getByRole('menuitem', { name: 'Sil…', exact: true }).click();
-		await page.getByRole('alertdialog').getByRole('button', { name: 'Yedeği sil' }).click();
-		await expect(page.getByText('Yedek silindi')).toBeVisible();
-		await expect(page.getByTestId('dump-row')).toHaveCount(0);
+		for (const left of [1, 0]) {
+			await dump
+				.last()
+				.getByRole('button', { name: /için işlemler$/ })
+				.click();
+			await page.getByRole('menuitem', { name: 'Sil…', exact: true }).click();
+			await page.getByRole('alertdialog').getByRole('button', { name: 'Yedeği sil' }).click();
+			await expect(dump).toHaveCount(left);
+		}
 
 		// an uploaded dump joins the list as a finished, restorable backup
 		await page.getByRole('button', { name: 'Yedek yükle…' }).click();

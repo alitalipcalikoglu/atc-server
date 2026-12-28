@@ -190,5 +190,9 @@ else
 	echo "  /root/.pm2            uygulamaların süreç listesi, ortam değişkenleri ve günlükleri"
 	echo "  /var/log/atc-server   güncelleme günlükleri"
 	echo "  /var/cache/atc-server önbellek; uzak disklere henüz yüklenmemiş dosyalar da burada olabilir"
+	echo "  /var/log/caddy        ziyaretçi günlükleri (IP adresleri)"
+	echo "  /etc/caddy/atc.json   panelin Caddy yapılandırması"
 	echo "  /var/backups          yedekler; parolalı bir depo parolası olmadan açılamaz, parolanın sizde kayıtlı olduğundan emin olun"
+	echo "Kalan hesaplar: atc-panel, atc-build ve uygulamaların hesapları. Kalan paketler: Caddy, kurduysanız Docker."
+	echo "Hepsini silen komutlar: docs/KURULUM.md, Tam silme bölümü."
 fi

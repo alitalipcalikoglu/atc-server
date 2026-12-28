@@ -23,3 +23,17 @@ it('skips the check of the certificate of the webmail only for a mail server on 
 	const hosts = [...file.matchAll(/ssl:\/\/(\S+)/g)].map((x) => x[1]);
 	expect(hosts).toEqual(['${MAIL_HOST}', '${MAIL_HOST}']);
 });
+
+// regression: five apps came with `latest` or a tag of a whole line, so two servers got different
+// programs from one template, and a major version nobody had tried
+it('names a version for every image, none that moves on by itself', () => {
+	const loose: string[] = [];
+	for (const a of readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()))
+		for (const [, image] of readFileSync(join(dir, a.name, 'compose.yaml'), 'utf8').matchAll(
+			/^\s*image:\s*["']?([^\s"'#]+)/gm
+		)) {
+			const tag = image?.split('/').at(-1)?.split(':')[1] ?? '';
+			if (!/\d/.test(tag) || /(^|\.)x$/.test(tag)) loose.push(`${a.name}: ${image}`);
+		}
+	expect(loose).toEqual([]);
+});

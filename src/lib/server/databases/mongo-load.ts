@@ -1,7 +1,6 @@
 // The shell that dumps a MongoDB and loads such a dump, run inside its container (`DatabaseEngine`).
 // A dump holds every database of the server with its accounts and is one stream; it takes the place
-// of the databases it names. MongoDB has no transaction over that: what is there is saved first
-// (`loadsWhole`).
+// of the databases it names. MongoDB has no transaction over that.
 import { MONGO_LOADER } from '#lib/databases.js';
 
 /**

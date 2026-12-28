@@ -28,14 +28,6 @@ import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { eq } from 'drizzle-orm';
 
-/** Whether a dump loads all or nothing (see `DatabaseEngine.loadsWhole`). */
-export const loadsWhole = (
-	a: AgentLike,
-	row: Pick<DatabaseRow, 'engine'>,
-	dump: Pick<DumpRow, 'path'>
-): Promise<boolean> =>
-	engineOf(row).loadsWhole(() => a.call('fs.read', { path: dump.path, maxBytes: 2048 }));
-
 export function restoreDatabase(
 	row: DatabaseRow,
 	dump: DumpRow,
@@ -47,7 +39,7 @@ export function restoreDatabase(
 		db?: Db;
 		agent?: AgentLike;
 		scratch?: boolean;
-		/** False: load a dump that cannot be taken back without saving what is there first. */
+		/** False: load without saving what is there first. */
 		safety?: boolean;
 		now?: () => Date;
 	} = {}
@@ -60,11 +52,10 @@ export function restoreDatabase(
 		'alone',
 		restoreJobKind(row.id),
 		async (emit) => {
-			// A load that cannot be taken back as a whole, or a file from elsewhere (it may hold one
-			// table, and takes the place of all): what is there now is saved first, and without that
-			// copy nothing is loaded. Audit 2026-12-23: the window only advised it.
-			const checked = deps.scratch || deps.safety === false;
-			if (!checked && (isUploaded(dump) || !(await loadsWhole(a, row, dump)))) {
+			// What is there now is saved first, and without that copy nothing is loaded. Also before a
+			// load that is all or nothing: one that ends well has replaced the data, and the wrong
+			// dump may have been chosen.
+			if (!deps.scratch && deps.safety !== false) {
 				emit('== saving the database as it is first');
 				try {
 					const kept = await takeDump(row, { ...deps, auto: 'load' }, emit);

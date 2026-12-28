@@ -6,7 +6,7 @@
 		"tr": "Veritabanlarınız üzerinde soru, grafik ve panolar; isterseniz SQL'siz."
 	},
 	"category": "analytics",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#509ee3",
 	"website": "https://www.metabase.com",
 	"fields": [

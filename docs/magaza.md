@@ -37,7 +37,7 @@ Alan adını kurulumdan sonra vermek için **Kurulu** sekmesinde uygulamanın me
 - **Kurulu › Güncelle…**: yeni sürümün imajları uygulama çalışırken çekilir; ardından yığının dosyası şablonun yeni sürümüyle yazılır ve değişen kapsayıcılar yeniden oluşturulur; kısa bir kesinti olur. Cevaplarınız ve verileriniz korunur; yeni sorular varsayılanlarını alır. İmajlar çekilirken iş **Durdur** ile bırakılabilir; o ana kadar hiçbir şey değişmemiştir.
 - Yığının dosyasını kurulumdan sonra elle düzenlediyseniz pencere bunu söyler ve farkı gösterir; onaylarsanız şimdiki dosya ve `.env`, yığının klasöründe `.previous` uzantısıyla saklanır. Aynı sürümün yalnızca imajlarını yenileyen güncelleme dosyaya dokunmaz.
 - **Önce yedek al (bütün depolara)** seçeneği işaretliyse güncellemeden önce yedek alınır. Yedek eksik ya da başarısız biterse güncelleme başlamaz. Hiç yedek deposu yoksa güncelleme yedeksiz yapılır ve pencere bunu söyler.
-- Güncelleme başarısız olursa (yeni sürüm açılır açılmaz kapanıyorsa da) ya da panel güncellemenin ortasında kapanırsa önceki compose dosyası ve ayarlar, önceki imajların özetiyle geri yazılır ve uygulama yeniden başlatılır ([Yedekleme](yedekleme.md)).
+- Güncelleme başarısız olursa (yeni sürüm açılır açılmaz kapanıyorsa da) ya da panel güncellemenin ortasında kapanırsa önceki compose dosyası ve ayarlar, önceki imajların özetiyle geri yazılır ve uygulama yeniden başlatılır. Veriler geri alınmaz: yeni sürüm kapanmadan önce veritabanını değiştirdiyse eski sürüm açılmayabilir. O zaman yığının güncelleme öncesi yedeğini geri yükleyin ([Yedekleme](yedekleme.md)).
 - Şablonu kaynağında ya da panelde silinmiş bir uygulama çalışmaya devam eder ama güncelleme almaz ("Şablon kaynağında yok").
 
 ### Uygulamayı kaldırma

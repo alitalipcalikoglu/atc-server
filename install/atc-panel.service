@@ -37,6 +37,23 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
+# What the panel never needs: it holds no privilege, opens no device and no raw socket, and changes
+# nothing of the kernel. (No MemoryDenyWriteExecute: V8 writes the code it runs.)
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
 # not /run/atc-server: connecting to the agent needs no write access, and at boot the agent may
 # not have created it yet, which would make the start fail
 ReadWritePaths=/var/lib/atc-server

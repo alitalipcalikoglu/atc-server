@@ -68,8 +68,6 @@ export const keyValue = (engine: KeyValueEngine): DatabaseEngine => ({
 		return { cmd: ['sh', '-c', script], env: [`REDISCLI_AUTH=${secrets.password}`], ext: 'rdb' };
 	},
 	load: () => null,
-	// the file is loaded into a copy first
-	loadsWhole: () => Promise.resolve(true),
 	rename: () => [],
 	setPassword: () => [],
 	signIn: (_row, secrets) => ({

@@ -124,7 +124,9 @@ Anahtarı bir yere kopyalayın. Kaçırdıysanız tekrar yazdırabilirsiniz:
 sudo atc setup --print-setup-token
 ```
 
-Seçenekler: `--replace-caddy` sunucudaki Caddy'nin kendi yapılandırmasını bırakmasını onaylar, `--port N` panelin iç portu (varsayılan 3900; Caddy panele soketinden ulaşır), `--release vX.Y.Z` belirli bir sürüm (en az v1.30.0; önceki sürümler imzasızdır ve kurulmaz), `--no-ssl` alan adı var ama sertifika istenmiyor, `--ssl` (alan adı verilmeden) panel `https://<sunucu-ip>` adresinden Caddy'nin kendi imzaladığı sertifikayla açılır.
+Adres `http://` ile başlıyorsa bağlantı şifresizdir ve ilk parolanız ağda açık gider. Çıktı, sayfayı SSH tünelinden açan komutu da yazar; alan adınız yoksa kurulumu oradan yapın. Adres bir iç ağ adresiyse (AWS, Oracle ve Google Cloud'da böyledir) yerine sunucunun genel IP adresini yazın. Güvenlik duvarı kapalıysa ya da 80 ve 443 kapalıysa `UYARI` satırı bunu söyler.
+
+Seçenekler: `--replace-caddy` sunucudaki Caddy'nin kendi yapılandırmasını bırakmasını onaylar, `--port N` panelin iç portu (varsayılan 3900; Caddy panele soketinden ulaşır), `--release vX.Y.Z` belirli bir sürüm (en az v1.30.0; önceki sürümler imzasızdır ve kurulmaz), `--no-ssl` alan adı var ama sertifika istenmiyor, `--ssl` (alan adı verilmeden) panel `https://<sunucu-ip>` adresinden Caddy'nin kendi imzaladığı sertifikayla açılır, `--token-file <dosya>` GitHub'a bu dosyadaki belirteçle bağlanır (`ATC_GITHUB_TOKEN` ortam değişkeni de olur; yalnız okuma izni yeter), `--repo sahip/ad` sürümü başka bir depodan alır. `ATC_NODE_VERSION` ortam değişkeni kurucunun denediğinden başka bir Node sürümü ister; gerekmedikçe kullanmayın. Hepsi: `sudo bash install.sh --help`.
 
 ## 5. Güvenlik duvarı
 
@@ -135,7 +137,7 @@ sudo ufw allow 80,443/tcp comment 'web (atc)'
 sudo ufw status
 ```
 
-`ufw` etkin değilse bu adımı atlayın; paneldeki **Güvenlik** sayfası güvenlik duvarını SSH ve web portlarını koruyarak etkinleştirebilir. Bulut sağlayıcısının kendi güvenlik duvarında da 22, 80 ve 443 açık olmalı.
+`ufw` etkin değilse kurulumdan sonra paneldeki **Güvenlik › Güvenlik duvarı** sekmesinden açın; SSH ve web portları açık kalır. Kapalı bırakırsanız uygulamaların kendi portları da internetten açılır ve oradan giren sitenin parolasına, IP listesine ve saldırı korumasına takılmaz. Bulut sağlayıcısının kendi güvenlik duvarında da 22, 80 ve 443 açık olmalı.
 
 ## 6. İlk açılış
 
@@ -223,6 +225,19 @@ sudo journalctl -u caddy -n 50 --no-pager
 - **Alan adı olmadan HTTPS açıldıktan sonra panel açılmıyor**: 443 numaralı port dışarıdan kapalıdır ya da sunucunun adresi değişmiştir. Portu açın; olmuyorsa `sudo atc setup --no-ssl --yes` paneli düz http'ye geri alır ([Siteler](siteler.md#alan-adı-olmadan-https)).
 - **Giriş yaptıktan kısa süre sonra yeniden giriş isteniyor (alan adsız panel)**: düz http kipinde oturum açıldığı adrese bağlıdır; bağlantınızın adresi değişince yeniden giriş istenir. HTTPS'te bu bağ yoktur.
 - **TOTP cihazı kaybı**: giriş ekranında kurtarma kodlarından birini kullanın, sonra **Ayarlar → Giriş güvenliği**'ten iki adımlı doğrulamayı kapatıp yeniden etkinleştirin.
+
+### Kurulum betiği durduysa
+
+Betik nedenini `HATA:` satırında yazar. Düzelttikten sonra aynı komutu yeniden çalıştırın; kaldığı yerden değil baştan başlar, yaptıklarını bozmaz.
+
+| İletide geçen | Nedeni | Ne yapılır |
+| --- | --- | --- |
+| systemd çalışmıyor | WSL ya da systemd'siz bir kapsayıcı | Gerçek ya da sanal bir sunucuya kurun |
+| portunu başka bir program kullanıyor | 80, 443 ya da panelin portu dolu | O programı durdurun; panelin portu için `--port <n>` verin |
+| sürüm bilgisi alınamadı | GitHub'a ulaşılamıyor ya da adresinizin saatlik istek sınırı doldu (403) | Bir saat sonra deneyin ya da `--token-file` ile bir belirteç verin |
+| SHA-256 uyuşmuyor, sürüm imzası doğrulanamadı | İndirme bozuk ya da değiştirilmiş | Yeniden deneyin; yinelenirse kurmayın ve bildirin |
+| diskte yer yok, bellek yetmediği için sonlandırıldı | Derlemeye yer kalmadı | Yer açın, bellek ya da takas alanı ekleyin |
+| panel sağlıklı açılmadı | Servis başladı ama yanıt vermedi | `sudo atc doctor`, sonra aşağıdaki adımlar |
 
 ### Panel açılmıyorsa
 
@@ -322,3 +337,19 @@ Betik önce ne yapacağını yazar ve onay ister. Hiçbir klasörü silmez; kuru
 **Yalnız VPN'den açılan portlar kapalı kalır.** Güvenlik duvarındaki kurallar yerinde durur; betik sonunda bunları, her birini silen komutla birlikte yazar. Bir kapsayıcının yayınladığı port güvenlik duvarını atladığı için ayrıca Docker tarafında kapatılır ve o kurallar sunucu yeniden başlayınca silinir. Panel varken ajan bunları yeniden kurar; kaldırmadan sonra bu işi betiğin bıraktığı küçük `atc-vpn-guards` birimi yapar (kuralları `/etc/atc-vpn-guards` klasöründen okur, Docker başlamadan önce kurar). Betik hangi portların böyle korunduğunu ve birimi kaldıran komutu yazar. Paneli yeniden kurduğunuzda ajan işi geri alır ve birimi kendisi kaldırır.
 
 Yedek deposuna parola verdiyseniz yedekler onsuz açılamaz. `/var/lib/atc-server` klasörünü silmeden önce parolanın sizde kayıtlı olduğundan emin olun: panel onu bu klasördeki veritabanında tutar.
+
+### Tam silme
+
+Sunucuyu başkasına verecekseniz ya da sıfırdan kuracaksanız her şeyi elle silin. Bu komutlar **geri alınamaz**: siteler, uygulama dosyaları, veritabanları ve bu sunucudaki yedekler gider. Önce ihtiyacınız olan yedeğin başka bir yerde olduğundan emin olun. Panelden kurulan veritabanları ve mağaza uygulamaları kapsayıcıdır; `docker` satırları sunucudaki bütün kapsayıcıları ve birimlerini siler.
+
+```bash
+sudo atc uninstall --stop-hosting
+sudo docker ps -aq | xargs -r sudo docker rm -f
+sudo docker volume ls -q | xargs -r sudo docker volume rm
+sudo rm -rf /opt/atc-server /etc/atc-server /etc/atc-vpn-guards /var/lib/atc-server \
+  /var/log/atc-server /var/cache/atc-server /var/backups/atc-server /root/.pm2 \
+  /srv/apps /srv/sites /srv/stacks /srv/atc-git /etc/caddy/atc.json /var/log/caddy
+sudo userdel atc-panel; sudo userdel atc-build
+```
+
+Uygulamaların sunucu hesapları kalır; `getent passwd | grep /srv/apps` ile görüp `sudo userdel <ad>` ile silebilirsiniz. Caddy ve Docker paketlerini istemiyorsanız `sudo apt purge caddy docker-ce docker-ce-cli containerd.io` kaldırır. Uzaktaki yedek deposuna dokunulmaz.

@@ -1,3 +1,4 @@
+import * as m from '#lib/paraglide/messages.js';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Db } from '#lib/server/db/index.js';
@@ -474,7 +475,7 @@ describe('image updates', () => {
 			const row = install();
 			const { s, did } = steps({}, ['web keeps starting and ending']);
 			await expect(end(updateInstall(row, false, db, s))).rejects.toThrow(
-				'update failed and was rolled back to 0.1.0 with its previous images: web keeps starting and ending'
+				m.store_update_undone({ version: '0.1.0', why: 'web keeps starting and ending' })
 			);
 			expect(did[3]).toBe('up');
 			// the old file, with the image it ran pinned, and the old .env
@@ -500,7 +501,7 @@ describe('image updates', () => {
 				['start failed']
 			);
 			await expect(end(updateInstall(install(), false, db, s))).rejects.toThrow(
-				'the rollback failed too: images not pinned: ghost'
+				'images not pinned: ghost'
 			);
 			expect(did.slice(4)).toEqual([]);
 		});
@@ -512,7 +513,7 @@ describe('image updates', () => {
 				'start failed'
 			]);
 			await expect(end(updateInstall(install(), false, db, s))).rejects.toThrow(
-				'the rollback failed too: images not pinned: ghost'
+				'images not pinned: ghost'
 			);
 			expect(did.filter((d) => d === 'up')).toHaveLength(1);
 		});
@@ -521,7 +522,7 @@ describe('image updates', () => {
 			resetJobs();
 			const { s } = steps({}, ['engine gone', 'engine gone']);
 			await expect(end(updateInstall(install(), false, db, s))).rejects.toThrow(
-				'update failed (engine gone) and the rollback failed too: engine gone'
+				m.store_update_lost({ why: 'engine gone', back: 'engine gone' })
 			);
 			expect(saved().pendingUpdate).not.toBeNull();
 		});
@@ -558,7 +559,9 @@ describe('image updates', () => {
 				write: (compose, env) => (Object.assign(disk, { compose, env }), Promise.resolve())
 			};
 			const bad = steps(kept, ['no start']);
-			await expect(end(updateInstall(saved(), false, db, bad.s))).rejects.toThrow('rolled back');
+			await expect(end(updateInstall(saved(), false, db, bad.s))).rejects.toThrow(
+				m.store_update_undone({ version: '1.0.0', why: '' }).slice(0, 40)
+			);
 			expect(disk.compose).toBe(NOW.replace('ghost:5', `ghost@${D}`));
 			expect(saved().imageUpdate).toBe(true);
 			// given up while the images come: the pins are back
@@ -610,7 +613,9 @@ describe('image updates', () => {
 			const { version } = findTemplate('builtin/ghost', db)!.template;
 			install({ version, fileHash: 'of-the-template' });
 			const { s } = steps({}, ['no start']);
-			await expect(end(updateInstall(saved(), false, db, s))).rejects.toThrow('rolled back');
+			await expect(end(updateInstall(saved(), false, db, s))).rejects.toThrow(
+				m.store_update_undone({ version: '1.0.0', why: '' }).slice(0, 40)
+			);
 			expect(saved().fileHash).toBe('of-the-template');
 			expect(saved().pinned).not.toBeNull();
 		});
@@ -678,7 +683,7 @@ describe('image updates', () => {
 			};
 			const row = install({ pendingUpdate: encryptSecret(JSON.stringify(first)) });
 			const { s, did } = steps({}, ['start failed']);
-			await expect(end(updateInstall(row, false, db, s))).rejects.toThrow('rolled back to 0.1.0');
+			await expect(end(updateInstall(row, false, db, s))).rejects.toThrow(/0\.1\.0/);
 			expect(did.slice(4)).toEqual([`write ghost@sha256:${'b'.repeat(64)} A='old'`, 'up']);
 		});
 

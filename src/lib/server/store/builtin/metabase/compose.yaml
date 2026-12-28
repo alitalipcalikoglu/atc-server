@@ -1,6 +1,6 @@
 services:
   metabase:
-    image: metabase/metabase:v0.56.x
+    image: metabase/metabase:v0.56.25.1
     restart: unless-stopped
     environment:
       MB_DB_TYPE: postgres
