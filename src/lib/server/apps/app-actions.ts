@@ -1,6 +1,6 @@
 // Form-action bodies of /apps and /apps/[id]: parse, mutate the `app` row or its process, audit.
 // Pages re-export the ones they need; each returns an outcome the FormDialog/enhance wrappers show.
-import { HEALTH_STATUSES_DEFAULT } from '#lib/apps.js';
+import { HEALTH_STATUSES_DEFAULT, NEW_DATABASE } from '#lib/apps.js';
 import { parseEnv } from '#lib/env-text.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -19,6 +19,13 @@ import {
 	resolveRuntime
 } from '#lib/server/apps/app-runtime.js';
 import { listPhp } from '#lib/server/apps/php-runtimes.js';
+import {
+	installWordpress,
+	wordpressDatabases,
+	wordpressInput
+} from '#lib/server/apps/wordpress.js';
+import { signedIn } from '#lib/server/auth/signed-in.js';
+import { dockerStatus } from '#lib/server/docker/docker.js';
 import { appWorkRunning } from '#lib/server/apps/app-scripts.js';
 import { overlay, readRaw } from '#lib/server/apps/app-form.js';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
@@ -77,6 +84,7 @@ export async function createAppAction(event: RequestEvent): Promise<AppOutcome> 
 	requireSudo(event);
 	const raw = await readRaw(event);
 	if (!raw) return invalid('create');
+	if (raw.runtime === 'wordpress') return createWordpress(event, raw);
 	const read =
 		raw.sourceKind === 'archive'
 			? ({ ok: true, source: { kind: 'archive' } } as const)
@@ -110,6 +118,48 @@ export async function createAppAction(event: RequestEvent): Promise<AppOutcome> 
 		if (input.source.kind === 'git' && !input.source.accountId)
 			await ensureDeployKey(row).catch(() => undefined);
 		return { id };
+	});
+}
+
+const wordpressField: Record<string, [field: string, says: () => string]> = {
+	name: ['name', m.apps_error_name],
+	phpVersion: ['phpVersion', m.apps_error_php_version],
+	databaseId: ['wpDatabase', m.apps_wp_error_database],
+	adminUser: ['wpUser', m.apps_wp_error_user],
+	adminEmail: ['wpEmail', m.apps_wp_error_email],
+	adminPassword: ['wpPassword', m.apps_wp_error_password]
+};
+/** The same form with WordPress picked: the panel brings the files and the database. */
+async function createWordpress(
+	event: RequestEvent,
+	raw: Record<string, string>
+): Promise<AppOutcome> {
+	const parsed = wordpressInput.safeParse({
+		name: raw.name,
+		phpVersion: raw.phpVersion,
+		databaseId: raw.wpDatabase === NEW_DATABASE ? '' : raw.wpDatabase,
+		adminUser: raw.wpUser,
+		adminEmail: raw.wpEmail,
+		adminPassword: raw.wpPassword
+	});
+	if (!parsed.success)
+		return invalid(
+			'create',
+			Object.fromEntries(
+				parsed.error.issues.flatMap(({ path }) => {
+					const known = wordpressField[String(path[0])];
+					return known ? [[known[0], known[1]()]] : [];
+				})
+			)
+		);
+	const { databaseId, name } = parsed.data;
+	if (databaseId && !wordpressDatabases().some((d) => d.id === databaseId))
+		return invalid('create', { wpDatabase: m.apps_wp_error_database() });
+	if (!databaseId && !(await dockerStatus().catch(() => null))?.running)
+		return invalid('create', { wpDatabase: m.db_error_no_docker() });
+	return guarded(event, 'create', name, async () => {
+		const { id, job } = await installWordpress(parsed.data, signedIn(event).username);
+		return { id, jobId: job.id };
 	});
 }
 

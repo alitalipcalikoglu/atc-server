@@ -7,6 +7,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Eklenenler
 
 - PHP uygulamaları: yeni uygulama formunda **Çalışma ortamı › PHP** seçilir. Git deposundan ya da arşivden dağıtım, Composer, push ile yayına alma, önceki sürüme dönme, kalıcı yollar, ortam değişkenleri, günlükler, yedek ve site bağlama Node uygulamalarındaki gibidir. "Depoyu incele" PHP projesini, istediği sürümü ve yayınlanacak klasörü kendisi bulur.
+- WordPress kurma: **Çalışma ortamı › WordPress (PHP)**. Son sürüm indirilir, veritabanı açılır, kurulum sihirbazı tamamlanır; geriye site açmak kalır.
+- Laravel deposunda `APP_KEY` doğru biçimde üretilir, `storage` kalıcı yol olur, hata ayıklama kapalı gelir.
 - Her PHP uygulaması kendi sunucu hesabıyla ve kendi PHP-FPM ile nginx süreçleriyle çalışır; bir uygulama ötekinin dosyasını okuyamaz. İstek başına bellek, en büyük dosya, en uzun istek süresi ve aynı anda işlenen istek sayısı uygulamanın ayarlarındadır.
 - **Uygulamalar › Sürümler** sekmesinden PHP 7.4–8.6 kurulur ve kaldırılır; sürümler yan yana durur. Eksik sürümü ilk dağıtım kendisi kurar.
 

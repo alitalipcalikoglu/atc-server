@@ -149,4 +149,20 @@ describe('projects in folders', () => {
 		// a library has nothing to show
 		expect(profileRepo(['src/A.php'], composer({})).php).toBeNull();
 	});
+
+	it('knows what a Laravel project needs: a key of its own form, no error pages, its storage', () => {
+		const files = {
+			'composer.json': pkg({ require: { php: '^8.3' } }),
+			'.env.example': 'APP_ENV=local\nAPP_KEY=\nAPP_DEBUG=true\nDB_CONNECTION=sqlite\n'
+		};
+		const found = profileRepo(['artisan', 'public/index.php'], files);
+		const of = (key: string) => found.env.find((e) => e.key === key);
+		expect(of('APP_KEY')).toMatchObject({ secret: true, form: 'base64' });
+		expect(of('APP_ENV')?.example).toBe('production');
+		expect(of('APP_DEBUG')?.example).toBe('false');
+		expect(found.sharedPaths.map((p) => p.path)).toEqual(['storage', 'database/database.sqlite']);
+		// the same names in another project are left as they are
+		const other = profileRepo(['public/index.php'], files);
+		expect(other.env.find((e) => e.key === 'APP_ENV')?.example).toBe('local');
+	});
 });

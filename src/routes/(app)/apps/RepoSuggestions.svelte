@@ -4,7 +4,7 @@
 	// its example env file, paths that have to outlive a release). Every suggestion names its file
 	// and stays editable; nothing is saved before the form is.
 	import type { AppValues } from '#lib/apps.js';
-	import { generatePassword } from '#lib/backups.js';
+	import { generatePassword, randomBase64 } from '#lib/backups.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import type { RepoProfile } from '#lib/server/apps/repo-profile.js';
 	import CheckboxList from '#lib/components/app/CheckboxList.svelte';
@@ -97,7 +97,7 @@
 		nodeJob = null;
 		env = (f.profile?.env ?? []).map((e) => ({
 			key: e.key,
-			value: e.secret ? generatePassword(48) : e.example,
+			value: !e.secret ? e.example : e.form === 'base64' ? randomBase64(32) : generatePassword(48),
 			help: e.secret
 				? m.apps_inspect_env_secret({ source: e.source })
 				: m.apps_inspect_from({ source: e.source })

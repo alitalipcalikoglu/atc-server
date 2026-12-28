@@ -18,6 +18,8 @@
 		runtimes,
 		php,
 		accounts,
+		databases = [],
+		onjob,
 		quota = null
 	}: {
 		quota?: QuotaStatus | null;
@@ -25,6 +27,10 @@
 		runtimes: readonly string[];
 		php: readonly PhpVersionView[];
 		accounts: readonly AccountOption[];
+		/** Databases a new WordPress can use. */
+		databases?: readonly { id: string; name: string }[];
+		/** A new app that is still being set up: its job is followed. */
+		onjob?: (jobId: string, appId: string) => void;
 	} = $props();
 
 	let values = $state<AppValues>(emptyAppValues());
@@ -59,6 +65,7 @@
 		action={act('create')}
 		submitLabel={m.apps_create_submit()}
 		onsuccess={(data: Record<string, unknown>) => {
+			if (typeof data.jobId === 'string') return onjob?.(data.jobId, String(data.id));
 			toast.success(m.apps_create_done({ name: values.name }));
 			void goto(href(`/apps/${String(data.id)}?tab=deploy`));
 		}}
@@ -69,6 +76,7 @@
 				{runtimes}
 				{php}
 				{accounts}
+				{databases}
 				{errors}
 				{quota}
 				idPrefix="apps-create"

@@ -15,13 +15,16 @@ import {
 	expectNoOverflow,
 	rowMenu,
 	project,
-	closeToasts
+	closeToasts,
+	leavesNothing
 } from './fixtures';
 import { SITE_RULE_HEADER, signSiteRule, siteRuleKey } from '../server/site-rule.mjs';
 
 // The sites pages talk to the fake agent (caddy.*, job.runSteps, fs.*, panel.*). Both Playwright
 // projects share one database and one agent, so every test names its sites and domains after its
 // project; the fake agent knows `secure-<project>` (valid) and `expiring-<project>` (3 days left).
+
+leavesNothing('site');
 
 /** A throw-away pair for `name`, made on the spot. */
 function selfSigned(name: string): { cert: string; key: string } {

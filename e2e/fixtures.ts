@@ -12,7 +12,8 @@ import {
 	injectSession,
 	noHorizontalOverflow,
 	useSession,
-	type InjectedSession
+	type InjectedSession,
+	withDb
 } from './auth';
 
 /** The browser logs every 4xx response of an XHR (e.g. the upload 409 the UI handles) as a console error. */
@@ -210,6 +211,23 @@ export const isPhone = (t: TestInfo): boolean => project(t) === 'phone';
 /** One app in the list of the Apps page. */
 export const appRow = (page: Page, id: string) =>
 	page.locator(`[data-testid="app-row"][data-id="${id}"]`);
+
+/**
+ * Takes away what each test of a file leaves in a list. Lists show 25 at a time: once the tests
+ * before it had filled the page, a new record stood on the next one, where nobody looked.
+ */
+export function leavesNothing(table: 'app' | 'site'): void {
+	const ids = (db: Parameters<Parameters<typeof withDb>[0]>[0]) =>
+		(db.prepare(`select id from ${table}`).all() as { id: string }[]).map((r) => r.id);
+	let before = new Set<string>();
+	test.beforeEach(() => void (before = new Set(withDb(ids))));
+	test.afterEach(() =>
+		withDb((db) => {
+			for (const id of ids(db))
+				if (!before.has(id)) db.prepare(`delete from ${table} where id = ?`).run(id);
+		})
+	);
+}
 
 /** The page fits its width. */
 export async function expectNoOverflow(page: Page): Promise<void> {

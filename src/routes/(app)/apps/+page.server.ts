@@ -22,6 +22,7 @@ import {
 	summarizeProcess,
 	type Runtime
 } from '#lib/server/apps/app-runtime.js';
+import { wordpressDatabases } from '#lib/server/apps/wordpress.js';
 import { phpVersionOf, phpVersions } from '#lib/server/apps/php-runtimes.js';
 import { listApps, listedSource } from '#lib/server/apps/apps.js';
 import {
@@ -89,6 +90,7 @@ export const load: PageServerLoad = async (event) => {
 			};
 		}),
 		php,
+		databases: tab === 'apps' ? wordpressDatabases() : [],
 		runtimes: runtimes.map((r) => ({
 			version: r.version,
 			path: r.path,

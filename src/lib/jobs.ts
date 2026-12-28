@@ -117,6 +117,8 @@ export function jobLabel(kind: string): string {
 			return m.jobkind_caddy_cert({ domain: rest });
 		case 'system.swap':
 			return m.jobkind_system_swap();
+		case 'app.wordpress':
+			return m.jobkind_app_wordpress({ name: rest });
 		case 'app.delete':
 			return m.jobkind_app_delete({ name: rest });
 		case 'site.delete':

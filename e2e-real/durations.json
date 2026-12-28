@@ -17,7 +17,7 @@
 	"live-writes.real.spec.ts": 210,
 	"mail-server.real.spec.ts": 246,
 	"memory-mix.real.spec.ts": 70,
-	"php-app.real.spec.ts": 45,
+	"php-app.real.spec.ts": 110,
 	"power-cut.real.spec.ts": 51,
 	"registry-accounts.real.spec.ts": 34,
 	"restore-more.real.spec.ts": 99,

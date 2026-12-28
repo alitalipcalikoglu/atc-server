@@ -178,6 +178,8 @@ export const PHP_VALUES = {
 	seconds: { value: 60, min: 5, max: 3600 },
 	children: { value: 5, min: 1, max: 100 }
 } as const;
+/** What the database field of a new WordPress says for one of its own; no id begins like this. */
+export const NEW_DATABASE = ':new';
 /** The settings of a PHP app as the form shows them; the defaults for an app on Node. */
 export const phpValues = (
 	php: ({ version: string; dir: string } & Record<keyof typeof PHP_VALUES, number>) | null
@@ -188,11 +190,25 @@ export const phpValues = (
 	phpMemory: String(php?.memory ?? PHP_VALUES.memory.value),
 	phpUpload: String(php?.upload ?? PHP_VALUES.upload.value),
 	phpSeconds: String(php?.seconds ?? PHP_VALUES.seconds.value),
-	phpChildren: String(php?.children ?? PHP_VALUES.children.value)
+	phpChildren: String(php?.children ?? PHP_VALUES.children.value),
+	wpDatabase: NEW_DATABASE,
+	wpUser: 'admin',
+	wpEmail: '',
+	wpPassword: ''
 });
 type PhpFormValues = Pick<
 	AppValues,
-	'runtime' | 'phpVersion' | 'phpDir' | 'phpMemory' | 'phpUpload' | 'phpSeconds' | 'phpChildren'
+	| 'runtime'
+	| 'phpVersion'
+	| 'phpDir'
+	| 'phpMemory'
+	| 'phpUpload'
+	| 'phpSeconds'
+	| 'phpChildren'
+	| 'wpDatabase'
+	| 'wpUser'
+	| 'wpEmail'
+	| 'wpPassword'
 >;
 
 /** The saved settings as the form shows them. */
@@ -244,7 +260,7 @@ export const sourceValues = (source: DeploySource): SourceValues =>
 
 export type AppValues = SourceValues & {
 	name: string;
-	runtime: 'node' | 'php';
+	runtime: 'node' | 'php' | 'wordpress';
 	phpVersion: string;
 	/** The folder visitors reach; empty = the app's folder. */
 	phpDir: string;
@@ -252,6 +268,11 @@ export type AppValues = SourceValues & {
 	phpUpload: string;
 	phpSeconds: string;
 	phpChildren: string;
+	/** Asked for a new WordPress only: its database (or `NEW_DATABASE`) and its administrator. */
+	wpDatabase: string;
+	wpUser: string;
+	wpEmail: string;
+	wpPassword: string;
 	/** Folder of the repository the app lives in; empty = its top. */
 	rootDir: string;
 	startMode: StartMode;

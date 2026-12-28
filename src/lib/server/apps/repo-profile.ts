@@ -31,6 +31,8 @@ export type EnvSuggestion = Suggestion<{
 	example: string;
 	/** Looks like a key or a password: a fresh random value is offered. */
 	secret: boolean;
+	/** The value has to be 32 random bytes, written like this. */
+	form?: 'base64';
 }>;
 export type RepoProfile = {
 	/** What the repository asks for: a version range, not yet a release. */
@@ -166,6 +168,18 @@ function envOf(files: Record<string, string>): EnvSuggestion[] {
 	return [...out.values()];
 }
 
+/**
+ * A project with `artisan` at its top (Laravel): its key has one form only, and its example
+ * describes the computer of a developer, where an error page shows the code and the variables.
+ */
+const laravelEnv = (env: EnvSuggestion[]): EnvSuggestion[] =>
+	env.map((e) => {
+		if (e.key === 'APP_KEY') return { ...e, secret: true, form: 'base64' };
+		if (e.key === 'APP_ENV') return { ...e, example: 'production' };
+		if (e.key === 'APP_DEBUG') return { ...e, example: 'false' };
+		return e;
+	});
+
 /** `file:./data/app.db`, `sqlite:///var/app.sqlite`, `./db.sqlite` → `data/app.db` …, else null. */
 export function sqlitePath(value: string, base = ''): string | null {
 	const raw = value.trim().replace(/^(file:|sqlite3?:(\/\/)?)/i, '');
@@ -197,6 +211,12 @@ function sharedOf(
 	for (const e of env) {
 		const file = sqlitePath(e.example);
 		if (file) add(keepFor(file), `${e.source} › ${e.key}`);
+	}
+	if (paths.has('artisan')) {
+		// logs, sessions and uploads; its folders are in the repository
+		add('storage', 'artisan');
+		const uses = env.find((e) => e.key === 'DB_CONNECTION');
+		if (uses?.example === 'sqlite') add('database/database.sqlite', `${uses.source} › ${uses.key}`);
 	}
 	const prisma = files['prisma/schema.prisma'];
 	if (prisma && /provider\s*=\s*"sqlite"/.test(prisma)) {
@@ -249,7 +269,7 @@ export function profileRepo(
 	const base = rootDir ? `${rootDir}/` : '';
 	const paths = new Set(list.filter((p) => p.startsWith(base)).map((p) => p.slice(base.length)));
 	if (!LOCKS.some((f) => paths.has(f))) for (const f of LOCKS) if (list.includes(f)) paths.add(f);
-	const env = envOf(files);
+	const env = paths.has('artisan') ? laravelEnv(envOf(files)) : envOf(files);
 	return {
 		node: nodeOf(files),
 		php: phpOf(paths, files),

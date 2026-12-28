@@ -38,6 +38,10 @@ import {
 } from '#lib/server/apps/apps.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';
 import type { DeployOptions, DeployOutcome } from '#lib/server/apps/deploy-context.js';
+import { installWordpress, wordpressInput } from '#lib/server/apps/wordpress.js';
+import { destroyDatabase } from '#lib/server/databases/containers.js';
+import { getDatabase } from '#lib/server/databases/rows.js';
+import { follow } from '#lib/server/platform/jobs.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { INSTALL_DIR } from '#lib/shared/paths.js';
 
@@ -215,6 +219,48 @@ describe.skipIf(!ready)('apps on PHP, on a real server', () => {
 			'ok'
 		);
 		expect(await seen()).toMatchObject({ version: 'one', n: 3 });
+	});
+
+	it('installs WordPress with its database, closed to whoever comes first', async () => {
+		const { id, job } = await installWordpress(
+			wordpressInput.parse({
+				name: `atc real wp ${randomBytes(3).toString('hex')}`,
+				phpVersion: VERSION,
+				adminUser: 'boss',
+				adminEmail: 'boss@example.com',
+				adminPassword: 'a long "password" & more'
+			}),
+			'test'
+		);
+		ids.push(id);
+		const said: string[] = [];
+		await follow(job, (line) => said.push(line)).catch((e: unknown) => {
+			throw new Error(said.join('\n'), { cause: e });
+		});
+		const db = getDatabase(id);
+		expect(db?.engine).toBe('mariadb');
+		expect(await (await get(id, '/')).text()).toContain('atc real wp');
+		expect(await (await get(id, '/wp-admin/install.php')).text()).toContain('wp-login.php');
+		const enter = (pwd: string) =>
+			get(id, '/wp-login.php', {
+				method: 'POST',
+				redirect: 'manual',
+				headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' },
+				body: new URLSearchParams({ log: 'boss', pwd, testcookie: '1' })
+			});
+		expect((await enter('wrong')).status).toBe(200);
+		expect((await enter('a long "password" & more')).status).toBe(302);
+		// the address is the visitor's own, over https as well
+		const page = await fetch(`http://127.0.0.1:${getApp(id, state.db!)!.port}/wp-login.php`, {
+			headers: { 'x-forwarded-proto': 'https' }
+		});
+		expect(await page.text()).toContain('action="https://127.0.0.1');
+		// what WordPress changes of itself lies outside the releases
+		const { user, dir } = getApp(id, state.db!)!;
+		expect(sh(`runuser -u ${user} -- touch ${dir}/shared/wordpress/wp-content/x && echo yes`)).toBe(
+			'yes'
+		);
+		await destroyDatabase(db!, { removeVolume: true });
 	});
 
 	it('takes the packages of a removed version along', async () => {

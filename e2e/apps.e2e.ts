@@ -13,12 +13,15 @@ import {
 	startFromFile,
 	expectNoOverflow,
 	rowMenu,
-	project
+	project,
+	leavesNothing
 } from './fixtures';
 
 // The apps pages run on the fake agent (users.*, fs.*, job.runSteps) and the in-process pm2 fake
 // (ATC_E2E_FAKE_STATS=1): a successful deploy makes the process "online". Both Playwright projects
 // share one database, so every test names its app after its project.
+
+leavesNothing('app');
 
 const GIT = 'git@github.com:acme/shop.git';
 

@@ -96,3 +96,29 @@ ownTest(
 		await expect(row.getByRole('button', { name: `PHP ${version} kur…` })).toBeVisible();
 	}
 );
+
+ownTest(
+	'a new WordPress asks for its database and its administrator only',
+	{ tag: '@phone' },
+	async ({ own }) => {
+		const { page } = own;
+		await page.goto('/apps');
+		await page.getByRole('button', { name: 'Yeni uygulama…' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByRole('combobox', { name: 'Çalışma ortamı' }).click();
+		await page.getByRole('option', { name: 'WordPress (PHP)' }).click();
+		await expect(dialog.getByLabel('Depo adresi')).toHaveCount(0);
+		await expect(dialog.getByRole('button', { name: 'Gelişmiş ayarlar' })).toHaveCount(0);
+		await expect(dialog.getByRole('combobox', { name: 'Veritabanı' })).toContainText(
+			'Yeni MariaDB veritabanı'
+		);
+		await dialog.getByLabel('Ad', { exact: true }).fill('Günlük');
+		await dialog.getByLabel('Yönetici e-postası').fill('biri@ornek.test');
+		await dialog.getByLabel('Yönetici parolası').fill('kisa');
+		await expectNoOverflow(page);
+		await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
+		await expect(dialog.getByText('En az 12, en çok 200 karakter girin.')).toBeVisible();
+		await expect(dialog.getByLabel('Yönetici e-postası')).toHaveValue('biri@ornek.test');
+		await expect(page.getByTestId('app-row').filter({ hasText: 'Günlük' })).toHaveCount(0);
+	}
+);

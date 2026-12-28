@@ -23,6 +23,7 @@
 	import type { PhpVersionView } from '#lib/server/apps/php-runtimes.js';
 	import PhpFields from './PhpFields.svelte';
 	import PhpLimits from './PhpLimits.svelte';
+	import WordpressFields from './WordpressFields.svelte';
 	import RepoSuggestions from './RepoSuggestions.svelte';
 
 	const SYSTEM = 'system';
@@ -32,6 +33,7 @@
 		runtimes,
 		php,
 		accounts = [],
+		databases = [],
 		errors = {},
 		idPrefix,
 		mode,
@@ -48,6 +50,8 @@
 		php: readonly PhpVersionView[];
 		/** Accounts a repository can be picked from (create mode). */
 		accounts?: readonly AccountOption[];
+		/** Databases a new WordPress can use (create mode). */
+		databases?: readonly { id: string; name: string }[];
 		errors?: Record<string, string>;
 		/** Distinguishes element ids when two forms can be on screen. */
 		idPrefix: string;
@@ -85,6 +89,8 @@
 	};
 	const execLabels = { fork: m.apps_exec_fork, cluster: m.apps_exec_cluster };
 	const onPhp = $derived(values.runtime === 'php');
+	/** The panel brings the files and knows every other setting. */
+	const wordpress = $derived(values.runtime === 'wordpress');
 	const cluster = $derived(Number(values.instances) > 1);
 	// a card is half the width: its fields stack
 	const cols = $derived(mode === 'edit' && !cards ? 2 : 1);
@@ -132,14 +138,20 @@
 			id="{idPrefix}-runtime"
 			name="runtime"
 			label={m.apps_field_runtime()}
-			help={m.apps_field_runtime_help()}
+			help={wordpress ? m.apps_wp_help() : m.apps_field_runtime_help()}
 			options={[
 				{ value: 'node', label: 'Node.js' },
-				{ value: 'php', label: 'PHP' }
+				{ value: 'php', label: 'PHP' },
+				...(mode === 'create'
+					? [{ value: 'wordpress' as const, label: m.apps_runtime_wordpress() }]
+					: [])
 			]}
 			bind:value={values.runtime}
 		/>
-		{#if onPhp}
+		{#if wordpress}
+			<PhpFields bind:values {php} {errors} {idPrefix} folder={false} />
+			<WordpressFields bind:values {databases} {errors} {idPrefix} />
+		{:else if onPhp}
 			<PhpFields bind:values {php} {errors} {idPrefix} />
 		{:else}
 			<div class="flex min-w-0 flex-col gap-1.5">
@@ -172,10 +184,10 @@
 			</div>
 		{/if}
 		<div class={['flex min-w-0 flex-col gap-4', cols === 2 && 'sm:col-span-2']}>
-			{#if mode === 'create'}
+			{#if mode === 'create' && !wordpress}
 				<SourceFields bind:values {accounts} {errors} {idPrefix} archive submodules={false} />
 			{/if}
-			{#if mode === 'create' && values.sourceKind !== 'archive'}
+			{#if mode === 'create' && !wordpress && values.sourceKind !== 'archive'}
 				<RepoSuggestions bind:values {idPrefix} />
 			{/if}
 		</div>
@@ -406,7 +418,7 @@
 		{@render processGroup()}
 		{@render healthGroup()}
 		{@render advancedGroup()}
-	{:else}
+	{:else if !wordpress}
 		<Disclosure
 			label={m.apps_group_process()}
 			bind:open={process}

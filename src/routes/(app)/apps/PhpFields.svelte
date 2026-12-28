@@ -1,5 +1,6 @@
 <script lang="ts">
-	// What a PHP app cannot do without: its version and the folder visitors reach.
+	// What a PHP app cannot do without: its version and, unless the panel knows it, the folder
+	// visitors reach.
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import type { AppValues } from '#lib/apps.js';
@@ -10,12 +11,14 @@
 		values = $bindable(),
 		php,
 		errors,
-		idPrefix
+		idPrefix,
+		folder = true
 	}: {
 		values: AppValues;
 		php: readonly PhpVersionView[];
 		errors: Record<string, string>;
 		idPrefix: string;
+		folder?: boolean;
 	} = $props();
 
 	const label = (v: PhpVersionView): string => {
@@ -41,11 +44,13 @@
 		: [{ value: values.phpVersion, label: values.phpVersion }]}
 	bind:value={values.phpVersion}
 />
-<TextField
-	id="{idPrefix}-php-dir"
-	name="phpDir"
-	label={m.apps_field_php_dir()}
-	help={m.apps_field_php_dir_help()}
-	error={errors.phpDir}
-	bind:value={values.phpDir}
-/>
+{#if folder}
+	<TextField
+		id="{idPrefix}-php-dir"
+		name="phpDir"
+		label={m.apps_field_php_dir()}
+		help={m.apps_field_php_dir_help()}
+		error={errors.phpDir}
+		bind:value={values.phpDir}
+	/>
+{/if}

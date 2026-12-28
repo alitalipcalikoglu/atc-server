@@ -40,6 +40,7 @@ const CHANGES = [
 	/\b(flyway\s+migrate|liquibase\s+update|alembic\s+(upgrade|downgrade))\b/,
 	/\bmanage\.py\s+migrate\b/,
 	/\bartisan\s+(migrate|db:seed)\b/,
+	/\bdoctrine:(migrations:migrate|schema:(update|drop)|fixtures:load)\b/,
 	/\b(rails|rake)\s+db:(migrate|schema:load|seed|setup|reset)\b/,
 	/\b(payload|directus\s+database|medusa\s+db:\w*)\s*migrate/
 ];

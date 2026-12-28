@@ -45,6 +45,23 @@ Bir adım tek komuttur ve doğrudan çalıştırılır. İçinde `&&`, `|`, `>`,
 - **Ortam değişkenleri** PHP koduna `getenv()` ve `$_SERVER` ile ulaşır. PHP hataları uygulamanın Günlükler sekmesine düşer, ziyaretçiye gösterilmez.
 - **Adresler:** Klasörde karşılığı olmayan adres `index.php` dosyasına gider. Nokta ile başlayan dosyalar, `composer.json`, veritabanı dökümleri (`.sql`), günlükler ve yapılandırma dosyaları (`.yml`, `.ini`) dışarıya verilmez. `.htaccess` dosyaları okunmaz: oradaki yönlendirmeleri sitenin [yönlendirme ayarlarına](siteler.md) yazın.
 
+#### WordPress
+
+"Çalışma ortamı" alanında **WordPress (PHP)** seçin; ad, veritabanı ve yönetici bilgisi yeter. Panel son sürümü wordpress.org'dan indirir, sağlamasını denetler, istenirse yeni bir MariaDB veritabanı açar ve kurulum sihirbazını sizin yerinize tamamlar. Sihirbaz açık kalmaz: adresi ilk bulan kişi yönetici olamaz. Kurulum yarıda kalırsa oluşturulanlar geri alınır.
+
+- Bitince **Siteler** sayfasından uygulama türünde bir site açın. Adres, ziyaretçinin kullandığı alan adıdır; alan adını sonradan değiştirmek WordPress'te ayar gerektirmez. Sabitlemek için `WORDPRESS_URL` değişkenini ekleyin.
+- WordPress'in bütün dosyaları kalıcı yoldadır (`shared/wordpress`). Kendi güncellemeleri, temalar ve eklentiler dağıtımlardan etkilenmez.
+- Veritabanı bilgisi Ortam değişkenleri sekmesindedir. Veritabanı parolasını yenilerseniz oradaki `WORDPRESS_DB_PASSWORD` değerini de değiştirin.
+- Uygulamayı silmek veritabanını silmez; onu Veritabanları sayfasından silin.
+- E-posta göndermesi için WordPress'e bir SMTP eklentisi kurun: sunucuda posta gönderen bir program yoktur.
+- Uygulama mağazasındaki WordPress ise Docker'da çalışır. İkisi de olur; bu yol kapsayıcı kullanmaz, dosyalara Dosyalar sekmesinden ulaşılır.
+
+#### Laravel ve Symfony
+
+- Laravel deposunda "Depoyu incele" `APP_KEY` için doğru biçimde bir anahtar üretir, `APP_ENV` ve `APP_DEBUG` değerlerini canlı ortama göre yazar, `storage` klasörünü kalıcı yol yapar.
+- Veritabanı değişikliklerini dağıtımda uygulamak için Dağıtım adımlarına `php artisan migrate --force` (Symfony'de `php bin/console doctrine:migrations:migrate --no-interaction`) ekleyin.
+- Laravel'in zamanlayıcısı için Sunucu › Zamanlanmış görevler sayfasında bu uygulamaya her dakika çalışan `php artisan schedule:run` görevini ekleyin. Görev, uygulamanın PHP sürümü ve değişkenleriyle çalışır.
+
 ### Ortam değişkenleri
 
 Uygulamanın ortam değişkenleri sekmesinde her satıra bir `ANAHTAR=değer` yazılır; `#` ile başlayan satırlar yorumdur. Değerler sunucuda şifreli saklanır ve kurulum, derleme ve çalışan süreç aynı değerleri görür.

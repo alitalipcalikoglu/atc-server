@@ -177,7 +177,7 @@
 | 164 | Git deposundaki Dockerfile'dan uygulama | bitti (2026-12-28, 1.80.0) |
 | 165–166 | Birden çok kullanıcı ve salt okunur rol | bitti (2026-12-28, 1.81.0) |
 | 167 | PHP barındırma: çalıştırma | bitti (2026-12-28, 1.82.0) |
-| 168 | PHP barındırma: kullanım | sırada |
+| 168 | PHP barındırma: kullanım | bitti (2026-12-28, 1.82.0) |
 | 169 | Silinemeyen yedek deposu | sırada |
 | 170 | Daha geniş mağaza | sırada |
 | 171 | İngilizce belge ve kurulum | sırada |

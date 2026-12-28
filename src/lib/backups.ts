@@ -118,6 +118,10 @@ export function generatePassword(length = 32): string {
 	return out;
 }
 
+/** Random bytes as `base64:…`, the way Laravel takes its key. */
+export const randomBase64 = (bytes: number): string =>
+	`base64:${btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes))))}`;
+
 /** A textarea value as a list: one entry per non-empty line. */
 export const parseLines = (text: string): string[] =>
 	text
