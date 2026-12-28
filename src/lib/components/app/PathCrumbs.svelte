@@ -17,17 +17,20 @@
 			{#if i > 0}<Breadcrumb.Separator />{/if}
 			<Breadcrumb.Item>
 				{#if i === crumbs.length - 1}
-					<Breadcrumb.Page class="tap inline-flex items-center break-all">
+					<Breadcrumb.Page class="tap inline-flex items-center wrap-anywhere">
 						{crumb.name}
 					</Breadcrumb.Page>
 				{:else if href}
-					<Breadcrumb.Link class="tap inline-flex items-center break-all" href={href(crumb.path)}>
+					<Breadcrumb.Link
+						class="tap inline-flex items-center wrap-anywhere"
+						href={href(crumb.path)}
+					>
 						{crumb.name}
 					</Breadcrumb.Link>
 				{:else}
 					<button
 						type="button"
-						class="tap inline-flex items-center break-all hover:text-foreground"
+						class="tap inline-flex items-center wrap-anywhere hover:text-foreground"
 						onclick={() => onpick?.(crumb.path)}
 					>
 						{crumb.name}

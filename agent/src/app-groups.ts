@@ -7,8 +7,10 @@
 // each account below the unit's (Delegate=). A process can only be moved there once it runs: its
 // children then start in the same group, and what pm2 starts anew is moved at the next look.
 // The group holds the number of processes as well: an app started by a pm2 from before the limit
-// has none of its own, and what it says about itself is not asked.
+// has none of its own, and what it says about itself is not asked. How much memory it may take is
+// in app-memory.ts.
 import { mkdir, readdir, readFile, rmdir, writeFile } from 'node:fs/promises';
+import { noteKills } from './app-memory.ts';
 import { exec } from './exec.ts';
 import { log } from './log.ts';
 
@@ -96,6 +98,9 @@ export async function placeApps({
 		// those made before the group could be given a limit
 		for (const name of names) if (name.startsWith('app-')) await cap(`${group}/${name}`);
 	}
+	// by itself: a server whose kernel does not count memory keeps the other two
+	if (!given.includes('memory') && /\bmemory\b/.test(await text(`${group}/cgroup.controllers`)))
+		await writeFile(`${group}/cgroup.subtree_control`, '+memory');
 	if (moved > 0) await dropEmpty(group);
 	return moved;
 }
@@ -116,21 +121,29 @@ async function dropEmpty(group: string): Promise<void> {
 /**
  * Looks every ten seconds. Not at all where systemd was not told to leave the groups below the
  * unit alone, and no more once the system refuses them (a container without the controller).
+ * `hold` writes the memory limits (ops/pm2.ts: they are those pm2 was given).
  */
-export async function watchApps(): Promise<void> {
+export async function watchApps(hold: () => Promise<unknown>): Promise<void> {
 	const { stdout } = await exec('systemctl', ['show', UNIT, '-p', 'Delegate', '--value'], {
 		timeoutMs: 15_000
 	});
 	if (stdout.trim() !== 'yes') return;
 	let failed = 0;
 	let busy = false;
+	/** The groups have their limits: written at the first look, and when something was started. */
+	let held = false;
 	const timer = setInterval(() => void look(), EVERY_MS);
 	timer.unref();
 	const look = async (): Promise<void> => {
 		if (busy) return;
 		busy = true;
 		try {
-			await placeApps();
+			if ((await placeApps()) > 0) held = false;
+			if (!held) {
+				await hold();
+				held = true;
+			}
+			await noteKills(APPS_GROUP);
 			failed = 0;
 		} catch (err) {
 			// pm2 may have been stopped in the middle of a look

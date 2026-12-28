@@ -6,12 +6,15 @@
 
 	let {
 		back,
+		docs,
 		title,
 		badges,
 		meta,
 		actions
 	}: {
 		back?: string;
+		/** The link to the page's document, before the title. */
+		docs?: Snippet;
 		title: string;
 		/** Status badges and short facts (port, state) shown right beside the title. */
 		badges?: Snippet;
@@ -34,7 +37,10 @@
 		{/if}
 		<div class="min-w-0">
 			<div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-				<h1 class="truncate text-2xl font-semibold tracking-tight">{title}</h1>
+				<div class="flex min-w-0 items-center gap-2">
+					{@render docs?.()}
+					<h1 class="truncate text-2xl font-semibold tracking-tight">{title}</h1>
+				</div>
 				{#if badges}
 					<div class="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
 						{@render badges()}

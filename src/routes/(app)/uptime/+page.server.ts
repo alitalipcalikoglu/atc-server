@@ -1,3 +1,4 @@
+import { forReader } from '#lib/server/auth/reader.js';
 import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
 import { mayChange } from '#lib/server/auth/access.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -24,7 +25,11 @@ export const load: PageServerLoad = (event) => {
 				const url = c.url.split('?')[0] ?? '';
 				return { ...c, keyword: null, url, name: c.name === c.url ? url : c.name };
 			});
-	return { checks: shown, targets: uptimeTargets(), keepDays: getMaintenance().uptimeDays };
+	return forReader(event, {
+		checks: shown,
+		targets: uptimeTargets(),
+		keepDays: getMaintenance().uptimeDays
+	});
 };
 
 export const actions: Actions = {

@@ -2,6 +2,7 @@
 	// What of this server is in no backup, with the way to put each into the plan or to say that it
 	// may stay out.
 	import EyeOffIcon from '@lucide/svelte/icons/eye-off';
+	import PlusIcon from '@lucide/svelte/icons/plus';
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -55,7 +56,7 @@
 </script>
 
 {#snippet whatCell(g: BackupGap)}
-	<span class="font-medium break-all">{nameOf(g)}</span>
+	<span class="font-medium wrap-anywhere">{nameOf(g)}</span>
 	<Muted as="span">{why[g.kind](g)}</Muted>
 	<span class="sm:hidden">{@render stateCell(g)}</span>
 {/snippet}
@@ -106,7 +107,9 @@
 						aria-label={m.backup_gap_add_label({ name: nameOf(g) })}
 						onclick={() => add(g)}
 					>
-						{m.backup_gap_add()}
+						<!-- on a phone the text of the button left the name four short lines -->
+						<PlusIcon class="sm:hidden" />
+						<span class="max-sm:hidden">{m.backup_gap_add()}</span>
 					</LoadingButton>
 				{/if}
 				<RowIconButton

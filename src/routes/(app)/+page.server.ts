@@ -1,3 +1,4 @@
+import { forReader } from '#lib/server/auth/reader.js';
 import { mayChange } from '#lib/server/auth/access.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { unreadableSettings } from '#lib/server/settings.js';
@@ -35,7 +36,7 @@ export const load: PageServerLoad = async (event) => {
 	]);
 
 	const panelUpdate = full ? updateAttention() : null;
-	return {
+	return forReader(event, {
 		uptimeSeconds: stats ? stats.uptimeSec : Math.floor(os.uptime()),
 		load1: stats ? stats.loadavg[0] : (os.loadavg()[0] ?? 0),
 		cores: stats ? stats.cpu.cores.length : os.availableParallelism(),
@@ -57,7 +58,7 @@ export const load: PageServerLoad = async (event) => {
 			agentUp,
 			agentSocketPath: config.AGENT_SOCKET
 		}
-	};
+	});
 };
 
 /** What the home's backup dialog shows: the switch and the schedule of Backups › Plan. */

@@ -86,7 +86,7 @@
 
 <PageHeader title={m.nav_panel()}>
 	{#snippet meta()}{m.home_desc()}{/snippet}
-	{#snippet actions()}<DocsLink doc="home" />{/snippet}
+	{#snippet docs()}<DocsLink doc="home" />{/snippet}
 </PageHeader>
 
 {#if page.url.searchParams.has('closed')}

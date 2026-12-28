@@ -20,7 +20,7 @@ import { exec } from '../exec.ts';
 import { forgetStarts } from '../os/units.ts';
 import { writeDurable } from '../os/system-file.ts';
 import { adminRequest, CADDY_CONFIG_FILE, caddyTurn } from './caddy.ts';
-import { CADDY_LOG_DIR } from './caddy-access.ts';
+import { CADDY_LOG_DIR, maskFindings } from './caddy-access.ts';
 import { defineOp, type OpContext } from './registry.ts';
 
 const RELEASE = `https://github.com/alitalipcalikoglu/atc-server/releases/download/v${CADDY_FILTER.release}`;
@@ -118,6 +118,7 @@ export async function installFilter(
 	for (const old of await readdir(FILTER_DIR).catch(() => [] as string[]))
 		if (old !== CADDY_FILTER.version)
 			await rm(join(FILTER_DIR, old), { recursive: true, force: true });
+	await maskFindings();
 	return CADDY_FILTER.version;
 }
 

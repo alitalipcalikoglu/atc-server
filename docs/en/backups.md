@@ -11,7 +11,7 @@ It shows the last backup, the time of the next backup, the size of the repositor
 | Result | Meaning |
 | --- | --- |
 | Succeeded | All the parts were saved. |
-| With warnings | All the parts were saved, but something was noted: a file that could not be read, a copy that may be inconsistent, an upload that has not yet reached the other side. The detail says what gave the warning. |
+| With warnings | All the parts were saved, but something was noted: a file that could not be read, a copy that may be inconsistent, an upload that has not yet reached the other side. Press the warning icon in the Last backup box, or open the entry in the history, to see what gave the warning and what to do. |
 | Incomplete | Some parts were saved and some could not be taken. The row and the notification say which could not be taken. |
 | Failed | No part could be saved (the repository did not open, there is no disk…). |
 
@@ -202,18 +202,20 @@ Someone who takes over the server can also delete the backups on the disk that t
 
 1. Install the backup server on **another machine**. If ATC Server is on that machine too, install the **Restic Server** app in the App store, open its HTTPS site and choose the retention time. If not, run restic's `rest-server` program with the `--append-only --private-repos` options.
 2. On the server to be protected, in the **Backups › Repositories › Add repository** window, choose **Backup server**. Enter the address, the user and the two passwords.
-3. The panel really asks the server to delete something. If it is refused, the repository is marked **Undeletable**. If it is not refused, the repository is still added, but you are warned.
+3. The panel really asks the server to delete one file of every kind that makes up a backup (data, index, snapshot, key) and to change the repository's record. If all of it is refused, the repository is marked **Undeletable**. If it is not refused, the repository is still added, but you are warned.
 
 In such a repository:
 
 - The retention rule in the plan does not work, and there is no snapshot deletion or repair. These are done on the backup server.
-- The Restic Server app deletes the backups older than the day you chose once a day. The time is counted from the newest backup: if backups stop, the old ones are not deleted.
+- The Restic Server app deletes the backups older than the day you chose once a day. The time is counted from the newest backup: if backups stop, the old ones are not deleted. A backup dated in the future does not count. The databases and containers of a backup are deleted one day after its files, so a backup that still has its files is never incomplete.
+- If the app cannot clean up for three days, or if 95% of the disk is full, its container becomes **unhealthy**, and ATC Server on that machine notifies you. The repository has no size limit of its own. Choose the disk for the retention time.
 - The panel asks again before every backup. If the server starts allowing deletion, the repository becomes **Deletable now**, and a warning appears on the home page.
 - Install a separate Restic Server for every server. Each installation serves a single user.
 
 The limits of the protection:
 
 - If the backup server itself, its panel or its SSH access can be reached from this server, there is no protection. Do not use the same password and key on the two machines.
+- The panel's check shows the answer the server gives at that moment. It does not show what the backup server's administrator, or someone who can reach its disk, can do.
 - A server that has been taken over can send useless backups and fill the other side's disk, and it can read old backups.
 - If an attack goes unnoticed for longer than the retention time, the sound backups are deleted because their time is up. Choose the time accordingly.
 

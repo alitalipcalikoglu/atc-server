@@ -25,8 +25,14 @@ describe('what was ended for want of memory', () => {
 		expect(last.body).toContain(
 			m.event_memory_ended_not_stopped({ free: '', used: '' }).slice(-20)
 		);
+		const own = { ...end, at: '2026-12-26T00:18:00.000Z', ownLimit: true };
+		tellMemoryEnds([end, again, failed, own], db);
+		expect(db.select().from(notificationEvent).all().at(-1)!.title).toBe(
+			m.event_memory_app_limit({ name: 'pdf-1' })
+		);
 		const rows = db.select().from(notificationEvent).all();
 		expect(rows.map((r) => [r.kind, r.severity])).toEqual([
+			['memory.ended', 'critical'],
 			['memory.ended', 'critical'],
 			['memory.ended', 'critical'],
 			['memory.ended', 'critical']

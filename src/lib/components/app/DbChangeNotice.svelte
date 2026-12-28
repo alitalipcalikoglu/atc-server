@@ -29,7 +29,7 @@
 				{/each}
 				{#if c.change.folder}
 					<p>{m.apps_rollback_db_files({ files: c.change.files.join(', ') })}</p>
-					<code class="break-all">{c.change.folder}</code>
+					<code class="wrap-anywhere">{c.change.folder}</code>
 				{/if}
 			</li>
 		{/each}

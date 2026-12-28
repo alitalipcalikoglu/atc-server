@@ -183,3 +183,14 @@
 | 171 | İngilizce belge ve kurulum | bitti (2026-12-28, 1.84.0) |
 | 172 | Dockerfile uygulamalarında dönüş ve geri yükleme | bitti (2026-12-28, 1.84.1) |
 | 173 | PHP uygulamalarının yalıtımı ve sürümleri | bitti (2026-12-28, 1.84.1) |
+| 174 | Yedek sunucusu, geri yükleme ve gizlilik | bitti (2026-12-28, 1.84.1) |
+| 175 | Uygulama başına sert bellek sınırı | bitti (2026-12-28, 1.84.1) |
+| 176 | Mağaza ve PHP deneme matrisleri | bitti (2026-12-28, 1.84.1) |
+| 177 | Posta kurulumunda kolaylık | bitti (2026-12-28, 1.84.1; kullanıcı isteği) |
+| 178 | Teslim puanında açık yapılacaklar | bitti (2026-12-28, 1.84.1; kullanıcı isteği) |
+| 179 | Reddedilen postanın nedeni | bitti (2026-12-28, 1.84.1; kullanıcı isteği) |
+| 180 | Posta sunucusuyla birlikte DNS kayıtları | bitti (2026-12-28, 1.84.1; kullanıcı isteği) |
+| 181 | Diğer sunucular penceresi | bitti (kullanıcı isteği, 2026-12-28) |
+| 182 | Tabloların sütun genişlikleri | bitti (kullanıcı isteği, 2026-12-28) |
+| 183 | Belge simgesinin yeri | bitti (kullanıcı isteği, 2026-12-28) |
+| 184 | Son yedeklemenin uyarıları | bitti (kullanıcı isteği, 2026-12-28) |

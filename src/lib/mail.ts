@@ -50,6 +50,8 @@ export type MailCert = { source: 'authority' | 'self'; notAfter: string };
 export type MailDomainView = { domain: string; accounts: number; aliases: number };
 export type MailAccountView = { address: string; quotaMb: number | null };
 export type MailAliasView = { source: string; targets: string[] };
+/** A mail program the server came with (server/mail/local-mail.ts). */
+export type LocalMail = { unit: string; name: string };
 export type MailView = {
 	/** Null when Docker was not heard from. */
 	dockerReady: boolean | null;
@@ -69,6 +71,8 @@ export type MailView = {
 	aliases: MailAliasView[];
 	/** Ports of the mail server another program holds; asked while none is set up. */
 	busyPorts: number[];
+	/** The server's own mail programs that run while a port is taken; the set-up offers to stop them. */
+	localMail: LocalMail[];
 	suggestedHost: string;
 };
 
@@ -116,6 +120,14 @@ export type MailDnsChange = {
 	name: string;
 	from: string | null;
 	to: string | null;
+};
+/** What goes from the DNS with the mail server. */
+export type MailDnsRemoval = {
+	changes: MailDnsChange[];
+	/** Records in zones the DNS provider of the panel does not have. */
+	byHand: MailDnsChange[];
+	stamp: string;
+	error: string | null;
 };
 export type MailDnsView = {
 	domain: string;

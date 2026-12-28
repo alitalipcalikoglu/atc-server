@@ -320,7 +320,7 @@
 					{m.backup_live_desc()}
 					<ul class="mt-1 list-disc pl-5">
 						{#each data.pause.live as l (`${l.kind}:${l.name}`)}
-							<li class="break-all">
+							<li class="wrap-anywhere">
 								{m.backup_live_item({ name: l.name, services: l.services.join(', ') })}
 							</li>
 						{/each}

@@ -19,5 +19,6 @@ describe('tool window addresses', () => {
 		expect(withoutWindow(at('/?open=files&path=%2Fsrv&launch=pwa')).search).toBe('?launch=pwa');
 		expect(withoutWindow(at('/server?tab=tasks&path=1')).search).toBe('?tab=tasks&path=1');
 		expect(windowOf(at('/?open=other'))).toBeNull();
+		expect(windowOf(at('/?open=servers'))?.tool).toBe('servers');
 	});
 });

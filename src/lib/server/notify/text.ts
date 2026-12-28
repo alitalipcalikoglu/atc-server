@@ -25,6 +25,8 @@ const TEXTS = {
 	cpu_ok: m.event_cpu_ok,
 	memory_high: m.event_memory_high,
 	memory_ended: m.event_memory_ended,
+	memory_app_limit: m.event_memory_app_limit,
+	memory_app_limit_body: m.event_memory_app_limit_body,
 	memory_ended_body: m.event_memory_ended_body,
 	memory_ended_stopped: m.event_memory_ended_stopped,
 	memory_ended_not_stopped: m.event_memory_ended_not_stopped,
@@ -288,6 +290,20 @@ export const say = <K extends EventTextId>(
 	...params: keyof ParamsOf<K> extends never ? [] : [ParamsOf<K>]
 ): Said => ({ id, params: params[0] ?? {} });
 
+/** The values of a text that are the words of a program that failed. */
+const RAW_VALUES = ['error', 'reason', 'problems', 'list'];
+/** For who may only look: such words are left out, and what follows `?` in an address, often a key. */
+const forLooking = (text: Said): Said => ({
+	...text,
+	params: Object.fromEntries(
+		Object.entries(text.params).map(([k, v]): [string, Value] => {
+			if (typeof v === 'object') return [k, forLooking(v)];
+			if (RAW_VALUES.includes(k)) return [k, m.reader_hidden()];
+			return [k, typeof v === 'string' && /^https?:/i.test(v) ? v.replace(/\?.*$/, '') : v];
+		})
+	)
+});
+
 export function renderText(text: EventText, locale?: EventLanguage): string {
 	if (typeof text === 'string') return text;
 	const params = Object.fromEntries(
@@ -317,20 +333,31 @@ export function readReason(stored: string | null): string | null {
 	}
 }
 
+const hidden = (body: string): string => (body === '' ? '' : m.reader_hidden());
+
 export type StoredText = { title: EventText; body: EventText };
-/** The stored text in the reader's language; events from before it was kept show what they said. */
-export function eventText(row: { title: string; body: string; text: string | null }): {
-	title: string;
-	body: string;
-} {
+/**
+ * The stored text in the reader's language; events from before it was kept show what they said.
+ * `full`: whoever reads it is an administrator.
+ */
+export function eventText(
+	row: { title: string; body: string; text: string | null },
+	full = true
+): { title: string; body: string } {
 	if (row.text) {
 		try {
 			const t = JSON.parse(row.text) as StoredText;
+			if (!full)
+				return {
+					title: renderText(typeof t.title === 'string' ? t.title : forLooking(t.title)),
+					// a plain string is what a program or a task wrote
+					body: typeof t.body === 'string' ? hidden(t.body) : renderText(forLooking(t.body))
+				};
 			return { title: renderText(t.title), body: renderText(t.body) };
 		} catch (err) {
 			// a text of a newer version after going back to this one
 			log.warn({ err }, 'event text unreadable, shown as it was sent');
 		}
 	}
-	return { title: row.title, body: row.body };
+	return { title: row.title, body: full ? row.body : hidden(row.body) };
 }

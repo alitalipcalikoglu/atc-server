@@ -18,7 +18,7 @@ import { watchLoopDelay } from '../../src/lib/shared/node/self-usage.ts';
 import './ops/all.ts';
 import { sweepUploads } from './ops/fs-upload.ts';
 import { sweepExtracts } from './ops/archives.ts';
-import { restPm2, watchLimits } from './ops/pm2.ts';
+import { holdAppMemory, restPm2, watchLimits } from './ops/pm2.ts';
 import { ensureGitUser } from './ops/users.ts';
 import { restoreReplaced } from './ops/certs.ts';
 import { ownRuntimes } from './ops/runtime.ts';
@@ -28,6 +28,7 @@ import { sweepCheckCaches, sweepOldCaches } from './ops/restic-cache.ts';
 import { watchRemoteDisks } from './ops/remote-disk-watch.ts';
 import { restoreDockerGuards } from './ops/vpn-guards.ts';
 import { jailNotSynced, syncJailPorts } from './ops/fail2ban.ts';
+import { maskFindings } from './ops/caddy-access.ts';
 import { watchApps } from './app-groups.ts';
 import { secureAllApps } from './app-dir.ts';
 import { resumeUndo, undoMain } from './undo.ts';
@@ -102,6 +103,8 @@ void releaseHeldVolumes().then(
 	(names) => names.length > 0 && log.warn({ names }, 'volumes a cut backup had mounted taken off'),
 	(err: unknown) => log.warn({ err }, 'volumes a cut backup had mounted not taken off')
 );
+// and what the firewall of an older build wrote until the panel gave it the new configuration
+void maskFindings();
 void sweepUploads().then((n) => n > 0 && log.info({ files: n }, 'unfinished uploads removed'));
 // what an agent that ended was in the middle of writing: half copies, half installations
 void sweepHalf().then(
@@ -129,7 +132,7 @@ void sweepExtracts().then(
 watchLoopDelay();
 // the memory limits of the apps that are running: nobody starts them again after an update
 watchLimits();
-void watchApps().catch((err: unknown) =>
+void watchApps(() => holdAppMemory()).catch((err: unknown) =>
 	log.warn({ err }, 'the apps share the processor without groups of their own')
 );
 // a server that hosts no app under pm2 does not keep its daemon (pm2.ts); looked at once the

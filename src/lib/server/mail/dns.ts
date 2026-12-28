@@ -13,10 +13,13 @@ import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { resolveRecords, type RecordType } from '#lib/server/platform/names.js';
 import { serverAddresses } from '#lib/server/host/server-identity.js';
+import { served } from '#lib/server/sites/names.js';
+import { listSites, parseDomains } from '#lib/server/sites/site-rows.js';
 import { applyCaddy, caddyLater } from '#lib/server/caddy/load.js';
-import type { MailDnsChange, MailDnsView, MailRecordId } from '#lib/mail.js';
+import type { MailDnsChange, MailDnsRemoval, MailDnsView, MailRecordId } from '#lib/mail.js';
 import * as m from '#lib/paraglide/messages.js';
 import { mailDnsNames, planMailDns, plainTxt, type Change, type Judged } from './dns-plan.js';
+import { planMailDnsRemoval } from './dns-removal.js';
 import { getMail, listDomains, mailRows } from './store.js';
 import { mtaStsId, mtaStsPolicy } from './web.js';
 
@@ -59,18 +62,12 @@ async function sourceNow(): Promise<{ source: Source; error: string | null }> {
 	}
 }
 
-async function planNow(domain: string, db: Db): Promise<Plan> {
-	const key = (await mailRows(db)).domains.find((d) => d.domain === domain)?.dkimKey;
-	const [s, of] = [getMail(db), madeFor(domain, db)];
-	if (!s || !key) throw new DnsError(m.mail_error_domain_unknown());
-	const [{ source, error: noSource }, own] = await Promise.all([
-		sourceNow(),
-		// a server whose address nobody told: its records cannot be judged, the others can
-		serverAddresses().catch(() => ({ v4: null, v6: null }))
-	]);
-	let error = noSource;
+type Answers = { found: (name: string) => Found; error: string | null };
+/** What the names of a domain say now: at the provider, or in public DNS for a zone it has not. */
+async function askNames(domain: string, hostname: string, source: Source): Promise<Answers> {
+	let error: string | null = null;
 	const names = new Map<string, RecordType[]>();
-	for (const [id, name] of Object.entries(mailDnsNames(domain, s.hostname)))
+	for (const [id, name] of Object.entries(mailDnsNames(domain, hostname)))
 		names.set(name, [...(names.get(name) ?? []), ...RECORD_TYPES[id as MailRecordId]]);
 	const found = new Map(
 		await Promise.all(
@@ -86,15 +83,32 @@ async function planNow(domain: string, db: Db): Promise<Plan> {
 			})
 		)
 	);
+	return { found: (name) => found.get(name) ?? null, error };
+}
+/** A server whose address nobody told: its records cannot be judged, the others can. */
+const ownV4 = (): Promise<string | null> =>
+	serverAddresses().then(
+		(a) => a.v4,
+		() => null
+	);
+const publicKeyOf = (key: string): string =>
+	createPublicKey(key).export({ type: 'spki', format: 'der' }).toString('base64');
+
+async function planNow(domain: string, db: Db): Promise<Plan> {
+	const key = (await mailRows(db)).domains.find((d) => d.domain === domain)?.dkimKey;
+	const [s, of] = [getMail(db), madeFor(domain, db)];
+	if (!s || !key) throw new DnsError(m.mail_error_domain_unknown());
+	const [{ source, error: noSource }, v4] = await Promise.all([sourceNow(), ownV4()]);
+	const { found, error } = await askNames(domain, s.hostname, source);
 	const judged = planMailDns({
 		domain,
 		hostname: s.hostname,
-		v4: own.v4,
-		dkimKey: createPublicKey(key).export({ type: 'spki', format: 'der' }).toString('base64'),
+		v4,
+		dkimKey: publicKeyOf(key),
 		mtaStsId: mtaStsId(mtaStsPolicy(s.hostname, s.cert)),
-		found: (name) => found.get(name) ?? null
+		found
 	});
-	return { judged, source, error, of };
+	return { judged, source, error: error ?? noSource, of };
 }
 
 const nameOf = (c: Change): string => (c.action === 'remove' ? c.from.name : c.record.name);
@@ -175,18 +189,78 @@ export async function writeMailDns(
 	return { written };
 }
 
-/** How many records were written; null without a provider. */
-async function writeNow(domain: string, stamp: string, db: Db): Promise<number | null> {
-	const plan = await planNow(domain, db);
-	const changes = possible(plan);
-	if (stampOf(changes) !== stamp) throw new DnsError(m.mail_dns_moved());
-	if (!plan.source) return null;
-	const { provider, zones } = plan.source;
+async function make(changes: Change[], { provider, zones }: NonNullable<Source>): Promise<void> {
 	for (const c of changes) {
 		const zone = zoneOf(nameOf(c), zones)!;
 		if (c.action === 'create') await provider.create(zone, c.record);
 		else if (c.action === 'update') await provider.update(zone, c.id, c.record);
 		else await provider.remove(zone, c.id);
 	}
+}
+
+/** How many records were written; null without a provider. */
+async function writeNow(domain: string, stamp: string, db: Db): Promise<number | null> {
+	const plan = await planNow(domain, db);
+	const changes = possible(plan);
+	if (stampOf(changes) !== stamp) throw new DnsError(m.mail_dns_moved());
+	if (!plan.source) return null;
+	await make(changes, plan.source);
 	return changes.length;
+}
+
+type Removal = { changes: Change[]; byHand: Change[]; source: Source; error: string | null };
+async function planRemoval(db: Db): Promise<Removal> {
+	const s = getMail(db);
+	if (!s) throw new DnsError(m.mail_error_none());
+	const [{ source, error: noSource }, v4, { domains }] = await Promise.all([
+		sourceNow(),
+		ownV4(),
+		mailRows(db)
+	]);
+	const taken = new Set([
+		...listSites(db).flatMap(parseDomains),
+		...served(db).flatMap((n) => (n.owner === 'panel' ? [n.domain] : []))
+	]);
+	let error = noSource;
+	// the address of the mail server's name comes up for every domain
+	const all = new Map<string, Change>();
+	for (const { domain, dkimKey } of domains) {
+		const asked = await askNames(domain, s.hostname, source);
+		error ??= asked.error;
+		for (const c of planMailDnsRemoval({
+			domain,
+			hostname: s.hostname,
+			v4,
+			dkimKey: publicKeyOf(dkimKey),
+			taken,
+			found: asked.found
+		}))
+			all.set(JSON.stringify(c), c);
+	}
+	const here = (c: Change) => source !== null && zoneOf(nameOf(c), source.zones) !== null;
+	const list = [...all.values()];
+	return { changes: list.filter(here), byHand: list.filter((c) => !here(c)), source, error };
+}
+
+/** The records that go with the mail server, for the owner to see first. */
+export async function mailDnsRemoval(db: Db = getDb()): Promise<MailDnsRemoval> {
+	const { changes, byHand, error } = await planRemoval(db);
+	return {
+		changes: changes.map(changeView),
+		byHand: byHand.map(changeView),
+		stamp: stampOf(changes),
+		error
+	};
+}
+
+/**
+ * Removes the records the owner saw; when they moved on since, none is touched. Called by the
+ * removal of the mail server, which holds it for itself.
+ */
+export async function removeMailDns(stamp: string, db: Db = getDb()): Promise<MailDnsChange[]> {
+	const { changes, source, error } = await planRemoval(db);
+	if (error !== null) throw new DnsError(error);
+	if (stampOf(changes) !== stamp) throw new DnsError(m.mail_dns_moved());
+	if (source) await make(changes, source);
+	return changes.map(changeView);
 }

@@ -24,7 +24,8 @@ test(
 		await page.goto('/server?tab=services');
 		await expect(page.locator('h1')).toHaveText('Sunucu');
 		await expect(page).toHaveTitle('Servisler · Sunucu · ATC Server');
-		const rows = page.getByTestId('service-row');
+		// not the mail program: the mail test, running beside this one, switches it off
+		const rows = page.locator('[data-testid="service-row"]:not([data-unit="postfix.service"])');
 		await expect(rows).toHaveCount(8);
 		await expect(row(page, 'caddy.service')).toContainText('Çalışıyor');
 		await expect(row(page, 'backup-nightly.service')).toContainText('Başarısız');

@@ -139,7 +139,7 @@
 
 <!-- the browser and the date are columns on a wide screen and lines under the name on a phone -->
 {#snippet hostCell(s: Subscription)}
-	<span class="font-mono text-sm break-all">{s.host}</span>
+	<span class="font-mono text-sm wrap-anywhere">{s.host}</span>
 	<span class="sm:hidden"><Muted as="span">{shortUserAgent(s.userAgent)}</Muted></span>
 	<span class="md:hidden"><Muted as="span">{formatDateTime(s.createdAt)}</Muted></span>
 {/snippet}

@@ -1,4 +1,5 @@
 // What the backup before a restore holds, and what counts as a change made while it was taken.
+import { AsyncResource } from 'node:async_hooks';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
@@ -10,7 +11,9 @@ import { addDatabase } from './backups-testing.js';
 import { siteRow } from './restore-item-testing.js';
 import { listDatabases } from '#lib/server/databases/rows.js';
 import { setSetting } from '#lib/server/settings.js';
-import { replacedDatabases, scopeOf, stateOf } from './restore-scope.js';
+import { holding } from './restore-holding.js';
+import { DatabaseBusyError, withDatabase } from '#lib/server/databases/holds.js';
+import { concernedDatabases, scopeOf, stateOf } from './restore-scope.js';
 
 const fakes = vi.hoisted(() => ({ containers: [] as unknown[], apps: [] as unknown[] }));
 vi.mock('#lib/server/docker/docker.js', async (original) => ({
@@ -25,6 +28,10 @@ vi.mock('#lib/server/apps/deploy-db.js', async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	appDatabases: (_row: unknown, from: Db) => listDatabases(from)
 }));
+
+/** Runs `work` as if nothing around it had been started: what is held is not its own. */
+const elsewhere = new AsyncResource('elsewhere');
+const outside = <T>(work: () => T): T => elsewhere.runInAsyncScope(work);
 
 let db: Db;
 const gone = new Set<string>();
@@ -66,7 +73,7 @@ it('holds everything a restore of several things replaces, and leaves out what i
 	expect([...scope.docker]).toEqual(['stack:wiki', 'container:cache']);
 	expect(scope.databases).toHaveLength(1);
 	expect(scope.settings).toBe('needed');
-	expect(replacedDatabases(items, db)).toHaveLength(1);
+	expect(concernedDatabases(items, db)).toHaveLength(1);
 });
 
 it('sees a saved setting and a container made anew, and nothing of the others', async () => {
@@ -140,4 +147,20 @@ it('sees a change of the server settings it replaces, and goes on with none it c
 	port = 2222;
 	expect(await state('ssh')).not.toBe(first);
 	await expect(state('users')).rejects.toThrow('agent away');
+});
+
+// regression: the backup before a restore of an app held its databases, but nobody kept them still:
+// one could be replaced or removed between that backup and the end of the restore
+it('keeps the databases of an app from everybody else, as it does the chosen ones', async () => {
+	fakes.apps = [{ id: 'shop' }];
+	const [{ id }] = listDatabases(db);
+	const real = {
+		call: (_op: string, { paths }: { paths: string[] }) => Promise.resolve({ paths })
+	} as unknown as AgentLike;
+	const other = () => withDatabase(id, () => Promise.resolve('changed'));
+	await holding([{ kind: 'app', id: 'shop' }], { db, a: real }, async () => {
+		// asked from outside, as a click on another page is
+		await expect(outside(other)).rejects.toThrow(DatabaseBusyError);
+	});
+	expect(await other()).toBe('changed');
 });

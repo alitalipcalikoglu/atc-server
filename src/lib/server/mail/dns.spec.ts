@@ -27,7 +27,8 @@ import { saveToken } from '#lib/server/dns/provider.js';
 import type { DnsRecord } from '#lib/server/dns/types.js';
 import { buildCaddyConfig } from '#lib/server/caddy/load.js';
 import { domainConflicts, servedNames } from '#lib/server/sites/names.js';
-import { mailDns, writeMailDns } from './dns.js';
+import { mailDns, mailDnsRemoval, removeMailDns, writeMailDns } from './dns.js';
+import { planMailDnsRemoval, spfWithout } from './dns-removal.js';
 import { mergeSpf, planMailDns, plainTxt, quotedTxt } from './dns-plan.js';
 import { changeMail, getMail, setUpMail } from './store.js';
 import { holdMail } from './turn.js';
@@ -173,6 +174,70 @@ describe('the encryption policy', () => {
 	});
 });
 
+describe('the records that go with the mail server', () => {
+	const going = (records: DnsRecord[], taken: string[] = []) =>
+		planMailDnsRemoval({
+			domain: DOMAIN,
+			hostname: HOST,
+			v4: HERE,
+			dkimKey: KEY,
+			taken: new Set(taken),
+			found: (name) => records.filter((r) => r.name === name)
+		});
+	const reports = `rua=mailto:mailreports@${DOMAIN}`;
+	const ours = [
+		rec('A', HOST, HERE),
+		rec('MX', DOMAIN, `${HOST}.`, { priority: 10 }),
+		rec('TXT', DOMAIN, `"v=spf1 a:${HOST} ~all"`),
+		rec('TXT', `atc._domainkey.${DOMAIN}`, quotedTxt(`v=DKIM1; k=rsa; p=${KEY}`)),
+		rec('TXT', `_dmarc.${DOMAIN}`, `v=DMARC1; p=reject; ${reports}`),
+		rec('A', `mta-sts.${DOMAIN}`, HERE, { proxied: true }),
+		rec('TXT', `_mta-sts.${DOMAIN}`, 'v=STSv1; id=old'),
+		rec('TXT', `_smtp._tls.${DOMAIN}`, `v=TLSRPTv1; ${reports}`),
+		rec('CNAME', `autoconfig.${DOMAIN}`, HOST)
+	];
+	it('are all that lead to it or speak for it', () => {
+		const changes = going(ours);
+		expect(changes).toHaveLength(9);
+		expect(changes.every((c) => c.action === 'remove')).toBe(true);
+	});
+	it('are none of another provider, and none of another purpose', () => {
+		expect(
+			going([
+				rec('A', HOST, '198.51.100.1'),
+				rec('MX', DOMAIN, 'mx.other.test', { priority: 1 }),
+				rec('A', DOMAIN, HERE),
+				rec('TXT', DOMAIN, 'v=spf1 include:other.test -all'),
+				rec('TXT', DOMAIN, 'google-site-verification=x'),
+				rec('TXT', `atc._domainkey.${DOMAIN}`, 'v=DKIM1; p=OTHER'),
+				rec('TXT', `_dmarc.${DOMAIN}`, 'v=DMARC1; p=reject; rua=mailto:x@other.test'),
+				rec('CNAME', `mta-sts.${DOMAIN}`, 'policy.other.test'),
+				rec('TXT', `_mta-sts.${DOMAIN}`, 'v=STSv1; id=1'),
+				rec('CNAME', `autoconfig.${DOMAIN}`, 'auto.other.test')
+			])
+		).toEqual([]);
+	});
+	it('leave a name to the site that uses it', () => {
+		const names = going(ours, [HOST, `autoconfig.${DOMAIN}`]).map((c) =>
+			c.action === 'remove' ? c.from.name : ''
+		);
+		expect(names).not.toContain(HOST);
+		expect(names).not.toContain(`autoconfig.${DOMAIN}`);
+		expect(names).toHaveLength(7);
+	});
+	it('take only this server out of an SPF with other senders', () => {
+		const text = `v=spf1 a:${HOST} mx include:other.test ~all`;
+		expect(spfWithout(text, { hostname: HOST, mxHere: true })).toBe(
+			'v=spf1 include:other.test ~all'
+		);
+		expect(spfWithout(text, { hostname: HOST, mxHere: false })).toContain(' mx ');
+		expect(spfWithout(`v=spf1 a:${HOST} ~all`, { hostname: HOST, mxHere: true })).toBeNull();
+		expect(going([rec('TXT', DOMAIN, text)])).toMatchObject([
+			{ action: 'update', record: { content: '"v=spf1 mx include:other.test ~all"' } }
+		]);
+	});
+});
+
 describe('writing the records', () => {
 	beforeAll(() => (process.env.ATC_E2E_FAKE_STATS = '1'));
 	afterAll(() => delete process.env.ATC_E2E_FAKE_STATS);
@@ -258,6 +323,20 @@ describe('writing the records', () => {
 			await expect(refused).rejects.toThrow(/geri yükleniyor|being restored/);
 		});
 		expect(fakeRecords()).toEqual([]);
+	});
+
+	it('removes what was shown, and nothing when the records moved on', async () => {
+		await saveToken('t');
+		await fakeDns('t').create(ZONE, { type: 'TXT', name: DOMAIN, content: 'keep=me' });
+		await writeMailDns(DOMAIN, (await mailDns(DOMAIN)).stamp);
+		const shown = await mailDnsRemoval();
+		expect(shown).toMatchObject({ byHand: [], error: null });
+		expect(shown.changes).toHaveLength(9);
+		await expect(removeMailDns('0'.repeat(32))).rejects.toThrow();
+		expect(fakeRecords()).toHaveLength(10);
+		expect(await removeMailDns(shown.stamp)).toHaveLength(9);
+		expect(fakeRecords().map((r) => r.content)).toEqual(['keep=me']);
+		expect((await mailDnsRemoval()).changes).toEqual([]);
 	});
 
 	it('leaves a name to the site of the owner that has it', () => {

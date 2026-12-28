@@ -47,7 +47,7 @@
 >
 	<SettingRow label={m.server_info_hostname()} description={m.server_settings_hostname_desc()}>
 		{#snippet control()}
-			<code class="text-sm break-all" data-testid="server-hostname">{settings.hostname}</code>
+			<code class="text-sm wrap-anywhere" data-testid="server-hostname">{settings.hostname}</code>
 			<Button
 				variant="secondary"
 				class="tap"
@@ -84,7 +84,7 @@
 	>
 		{#snippet control()}
 			{#if settings.publicIp}
-				<code class="text-sm break-all" data-testid="public-ip">{settings.publicIp.ip}</code>
+				<code class="text-sm wrap-anywhere" data-testid="public-ip">{settings.publicIp.ip}</code>
 				<CopyButton value={settings.publicIp.ip} label={m.identity_ip()} />
 			{/if}
 			{#if settings.publicIp?.source !== 'interface'}

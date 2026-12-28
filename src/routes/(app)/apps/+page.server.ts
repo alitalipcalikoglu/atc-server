@@ -1,3 +1,4 @@
+import { forReader } from '#lib/server/auth/reader.js';
 import { pageReads } from '#lib/server/platform/reads.js';
 import { quotaStatus } from '#lib/server/host/disk-quota.js';
 import { z } from 'zod';
@@ -63,7 +64,7 @@ export const load: PageServerLoad = async (event) => {
 	const accounts = listGitAccounts();
 	const usedBy =
 		tab === 'accounts' ? countByAccount([...rows, ...listSites()].map(listedSource)) : null;
-	return {
+	return forReader(event, {
 		unread: reads.error,
 		quota,
 		tab,
@@ -97,7 +98,7 @@ export const load: PageServerLoad = async (event) => {
 			usedBy: usage[r.version] ?? 0,
 			newer: newer[r.version] ?? null
 		}))
-	};
+	});
 };
 
 export const actions: Actions = {

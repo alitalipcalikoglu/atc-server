@@ -121,7 +121,7 @@
 {/snippet}
 
 {#snippet endpointCell(e: ApiEndpointView)}
-	<code class="font-mono text-sm break-all">{e.method} {e.path}</code>
+	<code class="font-mono text-sm wrap-anywhere">{e.method} {e.path}</code>
 {/snippet}
 
 <SectionCard title={m.api_keys_title()} description={m.api_keys_desc()}>

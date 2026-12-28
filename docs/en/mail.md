@@ -7,13 +7,13 @@ The **Mail** page installs an optional mail server on this server: mailboxes wit
 - You need a **fixed IP address** and a **domain name**.
 - **Docker** must be installed. If it is not, the page offers to install it.
 - At idle it uses about **160 MB of memory** and **1 GB of disk** for the image.
-- Ports **25, 465, 587 and 993** must be free, and they must be opened in your server provider's firewall. If another program uses a port, the panel tells you.
+- Ports **25, 465, 587 and 993** must be free, and they must be opened in your server provider's firewall. If the server's own mail program (most often Postfix) holds them, the page offers to switch it off: the **Switch off …** button stops the program and keeps it from starting with the server, and it does not delete it. If another program holds a port, the panel tells you and you stop it yourself.
 - Many providers keep outgoing port 25 closed. To send directly, you need to have it opened.
 
 ## Setup
 
 1. Point a name such as `mail.yourdomain.com` to this server's IP address. This name cannot be used on a site.
-2. Press the **Set up a mail server…** button. Enter the server's mail name, the first mail address and its password. The password is not stored, only its digest is kept.
+2. Press the **Set up a mail server…** button. Enter the server's mail name, the first mail address and its password (twice). The password is not stored, only its digest is kept.
 3. The panel gets the certificate, downloads the image and starts the server.
 
 If the certificate cannot be obtained at once, the server starts with a **temporary, self-signed** certificate, and the page says so. The panel looks once an hour. When the real certificate comes, it takes effect without a restart.
@@ -72,7 +72,7 @@ The **Sending** tab sets the path of outgoing mail:
 - **Directly**: the mail goes to the recipient's server. Your provider must have opened outgoing port 25.
 - **Sending service**: the mail of all domains goes through an SMTP service (Brevo, Amazon SES, Mailgun and the like). It connects with port 587, 2525 or 25 and with STARTTLS. 465 is not supported. The password stays in the panel, encrypted, and it is sent only to the server whose certificate belongs to that address. Also add the DNS records that the service asks for.
 
-**Test mail** sends from the mailbox you choose and shows the answer of the server on the other side. If port 25 cannot be reached, it says so.
+**Test mail** sends from the mailbox you choose and shows the answer of the server on the other side. If that server does not take the mail, the panel reads its reply and writes what happened, why, and what to do step by step. For example, if Microsoft blocks the address of your server, the link to the request form and the text for the company you rent the server from are ready. The **Waiting mail** card has the same explanation under each recipient. The reply of the other server itself is under **What do I do?**.
 
 **Waiting mail** shows the mail that could not be delivered yet and the reasons. The server tries again by itself for five days. You can check all of them at once, or delete them.
 
@@ -80,9 +80,9 @@ If an app on this server will send mail, there are environment variables to copy
 
 ## Delivery score
 
-The **Delivery score** tab scores out of 100 the settings that your mail needs to be accepted on the other side: the address of the server name, reverse DNS (PTR), outgoing port 25, the certificate, blocklists, MX, SPF, DKIM, DMARC and the encryption rule. Next to each shortcoming, it writes the reason and what to do. The panel measures again every night. You can measure at once with **Check now**.
+The **Delivery score** tab scores out of 100 the settings that your mail needs to be accepted on the other side: the address of the server name, reverse DNS (PTR), outgoing port 25, the certificate, blocklists, MX, SPF, DKIM, DMARC and the encryption rule. Each shortcoming is a task in the **To do** card: how many points it gains, the reason, where to do it, the steps and the values to copy. The task that gains the most points comes first. The panel measures again every night. You can measure at once with **Check now**.
 
-- Only the place where you rent the server can change the reverse DNS. The panel shows the value to write.
+- Only the place where you rent the server can change the reverse DNS. The panel shows the value to write and the text of the support request for that company.
 - Spamhaus does not answer questions that come from public DNS servers. In that case the panel does not count it as "listed". It gives you a link so that you can look yourself.
 - If you use a sending service, reverse DNS, port 25 and the blocklists are the service's responsibility, and they get full score.
 - 100 points shows that the technical settings are complete. The history of your IP address, the age of your domain and what you write also affect the result.
@@ -102,7 +102,7 @@ The switch of the card turns webmail off and on. The mailboxes and mail programs
 ### Turning off and removing
 
 - **Turning off** removes the container and closes the ports. The mailboxes and mail stop. The sending servers try the mail again for a few days.
-- **Removing** also deletes the settings. You can keep the mailboxes and mail, or delete them together. What is kept comes back when you install again.
+- **Removing** also deletes the settings. You can keep the mailboxes and mail, or delete them together. What is kept comes back when you install again. The dialog lists the DNS records that lead to this server (address, MX, SPF, DKIM, DMARC, the encryption rule and its report, automatic setup) and removes them at Cloudflare once you confirm. Records that lead to another provider, the other senders in SPF, and names that one of your sites uses are not touched. Records in a domain that the panel cannot reach are shown so that you can delete them by hand.
 
 The mail server's stack (`atc-mail`) appears on the Docker page, but it is changed only from the Mail page.
 

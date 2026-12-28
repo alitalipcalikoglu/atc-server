@@ -26,6 +26,7 @@
 	import { scheduleText } from '#lib/cron-text.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import { act } from '#lib/action-url.js';
@@ -99,6 +100,15 @@
 		</code>{:else}-{/if}
 {/snippet}
 
+{#snippet whyButton()}
+	<HeaderIconButton
+		label={m.backup_last_why()}
+		icon={TriangleAlertIcon}
+		onclick={() => last && (active = { kind: 'run-log', runId: last.id })}
+		testid="last-backup-why"
+	/>
+{/snippet}
+
 {#if data.allHere}
 	<Notice tone="warn" title={m.backup_all_here_title()} testid="backups-all-here">
 		{m.backup_all_here_desc()}
@@ -114,7 +124,7 @@
 		{m.restore_pending_desc()}
 		<ul class="mt-1 list-disc pl-5">
 			{#each pending.steps as step, i (i)}
-				<li class="break-all">{step}</li>
+				<li class="wrap-anywhere">{step}</li>
 			{/each}
 		</ul>
 		{#if mayChange()}
@@ -187,6 +197,9 @@
 			value={last ? statusLabels[last.status]() : m.backup_stat_never()}
 			hint={last ? formatDateTime(last.startedAt) : undefined}
 			tone={last ? runTone(last.status) : 'muted'}
+			action={last && ['warning', 'partial', 'failed'].includes(last.status)
+				? whyButton
+				: undefined}
 		/>
 		<StatTile
 			label={m.backup_stat_next()}

@@ -19,6 +19,7 @@ import {
 import { isDomain } from '#lib/store.js';
 import { dnsSettings, zoneOf } from '#lib/server/dns/provider.js';
 import * as m from '#lib/paraglide/messages.js';
+import { localMail, stopLocalMail } from './local-mail.js';
 import { busyMailPorts, installMail, mailState, removeMail, switchMail } from './service.js';
 import { countAccounts, getMail, listAccounts, listAliases, listDomains } from './store.js';
 
@@ -48,6 +49,7 @@ export async function mailView(event: Pick<RequestEvent, 'cookies'>): Promise<Ma
 	const containers =
 		s?.enabled && docker?.running ? await listContainers(true, false).catch(() => null) : null;
 	const panel = panelSite().domain;
+	const busyPorts = s ? [] : await busyMailPorts();
 	const accounts = listAccounts();
 	const aliases = listAliases();
 	const inDomain = (rows: readonly { domain: string }[], d: string) =>
@@ -77,7 +79,9 @@ export async function mailView(event: Pick<RequestEvent, 'cookies'>): Promise<Ma
 					.sort((a, b) => a.address.localeCompare(b.address))
 			: [],
 		aliases: s ? aliases.map(({ source, target }) => ({ source, targets: target.split(',') })) : [],
-		busyPorts: s ? [] : await busyMailPorts(),
+		busyPorts,
+		// without an answer the ports are named all the same
+		localMail: busyPorts.length ? await localMail().catch(() => []) : [],
 		suggestedHost: suggestedMailHost(panel, dnsSettings()?.zones ?? [])
 	};
 }
@@ -91,13 +95,14 @@ export async function mailInstallAction(event: RequestEvent): Promise<Outcome> {
 			.object({
 				hostname: z.string().trim().toLowerCase().max(253),
 				address: z.string().trim().toLowerCase().max(254).optional(),
-				password: z.string().max(1000).optional()
+				password: z.string().max(1000).optional(),
+				confirm: z.string().max(1000).optional()
 			})
 			.strict()
 	);
 	if (!p.data) return invalid(kind, m.error_form_invalid(), p.fieldErrors);
 	if (getMail()) return invalid(kind, m.mail_error_exists());
-	const { hostname, address = '', password = '' } = p.data;
+	const { hostname, address = '', password = '', confirm = '' } = p.data;
 	const errors: Record<string, string> = {};
 	if (!isDomain(hostname) || hostname.split('.').length < 3)
 		errors.hostname = m.mail_error_hostname();
@@ -112,6 +117,7 @@ export async function mailInstallAction(event: RequestEvent): Promise<Outcome> {
 		else if (mailDomainOf(address) === hostname) errors.address = m.mail_error_address_host();
 		if (password.length < MAIL_PASSWORD_MIN || password.length > MAIL_PASSWORD_MAX)
 			errors.password = m.mail_error_password({ min: MAIL_PASSWORD_MIN, max: MAIL_PASSWORD_MAX });
+		else if (password !== confirm) errors.confirm = m.account_password_mismatch();
 	}
 	if (Object.keys(errors).length) return invalid(kind, m.error_form_invalid(), errors);
 	if (!(await statusFor(event).catch(() => null))?.running)
@@ -121,6 +127,19 @@ export async function mailInstallAction(event: RequestEvent): Promise<Outcome> {
 	return guarded(event, AREA, 'install', hostname, async () => ({
 		jobId: (await installMail({ hostname, first: first ? { address, password } : null })).id
 	}));
+}
+
+/** Switches off the mail program the server came with, so that the ports are free for the set-up. */
+export async function mailFreePortsAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const kind = 'mailFreePorts';
+	if (getMail()) return invalid(kind, m.mail_error_exists());
+	const names = (await localMail()).map((p) => p.name).join(', ');
+	if (!names) return invalid(kind, m.mail_error_local_none());
+	return guarded(event, AREA, 'freePorts', names, async () => {
+		const left = await stopLocalMail(busyMailPorts);
+		if (left.length) throw new Error(m.mail_error_ports({ ports: left.join(', ') }));
+	});
 }
 
 export async function mailSwitchAction(event: RequestEvent): Promise<Outcome> {
@@ -147,18 +166,26 @@ export async function mailRemoveAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const p = await parseForm(
 		event.request,
-		z.object({ removeData: z.enum(['true', 'false']) }).strict()
+		z
+			.object({
+				removeData: z.enum(['true', 'false']),
+				removeDns: z.enum(['true', 'false']),
+				stamp: z.union([z.literal(''), z.string().regex(/^[0-9a-f]{32}$/)])
+			})
+			.strict()
 	);
 	const s = getMail();
 	if (!p.data || !s) return invalid('mailRemove', m.mail_error_none());
 	const data = p.data.removeData === 'true';
+	const dns = p.data.removeDns === 'true' ? p.data.stamp : null;
+	if (dns === '') return invalid('mailRemove', m.mail_dns_moved());
 	return startAudited(
 		event,
 		AREA,
 		'remove',
 		s.hostname,
-		() => removeMail(data),
+		() => removeMail({ data, dns }),
 		m.mail_error_busy(),
-		{ removeData: data }
+		{ removeData: data, removeDns: dns !== null }
 	);
 }

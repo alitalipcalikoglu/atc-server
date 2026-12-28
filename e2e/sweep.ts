@@ -41,6 +41,60 @@ export function withSamples(): { samples: Samples } {
 	return made;
 }
 
+/**
+ * Cells of a table whose text is broken into lines while the row has room for it: a second column
+ * stood at the far edge, as narrow as its title, with an address in two pieces and an empty half
+ * beside it. The column that names the record may wrap; it holds sentences.
+ */
+export const brokenCells = (page: Page): Promise<string[]> =>
+	page.evaluate(() => {
+		const linesOf = (n: Text): DOMRect[] => {
+			const range = document.createRange();
+			range.selectNodeContents(n);
+			return [...range.getClientRects()].filter((r) => r.width > 0);
+		};
+		const textsOf = (cell: Element): Text[] => {
+			const walk = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+			const out: Text[] = [];
+			while (walk.nextNode())
+				if (walk.currentNode.textContent?.trim()) out.push(walk.currentNode as Text);
+			return out;
+		};
+		const roomIn = (cell: HTMLElement): number => {
+			const { paddingLeft, paddingRight } = getComputedStyle(cell);
+			const inner = cell.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+			const boxes = [
+				...textsOf(cell).flatMap(linesOf),
+				...[...cell.querySelectorAll('button, a, svg, input, [data-slot=badge]')].map((e) =>
+					e.getBoundingClientRect()
+				)
+			].filter((r) => r.width > 0);
+			if (!boxes.length) return inner;
+			const left = Math.min(...boxes.map((r) => r.left));
+			const right = Math.max(...boxes.map((r) => r.right));
+			return inner - (right - left);
+		};
+		return [...document.querySelectorAll('[data-slot=table]')].flatMap((table) =>
+			[...table.querySelectorAll('tbody tr')].flatMap((row) => {
+				const cells = [...row.querySelectorAll<HTMLElement>('td')].filter((c) => c.clientWidth > 0);
+				const free = cells.reduce((sum, c) => sum + Math.max(0, roomIn(c)), 0);
+				return cells
+					.filter((c) => !c.classList.contains('w-full'))
+					.flatMap((c) =>
+						textsOf(c).flatMap((n) => {
+							const lines = linesOf(n);
+							if (new Set(lines.map((r) => Math.round(r.top))).size < 2) return [];
+							const whole = lines.reduce((sum, r) => sum + r.width, 0);
+							const widest = Math.max(...lines.map((r) => r.width));
+							return whole - widest + 24 < free
+								? [`a table breaks "${n.textContent?.trim().slice(0, 60)}" with room beside it`]
+								: [];
+						})
+					);
+			})
+		);
+	});
+
 export async function withTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
 	const url = test.info().project.use.baseURL!;
 	await page.context().addCookies([{ name: 'theme', value: theme, url }]);
@@ -128,7 +182,7 @@ export function sweepPages(ofTheServer: boolean): void {
 			const found: string[] = [];
 			const urls = await tabsOf(page, address(made.samples));
 			// the tools are windows over the home page
-			if (route === '/') urls.push('/?open=files', '/?open=terminal');
+			if (route === '/') urls.push('/?open=files', '/?open=terminal', '/?open=servers');
 			for (const theme of themes(t)) {
 				await withTheme(page, theme);
 				for (const url of urls) {
@@ -138,6 +192,7 @@ export function sweepPages(ofTheServer: boolean): void {
 					found.push(...(await violations(page, `[${theme}] ${url}`)));
 					if (theme !== 'dark') continue;
 					for (const f of await layoutFaults(page, isPhone(t))) found.push(`${url}: ${f}`);
+					for (const f of await brokenCells(page)) found.push(`${url}: ${f}`);
 					// a tool's window is over the page: it is what is measured, nothing under it can be opened
 					if (url.includes('open='))
 						for (const f of await layoutFaults(page, isPhone(t), '[role=dialog]'))

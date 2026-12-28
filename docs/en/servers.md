@@ -1,6 +1,6 @@
 # Other servers
 
-The **Other servers** page shows several of your servers in one place: which one answers, how full the CPU, memory and disk are, and whether there are open alerts.
+The **Other servers** window opens from any page, with the icon after **Files** at the top of the menu. It shows several of your servers in one place: which one answers, how full the CPU, memory and disk are, and whether there are open alerts.
 
 Every server has its own panel and works on its own. This panel only asks the others. It cannot change anything on them. If one goes down, the others are not affected. To do work on a server, the connection button in its row opens that server's panel in a new tab. You sign in there with your own account.
 

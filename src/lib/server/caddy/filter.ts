@@ -20,6 +20,8 @@ let active: string | null | undefined;
 let broken: string | null = null;
 /** What the last look found; the config is made for it. */
 export const filterReady = (): boolean => typeof active === 'string';
+/** Whether it is a build that has the encoder of caddy/findings.go; the first one did not. */
+export const filterMasks = (): boolean => typeof active === 'string' && active !== '2.11.9-1';
 /** The last look found that it does not run: sites that need it to keep something out are closed. */
 export const filterMissing = (): boolean => active === null;
 

@@ -38,7 +38,7 @@
 		{m.apps_desc()}
 		<a href={href('/store')} class="underline underline-offset-4">{m.apps_store_link()}</a>
 	{/snippet}
-	{#snippet actions()}<DocsLink doc="apps" tab={data.tab} />{/snippet}
+	{#snippet docs()}<DocsLink doc="apps" tab={data.tab} />{/snippet}
 </PageHeader>
 
 <UnreadNotice reason={data.unread} scope="apps" />

@@ -7,7 +7,7 @@ import {
 	needsFilter,
 	SHIELD_ERRORS,
 	SHIELD_LOGGERS,
-	WAF_LOG,
+	wafLog,
 	wafRoute
 } from '#lib/server/caddy/shield.js';
 import type { PanelSite, Site, SiteRules } from '#lib/server/caddy/site-schema.js';
@@ -629,12 +629,12 @@ const logsVisits = (s: Site): boolean => s.rules?.log ?? true;
  * the files over by size; the agent does it by age, or a quiet site kept its visits for years
  * (agent/src/ops/caddy-log-age.ts). Thrown away after two weeks.
  */
-function accessLogs(sites: readonly Site[]): Record<string, unknown> {
+function accessLogs(sites: readonly Site[], masks: boolean): Record<string, unknown> {
 	const own = sites.filter(logsVisits).map((s) => `site-${s.id}`);
 	if (!sites.length) return CADDY_LOGS;
 	return {
 		...CADDY_LOGS,
-		...(sites.some((s) => s.rules && s.rules.waf.mode !== 'off') ? { waf: WAF_LOG } : {}),
+		...(sites.some((s) => s.rules && s.rules.waf.mode !== 'off') ? { waf: wafLog(masks) } : {}),
 		access: {
 			...CADDY_LOGS.access,
 			exclude: [NO_LOG, ...own].map((name) => `http.log.access.${name}`)
@@ -709,6 +709,8 @@ type CaddyExtras = {
 	mail?: string;
 	/** The Caddy that runs has the request limit and the firewall (shield.ts). */
 	filter?: boolean;
+	/** That build leaves the words of a visitor out of what the firewall writes. */
+	masks?: boolean;
 	/** One text each under a name of a mail domain. */
 	mailWeb?: readonly { host: string; path: string; type: string; body: string }[];
 };
@@ -945,7 +947,8 @@ export function generateCaddyConfig(
 		headers = [],
 		mail,
 		mailWeb = [],
-		filter = false
+		filter = false,
+		masks = false
 	}: CaddyExtras = {}
 ): Record<string, unknown> {
 	const sites = filter ? given : given.map(unshielded);
@@ -990,7 +993,7 @@ export function generateCaddyConfig(
 	const tls = tlsApp(loaded, ownTls, email);
 	return {
 		admin: { listen: CADDY_ADMIN_LISTEN },
-		logging: { logs: accessLogs(sites) },
+		logging: { logs: accessLogs(sites, masks) },
 		apps: {
 			// After a load Caddy lets the old server finish what is open, without end by default: every
 			// load left a server behind for as long as one stream stayed open. Streams get the time

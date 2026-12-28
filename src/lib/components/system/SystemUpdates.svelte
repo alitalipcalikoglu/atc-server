@@ -117,12 +117,12 @@
 
 {#snippet nameCell(pkg: Package)}
 	<div class="flex flex-wrap items-center gap-2">
-		<span class="font-mono break-all">{pkg.name}</span>
+		<span class="font-mono wrap-anywhere">{pkg.name}</span>
 		{#if pkg.security}
 			<StatusBadge tone="warn" text={m.updates_security()} />
 		{/if}
 	</div>
-	<div class="font-mono text-xs break-all text-muted-foreground md:hidden">
+	<div class="font-mono text-xs wrap-anywhere text-muted-foreground md:hidden">
 		{pkg.current}
 	</div>
 {/snippet}

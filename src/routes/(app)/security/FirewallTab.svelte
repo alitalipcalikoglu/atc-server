@@ -22,8 +22,8 @@
 </script>
 
 {#snippet toCell(r: Rule)}
-	<span class="font-mono text-sm break-all">{placeLabel(r.to)}</span>
-	<span class="text-sm break-all text-muted-foreground md:hidden">
+	<span class="font-mono text-sm wrap-anywhere">{placeLabel(r.to)}</span>
+	<span class="text-sm wrap-anywhere text-muted-foreground md:hidden">
 		{placeLabel(r.from)}{r.comment ? ` · ${r.comment}` : ''}
 	</span>
 {/snippet}

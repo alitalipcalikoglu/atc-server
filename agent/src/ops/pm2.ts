@@ -4,7 +4,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { defineOp, type OpContext } from './registry.ts';
 import { ANSWER_BYTES, cutLine, newestThatFit } from '../answer-fit.ts';
-import { placeApps } from '../app-groups.ts';
+import { APPS_GROUP, placeApps } from '../app-groups.ts';
+import { holdMemory, type Held } from '../app-memory.ts';
 import { LIMITS_LOOP, watchLoop } from '../watch-loop.ts';
 import { exec } from '../exec.ts';
 import { forgetStarts } from '../os/units.ts';
@@ -401,15 +402,31 @@ async function startApp(p: OpParams<'pm2.start'>): Promise<OpResult<'pm2.start'>
 	}
 	const before = await stat(opts.error_file as string).catch(() => null);
 	errLogStart.set(p.name, before?.size ?? 0);
+	// room for this one too, before it takes any: during a deploy the version of before still runs
+	await holdAppMemory({
+		name: p.name,
+		pm2_env: { ...launchEnv, ...launch, pm_exec_path: launch.script, uid }
+	}).catch((err: unknown) => log.warn({ err, name: p.name }, 'the memory limit was not raised'));
 	// `start` resolves with the raw child process, not a description: re-describe for the normalized shape.
 	await call('start', (a) => cb2<Description[]>((cb) => a.start(opts, cb)), 60_000);
 	const procs = await call('describe', (a) => cb2<Description[]>((cb) => a.describe(p.name, cb)));
 	await call('dump', (a) => cb1((cb) => a.dump(true, cb)));
 	if (p.maxMemoryRestart) watchLimits();
 	// or at the next look (app-groups.ts)
-	void placeApps().catch(() => undefined);
+	void placeApps()
+		.then(() => holdAppMemory())
+		.catch((err: unknown) =>
+			log.warn({ err, name: p.name }, 'pm2 app without its memory limit yet')
+		);
 	log.info({ name: p.name, user: p.user }, 'pm2 app started');
 	return { ok: true as const, processes: procs.map(toProcess) };
+}
+
+/** Holds the group of each app to the memory it may take; nothing to do while pm2 does not run. */
+export async function holdAppMemory(coming?: Held): Promise<void> {
+	if (!(await unitActive())) return;
+	const list = await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)));
+	await holdMemory(coming ? [...list, coming] : list, APPS_GROUP);
 }
 
 /** First wait before a crashed process is started again; pm2 grows it by half each time, to 15 s. */
@@ -530,6 +547,8 @@ defineOp('pm2.action', async ({ name, action }) => {
 		errLogStart.delete(name);
 		// the last one gone: the daemon has nothing left to hold
 		void restPm2();
+		// what it was given is not left to the version that stays
+		void holdAppMemory().catch(() => undefined);
 	}
 	const procs =
 		action === 'delete'

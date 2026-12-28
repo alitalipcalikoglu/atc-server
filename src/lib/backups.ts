@@ -383,3 +383,27 @@ export const pendingRetryMs = (asked: number): number =>
 /** A part that is a database dump and was written again by a repair: a hole in it is not to be seen. */
 export const damagedDump = (s: { tags: readonly string[]; original?: string }): boolean =>
 	s.original !== undefined && s.tags.some((t) => t === 'db' || t.startsWith('service:'));
+
+/** What went wrong with one part of a backup, or beside it. */
+export type RunProblemCode =
+	| 'unread'
+	| 'liveCopy'
+	| 'dumpNotes'
+	| 'partFailed'
+	| 'notStopped'
+	| 'databaseBusy'
+	| 'notStarted'
+	| 'stopTooLong'
+	| 'settings'
+	| 'notCovered'
+	| 'docker'
+	| 'volume'
+	| 'upload';
+export type RunProblem = {
+	code: RunProblemCode;
+	/** The part, the path or the count it is about. */
+	name: string;
+	failed: boolean;
+	/** The lines the program that saves wrote. */
+	detail: string[];
+};

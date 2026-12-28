@@ -144,7 +144,11 @@ describe.skipIf(!ready)('an app built from a Dockerfile, on the real engine', ()
 	it('does not touch what runs when the build fails', async () => {
 		repo.files = { Dockerfile: 'FROM busybox:1.36\nRUN echo no >&2; exit 7\n' };
 		const id = docker('inspect', '-f', '{{.Id}}', container);
+		const all = () => docker('ps', '-aq').split('\n').length;
+		const there = all();
 		expect((await deployNow()).status).toBe('failed');
+		// regression: the older builder left the container of the step that failed
+		expect(all()).toBe(there);
 		expect(docker('inspect', '-f', '{{.Id}}', container)).toBe(id);
 	});
 

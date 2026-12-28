@@ -127,7 +127,7 @@
 		{/if}
 		<SettingRow label={m.sites_panel_current()} description={m.sites_panel_current_desc()}>
 			{#snippet control()}
-				<code class="min-w-0 text-sm break-all" data-testid="panel-origin">
+				<code class="min-w-0 text-sm wrap-anywhere" data-testid="panel-origin">
 					{panel.origin || '-'}
 				</code>
 			{/snippet}

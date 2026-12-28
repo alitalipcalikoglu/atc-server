@@ -1,5 +1,5 @@
-// The apps of the store, for real: each is installed by the panel's own code, answers at its page,
-// is updated with a backup before it, gets a file of its data back out of that backup, and leaves
+// The apps of the store, for real: each is installed by the panel's own code with the images of the
+// version before (older-images.ts), answers at its page, is updated to today's with a backup before it, gets a file of its data back out of that backup, and leaves
 // nothing behind when it is removed. Left out of the other real tests: the images of all of them are
 // tens of gigabytes. `ATC_STORE_APPS=memos,gotify` names the ones to try, `1/8` a part of them all:
 //   sudo env PATH="$PATH" ATC_STORE_APPS=1/8 npx vitest run --config vitest.real.config.ts
@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { eq } from 'drizzle-orm';
 import type { Db } from '#lib/server/db/index.js';
 import { docker, needs, quietly, type State } from './lib.js';
+import { olderCompose } from './older-images.js';
 
 const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
 vi.mock('#lib/server/config.js', async (importActual) => {
@@ -27,6 +28,21 @@ vi.mock('#lib/server/agent/client.js', async (importActual) => {
 	const actual = await importActual<typeof import('#lib/server/agent/client.js')>();
 	const { checkoutAgent, withoutCaddy } = await import('./lib.js');
 	return { ...actual, agent: withoutCaddy(await checkoutAgent(), []) };
+});
+
+/** While set, the store hands out this file for the app under test. */
+const older = vi.hoisted(() => ({ compose: null as string | null }));
+vi.mock('#lib/server/store/templates.js', async (importActual) => {
+	const actual = await importActual<typeof import('#lib/server/store/templates.js')>();
+	return {
+		...actual,
+		findTemplate: (...args: Parameters<typeof actual.findTemplate>) => {
+			const found = actual.findTemplate(...args);
+			return found && older.compose !== null
+				? { ...found, template: { ...found.template, compose: older.compose } }
+				: found;
+		}
+	};
 });
 
 import { agent } from '#lib/server/agent/client.js';
@@ -151,6 +167,7 @@ describe.skipIf(!ready)('the apps of the store', () => {
 	afterEach((ctx) => {
 		if (ctx.task.result?.state === 'fail') console.log(lines.slice(-60).join('\n'));
 		lines.length = 0;
+		older.compose = null;
 		for (const id of docker('ps', '-aq', '--filter', `name=^/${TAG}-`)
 			.split('\n')
 			.filter(Boolean)) {
@@ -172,6 +189,12 @@ describe.skipIf(!ready)('the apps of the store', () => {
 		const answers = Object.fromEntries(
 			t.fields.map((f) => [f.key, f.default ?? (f.required ? (SAMPLES[f.type] ?? 'Deneme') : '')])
 		);
+		const before = await olderCompose(t.compose);
+		console.log(
+			t.id,
+			before.changed.map((c) => `${c.from} -> ${c.to}`).join(', ') || 'no version before found'
+		);
+		older.compose = before.compose;
 		const installed = await installTemplate(
 			{ ref: `builtin/${t.id}`, stack, domain: `${t.id}.example.com`, https: true, answers },
 			'tr',
@@ -190,11 +213,19 @@ describe.skipIf(!ready)('the apps of the store', () => {
 			.map((dir) => `${dir}/.atc-mark`);
 		for (const file of mark) writeFileSync(file, t.id);
 
-		// an update, as to a newer version of the template
+		// an update to the images of today
+		older.compose = null;
 		db.update(storeInstall).set({ version: '0.1' }).where(eq(storeInstall.stack, stack)).run();
 		await run(updateInstall(getInstall(stack, db)!, true, db));
 		expect(getInstall(stack, db)?.version).toBe(t.version);
 		await works(t, stack);
+		const images = of(stack, 'container').map((id) =>
+			docker('inspect', '-f', '{{.Config.Image}}', id)
+		);
+		for (const { from, to } of before.changed) {
+			expect(images).toContain(to);
+			expect(images).not.toContain(from);
+		}
 
 		for (const file of mark) {
 			expect(readFileSync(file, 'utf8')).toBe(t.id);

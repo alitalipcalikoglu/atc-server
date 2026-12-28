@@ -3,7 +3,7 @@ import { inAppTurn } from '#lib/server/apps/app-turn.js';
 import { withPaths } from '#lib/server/apps/path-claims.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { touchesMail } from '#lib/server/backup/restore-journal.js';
-import { foldersOf, replacedDatabases, type Replaced } from '#lib/server/backup/restore-scope.js';
+import { foldersOf, concernedDatabases, type Replaced } from '#lib/server/backup/restore-scope.js';
 import { withDatabase } from '#lib/server/databases/holds.js';
 import type { Db } from '#lib/server/db/index.js';
 import { realPathsBy } from '#lib/server/host/files.js';
@@ -39,6 +39,6 @@ export function holding<T>(
 			work
 		);
 	const all = () =>
-		within(apps, inAppTurn, () => within(replacedDatabases(items, db), withDatabase, folders));
+		within(apps, inAppTurn, () => within(concernedDatabases(items, db), withDatabase, folders));
 	return items.some((i) => touchesMail(`place:${i.kind}:${i.id}`)) ? holdMail(all) : all();
 }

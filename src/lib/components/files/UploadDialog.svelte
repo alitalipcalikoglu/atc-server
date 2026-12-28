@@ -155,7 +155,7 @@
 					{#each items as item (item.id)}
 						<li class="grid min-w-0 gap-1" data-testid="upload-item">
 							<div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
-								<span class="min-w-0 text-sm break-all">
+								<span class="min-w-0 text-sm wrap-anywhere">
 									{item.file.name}
 									<span class="text-muted-foreground">({formatBytes(item.file.size)})</span>
 								</span>

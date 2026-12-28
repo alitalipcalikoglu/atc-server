@@ -53,10 +53,12 @@ async function mailForm<T extends z.ZodRawShape>(event: RequestEvent, kind: stri
 const badFields = (kind: string, errors: Errors): Outcome | null =>
 	Object.keys(errors).length ? invalid(kind, m.error_form_invalid(), errors) : null;
 
-const passwordError = (v: string): Errors =>
-	v.length < MAIL_PASSWORD_MIN || v.length > MAIL_PASSWORD_MAX
-		? { password: m.mail_error_password({ min: MAIL_PASSWORD_MIN, max: MAIL_PASSWORD_MAX }) }
-		: {};
+const passwordShape = { password, confirm: password };
+const passwordError = (d: { password: string; confirm: string }): Errors => {
+	if (d.password.length < MAIL_PASSWORD_MIN || d.password.length > MAIL_PASSWORD_MAX)
+		return { password: m.mail_error_password({ min: MAIL_PASSWORD_MIN, max: MAIL_PASSWORD_MAX }) };
+	return d.password === d.confirm ? {} : { confirm: m.account_password_mismatch() };
+};
 const quotaShape = { quota: z.string().max(20), quotaUnit: z.enum(['MB', 'GB']) };
 /** Empty: no limit (null). */
 const readQuota = (d: { quota: string; quotaUnit: string }) => {
@@ -108,13 +110,13 @@ export async function mailAccountAddAction(event: RequestEvent): Promise<Outcome
 	const { data, refused } = await mailForm(event, kind, {
 		name,
 		domain: name,
-		password,
+		...passwordShape,
 		...quotaShape
 	});
 	if (refused) return refused;
 	const address = `${data.name}@${data.domain}`;
 	const quota = readQuota(data);
-	const errors = { ...newAddress(address), ...passwordError(data.password), ...quota.errors };
+	const errors = { ...newAddress(address), ...passwordError(data), ...quota.errors };
 	if (boxesLeft().includes(address)) errors.name = m.mail_error_address_removing({ address });
 	return (
 		badFields(kind, errors) ??
@@ -126,12 +128,12 @@ export async function mailAccountAddAction(event: RequestEvent): Promise<Outcome
 
 export async function mailAccountPasswordAction(event: RequestEvent): Promise<Outcome> {
 	const kind = 'accountPassword';
-	const { data, refused } = await mailForm(event, kind, { address: name, password });
+	const { data, refused } = await mailForm(event, kind, { address: name, ...passwordShape });
 	if (refused) return refused;
 	const { address } = data;
 	if (!accountThere(address)) return invalid(kind, m.mail_error_account_unknown());
 	return (
-		badFields(kind, passwordError(data.password)) ??
+		badFields(kind, passwordError(data)) ??
 		guarded(event, AREA, kind, address, () => setAccountPassword(address, data.password))
 	);
 }

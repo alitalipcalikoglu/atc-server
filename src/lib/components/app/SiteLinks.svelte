@@ -15,7 +15,7 @@
 				target="_blank"
 				rel="noopener noreferrer"
 				data-testid="linked-site"
-				class="tap inline-flex min-w-0 items-center gap-1.5 text-sm break-all hover:underline"
+				class="tap inline-flex min-w-0 items-center gap-1.5 text-sm wrap-anywhere hover:underline"
 			>
 				<GlobeIcon class="size-3.5 shrink-0" />{s.domains.join(', ')}
 			</a>
@@ -23,7 +23,7 @@
 		{:else}
 			<span
 				data-testid="linked-site"
-				class="inline-flex min-w-0 items-center gap-1.5 text-sm break-all text-muted-foreground"
+				class="inline-flex min-w-0 items-center gap-1.5 text-sm wrap-anywhere text-muted-foreground"
 			>
 				<GlobeIcon class="size-3.5 shrink-0" />{s.domains.join(', ')}
 			</span>

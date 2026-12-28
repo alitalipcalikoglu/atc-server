@@ -33,7 +33,7 @@
 					<span class="sr-only">
 						{row.op === 'add' ? m.diff_added() : row.op === 'del' ? m.diff_removed() : ''}
 					</span>
-					<span class="min-w-0 break-all">{row.text || ' '}</span>
+					<span class="min-w-0 wrap-anywhere">{row.text || ' '}</span>
 				</div>
 			{/if}
 		{/each}

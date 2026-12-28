@@ -99,7 +99,6 @@ test.describe('pages left while they still load their parts', () => {
 			'/',
 			'/server',
 			'/sites',
-			'/servers',
 			'/uptime',
 			'/mail',
 			'/apps',
@@ -124,7 +123,6 @@ test('the link to the document stays beside the title', async ({ page }) => {
 		'/',
 		'/server',
 		'/sites',
-		'/servers',
 		'/uptime',
 		'/apps',
 		'/docker',
@@ -140,7 +138,9 @@ test('the link to the document stays beside the title', async ({ page }) => {
 		const title = (await page.locator('h1').boundingBox())!;
 		const link = (await page.getByTestId('docs-link').boundingBox())!;
 		expect(link.y, url).toBeLessThan(title.y + title.height);
-		expect(link.x, url).toBeGreaterThan(title.x + title.width);
+		// before the title, not at the far end of the line
+		expect(link.x + link.width, url).toBeLessThanOrEqual(title.x);
+		expect(title.x - link.x - link.width, url).toBeLessThan(24);
 	}
 });
 
@@ -206,7 +206,7 @@ test(
 		await page.goto('/docker');
 		const cell = page.getByTestId('container-row').first().locator('td').first();
 		await cell
-			.locator('div.break-all')
+			.locator('div.wrap-anywhere')
 			.first()
 			.evaluate(
 				(el) => (el.textContent = `registry.example.com/web/nginx@sha256:${'25a0ee'.repeat(11)}`)

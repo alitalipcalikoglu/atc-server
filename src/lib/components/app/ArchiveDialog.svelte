@@ -103,7 +103,7 @@
 			</div>
 			{#if uploading}
 				<div class="grid min-w-0 gap-1" role="status">
-					<span class="text-sm break-all">{m.sites_archive_uploading({ name, percent })}</span>
+					<span class="text-sm wrap-anywhere">{m.sites_archive_uploading({ name, percent })}</span>
 					<Progress value={percent} max={100} aria-label={m.sites_archive_progress({ name })} />
 				</div>
 			{/if}

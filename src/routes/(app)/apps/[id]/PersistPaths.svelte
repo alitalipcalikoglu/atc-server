@@ -22,7 +22,7 @@
 <ul class="mt-2 flex flex-col gap-2">
 	{#each items as item (item.path)}
 		<li class="flex min-w-0 flex-wrap items-center justify-between gap-2">
-			<span class="min-w-0 break-all">
+			<span class="min-w-0 wrap-anywhere">
 				<code>{item.path}</code>
 				{#if item.note}· {item.note}{/if}
 			</span>

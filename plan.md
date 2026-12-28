@@ -513,3 +513,14 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 171 | İngilizce belge ve kurulum | README, belgeler, kurucu, `atc` komutları ve paneldeki belge sayfası iki dildedir; bir dilde eksik kalan başlık testi düşürür. |
 | 172 | Dockerfile uygulamalarında dönüş ve geri yükleme | Geri dönüş imajı kendi ayarlarıyla başlatır ve denetler; yarım kalan her dağıtım temizlenir; geri yükleme yedekteki commit'i derler. |
 | 173 | PHP uygulamalarının yalıtımı ve sürümleri | Kod hiçbir uzantıyla dışarı verilmez; ziyaretçi adresi yalnız Caddy'den gelir; yamalar kendiliğinden kurulur; panelden önceki paketler kalır. |
+| 174 | Yedek sunucusu, geri yükleme ve gizlilik | Silinemeyen depo her dosya türüyle denenir, saklama yedeği bölmez ve durunca bildirilir; bağlı veritabanları kilitlenir; günlükte ve salt okunur sayfada ziyaretçi verisi ya da ham hata kalmaz. |
+| 175 | Uygulama başına sert bellek sınırı | Her uygulamanın belleğini çekirdek sınırlar; hızla büyüyen uygulama öbürlerinin belleğine dokunamaz ve panel bildirir. |
+| 176 | Mağaza ve PHP deneme matrisleri | Mağaza denemesi önceki imajdan bugünküne günceller; sunulan her PHP sürümü beş sistemde ve iki işlemci türünde denenir. |
+| 177 | Posta kurulumunda kolaylık | 25 numaralı portu sunucunun kendi posta programı tutuyorsa kurulum formu onu kapatmayı önerir ve onayla kapatır; posta kutusu parolası iki kez yazılır, uyuşmazsa kurulum başlamaz. |
+| 178 | Teslim puanında açık yapılacaklar | Her eksik, puanına göre sıralı bir iş olarak görünür: nerede yapılacağı, nedeni, adım adım ne yapılacağı ve kopyalanacak değerler yazar. |
+| 179 | Reddedilen postanın nedeni | Karşı sunucunun yanıtı tanınır; deneme postasında ve bekleyen postalarda neden ve yapılacaklar Türkçe yazar, ham yanıt altta kalır. |
+| 180 | Posta sunucusuyla birlikte DNS kayıtları | Kaldırma penceresi bu sunucuyu gösteren DNS kayıtlarını listeler; onayla siler, başkasının kayıtlarına ve sitelerin adlarına dokunmaz. |
+| 181 | Diğer sunucular penceresi | Menüdeki madde kalkar; sayfa, menünün üstündeki arama, terminal ve dosyalar sırasında dosyalardan sonra gelen bir simgeyle büyük pencerede açılır. |
+| 182 | Tabloların sütun genişlikleri | Bütün tablolar tek tek incelenir: boş yer varken hücre daralmaz, metin ikiye bölünüp satırı yükseltmez. |
+| 183 | Belge simgesinin yeri | Kullanım belgesi simgesi başlığın solunda durur. |
+| 184 | Son yedeklemenin uyarıları | Genel bakışta "uyarıyla bitti" yazan yedeklemenin yanındaki simge, uyarıları ve ne yapılacağını bir pencerede gösterir. |

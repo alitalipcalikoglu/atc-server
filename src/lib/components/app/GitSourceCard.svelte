@@ -93,7 +93,7 @@
 			<span class="text-muted-foreground">{m.apps_source_repo()}</span>
 			{#if git.webUrl}
 				<a
-					class="tap inline-flex min-w-0 items-center gap-1 font-medium break-all hover:underline"
+					class="tap inline-flex min-w-0 items-center gap-1 font-medium wrap-anywhere hover:underline"
 					href={git.webUrl}
 					target="_blank"
 					rel="noopener"
@@ -101,7 +101,7 @@
 					<RepoIcon class="size-4 shrink-0" />{git.repo}
 				</a>
 			{:else}
-				<span class="font-medium break-all">{git.repo}</span>
+				<span class="font-medium wrap-anywhere">{git.repo}</span>
 			{/if}
 		</div>
 	{/if}
@@ -111,7 +111,7 @@
 			<h3 class="text-sm font-medium">{m.sites_key_title()}</h3>
 			<Muted>{m.sites_key_desc()}</Muted>
 			<pre
-				class="min-w-0 rounded-md border bg-muted p-3 font-mono text-xs break-all whitespace-pre-wrap">{key}</pre>
+				class="min-w-0 rounded-md border bg-muted p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap">{key}</pre>
 			<div>
 				<Button type="button" variant="secondary" class="tap" onclick={() => void copyKey(key)}>
 					<CopyIcon />{m.sites_key_copy()}

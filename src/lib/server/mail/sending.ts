@@ -1,6 +1,7 @@
 // The way out of the mail server: what waits to go out, and one mail to try the way.
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { startJob, type Job } from '#lib/server/platform/jobs.js';
+import { MAIL_TEST_KIND } from '#lib/jobs.js';
 import type { MailQueueView } from '#lib/mail.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -36,7 +37,7 @@ export function testMail(from: string, to: string, via: AgentLike = agent): Job 
 		waiting: m.mail_test_waiting
 	};
 	return startJob(
-		'mail.test',
+		MAIL_TEST_KIND,
 		async (emit) => {
 			emit(m.mail_test_sending({ from, to }));
 			const r = await via.call('mail.test', { from, to, subject, text }, { timeoutMs: TEST_MS });

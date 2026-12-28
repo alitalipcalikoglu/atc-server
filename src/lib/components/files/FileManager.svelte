@@ -292,7 +292,7 @@
 							{:else}
 								<FileIcon class="size-4 shrink-0 text-muted-foreground" aria-label={typeLabel(e)} />
 							{/if}
-							<span class="min-w-0 break-all">{e.name}</span>
+							<span class="min-w-0 wrap-anywhere">{e.name}</span>
 						</svelte:element>
 						<div class="text-xs text-muted-foreground sm:hidden">
 							{mtimeText(e.mtime)}

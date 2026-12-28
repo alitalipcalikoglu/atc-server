@@ -1034,3 +1034,46 @@ ownTest(
 		await expectNoOverflow(page);
 	}
 );
+
+// regression: the tile said "with warnings" and nothing on the page said which
+ownTest('explains what the last backup warned about', { tag: '@phone' }, async ({ own }) => {
+	const { page } = own;
+	const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+	const add = (kind: string, status: string, log: string, parent: number | null, when: number) =>
+		withDb((db) =>
+			Number(
+				db
+					.prepare(
+						`INSERT INTO backup_run (kind, trigger, status, started_at, finished_at, log, parent_id)
+						VALUES (?, 'manual', ?, ?, ?, ?, ?)`
+					)
+					.run(kind, status, at(when), at(when), log, parent).lastInsertRowid
+			)
+		);
+	const T = '2026-12-28T00:00:00.000Z';
+	// newer than any backup the other tests make meanwhile
+	const run = add(
+		'backup',
+		'warning',
+		[
+			`warning ${T} → ${T}  files`,
+			`warning ${T} → ${T}  docker wiki (copy of live database files, may be inconsistent)`
+		].join('\n'),
+		null,
+		60
+	);
+	try {
+		add('files', 'warning', 'error: open /srv/a.sock: no such file', run, 60);
+		await page.goto('/backups');
+		await page.getByTestId('last-backup-why').click();
+		const problems = page.getByTestId('run-dialog').getByTestId('run-problems');
+		await expect(problems).toContainText('Dosyalar: bazı dosyalar okunamadı');
+		await expect(problems).toContainText('/srv/a.sock');
+		await expect(problems).toContainText('wiki: veritabanı dosyaları çalışırken kopyalandı');
+		await expectNoOverflow(page);
+	} finally {
+		withDb((db) =>
+			db.prepare('DELETE FROM backup_run WHERE id = ? OR parent_id = ?').run(run, run)
+		);
+	}
+});

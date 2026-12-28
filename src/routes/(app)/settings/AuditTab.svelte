@@ -95,18 +95,18 @@
 {#snippet actionCell(r: AuditRow)}
 	<div class="flex min-w-0 flex-wrap items-center gap-2">
 		<StatusBadge tone="info" icon={false} text={auditAreaLabels[r.area]()} />
-		<code class="text-sm break-all">{r.action}</code>
+		<code class="text-sm wrap-anywhere">{r.action}</code>
 		{#if r.failed}
 			<StatusBadge tone="err" text={m.audit_result_failed()} />
 		{/if}
 	</div>
 	<!-- the columns a phone leaves out, under the action -->
-	<span class="text-sm break-all text-muted-foreground md:hidden">
+	<span class="text-sm wrap-anywhere text-muted-foreground md:hidden">
 		{formatDateTimeSeconds(r.at)} · {r.actor}{r.target ? ` · ${r.target}` : ''}
 	</span>
 {/snippet}
 {#snippet targetCell(r: AuditRow)}
-	<span class="line-clamp-2 break-all" title={r.target ?? undefined}>
+	<span class="line-clamp-2 wrap-anywhere" title={r.target ?? undefined}>
 		{r.target ?? m.docker_value_none()}
 	</span>
 {/snippet}

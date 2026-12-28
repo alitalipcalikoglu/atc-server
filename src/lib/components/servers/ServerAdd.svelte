@@ -1,13 +1,13 @@
 <script lang="ts">
 	// Takes a server into the list: one whose panel is there already with its key, or a new one, on
 	// which the panel is installed first.
-	import { act } from '#lib/action-url.js';
+	import { routeAction } from '#lib/action-url.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import InstallFields from './InstallFields.svelte';
-	import ServerFields from './ServerFields.svelte';
+	import InstallFields from '#lib/components/servers/InstallFields.svelte';
+	import ServerFields from '#lib/components/servers/ServerFields.svelte';
 
 	let {
 		open = $bindable(false),
@@ -46,7 +46,7 @@
 	bind:open
 	title={m.servers_add_title()}
 	description={form.mode === 'there' ? m.servers_add_desc() : m.servers_install_desc()}
-	action={act(form.mode === 'there' ? 'save' : 'install')}
+	action={routeAction('/servers', form.mode === 'there' ? 'save' : 'install')}
 	{submitLabel}
 	keepOpen={form.mode === 'new'}
 	onsuccess={answered}

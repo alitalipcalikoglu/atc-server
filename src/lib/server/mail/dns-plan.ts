@@ -49,8 +49,8 @@ export function plainTxt(content: string): string {
 export const quotedTxt = (text: string): string =>
 	(text.match(/.{1,255}/g) ?? ['']).map((p) => `"${p.replace(/(["\\])/g, '\\$1')}"`).join(' ');
 
-const hostOf = (v: string): string => v.toLowerCase().replace(/\.$/, '');
-const tagsOf = (txt: string): Map<string, string> =>
+export const hostOf = (v: string): string => v.toLowerCase().replace(/\.$/, '');
+export const tagsOf = (txt: string): Map<string, string> =>
 	new Map(
 		txt.split(';').flatMap((part) => {
 			const at = part.indexOf('=');

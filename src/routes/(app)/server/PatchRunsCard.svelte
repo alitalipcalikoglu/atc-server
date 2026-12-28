@@ -77,14 +77,14 @@
 {/snippet}
 
 {#snippet keptCell(k: KeptPackage)}
-	<span class="font-mono break-all">{k.name}</span>
+	<span class="font-mono wrap-anywhere">{k.name}</span>
 	<span class="text-sm break-words text-muted-foreground">{reasons[k.reason]()}</span>
 {/snippet}
 
 {#snippet packageCell(p: Package)}
-	<span class="font-mono break-all">{p.name}</span>
+	<span class="font-mono wrap-anywhere">{p.name}</span>
 	{#if p.from && p.to}
-		<span class="font-mono text-xs break-all text-muted-foreground">{p.from} → {p.to}</span>
+		<span class="font-mono text-xs wrap-anywhere text-muted-foreground">{p.from} → {p.to}</span>
 	{/if}
 {/snippet}
 
@@ -168,7 +168,7 @@
 			{#if shown.error}
 				<div class="text-sm">
 					<p class="font-medium text-destructive">{m.patches_result_failed()}</p>
-					<code class="text-xs break-all">{shown.error}</code>
+					<code class="text-xs wrap-anywhere">{shown.error}</code>
 				</div>
 			{/if}
 			{#if shown.kept.length > 0}

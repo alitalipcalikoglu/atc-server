@@ -49,7 +49,9 @@ export const systemOps = {
 						/** It kept coming back and was stopped for good. */
 						stopped: z.boolean(),
 						/** It should have been, and still runs or may come back. */
-						stopFailed: z.boolean().optional()
+						stopFailed: z.boolean().optional(),
+						/** The app filled what it may take; the server itself had memory left. */
+						ownLimit: z.boolean().optional()
 					})
 				)
 				.max(20)

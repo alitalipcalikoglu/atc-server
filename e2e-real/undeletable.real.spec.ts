@@ -3,9 +3,18 @@
 // with everything this server knows nothing in it can be deleted or changed; what is past its time
 // is removed by the backup server itself.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parse } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { OpName, OpParams, ResticRepo } from '#lib/shared/agent/ops.js';
 import { docker, needs, quietly, runOp } from './lib.js';
@@ -118,8 +127,36 @@ describe.skipIf(!ready)('the backup server of the store', () => {
 	}, 180_000);
 
 	it('removes what is past its time by itself, and only that', async () => {
+		const day = 86_400_000;
+		const save = (tag: string, ago: number) => {
+			const at = new Date(Date.now() - ago * day).toISOString().slice(0, 19).replace('T', ' ');
+			restic('backup', '--tag', tag, '--time', at, `${dir}/data`);
+		};
+		// regression: the parts of a backup on the last day went one by one, its databases stayed
+		// without files or its files without databases
+		save('files', 30.5);
+		save('db', 30.4);
+		save('docker', 31.5);
+		save('files,kept', 29.5);
+		// regression: the time was counted from the newest date, so one backup of the future, which
+		// whoever holds this server may add, sent all the others away
+		save('future', -4000);
 		compose('restart', '--timeout', '2', 'keeper');
-		await expect.poll(listed, { timeout: 90_000, interval: 1000 }).toEqual(['new']);
+		await expect
+			.poll(() => listed().sort(), { timeout: 90_000, interval: 1000 })
+			.toEqual(['db', 'files', 'future', 'new']);
+		expect(compose('exec', '-T', 'keeper', 'ls', '/cache/cleaned')).toBe('/cache/cleaned');
 		restic('check', '--read-data');
-	}, 180_000);
+	}, 240_000);
+
+	// regression: a keeper that failed every day was not to be seen anywhere
+	it('is unhealthy when it could not clean up for days', () => {
+		const file = `${dir}/compose.yaml`;
+		const test = (parse(readFileSync(file, 'utf8')) as Depot).services.keeper.healthcheck.test[1];
+		const health = () => compose('exec', '-T', 'keeper', 'sh', '-c', test.replaceAll('$$', '$'));
+		expect(health()).toBe('');
+		compose('exec', '-T', 'keeper', 'touch', '-d', '2020-01-01 00:00:00', '/cache/cleaned');
+		expect(health).toThrow(/three days/);
+	});
 });
+type Depot = { services: { keeper: { healthcheck: { test: string[] } } } };

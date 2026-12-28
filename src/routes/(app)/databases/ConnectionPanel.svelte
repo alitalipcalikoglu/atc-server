@@ -65,7 +65,7 @@
 				<dt class="text-sm text-muted-foreground">{r.label}</dt>
 				<dd class="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
 					<span
-						class="min-w-0 flex-1 basis-56 font-mono text-sm font-medium break-all"
+						class="min-w-0 flex-1 basis-56 font-mono text-sm font-medium wrap-anywhere"
 						data-testid="conn-{r.key}"
 					>
 						{r.value}

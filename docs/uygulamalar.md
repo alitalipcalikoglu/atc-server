@@ -98,7 +98,14 @@ Her dağıtım yeni bir sürüm klasörü açar. Uygulamanın sürüm klasörün
 
 Her uygulama işlemciden eşit pay alır ve en çok 2048 süreç (iş parçacıkları dahil) çalıştırabilir. Durmadan süreç açan ya da işlemciyi sonuna kadar kullanan bir uygulama böylece kendi sınırına takılır; öbür uygulamalar, siteler ve panel çalışmayı sürdürür. İşlemci boşken bir uygulama hepsini kullanabilir: pay yalnız sıkışıklıkta uygulanır.
 
-Bellek, sürecin başlattığı alt süreçlerle birlikte ölçülür. Ecosystem dosyasındaki her süreç kendi günlük dosyasına yazar (`logs/<süreç>.out.log`, `logs/<süreç>.err.log`).
+Bellek, sürecin başlattığı alt süreçlerle birlikte ölçülür. Sınır iki kademelidir:
+
+- Sınırı aşan süreç yarım dakika içinde yeniden başlatılır.
+- Sınırın bir buçuk katında çekirdek uygulamanın bir sürecini hemen sonlandırır, pm2 uygulamayı yeniden başlatır ve panel size bildirir. Çok hızlı büyüyen bir uygulama böylece öbürlerinin belleğine dokunamaz.
+
+Sınır yazmadığınız bir uygulama sunucu belleğinin en çok %80'ini kullanabilir. PHP uygulamasında sınır yazmadıysanız istek başına bellek ile aynı anda yanıtlanan istek sayısının çarpımı, artı 256 MB geçerlidir. Dağıtım sırasında eski ve yeni sürüm bir süre birlikte çalışır; ikisinin payı toplanır.
+
+Ecosystem dosyasındaki her süreç kendi günlük dosyasına yazar (`logs/<süreç>.out.log`, `logs/<süreç>.err.log`).
 
 ### Çöken uygulama
 

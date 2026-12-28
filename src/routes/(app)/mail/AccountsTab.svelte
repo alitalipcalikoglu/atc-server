@@ -8,6 +8,7 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
+	import NewPasswordFields from '#lib/components/app/NewPasswordFields.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -167,15 +168,12 @@
 	/>
 {/snippet}
 {#snippet passwordField(errors: Record<string, string>)}
-	<TextField
-		id="mail-password"
-		name="password"
-		type="password"
-		autocomplete="new-password"
+	<NewPasswordFields
+		idPrefix="mail-"
 		label={m.mail_password()}
+		confirmLabel={m.mail_password_confirm()}
 		help={m.mail_password_help({ min: MAIL_PASSWORD_MIN })}
-		error={errors.password}
-		required
+		{errors}
 	/>
 {/snippet}
 
@@ -233,7 +231,7 @@
 			<Muted>{m.mail_connect_apps_desc()}</Muted>
 			<div class="flex min-w-0 items-start gap-2">
 				<pre
-					class="min-w-0 flex-1 rounded-md border bg-muted px-3 py-2 text-sm break-all whitespace-pre-wrap"
+					class="min-w-0 flex-1 rounded-md border bg-muted px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap"
 					data-testid="mail-app-values">{appValues(active.account.address)}</pre>
 				<CopyButton value={appValues(active.account.address)} label={m.mail_connect_apps()} />
 			</div>

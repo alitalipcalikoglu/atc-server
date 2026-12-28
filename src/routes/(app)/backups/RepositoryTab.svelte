@@ -60,7 +60,7 @@
 			</Muted>
 		{/if}
 	</div>
-	<code class="text-sm break-all text-muted-foreground">{r.target}</code>
+	<code class="text-sm wrap-anywhere text-muted-foreground">{r.target}</code>
 	<div class="pt-1 sm:hidden">{@render lastCell(r)}</div>
 {/snippet}
 

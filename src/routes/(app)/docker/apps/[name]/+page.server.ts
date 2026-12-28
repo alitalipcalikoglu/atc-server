@@ -1,3 +1,4 @@
+import { forReader } from '#lib/server/auth/reader.js';
 import { mayChange } from '#lib/server/auth/access.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { deployHookActions, hookView } from '#lib/server/apps/deploy-hook-actions.js';
@@ -40,7 +41,7 @@ export const load: PageServerLoad = async (event) => {
 		tab === 'releases' ? runningRelease(name) : null
 	]);
 	const { env, ...settings } = settingsView(row);
-	return {
+	return forReader(event, {
 		tab,
 		tabs: TABS,
 		name,
@@ -73,7 +74,7 @@ export const load: PageServerLoad = async (event) => {
 							(d.releaseDir !== null && images.includes(imageOf(name, d.releaseDir)))
 					}))
 				: []
-	};
+	});
 };
 
 export const actions: Actions = {

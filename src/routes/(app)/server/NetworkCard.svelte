@@ -81,7 +81,7 @@
 	>
 		{#snippet control()}
 			<div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
-				<code class="text-sm break-all" data-testid="server-dns">
+				<code class="text-sm wrap-anywhere" data-testid="server-dns">
 					{current.join(', ') || m.docker_value_none()}
 				</code>
 				{#if dns.available}

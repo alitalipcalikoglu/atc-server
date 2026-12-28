@@ -69,7 +69,7 @@
 
 {#snippet dumpCell(d: Dump)}
 	<span class="font-medium">{formatDateTime(d.createdAt)}</span>
-	<span class="font-mono text-sm break-all text-muted-foreground">{d.file}</span>
+	<span class="font-mono text-sm wrap-anywhere text-muted-foreground">{d.file}</span>
 	<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
 		<StatusBadge tone={dumpTone(d.status)} text={(statusLabels[d.status] ?? m.db_dump_running)()} />
 		<span class="text-sm text-muted-foreground sm:hidden">

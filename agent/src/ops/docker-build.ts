@@ -57,6 +57,8 @@ defineOp('docker.image.build', async ({ context, dockerfile, tag, pull }, ctx) =
 		// a clean-up of unused images leaves the versions a rollback goes back to
 		'--label',
 		'atc.build=1',
+		// the older builder leaves the container of a step that failed; BuildKit has none
+		'--force-rm',
 		...(pull ? ['--pull'] : []),
 		'--file',
 		join(context, dockerfile),

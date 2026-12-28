@@ -565,7 +565,7 @@ describe.skipIf(!needs(FILTER_BIN !== null, 'the Caddy of ATC_CADDY_FILTER is no
 				{ path: '*', events: 8, seconds: 60 }
 			];
 			await serve([site({ rules: rules({ limits }) }), site({ id: 'b', domains: ['b.test'] })], {
-				...{ port: main, filter: true, bin },
+				...{ port: main, filter: true, masks: true, bin },
 				trusted: ['127.0.0.0/8']
 			});
 			const from = (ip: string, path: string, host = 'a.test') =>
@@ -599,7 +599,7 @@ describe.skipIf(!needs(FILTER_BIN !== null, 'the Caddy of ATC_CADDY_FILTER is no
 					site({ id: 'p', domains: ['p.test'], rules: waf('block', [], ['/wp-admin/*']) }),
 					site({ id: 'o', domains: ['o.test'] })
 				],
-				{ port: main, filter: true, bin }
+				{ port: main, filter: true, masks: true, bin }
 			);
 			const refused = await raw('a.test', attack);
 			expect(refused.status).toBe(403);
@@ -642,6 +642,9 @@ describe.skipIf(!needs(FILTER_BIN !== null, 'the Caddy of ATC_CADDY_FILTER is no
 
 			// what the firewall wrote down of one site goes with its visits, under a Caddy that writes on
 			const written = () => readFileSync(join(dir, 'waf.log'), 'utf8');
+			// regression: the file held what a visitor had typed, and their address
+			expect(written()).toContain('[id \\"942100\\"]');
+			expect(written()).not.toMatch(/users--|SELECT|127\.0\.0\.1|ARGS/);
 			const others = (await readFindings(dir)).size;
 			await clearVisits('a', false, dir);
 			expect(await found('a')).toEqual([]);

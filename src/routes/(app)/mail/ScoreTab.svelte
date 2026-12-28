@@ -9,6 +9,7 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
+	import StepGuide from '#lib/components/app/StepGuide.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
@@ -17,7 +18,6 @@
 	import { act } from '#lib/action-url.js';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import { formatDateTime } from '#lib/format.js';
-	import { href } from '#lib/href.js';
 	import {
 		MAIL_LISTS,
 		MAIL_REPORT_DAYS,
@@ -27,16 +27,20 @@
 		type MailScoreView,
 		type MailView
 	} from '#lib/mail.js';
+	import { mailTasks, type MailTask } from '#lib/mail-tasks.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { toastSaved } from '#lib/saved-toast.js';
 
 	let {
 		server,
 		score,
+		provider,
 		reports
 	}: {
 		server: NonNullable<MailView['server']>;
 		score: MailScoreView | null;
+		/** The panel can write DNS records at a provider. */
+		provider: boolean;
 		reports: MailReportsView[];
 	} = $props();
 	const measure = new FormSubmit({ onok: (d) => toastSaved(d, m.mail_score_measured()) });
@@ -61,32 +65,14 @@
 		relay: { tone: 'info', text: m.mail_score_state_relay },
 		unknown: { tone: 'muted', text: m.mail_score_state_unknown }
 	};
-	const bad: Record<MailScoreId, (c: Check, found: string) => string> = {
-		address: () => m.mail_score_address_bad(),
-		reverse: (c, found) => {
-			const at = { address: score?.v4 ?? '', hostname: server.hostname };
-			return found ? m.mail_score_reverse_bad({ ...at, found }) : m.mail_score_reverse_none(at);
-		},
-		port25: () => m.mail_score_port25_bad(),
-		cert: () => m.mail_score_cert_bad(),
-		lists: (c, found) => m.mail_score_lists_bad({ found }),
-		mx: (c, found) => m.mail_score_mx_bad({ found }),
-		spf: (c, found) => m.mail_score_spf_bad({ found }),
-		dkim: (c, found) => m.mail_score_dkim_bad({ found }),
-		dmarc: (c, found) => m.mail_score_dmarc_bad({ found }),
-		tls: (c, found) => m.mail_score_tls_bad({ found })
-	};
-	/** Why the points are missing and what to do; nothing when all is well. */
+	/** What the list of to-dos does not say: who answers for a check, or why nobody did. */
 	const why = (c: Check): string => {
-		const found = c.found.join(', ');
 		if (c.state === 'relay') return m.mail_score_relay_why();
 		if (c.id === 'lists' && c.state !== 'bad')
-			return found ? m.mail_score_lists_unasked({ found }) : '';
-		if (c.state === 'unknown') return m.mail_score_unknown_why();
-		if (c.state === 'part') return m.mail_score_dmarc_part({ found });
-		return c.state === 'bad' ? bad[c.id](c, found) : '';
+			return c.found.length ? m.mail_score_lists_unasked({ found: c.found.join(', ') }) : '';
+		return c.state === 'unknown' ? m.mail_score_unknown_why() : '';
 	};
-	const dnsIds: readonly MailScoreId[] = ['address', 'mx', 'spf', 'dkim', 'dmarc', 'tls'];
+	const tasks = $derived(score ? mailTasks(score, { hostname: server.hostname, provider }) : []);
 	const tone = $derived(
 		!score || score.score >= 90
 			? 'text-success'
@@ -98,7 +84,7 @@
 
 {#snippet reportCell(r: MailReportsView)}
 	<div class="flex min-w-0 flex-wrap items-center gap-2">
-		<span class="font-medium break-all">{r.domain}</span>
+		<span class="font-medium wrap-anywhere">{r.domain}</span>
 		{#if r.failed}
 			<StatusBadge tone="warn" text={m.mail_reports_failed({ count: r.failed })} />
 		{:else if r.passed}
@@ -137,6 +123,23 @@
 	</form>
 {/snippet}
 
+{#snippet taskCell(t: MailTask)}
+	<div class="flex min-w-0 flex-col gap-3 py-2">
+		<div class="flex min-w-0 flex-wrap items-center gap-2">
+			<h3 class="min-w-0 font-medium break-words">{t.title}</h3>
+			<StatusBadge tone="info" icon={false} text={m.mail_task_gain({ points: t.gain })} />
+		</div>
+		<Muted>{t.why}</Muted>
+		<div class="flex flex-col gap-0.5 text-sm break-words">
+			<span>{m.mail_task_where({ place: t.place })}</span>
+			{#if t.domains.length}
+				<span>{m.mail_task_domains({ domains: t.domains.join(', ') })}</span>
+			{/if}
+		</div>
+		<StepGuide guide={t.guide} />
+	</div>
+{/snippet}
+
 {#snippet checkCell(c: Check)}
 	<div class="flex min-w-0 flex-wrap items-center gap-2">
 		<span class="font-medium">{names[c.id]()}</span>
@@ -144,17 +147,11 @@
 	</div>
 	<Muted as="span">{m.mail_score_points({ points: c.points, of: c.of })}</Muted>
 	{#if why(c)}<div class="text-sm break-words">{why(c)}</div>{/if}
-	{#if c.state === 'bad' || c.state === 'part' || (c.id === 'lists' && c.found.length)}
+	{#if c.id === 'lists' && c.state !== 'bad' && c.found.length}
 		<div class="flex flex-wrap gap-x-4 text-sm">
-			{#if c.id === 'lists'}
-				{#each MAIL_LISTS.filter((l) => c.found.includes(l.name)) as l (l.name)}
-					<a class="tap underline" href={l.url} target="_blank" rel="noreferrer">{l.name}</a>
-				{/each}
-			{:else if dnsIds.includes(c.id)}
-				<a class="tap underline" href={href('/mail?tab=dns')}>{m.mail_score_to_dns()}</a>
-			{:else if c.id === 'port25'}
-				<a class="tap underline" href={href('/mail?tab=sending')}>{m.mail_score_to_sending()}</a>
-			{/if}
+			{#each MAIL_LISTS.filter((l) => c.found.includes(l.name)) as l (l.name)}
+				<a class="tap underline" href={l.url} target="_blank" rel="noreferrer">{l.name}</a>
+			{/each}
 		</div>
 	{/if}
 {/snippet}
@@ -181,14 +178,6 @@
 			</div>
 			{@render measureButton()}
 		</div>
-		<RecordTable
-			label={m.mail_score_title()}
-			testid="mail-score-checks"
-			items={score.checks}
-			rowKey={(c: Check) => c.id}
-			row={(c: Check) => ({ 'data-check': c.id, 'data-state': c.state })}
-			columns={[{ label: m.mail_score_check(), main: true, wrap: true, cell: checkCell }]}
-		/>
 	{:else}
 		<EmptyState
 			icon={GaugeIcon}
@@ -201,6 +190,45 @@
 </SectionCard>
 
 {#if score}
+	<SectionCard
+		title={m.mail_task_title()}
+		description={tasks.length ? m.mail_task_desc() : undefined}
+		layout="stack"
+		data-testid="mail-tasks"
+	>
+		{#snippet tools()}<RefreshButton scope="mail" />{/snippet}
+		{#if tasks.length}
+			<p class="text-sm font-medium">
+				{m.mail_task_count({
+					count: tasks.length,
+					points: tasks.reduce((sum, t) => sum + t.gain, 0)
+				})}
+			</p>
+			<RecordTable
+				label={m.mail_task_title()}
+				testid="mail-task-rows"
+				items={tasks}
+				rowKey={(t: MailTask) => t.id}
+				row={(t: MailTask) => ({ 'data-task': t.id })}
+				columns={[{ label: m.mail_task_title(), main: true, wrap: true, cell: taskCell }]}
+			/>
+		{:else}
+			<Notice tone="ok" title={m.mail_task_all_done()} />
+		{/if}
+	</SectionCard>
+
+	<SectionCard title={m.mail_task_rest_title()} data-testid="mail-score-all">
+		{#snippet tools()}<RefreshButton scope="mail" />{/snippet}
+		<RecordTable
+			label={m.mail_task_rest_title()}
+			testid="mail-score-checks"
+			items={score.checks}
+			rowKey={(c: Check) => c.id}
+			row={(c: Check) => ({ 'data-check': c.id, 'data-state': c.state })}
+			columns={[{ label: m.mail_score_check(), main: true, wrap: true, cell: checkCell }]}
+		/>
+	</SectionCard>
+
 	<SectionCard
 		title={m.mail_reports_title()}
 		description={m.mail_reports_desc({ days: MAIL_REPORT_DAYS })}

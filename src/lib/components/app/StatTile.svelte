@@ -9,12 +9,15 @@
 		value,
 		hint,
 		tone = 'muted',
+		action,
 		children
 	}: {
 		label: string;
 		value: string;
 		hint?: string;
 		tone?: Tone;
+		/** An icon button beside the value: what is behind it. */
+		action?: Snippet;
 		/** Below the hint: what can be done about it. */
 		children?: Snippet;
 	} = $props();
@@ -31,7 +34,10 @@
 <Card.Root size="sm" class="min-w-0">
 	<Card.Content class="flex min-w-0 flex-col gap-1">
 		<Muted as="div">{label}</Muted>
-		<div class={['truncate text-2xl font-semibold tabular-nums', toneClass[tone]]}>{value}</div>
+		<div class="flex min-w-0 items-center gap-2">
+			<div class={['truncate text-2xl font-semibold tabular-nums', toneClass[tone]]}>{value}</div>
+			{@render action?.()}
+		</div>
 		{#if hint}
 			<div class="text-xs text-muted-foreground">{hint}</div>
 		{/if}

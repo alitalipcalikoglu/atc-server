@@ -17,12 +17,12 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { act } from '#lib/action-url.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import DnsChanges from './DnsChanges.svelte';
 	import type { Replies } from '#lib/api-replies.js';
 	import { getJson } from '#lib/get-json.js';
 	import { href } from '#lib/href.js';
 	import { Latest } from '#lib/latest.js';
 	import type {
-		MailDnsChange,
 		MailDnsView,
 		MailRecordId,
 		MailRecordState,
@@ -81,11 +81,6 @@
 		alias: { tone: 'info', text: m.mail_dns_state_alias },
 		unknown: { tone: 'muted', text: m.mail_dns_state_unknown }
 	};
-	const actions: Record<MailDnsChange['action'], { tone: Tone; text: () => string }> = {
-		create: { tone: 'ok', text: m.mail_dns_create },
-		update: { tone: 'warn', text: m.mail_dns_update },
-		remove: { tone: 'err', text: m.mail_dns_remove }
-	};
 	const right = $derived(dns?.records.filter((r) => r.state === 'ok').length ?? 0);
 </script>
 
@@ -95,13 +90,13 @@
 		<StatusBadge tone={states[r.state].tone} text={states[r.state].text()} />
 	</div>
 	<Muted as="span">{names[r.id].why()}</Muted>
-	<div class="font-mono text-sm break-all">
+	<div class="font-mono text-sm wrap-anywhere">
 		<span class="text-muted-foreground">{r.type}</span>
 		{r.name}
 	</div>
-	<div class="line-clamp-3 font-mono text-sm break-all">{r.value}</div>
+	<div class="line-clamp-3 font-mono text-sm wrap-anywhere">{r.value}</div>
 	{#if r.found.length}
-		<div class="text-sm break-all text-muted-foreground">
+		<div class="text-sm wrap-anywhere text-muted-foreground">
 			{m.mail_dns_now({ value: r.found.join(' | ') })}
 		</div>
 	{/if}
@@ -197,27 +192,11 @@
 			size="md"
 			onsuccess={(d: Record<string, unknown>) => toastSaved(d, m.mail_dns_written())}
 		>
-			<ul
-				class="flex max-h-[50vh] flex-col divide-y overflow-y-auto"
-				data-testid="mail-dns-changes"
-			>
-				{#each dns.changes as c, i (i)}
-					<li class="flex min-w-0 flex-col gap-1 py-2.5">
-						<div class="flex min-w-0 flex-wrap items-center gap-2">
-							<StatusBadge tone={actions[c.action].tone} text={actions[c.action].text()} />
-							<span class="font-mono text-sm break-all">{c.type} {c.name}</span>
-						</div>
-						{#if c.from !== null}
-							<span class="line-clamp-2 text-sm break-all text-muted-foreground">
-								{m.mail_dns_now({ value: c.from })}
-							</span>
-						{/if}
-						{#if c.to !== null}
-							<span class="line-clamp-2 font-mono text-sm break-all">{c.to}</span>
-						{/if}
-					</li>
-				{/each}
-			</ul>
+			<DnsChanges
+				label={m.mail_dns_write_title()}
+				changes={dns.changes}
+				testid="mail-dns-changes"
+			/>
 		</FormDialog>
 	{/if}
 {/if}

@@ -1,3 +1,4 @@
+import { forReader } from '#lib/server/auth/reader.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { INVITE_HOURS, listAccounts, listInvites } from '#lib/server/auth/accounts.js';
 import { usersActions } from '#lib/server/auth/accounts-actions.js';
@@ -69,7 +70,7 @@ export const load: PageServerLoad = async (event) => {
 					resticCacheBytes()
 				])
 			: [null, null, null];
-	return {
+	return forReader(event, {
 		updates: tab === 'updates' ? await loadUpdates() : null,
 		users:
 			tab === 'users'
@@ -134,7 +135,7 @@ export const load: PageServerLoad = async (event) => {
 			ip: s.ip,
 			device: describeUserAgent(s.userAgent)
 		}))
-	};
+	});
 };
 
 /**

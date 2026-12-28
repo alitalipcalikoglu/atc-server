@@ -60,6 +60,14 @@
 		lg: 'max-lg:hidden',
 		'2xl': 'max-2xl:hidden'
 	};
+	/**
+	 * The main column leaves the others a share of a wide table. It took all of the free width
+	 * before: a second column stood at the far edge, as narrow as its title, its values broken.
+	 */
+	const mainWidth = $derived(
+		['@2xl:w-3/4', '@2xl:w-3/5', '@2xl:w-1/2'][columns.length - 1] ?? '@2xl:w-2/5'
+	);
+	const hasMain = $derived(columns.some((c) => c.main));
 	const headClass = (c: RecordColumn<T>) => [
 		c.hideBelow && hidden[c.hideBelow],
 		c.right && 'text-right',
@@ -72,7 +80,7 @@
 {:else if visible.length === 0 && items.length > 0}
 	<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 {:else}
-	<div class="flex min-w-0 flex-col gap-3">
+	<div class="@container flex min-w-0 flex-col gap-3">
 		<Table.Root aria-label={label} data-testid={testid}>
 			{#if !headless}
 				<Table.Header>
@@ -104,10 +112,10 @@
 									(c.right || c.sort) && 'tabular-nums',
 									// never narrower than a name with its badge: the table scrolls instead
 									// (on a phone too: below this a name breaks letter by letter)
-									c.main && 'w-full max-w-0 min-w-28 pr-4 sm:min-w-56',
+									c.main && ['w-full max-w-0 min-w-28 pr-4 sm:min-w-56', mainWidth],
 									c.wrap && 'whitespace-normal',
 									// a wide cell breaks between words; a part that must break anywhere (an address) says so itself
-									c.wrap && (c.main || c.wide ? 'break-words' : 'break-all'),
+									c.wrap && (c.main || c.wide ? 'break-words' : 'wrap-anywhere'),
 									c.truncate && 'max-w-xs truncate',
 									c.mono && 'font-mono',
 									c.muted && 'text-muted-foreground'
@@ -118,13 +126,20 @@
 									<div class="flex min-w-0 flex-col gap-1.5 whitespace-normal">
 										{@render content(c, item)}
 									</div>
+								{:else if c.wrap && !c.wide && hasMain}
+									<!-- a long value beside a main column: as wide as it is up to this, then in lines -->
+									<div
+										class="w-max max-w-40 wrap-anywhere @2xl:max-w-64 @4xl:max-w-sm @6xl:max-w-lg"
+									>
+										{@render content(c, item)}
+									</div>
 								{:else}
 									{@render content(c, item)}
 								{/if}
 							</Table.Cell>
 						{/each}
 						{#if actions}
-							<Table.Cell class="text-right whitespace-nowrap">
+							<Table.Cell class="w-px text-right whitespace-nowrap">
 								<div class="flex items-center justify-end gap-1">{@render actions(item)}</div>
 							</Table.Cell>
 						{/if}

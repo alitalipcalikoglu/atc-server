@@ -102,7 +102,7 @@
 								aria-pressed={selected === v.name}
 								onclick={() => (selected = v.name)}
 							>
-								<span class="min-w-0 font-mono break-all">{v.name}</span>
+								<span class="min-w-0 font-mono wrap-anywhere">{v.name}</span>
 								<span class="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
 									{v.driver}
 									<StatusBadge

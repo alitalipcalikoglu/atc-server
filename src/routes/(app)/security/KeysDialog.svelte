@@ -41,9 +41,9 @@
 				{#snippet keyCell(k: Key)}
 					<div class="flex flex-wrap items-center gap-2">
 						<StatusBadge tone="muted" text={m.security_key_type({ type: k.type, bits: k.bits })} />
-						<span class="text-sm break-all">{k.comment}</span>
+						<span class="text-sm wrap-anywhere">{k.comment}</span>
 					</div>
-					<code class="text-sm break-all">{k.fingerprint}</code>
+					<code class="text-sm wrap-anywhere">{k.fingerprint}</code>
 				{/snippet}
 				<RecordTable
 					label={m.security_keys_list({ name: u.name })}

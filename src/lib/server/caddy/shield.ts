@@ -103,10 +103,11 @@ export const SHIELD_LOGGERS = ['http.handlers.waf', 'http.handlers.rate_limit'];
 
 /**
  * The findings of the firewall, of all sites (it does not say which): the agent joins them to the
- * visits. They quote the part that was found, which can be anything a visitor typed: read by root
- * and Caddy alone, and thrown away with the visits.
+ * visits. The firewall quotes the part it found, which can be anything a visitor typed, a password
+ * too: the encoder of the panel's build (caddy/findings.go) leaves that out before it is written.
+ * `masks`: that build runs; the one of before does not know the encoder, until the night renews it.
  */
-export const WAF_LOG = {
+export const wafLog = (masks: boolean): Record<string, unknown> => ({
 	include: ['http.handlers.waf'],
 	writer: {
 		output: 'file',
@@ -117,8 +118,8 @@ export const WAF_LOG = {
 		roll_keep_days: 14,
 		roll_gzip: false
 	},
-	encoder: { format: 'json' }
-};
+	encoder: { format: masks ? 'atc_findings' : 'json' }
+});
 
 const page = (code: number, body: string): Route => ({
 	match: [{ expression: `{http.error.status_code} == ${code}` }],

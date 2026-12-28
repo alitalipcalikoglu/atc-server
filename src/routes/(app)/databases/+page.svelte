@@ -47,7 +47,7 @@
 			</span>
 		</RowTitle>
 	</div>
-	<div class="min-w-0 text-sm break-all text-muted-foreground md:hidden">
+	<div class="min-w-0 text-sm wrap-anywhere text-muted-foreground md:hidden">
 		{d.image} · {d.port ?? m.db_port_docker_only()}
 	</div>
 {/snippet}
@@ -56,7 +56,7 @@
 
 <PageHeader title={m.nav_databases()}>
 	{#snippet meta()}{m.db_desc()}{/snippet}
-	{#snippet actions()}<DocsLink doc="databases" />{/snippet}
+	{#snippet docs()}<DocsLink doc="databases" />{/snippet}
 </PageHeader>
 
 <UnreadNotice reason={data.unread} scope="databases" />

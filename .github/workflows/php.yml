@@ -1,0 +1,37 @@
+# Every version of PHP the panel offers, on every system it runs on and on both kinds of processors:
+# installed, a Composer project and WordPress deployed, brought back from a backup and removed
+# (scripts/os-test/php.sh). Started by hand after a change to how PHP is installed or served; the CI
+# of each commit tries one version on one system.
+name: PHP versions
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: 'Versions separated by spaces; empty for all of them'
+        default: ''
+permissions:
+  contents: read
+jobs:
+  php:
+    name: ${{ matrix.base }} (${{ matrix.runner == 'ubuntu-24.04' && 'amd64' || 'arm64' }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        base: ['ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:26.04', 'debian:12', 'debian:13']
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install, deploy, restore and remove on ${{ matrix.base }}
+        env:
+          VERSIONS: ${{ inputs.versions }}
+        run: |
+          read -ra versions <<<"$VERSIONS"
+          sudo env ATC_OS_TEST_LOGS=/tmp/atc-php-logs bash scripts/os-test/php.sh "${{ matrix.base }}" "${versions[@]}"
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: php-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: /tmp/atc-php-logs/
+          retention-days: 7

@@ -70,7 +70,7 @@
 		<StoreTile name={a.name} color={a.color} size={32} />
 		<div class="flex min-w-0 flex-col">
 			<span class="font-medium break-words">{a.name}</span>
-			<span class="font-mono text-sm break-all text-muted-foreground">{a.stack}</span>
+			<span class="font-mono text-sm wrap-anywhere text-muted-foreground">{a.stack}</span>
 			<!-- a column of its own left the name a few letters of room on a phone -->
 			<div class="pt-1 sm:hidden">{@render versionCell(a)}</div>
 		</div>
@@ -100,7 +100,7 @@
 
 {#snippet siteCell(a: StoreInstallView)}
 	{#if a.site}
-		<a class="break-all underline-offset-4 hover:underline" href={href(`/sites/${a.site.id}`)}>
+		<a class="wrap-anywhere underline-offset-4 hover:underline" href={href(`/sites/${a.site.id}`)}>
 			{a.site.domain}
 		</a>
 	{:else}

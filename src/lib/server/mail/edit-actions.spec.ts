@@ -65,7 +65,14 @@ beforeEach(() => {
 		.run();
 });
 
-const box = { name: 'new', domain: 'example.test', password: PASSWORD, quota: '', quotaUnit: 'GB' };
+const box = {
+	name: 'new',
+	domain: 'example.test',
+	password: PASSWORD,
+	confirm: PASSWORD,
+	quota: '',
+	quotaUnit: 'GB'
+};
 const alias = { name: 'team', domain: 'example.test', targets: 'a@example.test', edit: 'false' };
 const service = { mode: 'relay', host: relay.host, port: '587', user: relay.user, password: '' };
 
@@ -82,8 +89,22 @@ describe('the forms of the mail page', () => {
 		['mailAccountAddAction', { ...box, name: 'a b' }, ['name']],
 		['mailAccountAddAction', { ...box, password: 'short' }, ['password']],
 		['mailAccountAddAction', { ...box, quota: '-1' }, ['quota']],
-		['mailAccountPasswordAction', { address: 'a@example.test', password: 'short' }, ['password']],
-		['mailAccountPasswordAction', { address: 'no@example.test', password: PASSWORD }, []],
+		[
+			'mailAccountPasswordAction',
+			{ address: 'a@example.test', password: 'short', confirm: 'short' },
+			['password']
+		],
+		['mailAccountAddAction', { ...box, confirm: `${PASSWORD}x` }, ['confirm']],
+		[
+			'mailAccountPasswordAction',
+			{ address: 'a@example.test', password: PASSWORD, confirm: 'other' },
+			['confirm']
+		],
+		[
+			'mailAccountPasswordAction',
+			{ address: 'no@example.test', password: PASSWORD, confirm: PASSWORD },
+			[]
+		],
 		['mailAccountQuotaAction', { address: 'no@example.test', quota: '1', quotaUnit: 'GB' }, []],
 		['mailAccountRemoveAction', { address: 'a@example.test' }, []],
 		['mailAliasSaveAction', { ...alias, targets: '' }, ['targets']],

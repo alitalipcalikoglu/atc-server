@@ -99,7 +99,7 @@
 					>
 						<span class="flex min-w-0 flex-1 flex-col gap-0.5">
 							<span class="flex min-w-0 flex-wrap items-center gap-2">
-								<span class="font-mono break-all">{hit.name}</span>
+								<span class="font-mono wrap-anywhere">{hit.name}</span>
 								{#if hit.official}
 									<StatusBadge tone="ok" text={m.docker_image_official()} />
 								{/if}

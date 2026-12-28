@@ -110,8 +110,8 @@
 	<Dialog.Content size="lg" phoneFull data-testid="file-editor">
 		{#if file}
 			<Dialog.Header>
-				<Dialog.Title class="break-all">{name}</Dialog.Title>
-				<Dialog.Description class="break-all">
+				<Dialog.Title class="wrap-anywhere">{name}</Dialog.Title>
+				<Dialog.Description class="wrap-anywhere">
 					{#if file.state === 'text' && !file.loadError && !file.agentDown}
 						{m.files_edit_meta({ size: formatBytes(file.size), lines })}
 					{:else}

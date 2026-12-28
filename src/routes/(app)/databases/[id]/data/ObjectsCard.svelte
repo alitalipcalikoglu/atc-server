@@ -22,7 +22,10 @@
 </script>
 
 {#snippet nameCell(o: DataObject)}
-	<a class="tap font-medium break-all hover:underline" href={dataSearch({ object: o.id })}>
+	<a
+		class="tap inline-flex items-center font-medium wrap-anywhere hover:underline"
+		href={dataSearch({ object: o.id })}
+	>
 		{o.name}
 	</a>
 {/snippet}

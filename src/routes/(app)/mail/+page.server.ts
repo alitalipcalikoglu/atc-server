@@ -1,5 +1,6 @@
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
+	mailFreePortsAction,
 	mailInstallAction,
 	mailRemoveAction,
 	mailSwitchAction,
@@ -76,6 +77,7 @@ export const load: PageServerLoad = async (event) => {
 
 export const actions: Actions = {
 	install: mailInstallAction,
+	freePorts: mailFreePortsAction,
 	switch: mailSwitchAction,
 	remove: mailRemoveAction,
 	dnsWrite: mailDnsWriteAction,

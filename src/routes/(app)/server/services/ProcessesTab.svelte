@@ -174,7 +174,7 @@
 			<Dialog.Description>{m.processes_command_dialog_desc()}</Dialog.Description>
 		</Dialog.Header>
 		<pre
-			class="max-h-[60vh] overflow-auto rounded-md bg-muted p-3 font-mono text-xs break-all whitespace-pre-wrap"
+			class="max-h-[60vh] overflow-auto rounded-md bg-muted p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap"
 			data-testid="process-command">{shown?.command}{shown?.args ? ` ${shown.args}` : ''}</pre>
 	</Dialog.Content>
 </Dialog.Root>

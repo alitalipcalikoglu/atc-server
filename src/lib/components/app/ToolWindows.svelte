@@ -6,18 +6,22 @@
 	import { toast } from '#lib/toast.js';
 	import { toolWindows } from '#lib/tool-windows.svelte.js';
 	import { windowOf, withoutWindow } from '#lib/tool-window-url.js';
+	import { mayChange } from '#lib/may-change.js';
 	import { GONE } from '#lib/gone.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	async function openAsked(): Promise<void> {
 		const asked = windowOf(new URL(page.url.href));
-		if (!asked) return;
+		// a read-only account has the window of the servers alone
+		if (!asked || (asked.tool !== 'servers' && !mayChange())) return;
 		await tick();
 		void replaceState(withoutWindow(new URL(page.url.href)), page.state);
 		const opening =
 			asked.tool === 'terminal'
 				? toolWindows.openTerminal({ cwd: asked.params.get('cwd') ?? undefined })
-				: toolWindows.openFiles(asked.params);
+				: asked.tool === 'files'
+					? toolWindows.openFiles(asked.params)
+					: toolWindows.openServers();
 		await opening.catch(() => toast.error(m.tool_window_failed()));
 	}
 	/**
@@ -40,7 +44,11 @@
 	/** Ctrl+K (⌘K) searches, unless a window is open: its text or its shell would be left behind. */
 	function onkeydown(e: KeyboardEvent): void {
 		if (e.key.toLowerCase() !== 'k' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-		if (e.defaultPrevented || document.querySelector('[role="dialog"],[role="alertdialog"]'))
+		if (
+			!mayChange() ||
+			e.defaultPrevented ||
+			document.querySelector('[role="dialog"],[role="alertdialog"]')
+		)
 			return;
 		// a shell on the page uses the key itself
 		if (e.target instanceof Element && e.target.closest('.xterm')) return;
@@ -66,6 +74,11 @@
 		start={first.query.path}
 		{first}
 	/>
+{/if}
+
+{#if toolWindows.servers}
+	{@const { Dialog, first } = toolWindows.servers}
+	<Dialog bind:open={() => true, (open) => !open && void toolWindows.close('servers')} {first} />
 {/if}
 
 {#if toolWindows.terminal}

@@ -46,7 +46,7 @@
 
 <PageHeader title={m.nav_backups()}>
 	{#snippet meta()}{m.backup_desc()}{/snippet}
-	{#snippet actions()}<DocsLink doc="backups" tab={data.tab} />{/snippet}
+	{#snippet docs()}<DocsLink doc="backups" tab={data.tab} />{/snippet}
 </PageHeader>
 
 <UnreadNotice reason={data.unread} scope="backups" />

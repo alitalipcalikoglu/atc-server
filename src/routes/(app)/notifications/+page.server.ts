@@ -1,3 +1,5 @@
+import { mayChange } from '#lib/server/auth/access.js';
+import { forReader } from '#lib/server/auth/reader.js';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
@@ -33,7 +35,7 @@ export const load: PageServerLoad = (event) => {
 		.enum(SEVERITY_FILTERS)
 		.catch('all')
 		.parse(event.url.searchParams.get('severity') ?? undefined);
-	return { tab, severity, ...loadNotifications(tab, severity) };
+	return forReader(event, { tab, severity, ...loadNotifications(tab, severity, mayChange(event)) });
 };
 
 export const actions: Actions = {

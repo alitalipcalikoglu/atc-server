@@ -76,7 +76,7 @@
 		{/if}
 	{/snippet}
 	{#snippet meta()}
-		<span class="break-all">{c.image}</span>
+		<span class="wrap-anywhere">{c.image}</span>
 	{/snippet}
 </PageHeader>
 

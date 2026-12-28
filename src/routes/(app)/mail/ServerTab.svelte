@@ -3,12 +3,10 @@
 	import MailIcon from '@lucide/svelte/icons/mail';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
-	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
-	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { act } from '#lib/action-url.js';
@@ -17,6 +15,7 @@
 	import type { MailCert, MailState, MailView, WebmailView } from '#lib/mail.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import BansCard from './BansCard.svelte';
+	import RemoveDialog from './RemoveDialog.svelte';
 	import WebmailCard from './WebmailCard.svelte';
 
 	let {
@@ -41,7 +40,6 @@
 		() => active,
 		() => (active = null)
 	);
-	let removeData = $state(false);
 	const follow = (title: string) => (d: Record<string, unknown>) => onjob(title, d);
 
 	const stateLabels: Record<MailState, () => string> = {
@@ -103,14 +101,7 @@
 	{/if}
 	<SettingRow label={m.mail_remove_row()} description={m.mail_remove_row_desc()}>
 		{#snippet control()}
-			<Button
-				variant="destructive"
-				class="tap"
-				onclick={() => {
-					removeData = false;
-					active = { kind: 'remove' };
-				}}
-			>
+			<Button variant="destructive" class="tap" onclick={() => (active = { kind: 'remove' })}>
 				{m.mail_remove()}
 			</Button>
 		{/snippet}
@@ -133,26 +124,10 @@
 		onsuccess={follow(on ? m.mail_job_start() : m.mail_job_stop())}
 	/>
 {:else if active?.kind === 'remove'}
-	<FormDialog
+	<RemoveDialog
 		bind:open={dialogs.remove.open}
-		danger
-		title={m.mail_remove_title()}
-		description={m.mail_remove_desc({ host: server.hostname })}
-		action={act('remove')}
-		submitLabel={m.mail_remove_submit()}
+		hostname={server.hostname}
+		accounts={mail.accounts.length}
 		onsuccess={follow(m.mail_job_remove())}
-	>
-		<SwitchField
-			id="mail-remove-data"
-			name="removeData"
-			values={['true', 'false']}
-			label={m.mail_remove_data()}
-			bind:checked={removeData}
-		/>
-		<Muted>
-			{removeData
-				? m.mail_remove_data_on({ count: mail.accounts.length })
-				: m.mail_remove_data_off()}
-		</Muted>
-	</FormDialog>
+	/>
 {/if}

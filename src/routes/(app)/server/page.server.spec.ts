@@ -63,7 +63,8 @@ type Data = Exclude<Awaited<ReturnType<typeof load>>, void>;
 const run = async (query = '') =>
 	(await load({
 		url: new URL(`http://x/server${query}`),
-		depends: () => {}
+		depends: () => {},
+		locals: { user: { role: 'admin' } }
 	} as unknown as Parameters<typeof load>[0])) as Data;
 
 describe('/server load', () => {

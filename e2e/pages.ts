@@ -31,7 +31,6 @@ export const PAGES: Record<string, (s: Samples) => string> = {
 	'/security': () => '/security',
 	'/server': () => '/server',
 	'/server/services/[name]': () => '/server/services/caddy.service',
-	'/servers': () => '/servers',
 	'/settings': () => '/settings',
 	'/sites': () => '/sites',
 	'/sites/[id]': (s) => `/sites/${s.site}`,

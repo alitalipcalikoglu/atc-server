@@ -10,7 +10,12 @@ let queue: OpResult<'mail.queue'>['messages'] = [
 		arrivedAt: '2026-12-26T00:00:00.000Z',
 		size: 306,
 		sender: 'info@example.test',
-		recipients: [{ address: 'b@other.test', reason: 'connect to mx.other.test: timed out' }]
+		recipients: [
+			{
+				address: 'b@other.test',
+				reason: 'connect to mx.other.test[198.51.100.26]:25: Connection timed out'
+			}
+		]
 	}
 ];
 let bans = ['203.0.113.9'];
@@ -44,7 +49,15 @@ export function handleMail(op: string, p: Record<string, unknown>): Record<strin
 			if (p.action === 'delete') queue = queue.filter((q) => p.id !== null && q.id !== p.id);
 			return { ok: true };
 		case 'mail.test':
-			return { status: 'sent', relay: 'mx.other.test', reply: '250 OK' };
+			// an address that starts with `reddet` is refused the way Outlook.com does it
+			return str(p.to).startsWith('reddet')
+				? {
+						status: 'bounced',
+						relay: 'mx.other.test',
+						reply:
+							"host mx.other.test[198.51.100.26] said: 550 5.7.1 Unfortunately, messages from [203.0.113.34] weren't sent. Please contact your Internet service provider since part of their network is on our block list (S3150)."
+					}
+				: { status: 'sent', relay: 'mx.other.test', reply: '250 OK' };
 		case 'mail.reports':
 		case 'mail.reports.read':
 			return { mails: [] };

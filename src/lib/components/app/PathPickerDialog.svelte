@@ -107,7 +107,7 @@
 {#snippet entry(e: PickerEntry)}
 	<button
 		type="button"
-		class="tap flex w-full items-center gap-2 px-1 text-left font-mono text-sm break-all hover:bg-muted"
+		class="tap flex w-full items-center gap-2 px-1 text-left font-mono text-sm wrap-anywhere hover:bg-muted"
 		onclick={() => (e.type === 'dir' ? void load(e.path) : pick(e.path))}
 	>
 		{#if e.type === 'dir'}
@@ -128,7 +128,7 @@
 		onclick={() => choose(p)}
 	>
 		<HardDriveIcon class="size-4 shrink-0 text-muted-foreground" />
-		<span class="font-medium break-all">{nameOf(p)}</span>
+		<span class="font-medium wrap-anywhere">{nameOf(p)}</span>
 		<span class="ml-auto text-muted-foreground">
 			{reason ??
 				(p.freeBytes === null ? '' : m.path_picker_free({ size: formatBytes(p.freeBytes) }))}

@@ -324,7 +324,7 @@ describe('setting up, switching and removing', () => {
 		await done(await installMail(input, state.db!, a.via));
 		let boxGone = () => undefined as void;
 		const box = besideMail(() => new Promise<void>((r) => (boxGone = r)));
-		const job = removeMail(true, state.db!, a.via);
+		const job = removeMail({ data: true, dns: null }, state.db!, a.via);
 		await new Promise((r) => setTimeout(r, 20));
 		expect(removing).toBe(false);
 		boxGone();
@@ -392,13 +392,13 @@ describe('setting up, switching and removing', () => {
 	it('keeps the mailboxes at a removal unless they are to go, and starts again with them', async () => {
 		const a = agentOf();
 		await done(await installMail(input, state.db!, a.via));
-		expect(await done(removeMail(false, state.db!, a.via))).toBe('ok');
+		expect(await done(removeMail({ data: false, dns: null }, state.db!, a.via))).toBe('ok');
 		expect(getMail(state.db!)).toBeUndefined();
 		expect(countAccounts(state.db!)).toBe(1);
 		const again = await installMail({ hostname: 'mx.example.test', first: null }, state.db!, a.via);
 		expect(await done(again)).toBe('ok');
 		expect(a.file('postfix-accounts.cf')).toContain('a@example.test|');
-		expect(await done(removeMail(true, state.db!, a.via))).toBe('ok');
+		expect(await done(removeMail({ data: true, dns: null }, state.db!, a.via))).toBe('ok');
 		expect(a.calls.filter((c) => c.p.verb === 'down').at(-1)?.p.removeVolumes).toBe(true);
 		expect(countAccounts(state.db!)).toBe(0);
 	});

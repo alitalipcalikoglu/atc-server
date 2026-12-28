@@ -1,4 +1,4 @@
-// The search, the terminal and the file manager, opened from the menu or from anything that names a folder.
+// The search, the terminal, the file manager and the other servers, opened from the menu or from anything that names a folder.
 // A window's code and data are fetched before it appears, so it opens at its final size.
 import { tick } from 'svelte';
 import type { Replies } from '#lib/api-replies.js';
@@ -8,6 +8,8 @@ import { href } from '#lib/href.js';
 import type { TerminalList } from '#lib/terminal-list.js';
 import type TerminalDialog from '#lib/components/terminal/TerminalDialog.svelte';
 import type FilesDialog from '#lib/components/files/FilesDialog.svelte';
+import type ServersDialog from '#lib/components/servers/ServersDialog.svelte';
+import type { ServerView } from '#lib/servers.js';
 import type SearchDialog from '#lib/components/search/SearchDialog.svelte';
 import type { FileListData } from '#lib/server/host/files-view.js';
 
@@ -37,6 +39,20 @@ class ToolWindows {
 	files = $state.raw<{ Dialog: typeof FilesDialog; first: FileListData } | null>(null);
 
 	search = $state.raw<{ Dialog: typeof SearchDialog } | null>(null);
+
+	servers = $state.raw<{ Dialog: typeof ServersDialog; first: readonly ServerView[] } | null>(null);
+
+	/** The other servers: how they are, and the way to their panels. */
+	async openServers(): Promise<void> {
+		this.from = document.activeElement;
+		const [{ default: Dialog }, { servers }] = await track(
+			Promise.all([
+				import('#lib/components/servers/ServersDialog.svelte'),
+				read<Replies['servers']>('/api/servers', '/servers')
+			])
+		);
+		this.servers = { Dialog, first: servers };
+	}
 
 	/** The search over pages, sites, apps, containers and databases (Ctrl+K). */
 	async openSearch(): Promise<void> {
@@ -71,7 +87,7 @@ class ToolWindows {
 	 * of its own to return to, and its first field takes the focus before anybody notes who had it:
 	 * the focus fell to the top of the page, fourteen links away from where the reader was.
 	 */
-	async close(tool: 'search' | 'files' | 'terminal'): Promise<void> {
+	async close(tool: 'search' | 'files' | 'terminal' | 'servers'): Promise<void> {
 		const { from } = this;
 		this[tool] = null;
 		await tick();

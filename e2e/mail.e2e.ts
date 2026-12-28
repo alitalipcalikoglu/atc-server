@@ -24,8 +24,8 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 		db.prepare(`delete from stack where name = 'atc-mail'`).run();
 	});
 	const dialog = page.getByRole('dialog').or(page.getByRole('alertdialog'));
-	const closeJob = async () => {
-		await expect(page.getByTestId('job-dialog')).toContainText('Tamamlandı');
+	const closeJob = async (end = 'Tamamlandı') => {
+		await expect(page.getByTestId('job-dialog')).toContainText(end);
 		await page
 			.getByTestId('job-dialog')
 			.getByRole('button', { name: 'Kapat', exact: true })
@@ -46,15 +46,27 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 
 	await ownTest.step('set up', async () => {
 		await page.goto('/mail');
-		await page.getByRole('button', { name: 'Posta sunucusu kur…' }).click();
+		// the server's own mail program holds the port: it is switched off from here
+		const install = page.getByRole('button', { name: 'Posta sunucusu kur…' });
+		await expect(install).toBeDisabled();
+		await page.getByRole('button', { name: 'Postfix programını kapat…' }).click();
+		await dialog.getByRole('button', { name: 'Kapat', exact: true }).last().click();
+		await expect(page.getByTestId('mail-ports')).toHaveCount(0);
+		await closeToasts(page);
+		await install.click();
 		await dialog.getByLabel('Sunucunun posta adı').fill('mail.example.test');
 		await dialog.getByLabel('İlk posta adresi').fill('ali veli@example.test');
 		await dialog.getByLabel('Posta kutusunun parolası').fill('kisa');
+		await dialog.getByLabel('Parola (tekrar)').fill('kisa');
 		await dialog.getByRole('button', { name: 'Kur ve başlat' }).click();
 		await expect(dialog).toContainText('Geçerli bir posta adresi girin');
 		await expect(dialog).toContainText('10 ile 128 karakter arasında');
 		await dialog.getByLabel('İlk posta adresi').fill('ali@example.test');
 		await dialog.getByLabel('Posta kutusunun parolası').fill('uzunca-bir-parola');
+		await dialog.getByLabel('Parola (tekrar)').fill('uzunca-bir-parole');
+		await dialog.getByRole('button', { name: 'Kur ve başlat' }).click();
+		await expect(dialog).toContainText('Parolalar');
+		await dialog.getByLabel('Parola (tekrar)').fill('uzunca-bir-parola');
 		await dialog.getByRole('button', { name: 'Kur ve başlat' }).click();
 		await closeJob();
 	});
@@ -85,6 +97,7 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 		await dialog.getByLabel('Alan adı').click();
 		await page.getByRole('option', { name: 'ikinci.test' }).click();
 		await dialog.getByLabel('Posta kutusunun parolası').fill('uzunca-bir-parola');
+		await dialog.getByLabel('Parola (tekrar)').fill('uzunca-bir-parola');
 		await dialog.getByLabel('Boyut sınırı').fill('5');
 		await dialog.getByRole('button', { name: 'Ekle', exact: true }).click();
 		await saved('Posta kutusu eklendi');
@@ -103,6 +116,7 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 		await expect(account('veli@ikinci.test')).toContainText('Sınırsız');
 		await rowAction('veli@ikinci.test', 'Parolayı değiştir…');
 		await dialog.getByLabel('Posta kutusunun parolası').fill('baska-uzun-parola');
+		await dialog.getByLabel('Parola (tekrar)').fill('baska-uzun-parola');
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
 		await saved('Parola değişti');
 	});
@@ -199,7 +213,12 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 			page.locator(`[data-testid="mail-score-checks"] [data-check="${id}"]`);
 		await expect(check('dkim')).toHaveAttribute('data-state', 'ok');
 		await expect(check('reverse')).toHaveAttribute('data-state', 'bad');
-		await expect(check('reverse')).toContainText('mail.example.test');
+		// each gap is a to-do with its place, its steps and the value to enter
+		const task = page.locator('[data-task="reverse"]');
+		await expect(task).toContainText('Ters DNS (PTR) kaydını yazdırın');
+		await expect(task).toContainText('sunucuyu kiraladığınız şirketin yönetim paneli');
+		await expect(task.getByText('mail.example.test', { exact: true })).toBeVisible();
+		await expect(page.locator('[data-task="dkim"]')).toHaveCount(0);
 		await expect(check('lists')).toContainText('Spamhaus');
 		await expect(page.getByTestId('mail-reports')).toContainText('Henüz rapor gelmedi');
 		await expect(score.locator('[data-score]')).toHaveText(/^100 üzerinden \d+$/);
@@ -235,8 +254,18 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 		await tryIt.getByRole('button', { name: 'Deneme postası gönder' }).click();
 		await expect(page.getByTestId('job-dialog')).toContainText('250 OK');
 		await closeJob();
+		// a refusal is explained: whose, why, and what to do
+		await tryIt.getByLabel('Alıcı').fill('reddet@other.test');
+		await tryIt.getByRole('button', { name: 'Deneme postası gönder' }).click();
+		const refusal = page.getByTestId('mail-refusal');
+		await expect(refusal).toContainText('Microsoft, sunucunuzun adresini engelliyor');
+		await expect(refusal).toContainText('203.0.113.34');
+		await expect(refusal.getByRole('link', { name: 'Microsoft sayfasını aç' })).toBeVisible();
+		await closeJob('Başarısız');
 		const waiting = page.locator('[data-queued]');
-		await expect(waiting).toContainText('mx.other.test: timed out');
+		await expect(waiting.locator('[data-refusal]')).toBeVisible();
+		await waiting.getByRole('button', { name: 'Ne yapmalıyım?' }).click();
+		await expect(waiting.getByText('Connection timed out')).toBeVisible();
 		await waiting.getByRole('button', { name: 'Postayı sil…' }).click();
 		await dialog.getByRole('button', { name: 'Sil', exact: true }).click();
 		await expect(page.getByTestId('mail-queue')).toContainText('Bekleyen posta yok');
@@ -308,14 +337,27 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 		await expect(server).toContainText('Çalışıyor');
 
 		// removed with its mailboxes kept: the next set-up asks for none
+		// and with the records that lead to it, which are shown first
+		await page.goto('/settings?tab=dns');
+		await page.getByLabel('Cloudflare API token').fill('e2e-mail-token');
+		await page.getByRole('button', { name: "Token'ı kaydet" }).click();
+		await expect(page.getByTestId('dns-zones')).toContainText('example.test');
+		await page.goto('/mail?tab=server');
 		await page.getByRole('button', { name: 'Kaldır…' }).click();
+		const going = page.getByTestId('mail-remove-records');
+		await expect(going).toContainText('MX example.test');
+		await expect(going).toContainText('atc._domainkey.example.test');
 		await dialog.getByRole('button', { name: 'Kaldır', exact: true }).click();
+		await expect(page.getByTestId('job-dialog')).toContainText(
+			'DNS kaydı silindi: MX example.test'
+		);
 		await closeJob();
 		await expect(page.getByTestId('mail-install')).toContainText('1 posta kutusu saklandı');
 		expect(auditActions()).toEqual(
 			expect.arrayContaining(['mail.install', 'mail.stop', 'mail.start', 'mail.remove'])
 		);
 		withDb((db) => {
+			db.prepare(`delete from setting where key = 'dns_provider'`).run();
 			for (const table of ['mail_account', 'mail_domain']) db.prepare(`delete from ${table}`).run();
 		});
 	});

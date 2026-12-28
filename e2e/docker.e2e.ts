@@ -805,7 +805,7 @@ ownTest('builds an app from the Dockerfile of a repository', async ({ own }, t) 
 	await expect(releases).toHaveCount(2);
 	await rowMenu(releases.nth(1), 'Geri al…');
 	const confirm = page.getByRole('alertdialog').or(dialog);
-	await expect(confirm).toContainText('şimdiki ayarlarla yeniden oluşturulur');
+	await expect(confirm).toContainText('o sürümün ayarlarıyla yeniden oluşturulur');
 	await confirm.getByRole('button', { name: 'Geri al', exact: true }).click();
 	await closeJob();
 	await expect(releases).toHaveCount(3);

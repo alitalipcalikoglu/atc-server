@@ -9,6 +9,7 @@
 	import FormError from '#lib/components/app/FormError.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
+	import MailRefusal from '#lib/components/app/MailRefusal.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -83,7 +84,7 @@
 	{#each q.recipients as r (r.address)}
 		<div class="min-w-0 text-sm break-words">
 			{m.mail_queue_to({ address: r.address })}
-			{#if r.reason}<div class="text-muted-foreground">{r.reason}</div>{/if}
+			<MailRefusal reply={r.reason} brief />
 		</div>
 	{/each}
 {/snippet}

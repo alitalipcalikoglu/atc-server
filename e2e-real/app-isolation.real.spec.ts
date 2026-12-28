@@ -160,11 +160,12 @@ describe.skipIf(!ready)('a hosted app on the real agent', () => {
 		});
 		try {
 			mkdirSync(`${home}/logs`, { recursive: true });
-			// every one of them keeps the processor busy
+			// one in ten keeps the processor busy: with all of them the app, which has one share for
+			// itself and its processes, would hardly come to start more
 			writeFileSync(
 				`${home}/bomb.cjs`,
 				`const { spawn } = require('node:child_process');
-				setInterval(() => { for (let i = 0; i < 50; i++) spawn('sh', ['-c', 'while :; do :; done']).on('error', () => {}); }, 100);`
+				setInterval(() => { for (let i = 0; i < 50; i++) spawn('sh', ['-c', i % 10 ? 'sleep 600' : 'while :; do :; done']).on('error', () => {}); }, 100);`
 			);
 			await start({
 				name: other,
@@ -211,4 +212,43 @@ describe.skipIf(!ready)('a hosted app on the real agent', () => {
 		// pgrep ends with 1 when there is none
 		expect(() => execFileSync('pgrep', ['-u', user])).toThrow();
 	});
+
+	// regression: the limit was looked at every half minute, and an app that grew faster had taken
+	// the memory of the others by then
+	it('ends an app at its own limit before it takes the memory of the server', async () => {
+		const script = `${dir}/releases/1/eater.cjs`;
+		writeFileSync(
+			script,
+			`const kept = []; const fs = require('node:fs');
+			setInterval(() => { kept.push(Buffer.alloc(20 * 1024 * 1024, 1));
+				fs.writeFileSync('${dir}/uploads/most', String(Math.max(kept.length, +(fs.existsSync('${dir}/uploads/most') && fs.readFileSync('${dir}/uploads/most', 'utf8'))))); }, 20);`
+		);
+		// the app of before has no limit of its own, and what runs under one account adds up
+		await agent.call('pm2.action', { name: user, action: 'delete' });
+		const before = Date.now();
+		await start({
+			script,
+			nodeArgs: [],
+			instances: 1,
+			execMode: 'fork',
+			maxMemoryRestart: '100M'
+		});
+		try {
+			await expect
+				.poll(
+					async () =>
+						((await agent.call('agent.ping', {})).memoryEnds ?? []).some(
+							(e) => e.ownLimit && Date.parse(e.at) >= before
+						),
+					{ timeout: 60_000, interval: 1000 }
+				)
+				.toBe(true);
+			const max = `/sys/fs/cgroup/system.slice/pm2-root.service/app-${uid}/memory.max`;
+			expect(readFileSync(max, 'utf8').trim()).toBe(String(164 * 1024 * 1024));
+			// 20 MB each: half as much again may go to the swap
+			expect(Number(readFileSync(`${dir}/uploads/most`, 'utf8'))).toBeLessThan(20);
+		} finally {
+			await agent.call('pm2.action', { name: user, action: 'delete' });
+		}
+	}, 120_000);
 });

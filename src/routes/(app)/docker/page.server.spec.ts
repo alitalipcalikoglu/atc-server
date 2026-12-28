@@ -34,6 +34,7 @@ type Data = Exclude<Awaited<ReturnType<typeof load>>, void>;
 const run = async (tab = 'containers') =>
 	(await load({
 		depends: vi.fn(),
+		locals: { user: { role: 'admin' } },
 		url: new URL(`http://panel.test/docker?tab=${tab}`)
 	} as unknown as Parameters<typeof load>[0])) as Data;
 

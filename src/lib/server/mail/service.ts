@@ -23,6 +23,8 @@ import { MAIL_PORTS, type MailState } from '#lib/mail.js';
 import * as m from '#lib/paraglide/messages.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
+import { removeMailDns } from './dns.js';
+import { localMail } from './local-mail.js';
 import { mailCompose, mailFiles, START_FILES } from './files.js';
 import {
 	changeMail,
@@ -41,7 +43,8 @@ export const mailWorkRunning = (): Job | undefined => runningJob(MAIL_JOB);
 export const certWait = { ms: 60_000, everyMs: 3000 };
 
 export async function busyMailPorts(): Promise<number[]> {
-	if (fake()) return [];
+	// the browser tests have no ports: their server's own Postfix stands for one
+	if (fake()) return (await localMail()).length ? [25] : [];
 	const busy = await Promise.all(MAIL_PORTS.map(portListening));
 	return MAIL_PORTS.filter((_, i) => busy[i]);
 }
@@ -202,13 +205,24 @@ export function switchMail(on: boolean, db: Db = getDb(), via: AgentLike = agent
 	});
 }
 
-/** Removes the mail server; the mailboxes and their mail only with `data`. */
-export function removeMail(data: boolean, db: Db = getDb(), via: AgentLike = agent): Job {
+/**
+ * Removes the mail server; the mailboxes and their mail only with `data`, its DNS records only with
+ * the stamp of the list the owner saw. The records go first: when the DNS provider refuses, the mail
+ * server is still there to try again with.
+ */
+export function removeMail(
+	{ data, dns }: { data: boolean; dns: string | null },
+	db: Db = getDb(),
+	via: AgentLike = agent
+): Job {
 	const row = stackRow(db);
 	return work(async (emit) => {
 		// Nothing writes into the folder or the mail while they go: the hourly certificate made the
 		// folder anew, and an edit its files
 		await holdMail(async () => {
+			if (dns !== null)
+				for (const c of await removeMailDns(dns, db))
+					emit(m.mail_remove_dns_done({ record: `${c.type} ${c.name}` }));
 			if (row) await follow(deleteStack(row, data, { via, ours: ['config'] }), emit);
 			forgetMail(data, db);
 		}, true);

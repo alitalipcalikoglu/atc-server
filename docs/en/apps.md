@@ -98,7 +98,14 @@ The number of instances, the run mode and the memory limit are applied according
 
 Every app gets an equal share of CPU, and it can run at most 2048 processes (threads included). An app that keeps opening processes or uses the CPU to the end runs into its own limit this way. The other apps, the sites and the panel keep running. When the CPU is idle, one app can use all of it: the share applies only when there is a squeeze.
 
-Memory is measured together with the child processes that the process starts. Every process in the ecosystem file writes to its own log file (`logs/<process>.out.log`, `logs/<process>.err.log`).
+Memory is measured together with the child processes that the process starts. The limit has two steps:
+
+- A process that goes past the limit is started again within half a minute.
+- At one and a half times the limit, the kernel ends a process of the app at once, pm2 starts the app again and the panel notifies you. An app that grows very fast cannot touch the memory of the others this way.
+
+An app without a limit can use at most 80% of the server's memory. For a PHP app without a limit, the memory per request multiplied by the number of requests answered at the same time, plus 256 MB, applies. During a deploy the old and the new version run together for a while, and their shares add up.
+
+Every process in the ecosystem file writes to its own log file (`logs/<process>.out.log`, `logs/<process>.err.log`).
 
 ### An app that crashes
 

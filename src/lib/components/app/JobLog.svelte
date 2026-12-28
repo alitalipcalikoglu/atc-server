@@ -9,7 +9,7 @@
 	import LogView from '#lib/components/app/LogView.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { DIALOG_LOG_CLASS } from '#lib/dialog-size.js';
-	import { JOB_INTERRUPTED, jobFailed, jobState } from '#lib/jobs.js';
+	import { JOB_INTERRUPTED, MAIL_TEST_KIND, jobFailed, jobState } from '#lib/jobs.js';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import { jobsTray } from '#lib/jobs-tray.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -118,7 +118,15 @@
 	</div>
 	{#if jobFailed(job)}
 		<FormError message={m.job_error({ error: job.error ?? '' })} />
-		<DeployDiagnosis log={log.rows.map((l) => l.text).join('\n')} error={job.error} />
+		{#if listed?.kind === MAIL_TEST_KIND}
+			<!-- the first line says who writes to whom, the second what was answered -->
+			<!-- loaded when a test letter was refused: every page carries this log, few need its texts -->
+			{#await import('#lib/components/app/MailRefusal.svelte') then { default: MailRefusal }}
+				<MailRefusal reply={log.rows[1]?.text} />
+			{/await}
+		{:else}
+			<DeployDiagnosis log={log.rows.map((l) => l.text).join('\n')} error={job.error} />
+		{/if}
 	{:else if job.status === 'failed' && job.error === JOB_INTERRUPTED}
 		<Notice tone="warn" title={m.job_interrupted_desc()} testid="job-interrupted" />
 	{/if}

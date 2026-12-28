@@ -26,6 +26,10 @@ test(
 		];
 		expect(rows).toEqual([...rows].sort((a, b) => a - b));
 		expect(await y(files)).toBe(await y(terminal));
+		// the other servers are a tool as well: after the files, over any page
+		const servers = nav.getByRole('button', { name: 'Öteki sunucular', exact: true });
+		expect(await y(servers)).toBe(await y(files));
+		expect(await x(servers)).toBeGreaterThan(await x(files));
 		await expect(version).toHaveText(/^v\d+\.\d+\.\d+/);
 		expect(Math.abs((await y(version)) - (await y(user)))).toBeLessThan(8);
 		// language and theme at the left, signing out at the right end
@@ -38,7 +42,7 @@ test(
 			text: getComputedStyle(el.closest('[data-sidebar="sidebar"]') ?? document.body).color
 		}));
 		expect(colours.icon).toBe(colours.text);
-		for (const gone of ['Terminal', 'Dosyalar', 'Servisler'])
+		for (const gone of ['Terminal', 'Dosyalar', 'Servisler', 'Öteki sunucular'])
 			await expect(nav.getByRole('link', { name: gone, exact: true })).toHaveCount(0);
 	}
 );

@@ -91,7 +91,7 @@
 		</span>
 	</RowTitle>
 	{#if d.values.length}
-		<div class="min-w-0 font-mono text-sm break-all text-muted-foreground">
+		<div class="min-w-0 font-mono text-sm wrap-anywhere text-muted-foreground">
 			{d.values.join(', ')}
 		</div>
 	{/if}

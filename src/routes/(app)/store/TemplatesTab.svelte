@@ -129,7 +129,7 @@
 		<StoreTile name={t.name} color={t.color} size={32} />
 		<div class="flex min-w-0 flex-col">
 			<span class="font-medium break-words">{t.name}</span>
-			<span class="font-mono text-sm break-all text-muted-foreground">{t.id}</span>
+			<span class="font-mono text-sm wrap-anywhere text-muted-foreground">{t.id}</span>
 		</div>
 	</div>
 {/snippet}
@@ -144,7 +144,7 @@
 					<StatusBadge tone="warn" text={m.store_source_failed()} />
 				{/if}
 			</div>
-			<span class="line-clamp-2 font-mono text-sm break-all text-muted-foreground">
+			<span class="line-clamp-2 font-mono text-sm wrap-anywhere text-muted-foreground">
 				{sourceAddress(t.source.source)}
 			</span>
 			{#if t.source.error}

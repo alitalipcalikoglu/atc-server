@@ -1,3 +1,4 @@
+import { forReader } from '#lib/server/auth/reader.js';
 import type { RecipeView } from '#lib/apps.js';
 import { storedList } from '#lib/server/platform/stored-list.js';
 import { pageReads } from '#lib/server/platform/reads.js';
@@ -146,7 +147,7 @@ export const load: PageServerLoad = async (event) => {
 		openDir ? loadFileList(event.url, openDir.path) : none,
 		tab === 'logs' ? appLogs(row, LOG_LINES, list).catch(() => null) : none
 	]);
-	return {
+	return forReader(event, {
 		unread: reads.error,
 		memoryWarnPercent: getRules().appMemoryPercent,
 		tab,
@@ -260,7 +261,7 @@ export const load: PageServerLoad = async (event) => {
 			tab === 'settings' ? (await listRuntimes().catch(() => [])).map((r) => r.version) : [],
 		php: tab === 'settings' ? await phpVersions().catch(() => []) : [],
 		quota: tab === 'settings' ? await quotaStatus().catch(() => null) : null
-	};
+	});
 };
 
 export const actions: Actions = {

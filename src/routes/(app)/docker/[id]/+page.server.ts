@@ -1,3 +1,5 @@
+import * as m from '#lib/paraglide/messages.js';
+import { forReader } from '#lib/server/auth/reader.js';
 import { goneTo } from '#lib/server/platform/gone.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import { error } from '@sveltejs/kit';
@@ -53,14 +55,14 @@ export const load: PageServerLoad = async (event) => {
 		// not come is said as that, on a page that can ask again
 		if (err instanceof AgentError && err.code === 'not_found') goneTo('/docker');
 		log.warn({ page: 'container', err: errMessage(err) }, 'a page could not read what it shows');
-		error(503, errText(err));
+		error(503, mayChange(event) ? errText(err) : m.reader_hidden());
 	});
 	// passwords stand in the environment, and in the command of an image that takes them there
 	if (!mayChange(event)) Object.assign(detail, { env: [], cmd: [] });
 	const row = all.find((c) => c.id === detail.id);
 	if (!row) goneTo('/docker');
 	const lines = tab === 'logs' ? await containerLogs(id, LOG_LINES).catch(() => null) : null;
-	return {
+	return forReader(event, {
 		tab,
 		unread: reads.error,
 		// `?edit=1` (from the list menu) opens the edit dialog on arrival
@@ -83,7 +85,7 @@ export const load: PageServerLoad = async (event) => {
 		},
 		logs: lines?.map((l) => ({ stream: l.stream, line: l.line })) ?? null,
 		dnsReady: dnsSettings() !== null
-	};
+	});
 };
 
 export const actions: Actions = {

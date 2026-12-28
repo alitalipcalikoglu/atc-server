@@ -1,3 +1,4 @@
+import { forReader } from '#lib/server/auth/reader.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { createDatabaseAction } from '#lib/server/databases/database-actions.js';
 import { listDatabases } from '#lib/server/databases/rows.js';
@@ -29,13 +30,13 @@ export const load: PageServerLoad = async (event) => {
 		state: byName ? (byName.get(d.containerName)?.state ?? null) : undefined,
 		imageUpdate: byName?.get(d.containerName)?.imageUpdate ?? false
 	}));
-	return {
+	return forReader(event, {
 		databases,
 		unread: reads.error,
 		// null: Docker was not heard from, which is neither "installed" nor "not installed"
 		dockerInstalled: status ? status.installed : null,
 		dockerReady: status?.installed === true && status.running
-	};
+	});
 };
 
 export const actions: Actions = { create: createDatabaseAction };

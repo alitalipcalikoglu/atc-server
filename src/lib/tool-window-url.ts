@@ -1,12 +1,13 @@
 // The address that opens a tool window on the home page: `/?open=files&path=/srv`.
-export const TOOL_WINDOWS = ['terminal', 'files'] as const;
+export const TOOL_WINDOWS = ['terminal', 'files', 'servers'] as const;
 export type ToolWindow = (typeof TOOL_WINDOWS)[number];
 
 const OPEN = 'open';
 /** What a window may be told: a shell's folder; a listing's folder, order and page. */
 const PARAMS: Record<ToolWindow, readonly string[]> = {
 	terminal: ['cwd'],
-	files: ['path', 'hidden', 'sort', 'order', 'page']
+	files: ['path', 'hidden', 'sort', 'order', 'page'],
+	servers: []
 };
 
 export function openHref(tool: ToolWindow, params: URLSearchParams): string {

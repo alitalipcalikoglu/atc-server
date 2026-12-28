@@ -63,7 +63,7 @@
 
 <PageHeader title={m.nav_docker()}>
 	{#snippet meta()}{m.docker_desc()}{/snippet}
-	{#snippet actions()}<DocsLink doc="docker" tab={data.tab} />{/snippet}
+	{#snippet docs()}<DocsLink doc="docker" tab={data.tab} />{/snippet}
 </PageHeader>
 
 <UnreadNotice reason={data.unread} scope="docker" />

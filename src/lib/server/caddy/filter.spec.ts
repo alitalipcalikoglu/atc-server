@@ -12,8 +12,15 @@ vi.mock('#lib/server/db/index.js', () => ({ getDb: () => ({}) }));
 vi.mock('#lib/server/sites/site-rows.js', () => ({ listSites: () => sites.rows }));
 vi.mock('#lib/server/notify/events.js', () => ({ fire, resolve }));
 
-const { filterForLoad, filterMissing, filterReady, removeFilter, renewFilter, repairFilter } =
-	await import('./filter.js');
+const {
+	filterForLoad,
+	filterMasks,
+	filterMissing,
+	filterReady,
+	removeFilter,
+	renewFilter,
+	repairFilter
+} = await import('./filter.js');
 const { resetJobs, untilDone } = await import('#lib/server/platform/jobs.js');
 
 const guarded = {
@@ -47,6 +54,10 @@ describe("the panel's own build of Caddy", () => {
 		await filterForLoad({} as never, server('2.11.9-1').a);
 		expect(filterReady()).toBe(true);
 		expect(resolve).toHaveBeenCalledOnce();
+		// the first build refuses a config that names the encoder it does not have
+		expect(filterMasks()).toBe(false);
+		await filterForLoad({} as never, server(CADDY_FILTER.version).a);
+		expect(filterMasks()).toBe(true);
 	});
 
 	it('is never taken for missing because the agent gave no answer', async () => {

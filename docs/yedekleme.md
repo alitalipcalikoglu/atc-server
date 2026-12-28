@@ -11,7 +11,7 @@ Son yedeği, sıradaki yedeğin zamanını, depoların boyutunu ve son çalışm
 | Sonuç | Anlamı |
 | --- | --- |
 | Başarılı | Bütün parçalar kaydedildi. |
-| Uyarıyla bitti | Bütün parçalar kaydedildi ama bir şey not edildi: okunamayan bir dosya, tutarsız olabilecek bir kopya, henüz karşıya geçmemiş bir yükleme. Neyin uyarı verdiği ayrıntıda yazar. |
+| Uyarıyla bitti | Bütün parçalar kaydedildi ama bir şey not edildi: okunamayan bir dosya, tutarsız olabilecek bir kopya, henüz karşıya geçmemiş bir yükleme. Neyin uyarı verdiği ve ne yapmanız gerektiği, Son yedekleme kutusundaki uyarı simgesine basınca ya da geçmişteki kaydın ayrıntısında yazar. |
 | Eksik | Bazı parçalar kaydedildi, bazıları alınamadı. Hangileri alınamadıysa satırda ve bildirimde yazar. |
 | Başarısız | Hiçbir parça kaydedilemedi (depo açılmadı, disk yok…). |
 
@@ -202,18 +202,20 @@ Sunucuyu ele geçiren biri, sunucunun bağlı olduğu diskteki yedekleri de sile
 
 1. Yedek sunucusunu **başka bir makineye** kurun. O makinede de ATC Server varsa Uygulama mağazasındaki **Restic Server** uygulamasını kurun, HTTPS sitesini açın ve saklama süresini seçin. Yoksa restic'in `rest-server` programını `--append-only --private-repos` seçenekleriyle çalıştırın.
 2. Korunacak sunucuda **Yedekler › Depolar › Depo ekle** penceresinde **Yedek sunucusu**'nu seçin; adresi, kullanıcıyı ve iki parolayı girin.
-3. Panel, sunucudan bir şey silmesini gerçekten ister. Reddedilirse depo **Silinemez** olarak işaretlenir; reddedilmezse depo yine eklenir ama uyarılırsınız.
+3. Panel, sunucudan yedeği oluşturan her türden (veri, dizin, anlık görüntü, anahtar) bir dosyayı silmesini ve depo kaydını değiştirmesini gerçekten ister. Hepsi reddedilirse depo **Silinemez** olarak işaretlenir; reddedilmezse depo yine eklenir ama uyarılırsınız.
 
 Böyle bir depoda:
 
 - Plandaki saklama kuralı işlemez, anlık görüntü silme ve onarma da yoktur; bunlar yedek sunucusunda yapılır.
-- Restic Server uygulaması günde bir kez, seçtiğiniz günden eski yedekleri siler. Süre en yeni yedeğe göre sayılır: yedekler durursa eskiler silinmez.
+- Restic Server uygulaması günde bir kez, seçtiğiniz günden eski yedekleri siler. Süre en yeni yedeğe göre sayılır: yedekler durursa eskiler silinmez. Tarihi gelecekte olan yedek hesaba katılmaz. Bir yedeğin veritabanları ve kapsayıcıları, dosyalarından bir gün sonra silinir; böylece dosyaları duran yedek hiçbir zaman eksik kalmaz.
+- Uygulama üç gün boyunca temizlik yapamazsa ya da diskin %95'i dolarsa kapsayıcısı **sağlıksız** olur; o makinedeki ATC Server bunu bildirir. Depoya ayrı bir boyut sınırı konmaz; diski, saklama süresine göre seçin.
 - Panel her yedekten önce yeniden sorar. Sunucu silmeye izin vermeye başlarsa depo **Artık silinebilir** olur ve ana sayfada uyarı çıkar.
 - Her sunucu için ayrı bir Restic Server kurun; her kurulum tek bir kullanıcıya hizmet eder.
 
 Korumanın sınırları:
 
 - Yedek sunucusunun kendisine, paneline ya da SSH erişimine bu sunucudan ulaşılabiliyorsa koruma yoktur. İki makinede aynı parolayı ve anahtarı kullanmayın.
+- Panelin denetimi, sunucunun o anda verdiği yanıtı gösterir; yedek sunucusunun yöneticisinin ya da diskine erişebilen birinin yapabileceklerini göstermez.
 - Ele geçirilen sunucu gereksiz yedek göndererek karşı tarafın diskini doldurabilir ve eski yedekleri okuyabilir.
 - Saldırı saklama süresinden uzun süre fark edilmezse sağlam yedekler süresi dolduğu için silinir. Süreyi buna göre seçin.
 

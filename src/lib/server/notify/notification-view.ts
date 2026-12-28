@@ -105,7 +105,8 @@ export function channelView(
 
 export function eventViews(
 	rows: EventRow[],
-	deliveries = eventDeliveries(rows.map((r) => r.id))
+	deliveries = eventDeliveries(rows.map((r) => r.id)),
+	full = true
 ): EventView[] {
 	return rows.map((e) => {
 		const d = deliveries.get(e.id);
@@ -114,7 +115,7 @@ export function eventViews(
 			kind: e.kind as EventKind,
 			severity: e.severity,
 			state: e.state,
-			...eventText(e),
+			...eventText(e, full),
 			count: e.count,
 			firedAt: e.firedAt,
 			resolvedAt: e.resolvedAt,
@@ -136,7 +137,9 @@ function recentRows(severity: SeverityFilter): EventRow[] {
 
 export function loadNotifications(
 	tab: NotificationTab,
-	severity: SeverityFilter
+	severity: SeverityFilter,
+	/** For an administrator; the others read what happened without the words of what failed. */
+	full = true
 ): NotificationData {
 	const out: NotificationData = {
 		channels: null,
@@ -157,8 +160,8 @@ export function loadNotifications(
 		const all = [...new Set([...open, ...recent].map((e) => e.id))];
 		const deliveries = eventDeliveries(all);
 		out.events = {
-			open: eventViews(open, deliveries),
-			recent: eventViews(recent, deliveries),
+			open: eventViews(open, deliveries, full),
+			recent: eventViews(recent, deliveries, full),
 			clearable: clearableEvents()
 		};
 	} else {

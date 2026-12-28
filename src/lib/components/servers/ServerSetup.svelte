@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The key that opens the first account of a panel installed from here, shown on request.
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
-	import { act } from '#lib/action-url.js';
+	import { routeAction } from '#lib/action-url.js';
 	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -20,7 +20,7 @@
 	bind:open={() => server !== null, (open) => !open && (server = null)}
 	title={m.servers_setup_title({ name: server?.name ?? '' })}
 	description={m.servers_setup_desc()}
-	action={act('setupKey')}
+	action={routeAction('/servers', 'setupKey')}
 	fields={{ id: server?.id ?? '' }}
 	submitLabel={m.servers_setup_show()}
 	disabled={shown !== null}

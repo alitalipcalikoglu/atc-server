@@ -36,7 +36,7 @@ ATC Server'ın kodunu değiştirenler içindir. Ürünün ne yaptığı öbür b
 | `.github` | GitHub Actions iş akışları. |
 | `.vscode` | Editörün önerdiği eklentiler. |
 | `e2e` | Sahte sunucuya karşı tarayıcı testleri; bulundukları makinede bir şey değiştirmez. |
-| `e2e-real` | Gerçek Docker, restic, Caddy ve posta sunucusuyla testler; CI'da koşar. Mağaza uygulamalarının denemesi (`store-apps.store.spec.ts`) bir saatten uzundur: şablon ekleyince ya da değiştirince Actions sekmesinden **Store apps** iş akışını ya da `ATC_STORE_APPS=kimlik npx vitest run -c vitest.real.config.ts` komutunu elle çalıştırın. |
+| `e2e-real` | Gerçek Docker, restic, Caddy ve posta sunucusuyla testler; CI'da koşar. Mağaza uygulamalarının denemesi (`store-apps.store.spec.ts`) bir saatten uzundur: şablon ekleyince ya da değiştirince Actions sekmesinden **Store apps** iş akışını ya da `ATC_STORE_APPS=kimlik npx vitest run -c vitest.real.config.ts` komutunu elle çalıştırın. PHP'nin kurulumunu ya da sunuluşunu değiştirince **PHP versions** iş akışını başlatın: her sürüm beş sistemde ve iki işlemci türünde denenir (`scripts/os-test/php.sh`). |
 | `e2e-live` | Kurulu bir sunucuda, yalnızca okuyan tarayıcı testleri. |
 
 **Kim kimi yükler.** `db`, `agent` ve `platform` alt katmandır: konu klasörlerinden bir şey yüklemezler. Yalnızca uyarı vermek için `notify/events.ts` ile `notify/text.ts`, oturumdaki kullanıcı için `auth` kullanılır. Konu klasörleri birbirini yükleyebilir; dosyalar halka oluşturamaz (`import-cycle`). Klasörler katman değildir: birçoğu karşılıklı yüklenir, bir klasördeki değişiklik karşı klasöre de bakılarak yapılır. Karşılıklı çiftlerin sayısı `scripts/folder-pairs.mjs` içindedir ve yalnızca azalır (`folder-pair`). Sayfalar iş kuralı taşımaz.

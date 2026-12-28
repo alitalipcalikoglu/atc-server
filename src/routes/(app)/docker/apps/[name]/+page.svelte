@@ -48,7 +48,7 @@
 		{/if}
 	{/snippet}
 	{#snippet meta()}{data.source?.repo ?? data.source?.url}{/snippet}
-	{#snippet actions()}<DocsLink doc="docker" />{/snippet}
+	{#snippet docs()}<DocsLink doc="docker" />{/snippet}
 </PageHeader>
 
 <UnreadNotice reason={data.unread} scope="docker" />

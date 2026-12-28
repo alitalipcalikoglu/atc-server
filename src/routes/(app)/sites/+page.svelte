@@ -27,7 +27,7 @@
 
 <PageHeader title={m.nav_sites()}>
 	{#snippet meta()}{m.sites_desc()}{/snippet}
-	{#snippet actions()}<DocsLink doc="sites" tab={data.tab} />{/snippet}
+	{#snippet docs()}<DocsLink doc="sites" tab={data.tab} />{/snippet}
 </PageHeader>
 
 <PageTabs

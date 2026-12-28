@@ -82,6 +82,7 @@ export const ACCESS: Readonly<Record<string, Rule>> = {
 	'/api/stats/history': {},
 	'/api/stats/stream': {},
 	'/api/uptime/[id]': {},
+	'/api/servers': {},
 
 	'/api/apps/[id]/archive': 'admin',
 	'/api/apps/[id]/logs/stream': 'admin',
@@ -89,6 +90,7 @@ export const ACCESS: Readonly<Record<string, Rule>> = {
 	'/api/audit/export': 'admin',
 	'/api/backups/pausable': 'admin',
 	'/api/backups/runs/[id]/log': 'admin',
+	'/api/backups/runs/[id]/problems': 'admin',
 	'/api/backups/schedule': 'admin',
 	'/api/databases/[id]/dumps': 'admin',
 	'/api/databases/[id]/dumps/[dumpId]': 'admin',
@@ -119,6 +121,7 @@ export const ACCESS: Readonly<Record<string, Rule>> = {
 	'/api/jobs/[id]/stream': 'admin',
 	'/api/journal/stream': 'admin',
 	'/api/mail/dns': 'admin',
+	'/api/mail/dns/removal': 'admin',
 	'/api/push': 'admin',
 	'/api/search': 'admin',
 	'/api/security/bans': 'admin',

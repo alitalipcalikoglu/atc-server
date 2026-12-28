@@ -54,7 +54,7 @@ ownTest(
 			await expect(page.getByTestId('server-row').first()).toContainText('Bu sunucu');
 
 			await page.getByRole('button', { name: 'Sunucu ekle…' }).click();
-			const dialog = page.getByRole('dialog');
+			const dialog = page.getByRole('dialog', { name: 'Sunucu ekle' });
 			await dialog.getByLabel('Ad', { exact: true }).fill(name);
 			await dialog.getByLabel('Panel adresi').fill(`${other.url}/login`);
 			await dialog.getByLabel('API anahtarı').fill('atc_wrongwrongwrongwrongwrong');
@@ -124,7 +124,7 @@ ownTest(
 		try {
 			await page.goto('/servers');
 			await page.getByRole('button', { name: 'Sunucu ekle…' }).click();
-			const dialog = page.getByRole('dialog');
+			const dialog = page.getByRole('dialog', { name: 'Sunucu ekle' });
 			await dialog.getByRole('radio', { name: 'Panel kurulu değil' }).click();
 			await dialog.getByLabel('Ad', { exact: true }).fill(name);
 			await dialog.getByLabel('Sunucu adresi').fill('asleep.test');
@@ -169,13 +169,16 @@ ownTest(
 				await page.getByRole('menuitem', { name: item }).click();
 			};
 			await menu('İlk hesabı aç…');
-			await dialog.getByRole('button', { name: 'Kurulum anahtarını göster' }).click();
-			await expect(dialog).toContainText(FAKE_SETUP_TOKEN);
-			await expect(dialog.getByRole('link', { name: 'Kurulum sayfasını aç' })).toHaveAttribute(
+			const setup = page
+				.getByRole('dialog')
+				.filter({ has: page.getByRole('button', { name: 'Kurulum anahtarını göster' }) });
+			await setup.getByRole('button', { name: 'Kurulum anahtarını göster' }).click();
+			await expect(setup).toContainText(FAKE_SETUP_TOKEN);
+			await expect(setup.getByRole('link', { name: 'Kurulum sayfasını aç' })).toHaveAttribute(
 				'href',
 				`${other.url}/setup`
 			);
-			await dialog.getByRole('button', { name: 'Vazgeç' }).click();
+			await setup.getByRole('button', { name: 'Vazgeç' }).click();
 
 			other.state.needsSetup = false;
 			await menu('Şimdi sor');

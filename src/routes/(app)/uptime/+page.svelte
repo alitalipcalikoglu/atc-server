@@ -13,7 +13,7 @@
 
 <PageHeader title={m.nav_uptime()}>
 	{#snippet meta()}{m.uptime_page_desc()}{/snippet}
-	{#snippet actions()}<DocsLink doc="uptime" />{/snippet}
+	{#snippet docs()}<DocsLink doc="uptime" />{/snippet}
 </PageHeader>
 
 <UptimeList checks={data.checks} targets={data.targets} keepDays={data.keepDays} />

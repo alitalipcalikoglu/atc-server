@@ -445,7 +445,7 @@
 							<li class="min-w-0">
 								<button
 									type="button"
-									class="tap line-clamp-1 flex w-full items-center text-left font-mono text-sm break-all hover:underline"
+									class="tap line-clamp-1 flex w-full items-center text-left font-mono text-sm wrap-anywhere hover:underline"
 									onclick={() => {
 										active = null;
 										onopen(r.path, r.type);

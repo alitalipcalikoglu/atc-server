@@ -4,11 +4,12 @@
 // its packages along. Everything it makes is removed at the end, also on failure.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { needs, type State } from './lib.js';
+import { needs, PANEL_ENV, type State } from './lib.js';
 
 const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
 vi.mock('#lib/server/config.js', async (importActual) => {
@@ -23,8 +24,8 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 }));
 vi.mock('#lib/server/agent/client.js', async (importActual) => {
 	const actual = await importActual<typeof import('#lib/server/agent/client.js')>();
-	const { checkoutAgent } = await import('./lib.js');
-	return { ...actual, agent: await checkoutAgent() };
+	const { checkoutAgent, withoutCaddy } = await import('./lib.js');
+	return { ...actual, agent: withoutCaddy(await checkoutAgent(), []) };
 });
 
 import { agent } from '#lib/server/agent/client.js';
@@ -42,14 +43,23 @@ import type { DeployOptions, DeployOutcome } from '#lib/server/apps/deploy-conte
 import { installWordpress, wordpressInput } from '#lib/server/apps/wordpress.js';
 import { destroyDatabase } from '#lib/server/databases/containers.js';
 import { getDatabase } from '#lib/server/databases/rows.js';
-import { follow } from '#lib/server/platform/jobs.js';
+import { follow, type Job } from '#lib/server/platform/jobs.js';
+import { connectRepo } from '#lib/server/backup/backup-connect.js';
+import { lastRun, listRestores } from '#lib/server/backup/backup-runs.js';
+import { runBackup } from '#lib/server/backup/backups.js';
+import { restoreFiles } from '#lib/server/backup/restore-folders.js';
+import { restoreItem } from '#lib/server/backup/restore-item.js';
+import { scopeOf } from '#lib/server/backup/restore-scope.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { app } from '#lib/server/db/schema.js';
 import { INSTALL_DIR } from '#lib/shared/paths.js';
+import type { PhpVersion } from '#lib/shared/php.js';
 
 const ready = process.getuid?.() === 0 && existsSync(`${INSTALL_DIR}/php-server.sh`);
 needs(ready, 'php-app.real: skipped, it needs root and an installed panel');
 
-const VERSION = '8.4';
+/** Every one of them on every system: scripts/os-test/php.sh. */
+const VERSION = (process.env.ATC_PHP_VERSION || '8.4') as PhpVersion;
 const node =
 	['/opt/atc-server/runtime/node/bin/node', '/usr/local/bin/node'].find((f) => existsSync(f)) ?? '';
 const lines: string[] = [];
@@ -118,7 +128,7 @@ echo json_encode([
 const NOT_RUN = ['a.PHP', 'b.phtml', 'c.phps', 'd.php5', 'e.inc', 'f.Phar'];
 const project = (version: string) => ({
 	'composer.json': JSON.stringify({
-		require: { php: '^8.2' },
+		require: { php: '>=7.4' },
 		autoload: { 'psr-4': { 'Demo\\': 'src/' } }
 	}),
 	'src/Hello.php': "<?php namespace Demo; class Hello { static function word() { return 'hi'; } }",
@@ -138,7 +148,10 @@ describe.skipIf(!ready)('apps on PHP, on a real server', () => {
 		base = mkdtempSync(join(tmpdir(), 'atc-real-php-'));
 		const db = createDb(`${base}/panel.db`);
 		runMigrations(db);
-		Object.assign(state, { dataDir: base, appKey: randomBytes(32).toString('base64'), db });
+		// the key of the installed panel, whose settings the backup takes along
+		const env = readFileSync(PANEL_ENV, 'utf8');
+		const appKey = /^APP_KEY="?([^"\n]+)/m.exec(env)![1];
+		Object.assign(state, { dataDir: base, appKey, db });
 	});
 	afterAll(async () => {
 		for (const id of ids) {
@@ -156,7 +169,7 @@ describe.skipIf(!ready)('apps on PHP, on a real server', () => {
 			{ version: VERSION },
 			{ onEvent: (_e, d) => said.push(JSON.stringify(d)) }
 		);
-		expect(release, said.join('\n')).toMatch(/^8\.4\.\d+$/);
+		expect(release, said.join('\n')).toContain(`${VERSION}.`);
 		expect((await agent.call('php.list', {})).versions).toEqual([{ version: VERSION, release }]);
 		for (const unit of ['nginx', `php${VERSION}-fpm`])
 			expect(sh(`systemctl is-active ${unit}`), unit).toBe('inactive');
@@ -246,6 +259,32 @@ describe.skipIf(!ready)('apps on PHP, on a real server', () => {
 			'ok'
 		);
 		expect(await seen()).toMatchObject({ version: 'one', n: 3 });
+	});
+
+	it('comes back from a backup with its files and its settings of then', async () => {
+		const db = state.db!;
+		if (!(await agent.call('restic.status', {})).installed) await agent.call('restic.install', {});
+		const { repo } = await connectRepo(
+			{ kind: 'local', path: `${base}/repo`, password: 'php-password' },
+			'',
+			{ db }
+		);
+		const said: string[] = [];
+		const wait = (job: Job) =>
+			follow(job, (line) => said.push(line)).catch((e: unknown) => {
+				throw new Error(said.join('\n'), { cause: e });
+			});
+		const scope = await scopeOf([{ kind: 'app', id: shop }], { db, a: agent });
+		await wait(runBackup('manual', { db, repoIds: [repo.id], scope }));
+		const { currentRelease, php } = getApp(shop, db)!;
+		writeFileSync(`${currentRelease}/public/index.php`, '<?php echo "broken";');
+		db.update(app)
+			.set({ php: php!.replace('"memory":96', '"memory":64') })
+			.where(eq(app.id, shop))
+			.run();
+		await wait(restoreFiles(repo, lastRun('files', db, repo.id)!.snapshotId!, [], { db }));
+		await wait(restoreItem(listRestores(db)[0], { kind: 'app', id: shop }, 'test', { db }));
+		expect(await (await get(shop, '/')).json()).toMatchObject({ version: 'one', memory: '96M' });
 	});
 
 	it('installs WordPress with its database, closed to whoever comes first', async () => {

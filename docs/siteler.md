@@ -97,7 +97,7 @@ SQL enjeksiyonu, XSS ve komut çalıştırma gibi bilinen saldırıları OWASP C
 - Sıradan bir istek takılıyorsa erişim günlüğünde isteğin ayrıntısını açın ve yazan kural numarasını **Atlanan kurallar** alanına ekleyin. Atlanan kural bütün sitede çalışmaz.
 - Yazı düzenleyen uygulamalar biçimli yazıyı ve kod parçalarını sıradan iş olarak gönderir; **Engelle** seçiliyken yazılar kaydedilemez. Böyle bir uygulamada düzenleyicinin yollarını **Denetlenmeyen yollar** alanına yazın. WordPress için: `/wp-admin/*` ve `/wp-json/*`. Güvenlik duvarı bu yollara hiç bakmaz, sitenin kalanını denetlemeyi sürdürür; istek sınırı onlarda da geçerlidir.
 - İsteğin adresine, başlıklarına ve gövdesinin ilk 128 KB'ına bakılır; gerisi denetlenmeden geçer. Yanıtlara ve resim, arşiv gibi ham dosyalara bakılmaz.
-- Bulgular `/var/log/caddy/waf.log` dosyasında en çok 14 gün, 20 MB tutulur ve isteğin takılan parçasını olduğu gibi içerir; bu bir parola da olabilir. Dosyayı yalnız root ve Caddy okur, panel o parçayı göstermez. Sitenin erişim günlüğü kapalıysa bulgular sekmede görünmez.
+- Bulgular `/var/log/caddy/waf.log` dosyasında en çok 14 gün, 20 MB tutulur. Satırda kuralın numarası ve adı vardır; isteğin takılan parçası, bir parola olabileceği için yazılmaz. Dosyayı yalnız root ve Caddy okur. Sitenin erişim günlüğü kapalıysa bulgular sekmede görünmez.
 
 ### Yanıt başlıkları
 

@@ -50,7 +50,6 @@
 	const items: NavItem[] = [
 		{ label: m.nav_panel, icon: LayoutDashboardIcon, path: '/' },
 		{ label: m.nav_server, icon: ServerIcon, path: '/server' },
-		{ label: m.nav_servers, icon: NetworkIcon, path: '/servers' },
 		{ label: m.nav_sites, icon: GlobeIcon, path: '/sites' },
 		{ label: m.nav_uptime, icon: ActivityIcon, path: '/uptime' },
 		{ label: m.nav_apps, icon: BoxesIcon, path: '/apps' },
@@ -91,8 +90,8 @@
 		<Sidebar.Header>
 			<!-- the panel's name, then the tools that open over any page -->
 			<Brand name={data.appName} />
-			{#if mayChange()}
-				<div class="flex items-center gap-2 px-2" data-testid="menu-tools">
+			<div class="flex items-center gap-2 px-2" data-testid="menu-tools">
+				{#if mayChange()}
 					<ToolButton
 						label={m.search_open()}
 						title={m.search_open_title()}
@@ -112,8 +111,15 @@
 						start={() => toolWindows.openFiles()}
 						testid="open-files"
 					/>
-				</div>
-			{/if}
+				{/if}
+				<ToolButton
+					label={m.nav_servers()}
+					icon={NetworkIcon}
+					start={() => toolWindows.openServers()}
+					testid="open-servers"
+					look
+				/>
+			</div>
 		</Sidebar.Header>
 		<Sidebar.Content role="navigation" aria-label={m.nav_main()}>
 			<Sidebar.Group>
@@ -188,11 +194,11 @@
 	</Sidebar.Inset>
 	{#if mayChange()}
 		<JobTray />
-		<ToolWindows />
 	{:else}
 		{#await import('#lib/components/app/ClosedPages.svelte') then { default: ClosedPages }}
 			<ClosedPages />
 		{/await}
 	{/if}
+	<ToolWindows />
 	<UnsavedGuard />
 </Sidebar.Provider>

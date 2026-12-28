@@ -97,7 +97,7 @@ It recognizes known attacks such as SQL injection, XSS and command execution wit
 - If an ordinary request is caught, open the request's details in the access log and add the rule number that is written to the **Skipped rules** field. A skipped rule does not run on the whole site.
 - Apps that edit text send formatted text and code snippets as ordinary work. With **Block** selected, posts cannot be saved. In such an app, write the editor's paths in the **Paths not examined** field. For WordPress: `/wp-admin/*` and `/wp-json/*`. The firewall does not look at these paths at all, and it keeps checking the rest of the site. The request limit still applies to them.
 - The request's address, headers and the first 128 KB of its body are examined. The rest passes without being checked. Responses, and raw files such as images and archives, are not examined.
-- The findings are kept in the `/var/log/caddy/waf.log` file for at most 14 days and 20 MB, and they contain the caught part of the request as it is. That can be a password. Only root and Caddy read the file, and the panel does not show that part. If the site's access log is off, the findings do not appear in the tab.
+- The findings are kept in the `/var/log/caddy/waf.log` file for at most 14 days and 20 MB. The file has the rule's number and name, but not the caught part of the request: that can be a password. Only root and Caddy read the file. If the site's access log is off, the findings do not appear in the tab.
 
 ### Response headers
 

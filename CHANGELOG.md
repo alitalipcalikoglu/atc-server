@@ -10,14 +10,28 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - WordPress'in yükleme klasörüne konmuş bir PHP dosyası, adresinin sonuna yol eklenince çalıştırılabiliyordu. Güncelleyin ve PHP uygulamalarınızı yeniden dağıtın.
 - Aynı sunucudaki başka bir program, PHP uygulamasına ziyaretçi adresini ve HTTPS bilgisini uydurabiliyordu; uygulama artık yalnız Caddy'nin bildirdiğine inanır. Güncelleyin ve PHP uygulamalarınızı yeniden dağıtın.
 - PHP paketlerinin güvenlik yamaları sunucunun günlük otomatik yamalarına dahil değildi; artık dahildir ve yamadan sonra uygulama kendiliğinden yeniden başlar. Güncelleyin.
+- Sitenin güvenlik duvarı, takılan isteğin içeriğini sunucudaki günlüğüne olduğu gibi yazıyordu; bu bir parola da olabilir. Artık yalnız kuralın numarası ve adı yazılır, eski kayıtlardaki içerik silinir. Güncelleyin; koruma bileşeni o gece kendiliğinden yenilenir, beklemek istemezseniz **Sunucu › Bağımlılıklar** sekmesinden yenileyin.
+- Salt okunur hesaplar, bazı sayfalarda komut çıktısı içerebilen ham hata metinlerini görebiliyordu. Güncelleyin.
 
 ### Eklenenler
 
 - **Sunucu › Ayarlar** sayfasındaki otomatik yamalar kartı, yamaların kapsamadığı depoları yazar.
+- Bellek sınırında ikinci kademe: sınırın bir buçuk katına çıkan uygulamanın süreci hemen sonlandırılır, uygulama yeniden başlar ve panel bildirir. Sınır yazılmamış uygulama sunucu belleğinin en çok %80'ini, PHP uygulaması istek başına bellek ile eşzamanlı istek sayısının çarpımından 256 MB fazlasını kullanabilir.
+- Yedek sunucusu uygulaması (1.1.0), üç gün temizlik yapamazsa ya da diski %95 dolarsa sağlıksız görünür; o makinedeki panel bunu bildirir.
+- Posta sunucusunu kurarken, 25 numaralı portu tutan Postfix ya da benzeri bir program varsa sayfa onu kapatmayı önerir ve onayınızla kapatır.
+- Posta sunucusu kaldırılırken, onu gösteren DNS kayıtları listelenir ve onayınızla Cloudflare'den silinir.
+- Karşı sunucu postayı almadığında panel yanıtı okur: nedeni ve yapılacakları adım adım, gerekli metinlerle birlikte yazar. Deneme postasında ve bekleyen postalarda görünür.
+
+- **Yedekler › Genel bakış**: son yedek uyarıyla ya da hatayla bittiyse yanındaki simge, hangi parçada ne olduğunu ve ne yapmanız gerektiğini bir pencerede gösterir. Aynı açıklama geçmişteki her yedeğin ayrıntısında da vardır.
 
 ### Değişenler
 
+- **Öteki sunucular** menüden kalktı; menünün üstünde, Dosyalar'dan sonraki simgeyle her sayfanın üzerinde açılır.
+- Kullanım belgesinin simgesi sayfa başlığının solundadır.
+- **Posta › Teslim puanı** sekmesinde her eksik, puanına göre sıralanmış bir iştir; nerede yapılacağı, adımları ve kopyalanacak değerler yazar.
+- Posta kutusu parolası, kurulumda ve kutu ekler ya da parola değiştirirken iki kez yazılır.
 - Dockerfile'dan kurulan uygulamada **Geri al…**, imajı o sürümün çalıştığı ayarlarla başlatır; önceden bugünün ayarlarıyla başlatıyordu.
+- Silinemeyen depo denetimi yalnız bir veri dosyasıyla değil, yedeği oluşturan her türden bir dosyayla ve depo kaydıyla yapılır.
 
 ### Düzeltilenler
 
@@ -26,6 +40,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Başarısız dağıtımdan sonra geri getirilen önceki sürümün yanıt verip vermediği denetlenmiyordu.
 - Bir sürecin hâlâ kullandığı PHP sürümü kaldırılabiliyordu.
 - PHP sürümü kaldırılırken, panelden önce sizin kurduğunuz PHP paketleri de silinebiliyordu.
+- Yedek sunucusu uygulamasının saklama süresi, bir yedeğin dosyalarını ve veritabanlarını aynı gün silmediği anlarda yedeği eksik bırakabiliyordu; ileri tarihli bir yedek de eskilerin erken silinmesine yol açabiliyordu.
+- Bir uygulama geri yüklenirken ona bağlı veritabanında aynı anda başka bir iş başlatılabiliyordu.
+- Tablolarda ikinci sütun, yanında boş yer varken daralıyor ve içindeki metin bölünüyordu.
+- BuildKit bulunmayan sunucuda başarısız her Dockerfile derlemesi arkasında durmuş bir kapsayıcı bırakıyordu.
 
 ## [1.84.0] - 2026-12-28
 

@@ -57,7 +57,7 @@
 			<StatusBadge tone="info" text={m.docker_image_update()} />
 		{/if}
 	</RowTitle>
-	<span class="text-sm break-all text-muted-foreground">
+	<span class="text-sm wrap-anywhere text-muted-foreground">
 		{s.services.join(', ')}
 	</span>
 	<SiteLinks sites={stackSites(s)} />
@@ -71,7 +71,7 @@
 				href={href(`/docker/${c.id}`)}
 			>
 				<StatusBadge tone={stateTone(c.state)} text={stateLabel(c.state)} />
-				<span class="break-all">{c.name}</span>
+				<span class="wrap-anywhere">{c.name}</span>
 			</a>
 		{:else}
 			<Muted as="span">{m.docker_value_none()}</Muted>

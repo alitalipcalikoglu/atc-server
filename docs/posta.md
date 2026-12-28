@@ -7,13 +7,13 @@
 - **Sabit IP adresi** ve bir **alan adı** gerekir.
 - **Docker** kurulu olmalıdır; yoksa sayfa kurmayı önerir.
 - Boşta yaklaşık **160 MB bellek**, imaj için **1 GB disk** kullanır.
-- **25, 465, 587 ve 993** numaralı portlar boş olmalı ve sunucu sağlayıcınızın güvenlik duvarında açılmalıdır. Panel, portu başka bir program kullanıyorsa söyler.
+- **25, 465, 587 ve 993** numaralı portlar boş olmalı ve sunucu sağlayıcınızın güvenlik duvarında açılmalıdır. Sunucunun kendi posta programı (çoğunlukla Postfix) bu portları tutuyorsa sayfa onu kapatmayı önerir; **… programını kapat…** düğmesi programı durdurur ve açılışta başlamasını engeller, silmez. Portu başka bir program tutuyorsa panel söyler, onu siz durdurursunuz.
 - Birçok sağlayıcı giden 25 numaralı portu kapalı tutar; doğrudan göndermek için açtırmanız gerekir.
 
 ## Kurulum
 
 1. `mail.alanadiniz.com` gibi bir adı bu sunucunun IP adresine yönlendirin. Bu ad bir sitede kullanılamaz.
-2. **Posta sunucusu kur…** düğmesine basın; sunucunun posta adını, ilk posta adresini ve parolasını girin. Parola saklanmaz, yalnız özeti tutulur.
+2. **Posta sunucusu kur…** düğmesine basın; sunucunun posta adını, ilk posta adresini ve parolasını (iki kez) girin. Parola saklanmaz, yalnız özeti tutulur.
 3. Panel sertifikayı alır, imajı indirir ve sunucuyu başlatır.
 
 Sertifika hemen alınamazsa sunucu **geçici, kendinden imzalı** bir sertifikayla açılır ve sayfa bunu yazar. Panel saatte bir bakar; gerçek sertifika gelince yeniden başlatmadan devreye girer.
@@ -72,7 +72,7 @@ Raporlar `mailreports@` adresine, yani alan adının ilk kutusuna gelir. Alan ad
 - **Doğrudan**: posta alıcının sunucusuna gider. Sağlayıcınızın giden 25 numaralı portu açmış olması gerekir.
 - **Aktarma hizmeti**: bütün alan adlarının postası bir SMTP hizmetinden (Brevo, Amazon SES, Mailgun ve benzeri) geçer. 587, 2525 ya da 25 numaralı portla ve STARTTLS ile bağlanır; 465 desteklenmez. Parola panelde şifreli durur ve yalnız sertifikası o adrese ait olan sunucuya gönderilir. Hizmetin istediği DNS kayıtlarını da ekleyin.
 
-**Deneme postası** seçtiğiniz kutudan gönderir ve karşı sunucunun yanıtını gösterir. 25 numaralı porta ulaşılamıyorsa bunu yazar.
+**Deneme postası** seçtiğiniz kutudan gönderir ve karşı sunucunun yanıtını gösterir. Karşı sunucu postayı almazsa panel yanıtını okur; ne olduğunu, nedenini ve yapılacakları adım adım yazar. Örneğin Microsoft sunucunuzun adresini engelliyorsa başvuru formunun bağlantısı ve sunucuyu kiraladığınız şirkete gönderilecek metin hazır gelir. **Bekleyen postalar** kartında da her alıcının altında aynı açıklama vardır; karşı sunucunun kendi yanıtı **Ne yapmalıyım?** altında durur.
 
 **Bekleyen postalar** henüz teslim edilemeyenleri ve nedenlerini gösterir. Sunucu beş gün boyunca kendisi yeniden dener; hepsini hemen denetebilir ya da silebilirsiniz.
 
@@ -80,9 +80,9 @@ Bu sunucudaki bir uygulama posta gönderecekse, kutunun **Bağlantı bilgileri�
 
 ## Teslim puanı
 
-**Teslim puanı** sekmesi, postanızın karşı tarafta kabul görmesi için gereken ayarları 100 üzerinden puanlar: sunucu adının adresi, ters DNS (PTR), giden 25 numaralı port, sertifika, kara listeler, MX, SPF, DKIM, DMARC ve şifreleme kuralı. Her eksiğin yanında nedeni ve yapılacak iş yazar. Panel her gece yeniden ölçer; **Şimdi denetle** ile hemen ölçebilirsiniz.
+**Teslim puanı** sekmesi, postanızın karşı tarafta kabul görmesi için gereken ayarları 100 üzerinden puanlar: sunucu adının adresi, ters DNS (PTR), giden 25 numaralı port, sertifika, kara listeler, MX, SPF, DKIM, DMARC ve şifreleme kuralı. Her eksik **Yapılacaklar** kartında bir iştir: kaç puan kazandırdığı, nedeni, nerede yapılacağı, adımları ve kopyalanacak değerler yazar; en çok puan kazandıran iş en üsttedir. Panel her gece yeniden ölçer; **Şimdi denetle** ile hemen ölçebilirsiniz.
 
-- Ters DNS'i yalnız sunucuyu kiraladığınız yer değiştirebilir; panel yazılacak değeri gösterir.
+- Ters DNS'i yalnız sunucuyu kiraladığınız yer değiştirebilir; panel yazılacak değeri ve o şirkete gönderilecek destek talebinin metnini gösterir.
 - Spamhaus, herkese açık DNS sunucularından gelen soruları yanıtlamaz. O durumda panel bunu "listede" saymaz, kendiniz bakmanız için bağlantı verir.
 - Aktarma hizmeti kullanıyorsanız ters DNS, 25 numaralı port ve kara listeler hizmetin sorumluluğundadır ve tam puan alır.
 - 100 puan teknik ayarların tam olduğunu gösterir; IP adresinizin geçmişi, alan adınızın yaşı ve yazdıklarınız da sonucu etkiler.
@@ -102,7 +102,7 @@ Kartın anahtarı web postayı kapatır ve açar; kutular ve posta programları 
 ### Kapatma ve kaldırma
 
 - **Kapatmak** kapsayıcıyı kaldırır ve portları kapatır. Kutular ve postalar durur. Gönderen sunucular postayı birkaç gün yeniden dener.
-- **Kaldırmak** ayarları da siler. Kutuları ve postaları saklayabilir ya da birlikte silebilirsiniz; saklananlar yeniden kurunca geri gelir.
+- **Kaldırmak** ayarları da siler. Kutuları ve postaları saklayabilir ya da birlikte silebilirsiniz; saklananlar yeniden kurunca geri gelir. Pencere, bu sunucuyu gösteren DNS kayıtlarını (adres, MX, SPF, DKIM, DMARC, şifreleme kuralı ve raporu, otomatik ayar) listeler ve onayınızla Cloudflare'den siler. Başka bir sağlayıcıyı gösteren kayıtlara, SPF'teki diğer göndericilere ve bir sitenizin kullandığı adlara dokunulmaz. Panelin erişemediği bir alan adındaki kayıtları elle silmeniz için gösterir.
 
 Posta sunucusunun yığını (`atc-mail`) Docker sayfasında görünür, ama yalnız Posta sayfasından değiştirilir.
 

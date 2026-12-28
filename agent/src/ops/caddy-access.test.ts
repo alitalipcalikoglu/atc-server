@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	clearVisits,
 	findingsOf,
+	maskFindings,
 	readableUri,
 	readFindings,
 	readVisits,
@@ -214,6 +215,23 @@ describe('the visits of a site', () => {
 		await put('site-two.log', [line(3, { waf: 'other' })]);
 		await clearVisits('shop', false, dir);
 		expect([...(await readFindings(dir)).keys()]).toEqual(['other', 'under-way']);
+	});
+
+	// regression: the firewall quoted what it had found, and that can be a password
+	it('takes what a visitor typed out of the files an older build wrote', async () => {
+		const data = 'found within ARGS:password: hunter2';
+		await put('waf.log', [
+			finding(942100, 'SQL', 'aaa', { data, denied: true }),
+			finding(941100, 'XSS', 'bbb', { data }),
+			JSON.stringify({ ts: 1, msg: 'hunter2 without a rule' })
+		]);
+		const before = await readFindings(dir);
+		await maskFindings(dir);
+		const text = await readFile(join(dir, 'waf.log'), 'utf8');
+		expect(text).not.toMatch(/hunter2|203\.0/);
+		expect(await readFindings(dir)).toEqual(before);
+		await maskFindings(dir);
+		expect(await readFile(join(dir, 'waf.log'), 'utf8')).toBe(text);
 	});
 });
 

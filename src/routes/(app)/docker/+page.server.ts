@@ -1,3 +1,4 @@
+import { forReader } from '#lib/server/auth/reader.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import { z } from 'zod';
 import { mayChange } from '#lib/server/auth/access.js';
@@ -77,7 +78,7 @@ export const load: PageServerLoad = async (event) => {
 		stacks: ready && tab === 'stacks' ? await guard(stackSummaries(), []) : [],
 		impact: ready && tab === 'settings' ? await guard(pruneImpact(), null) : null
 	};
-	return {
+	return forReader(event, {
 		tab,
 		status,
 		unread: reads.error,
@@ -89,7 +90,7 @@ export const load: PageServerLoad = async (event) => {
 		registries: tab === 'settings' ? registryViews() : [],
 		dnsReady: dnsSettings() !== null,
 		accounts: tab === 'stacks' && mayChange(event) ? accountOptions() : []
-	};
+	});
 };
 
 export const actions: Actions = {

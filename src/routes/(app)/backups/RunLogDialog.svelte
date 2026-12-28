@@ -17,6 +17,8 @@
 		triggerLabels
 	} from '#lib/backup-labels.js';
 	import { formatDateTime } from '#lib/format.js';
+	import { isBackupRun } from '#lib/backups.js';
+	import RunProblems from './RunProblems.svelte';
 	import type { BackupData } from '#lib/server/backup/backup-view.js';
 
 	let {
@@ -33,7 +35,9 @@
 	} = $props();
 
 	const names = $derived(Object.fromEntries(data.databases.map((d) => [d.id, d.name])));
-	const runOf = $derived(data.runs.find((r) => r.id === runId) ?? null);
+	const runOf = $derived(
+		[...data.runs, ...(data.lastFiles ? [data.lastFiles] : [])].find((r) => r.id === runId) ?? null
+	);
 </script>
 
 <Dialog.Root bind:open>
@@ -52,10 +56,13 @@
 			</Dialog.Header>
 			<div class="grid min-w-0 gap-4">
 				<div><StatusBadge {...runState(r)} /></div>
+				{#if isBackupRun(r.kind) && ['warning', 'partial', 'failed'].includes(r.status)}
+					{#key r.id}<RunProblems runId={r.id} />{/key}
+				{/if}
 				<FormError message={r.error ? runErrorLabel(r.error) : undefined} />
 				{#if r.kind === 'restore' && r.log}
 					<div class="flex min-w-0 flex-wrap items-center gap-2">
-						<code class="min-w-0 flex-1 text-sm break-all">{r.log}</code>
+						<code class="min-w-0 flex-1 text-sm wrap-anywhere">{r.log}</code>
 						<CopyButton value={r.log} label={m.backup_restore_path_label()} />
 						<Button variant="outline" class="tap" onclick={() => onbrowse(r.log)}>
 							{m.backup_restore_open()}

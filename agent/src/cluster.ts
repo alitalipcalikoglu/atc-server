@@ -19,6 +19,10 @@ type Start = {
 	maxMemoryRestart?: string;
 };
 
+/** `300M` as a number; a number stays what it is, and nothing is 0. */
+export const bytesOf = (max: unknown): number =>
+	(parseInt(String(max), 10) || 0) * (UNITS[String(max).slice(-1)] ?? 1);
+
 /** What pm2 starts for the app: the app itself, or the runner with the app in its variables. */
 export function pm2Launch(p: Start): {
 	script: string;
@@ -44,9 +48,7 @@ export function pm2Launch(p: Start): {
 			ATC_CLUSTER_INSTANCES: String(p.instances),
 			ATC_CLUSTER_NODE_ARGS: JSON.stringify(nodeArgs),
 			// the limit is each instance's; pm2 would only measure the runner
-			...(max
-				? { ATC_CLUSTER_MAX_BYTES: String(parseInt(max, 10) * (UNITS[max.slice(-1)] ?? 1)) }
-				: {})
+			...(max ? { ATC_CLUSTER_MAX_BYTES: String(bytesOf(max)) } : {})
 		}
 	};
 }

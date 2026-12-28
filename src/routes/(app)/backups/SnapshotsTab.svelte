@@ -65,7 +65,7 @@
 {#snippet snapshotCell(s: SnapshotView)}
 	<div class="flex flex-col">
 		<code class="text-sm">{s.shortId}</code>
-		<span class="break-normal">
+		<span class="break-normal whitespace-nowrap">
 			<Muted as="span" data-testid="snapshot-time">{formatDateTime(s.time)}</Muted>
 		</span>
 	</div>
@@ -101,7 +101,7 @@
 						{m.backup_restore_row_title({ time: formatDateTime(r.startedAt) })}
 					</div>
 					<Muted>{m.backup_restore_row_desc()}</Muted>
-					<code class="text-sm break-all" data-testid="restore-path">{restorePath(r.log)}</code>
+					<code class="text-sm wrap-anywhere" data-testid="restore-path">{restorePath(r.log)}</code>
 				</div>
 				<div class="flex flex-wrap items-center gap-2">
 					<CopyButton
@@ -140,7 +140,7 @@
 		<ul class="mt-2 flex flex-col gap-2">
 			{#each data.otherHosts as o (`${o.host} ${o.server}`)}
 				<li class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-					<span class="min-w-0 break-all">
+					<span class="min-w-0 wrap-anywhere">
 						{o.server
 							? m.backup_other_hosts_item_id({
 									host: o.host,

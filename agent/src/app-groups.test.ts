@@ -106,5 +106,5 @@ it('leaves the apps where the memory guard finds them', () => {
 it('limits the processes to what the unit says', () => {
 	const unit = readFileSync(new URL('../../install/pm2-root.service', import.meta.url), 'utf8');
 	expect(unit).toContain(`\nLimitNPROC=${APP_PROCESSES}\n`);
-	expect(unit).toMatch(/\nDelegate=cpu pids\n/);
+	expect(unit).toMatch(/\nDelegate=cpu memory pids\n/);
 });

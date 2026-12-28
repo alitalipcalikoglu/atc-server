@@ -26,11 +26,19 @@ const ids = (items: readonly Replaced[], kind: RestoreKind): string[] =>
 	items.filter((i) => i.kind === kind).map((i) => i.id);
 const stackName = (id: string): string | undefined => /^stack:(.+)$/.exec(id)?.[1];
 
-/** The databases a restore of these replaces, as far as they are here. */
-export const replacedDatabases = (items: readonly Replaced[], db: Db): string[] => {
-	const here = new Set(listDatabases(db).map((d) => d.id));
-	return ids(items, 'database').filter((id) => here.has(id));
-};
+/**
+ * The databases a restore of these concerns, as far as they are here: the chosen ones, and those an
+ * app of them writes to, as it goes back to what it was only together with its data. The backup before
+ * the restore holds them, and nobody else changes them until it has ended.
+ */
+export function concernedDatabases(items: readonly Replaced[], db: Db): string[] {
+	const apps = listApps(db).filter((x) => ids(items, 'app').includes(x.id));
+	const wanted = new Set([
+		...ids(items, 'database'),
+		...apps.flatMap((x) => appDatabases(x, db).map((d) => d.id))
+	]);
+	return listDatabases(db).flatMap((d) => (wanted.has(d.id) ? [d.id] : []));
+}
 
 /** The folders a restore of these puts others in the place of. */
 export const foldersOf = (items: readonly Replaced[]): string[] => [
@@ -46,12 +54,7 @@ export async function scopeOf(
 	items: readonly Replaced[],
 	{ db, a }: { db: Db; a: AgentLike }
 ): Promise<BackupScope> {
-	const apps = listApps(db).filter((x) => ids(items, 'app').includes(x.id));
-	const wanted = new Set([
-		...replacedDatabases(items, db),
-		// an app goes back to what it was only together with the data it wrote
-		...apps.flatMap((x) => appDatabases(x, db).map((d) => d.id))
-	]);
+	const wanted = new Set(concernedDatabases(items, db));
 	const there: string[] = [];
 	for (const folder of foldersOf(items)) if (await exists(a, folder)) there.push(folder);
 	const [only] = items;

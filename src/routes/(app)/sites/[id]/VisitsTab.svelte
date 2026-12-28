@@ -71,9 +71,9 @@
 	</span>
 {/snippet}
 {#snippet requestCell(r: VisitRow)}
-	<code class="line-clamp-2 text-sm break-all" title={r.uri}>{r.method} {r.uri}</code>
+	<code class="line-clamp-2 text-sm wrap-anywhere" title={r.uri}>{r.method} {r.uri}</code>
 	<!-- the columns a phone leaves out, under the address -->
-	<span class="text-sm break-all text-muted-foreground md:hidden">
+	<span class="text-sm wrap-anywhere text-muted-foreground md:hidden">
 		{formatDateTimeSeconds(r.at)} · {r.ip}
 	</span>
 {/snippet}

@@ -50,6 +50,8 @@ export type MemoryEnd = {
 	stopped: boolean;
 	/** It should have been, and still runs or may come back. */
 	stopFailed?: boolean;
+	/** The app filled what it may take (app-memory.ts); the server itself had memory left. */
+	ownLimit?: boolean;
 };
 
 /** Milliseconds to the next look: seldom while there is plenty, closely when it gets tight. */

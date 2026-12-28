@@ -36,7 +36,9 @@ type Data = Exclude<Awaited<ReturnType<typeof load>>, void> & {
 	databases: { state: string | null | undefined }[];
 };
 const run = async () =>
-	(await load({ depends: vi.fn() } as unknown as Parameters<typeof load>[0])) as Data;
+	(await load({ depends: vi.fn(), locals: { user: { role: 'admin' } } } as unknown as Parameters<
+		typeof load
+	>[0])) as Data;
 
 beforeEach(() => {
 	docker.status.mockResolvedValue({ installed: true, running: true });

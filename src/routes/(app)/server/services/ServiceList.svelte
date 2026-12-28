@@ -40,7 +40,7 @@
 {#snippet nameCell(svc: ServiceRow)}
 	<a
 		href={href(`/server/services/${encodeURIComponent(svc.name)}`)}
-		class="font-mono break-all underline-offset-4 hover:underline"
+		class="font-mono wrap-anywhere underline-offset-4 hover:underline"
 	>
 		{svc.name}
 	</a>

@@ -11,13 +11,16 @@
 		icon,
 		start,
 		testid,
-		title
+		title,
+		look = false
 	}: {
 		label: string;
 		icon: Component;
 		start: () => Promise<void>;
 		testid: string;
 		title?: string;
+		/** Changes nothing on the server: read-only accounts get it too. */
+		look?: boolean;
 	} = $props();
 
 	const sidebar = useSidebar();
@@ -36,4 +39,4 @@
 	}
 </script>
 
-<HeaderIconButton {label} {title} {icon} {loading} {testid} onclick={() => void run()} />
+<HeaderIconButton {label} {title} {icon} {loading} {testid} {look} onclick={() => void run()} />

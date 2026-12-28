@@ -3,9 +3,11 @@
 	import { jobIdOf } from '#lib/job-id.js';
 	import MailIcon from '@lucide/svelte/icons/mail';
 	import DocsLink from '#lib/components/app/DocsLink.svelte';
+	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
+	import NewPasswordFields from '#lib/components/app/NewPasswordFields.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
@@ -29,6 +31,7 @@
 
 	let { data }: PageProps = $props();
 	const mail = $derived(data.mail);
+	const localNames = $derived(mail.localMail.map((p) => p.name).join(', '));
 	let installing = $state(false);
 	let jobId = $state<string | null>(null);
 	let jobTitle = $state('');
@@ -52,7 +55,7 @@
 
 <PageHeader title={m.nav_mail()}>
 	{#snippet meta()}{m.mail_page_desc()}{/snippet}
-	{#snippet actions()}<DocsLink doc="mail" tab={data.tab} />{/snippet}
+	{#snippet docs()}<DocsLink doc="mail" tab={data.tab} />{/snippet}
 </PageHeader>
 
 <UnreadNotice reason={data.unread} scope="mail" />
@@ -71,7 +74,7 @@
 			{:else if tab === 'sending'}
 				<SendingTab {mail} {server} queue={data.queue} onjob={follow} />
 			{:else if tab === 'score'}
-				<ScoreTab {server} score={data.score} reports={data.reports} />
+				<ScoreTab {server} score={data.score} provider={data.dnsReady} reports={data.reports} />
 			{:else}
 				<ServerTab {mail} {server} webmail={data.webmail} bans={data.bans} onjob={follow} />
 			{/if}
@@ -81,7 +84,21 @@
 	<DockerSetup installed={mail.dockerReady} ready={mail.dockerReady ?? false} />
 	{#if mail.busyPorts.length}
 		<Notice tone="warn" title={m.mail_busy_ports_title()} testid="mail-ports">
-			{m.mail_busy_ports({ ports: mail.busyPorts.join(', ') })}
+			{#if localNames}
+				<p>{m.mail_busy_local({ ports: mail.busyPorts.join(', '), name: localNames })}</p>
+				<div class="mt-2">
+					<ConfirmForm
+						action={act('freePorts')}
+						label={m.mail_free_ports({ name: localNames })}
+						title={m.mail_free_ports_title({ name: localNames })}
+						description={m.mail_free_ports_desc()}
+						confirmLabel={m.mail_free_ports_confirm()}
+						done={() => m.mail_free_ports_done({ name: localNames })}
+					/>
+				</div>
+			{:else}
+				{m.mail_busy_ports({ ports: mail.busyPorts.join(', ') })}
+			{/if}
 		</Notice>
 	{/if}
 	<SectionCard
@@ -138,15 +155,12 @@
 					error={errors.address}
 					required
 				/>
-				<TextField
-					id="mail-password"
-					name="password"
-					type="password"
-					autocomplete="new-password"
+				<NewPasswordFields
+					idPrefix="mail-"
 					label={m.mail_password()}
+					confirmLabel={m.mail_password_confirm()}
 					help={m.mail_password_help({ min: MAIL_PASSWORD_MIN })}
-					error={errors.password}
-					required
+					{errors}
 				/>
 			{/if}
 		{/snippet}

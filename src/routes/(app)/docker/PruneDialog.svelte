@@ -77,7 +77,7 @@
 				<p class="text-sm font-medium">{m.docker_prune_volumes_names()}</p>
 				<ul class="max-h-40 overflow-y-auto font-mono text-sm">
 					{#each pruneVolumes.names as name (name)}
-						<li class="break-all">{name}</li>
+						<li class="wrap-anywhere">{name}</li>
 					{/each}
 				</ul>
 			</div>

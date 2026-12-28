@@ -1,3 +1,4 @@
+import { forReader } from '#lib/server/auth/reader.js';
 import { pageReads } from '#lib/server/platform/reads.js';
 import { config } from '#lib/server/config.js';
 import { agentReady, latestStats, loadDisks, loadInfo } from '#lib/server/host/monitor.js';
@@ -58,7 +59,7 @@ export const load: PageServerLoad = async (event) => {
 		agentUp && tab === 'settings'
 			? await Promise.all([loadSystemSettings(reads), systemUpdatesView()])
 			: [null, null];
-	return {
+	return forReader(event, {
 		tab,
 		agentUp,
 		socketPath: config.AGENT_SOCKET,
@@ -78,7 +79,7 @@ export const load: PageServerLoad = async (event) => {
 		vpn: tab === 'vpn' ? await loadVpn(event.getClientAddress()) : null,
 		// last: what the reads above could not get
 		unread: reads.error
-	};
+	});
 };
 
 export const actions: Actions = {

@@ -8,6 +8,7 @@ import { createGunzip } from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
 import { PassThrough } from 'node:stream';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { log } from '../log.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
 import { defineOp } from './registry.ts';
 
@@ -330,6 +331,45 @@ async function wafIdsOf(paths: readonly string[]): Promise<Set<string>> {
 	return ids;
 }
 
+/** Changes the lines of a file of the firewall, or leaves them out (null), under a Caddy that writes on. */
+async function rewrite(path: string, change: (line: string) => string | null): Promise<void> {
+	const f = await openPlain(path, constants.O_RDWR | constants.O_APPEND);
+	try {
+		const s = await f.stat();
+		if (!s.isFile() || s.nlink !== 1 || s.size > FINDINGS_MAX) throw new Error('not plain');
+		const lines = linesOf(await f.readFile('utf8'));
+		const next = lines.map(change).filter((line) => line !== null);
+		if (next.length === lines.length && next.every((line, i) => line === lines[i])) return;
+		await f.truncate(0);
+		if (next.length) await f.appendFile(next.join('\n') + '\n');
+	} finally {
+		await f.close();
+	}
+}
+
+/** A line as the encoder of the panel's build writes it (caddy/findings.go); one of those stays. */
+function withoutQuotes(line: string): string | null {
+	const said = wafLine(line);
+	const rule = said && /\[id "\d{1,9}"\] \[rev "[^"]*"\] \[msg "[^"]*"\]/.exec(said.msg)?.[0];
+	if (!said || !rule) return null;
+	const what = said.msg.slice(0, 200).includes('Coraza: Access denied')
+		? 'Access denied'
+		: 'Warning';
+	const msg = `Coraza: ${what}. ${rule} [unique_id "${said.id}"]`;
+	return msg === said.msg ? line : JSON.stringify({ ts: said.at / 1000, msg });
+}
+
+/**
+ * What the build of before wrote down quotes the requests, a password too: taken out of the files
+ * it left, which would hold it for two weeks more.
+ */
+export async function maskFindings(dir = CADDY_LOG_DIR): Promise<void> {
+	for (const path of await wafFiles(dir))
+		await rewrite(path, withoutQuotes).catch((err: unknown) => {
+			if (!isMissing(err)) log.warn({ err, path }, 'what visitors typed is still in this file');
+		});
+}
+
 /** A record this young may be of a request that is still answered: its visit is written after it. */
 const UNDER_WAY_MS = 60_000;
 
@@ -356,18 +396,7 @@ async function clearFindings(own: ReadonlySet<string>, site: string, dir: string
 	};
 	for (const path of files) {
 		try {
-			const f = await openPlain(path, constants.O_RDWR | constants.O_APPEND);
-			try {
-				const s = await f.stat();
-				if (!s.isFile() || s.nlink !== 1 || s.size > FINDINGS_MAX) throw new Error('not plain');
-				const lines = linesOf(await f.readFile('utf8'));
-				const staying = lines.filter(stays);
-				if (staying.length === lines.length) continue;
-				await f.truncate(0);
-				if (staying.length) await f.appendFile(staying.join('\n') + '\n');
-			} finally {
-				await f.close();
-			}
+			await rewrite(path, (line) => (stays(line) ? line : null));
 		} catch (err) {
 			if (!isMissing(err)) left.push(path);
 		}

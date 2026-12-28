@@ -95,7 +95,7 @@
 </script>
 
 {#snippet ipCell(b: Ban)}
-	<span class="font-mono text-sm break-all">{b.ip}</span>
+	<span class="font-mono text-sm wrap-anywhere">{b.ip}</span>
 	<span class="text-sm text-muted-foreground md:hidden">{b.jail}</span>
 {/snippet}
 

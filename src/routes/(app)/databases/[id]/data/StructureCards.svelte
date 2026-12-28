@@ -14,13 +14,13 @@
 
 {#snippet columnCell(c: DataColumn)}
 	<div class="flex flex-wrap items-center gap-2">
-		<span class="font-medium break-all">{c.name}</span>
+		<span class="font-medium wrap-anywhere">{c.name}</span>
 		{#if c.key}<StatusBadge tone="info" text={m.db_data_key()} />{/if}
 	</div>
 {/snippet}
 {#snippet indexCell(i: DataIndex)}
 	<div class="flex flex-wrap items-center gap-2">
-		<span class="font-medium break-all">{i.name}</span>
+		<span class="font-medium wrap-anywhere">{i.name}</span>
 		{#if i.unique}<StatusBadge tone="muted" text={m.db_data_unique()} />{/if}
 	</div>
 {/snippet}

@@ -6,7 +6,7 @@
 </script>
 
 <div class="flex min-w-0 items-center gap-2">
-	<code class="min-w-0 flex-1 rounded-md border bg-muted px-3 py-2 text-sm break-all">
+	<code class="min-w-0 flex-1 rounded-md border bg-muted px-3 py-2 text-sm wrap-anywhere">
 		{command}
 	</code>
 	<CopyButton value={command} {label} />

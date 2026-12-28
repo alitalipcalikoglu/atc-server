@@ -44,6 +44,7 @@ describe('docker.image.build', () => {
 		const args = host.ran[0]!;
 		expect(args[args.indexOf('--cgroup-parent') + 1]).toBe('/system.slice/system-atcworker.slice');
 		expect(args[args.indexOf('--label') + 1]).toBe('atc.build=1');
+		expect(args).toContain('--force-rm');
 		expect(args[args.indexOf('--file') + 1]).toBe(join(context, 'Dockerfile'));
 		expect(args.at(-1)).toBe(context);
 		// the older builder takes the name systemd knows the slice by

@@ -17,9 +17,9 @@ LimitNOFILE=infinity
 LimitNPROC=2048
 TasksMax=infinity
 # the agent gives each app a group below this unit's, so that they share the processor evenly
-# and none has more processes than this
+# and none has more processes than this or takes the memory of the others
 # (agent/src/app-groups.ts)
-Delegate=cpu pids
+Delegate=cpu memory pids
 # no core dumps from hosted apps: a Node process that runs out of memory aborts, and where the
 # system writes dumps to files each crash left hundreds of megabytes with the app's secrets in
 # them. To debug with dumps: a drop-in (systemctl edit pm2-root) with LimitCORE=infinity, then

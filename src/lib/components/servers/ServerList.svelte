@@ -7,8 +7,7 @@
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import ServerIcon from '@lucide/svelte/icons/server';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { act } from '#lib/action-url.js';
-	import { addressQuery } from '#lib/address-query.js';
+	import { routeAction } from '#lib/action-url.js';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -19,7 +18,6 @@
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
-	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { Tone } from '#lib/components/app/tone.js';
 	import { formatPercent } from '#lib/format.js';
@@ -27,14 +25,15 @@
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import { share, type ServerState, type ServerView } from '#lib/servers.js';
 	import { toast } from '#lib/toast.js';
-	import ServerAdd from './ServerAdd.svelte';
-	import ServerDetails from './ServerDetails.svelte';
-	import ServerFields from './ServerFields.svelte';
-	import ServerSetup from './ServerSetup.svelte';
+	import ServerAdd from '#lib/components/servers/ServerAdd.svelte';
+	import ServerDetails from '#lib/components/servers/ServerDetails.svelte';
+	import ServerFields from '#lib/components/servers/ServerFields.svelte';
+	import ServerSetup from '#lib/components/servers/ServerSetup.svelte';
 
-	let { servers }: { servers: readonly ServerView[] } = $props();
+	let { servers, onrefresh }: { servers: readonly ServerView[]; onrefresh: () => Promise<void> } =
+		$props();
 
-	let query = $state(addressQuery());
+	let query = $state('');
 	let adding = $state(false);
 	let editing = $state<ServerView | null>(null);
 	let removing = $state<ServerView | null>(null);
@@ -58,7 +57,9 @@
 
 	const verbs = new RowActions();
 	const check = (s: ServerView) =>
-		verbs.run('check', { id: s.id ?? '' }, () => m.servers_checked({ name: s.name }));
+		verbs.run(routeAction('/servers', 'check'), { id: s.id ?? '' }, () =>
+			m.servers_checked({ name: s.name })
+		);
 	const saved = (data: Record<string, unknown>): void => {
 		toast.success(m.servers_saved({ name: typeof data.name === 'string' ? data.name : '' }));
 		adding = false;
@@ -107,73 +108,68 @@
 	{f ? formatPercent(share(f.disk)) : m.docker_value_none()}
 {/snippet}
 
-<SectionCard title={m.servers_title()} description={m.servers_desc()} layout="stack">
-	{#snippet tools()}
-		<SearchField
-			count={servers.length}
-			id="servers-filter"
-			label={m.servers_filter()}
-			bind:value={query}
-		/>
-		<RefreshButton scope="servers" />
-		<AddButton label={m.servers_add()} onclick={() => (adding = true)} />
-	{/snippet}
-	<RecordTable
-		label={m.servers_title()}
-		items={servers}
-		{query}
-		match={(s: ServerView) => [s.name, s.url ?? '', s.figures?.hostname ?? '']}
-		empty={{ icon: ServerIcon, title: m.servers_title() }}
-		rowKey={(s: ServerView) => s.id ?? 'this'}
-		row={(s: ServerView) => ({ 'data-testid': 'server-row', 'data-state': s.state })}
-		columns={[
-			{ label: m.servers_col_server(), main: true, wrap: true, cell: nameCell },
-			{ label: m.servers_col_cpu(), hideBelow: 'sm', cell: cpuCell },
-			{ label: m.servers_col_memory(), hideBelow: 'sm', cell: memoryCell },
-			{ label: m.servers_col_disk(), hideBelow: 'md', cell: diskCell }
-		]}
-	>
-		{#snippet actions(s: ServerView)}
-			{#if s.url}
-				<RowIconButton
-					label={m.servers_open({ name: s.name })}
-					icon={ExternalLinkIcon}
-					href={s.url}
-					external
+<div class="flex flex-wrap items-center justify-end gap-2">
+	<SearchField
+		count={servers.length}
+		id="servers-filter"
+		label={m.servers_filter()}
+		address={false}
+		bind:value={query}
+	/>
+	<RefreshButton {onrefresh} />
+	<AddButton label={m.servers_add()} onclick={() => (adding = true)} />
+</div>
+<RecordTable
+	label={m.servers_title()}
+	items={servers}
+	{query}
+	match={(s: ServerView) => [s.name, s.url ?? '', s.figures?.hostname ?? '']}
+	empty={{ icon: ServerIcon, title: m.servers_title() }}
+	rowKey={(s: ServerView) => s.id ?? 'this'}
+	row={(s: ServerView) => ({ 'data-testid': 'server-row', 'data-state': s.state })}
+	columns={[
+		{ label: m.servers_col_server(), main: true, wrap: true, cell: nameCell },
+		{ label: m.servers_col_cpu(), hideBelow: 'sm', cell: cpuCell },
+		{ label: m.servers_col_memory(), hideBelow: 'sm', cell: memoryCell },
+		{ label: m.servers_col_disk(), hideBelow: 'md', cell: diskCell }
+	]}
+>
+	{#snippet actions(s: ServerView)}
+		{#if s.url}
+			<RowIconButton
+				label={m.servers_open({ name: s.name })}
+				icon={ExternalLinkIcon}
+				href={s.url}
+				external
+			/>
+		{/if}
+		<RowMenu look label={m.sites_row_menu({ name: s.name })}>
+			<RowMenuItem
+				look
+				icon={InfoIcon}
+				label={m.servers_details()}
+				onselect={() => (viewing = s)}
+			/>
+			{#if s.firstAccount}
+				<RowMenuItem icon={KeyRoundIcon} label={m.servers_setup()} onselect={() => (opening = s)} />
+			{/if}
+			{#if s.id}
+				<RowMenuItem
+					icon={RefreshCwIcon}
+					label={m.servers_check()}
+					onselect={() => void check(s)}
+				/>
+				<RowMenuItem icon={PencilIcon} label={m.action_edit()} onselect={() => (editing = s)} />
+				<RowMenuItem
+					icon={Trash2Icon}
+					label={m.servers_remove()}
+					danger
+					onselect={() => (removing = s)}
 				/>
 			{/if}
-			<RowMenu look label={m.sites_row_menu({ name: s.name })}>
-				<RowMenuItem
-					look
-					icon={InfoIcon}
-					label={m.servers_details()}
-					onselect={() => (viewing = s)}
-				/>
-				{#if s.firstAccount}
-					<RowMenuItem
-						icon={KeyRoundIcon}
-						label={m.servers_setup()}
-						onselect={() => (opening = s)}
-					/>
-				{/if}
-				{#if s.id}
-					<RowMenuItem
-						icon={RefreshCwIcon}
-						label={m.servers_check()}
-						onselect={() => void check(s)}
-					/>
-					<RowMenuItem icon={PencilIcon} label={m.action_edit()} onselect={() => (editing = s)} />
-					<RowMenuItem
-						icon={Trash2Icon}
-						label={m.servers_remove()}
-						danger
-						onselect={() => (removing = s)}
-					/>
-				{/if}
-			</RowMenu>
-		{/snippet}
-	</RecordTable>
-</SectionCard>
+		</RowMenu>
+	{/snippet}
+</RecordTable>
 
 <ServerAdd bind:open={adding} onsaved={saved} />
 
@@ -181,7 +177,7 @@
 	bind:open={() => editing !== null, (open) => !open && (editing = null)}
 	title={m.servers_edit_title({ name: editing?.name ?? '' })}
 	description={m.servers_edit_desc()}
-	action={act('save')}
+	action={routeAction('/servers', 'save')}
 	fields={{ id: editing?.id ?? '' }}
 	submitLabel={m.action_save()}
 	onsuccess={saved}
@@ -196,7 +192,7 @@
 	danger
 	title={m.servers_remove_title({ name: removing?.name ?? '' })}
 	description={m.servers_remove_desc()}
-	action={act('remove')}
+	action={routeAction('/servers', 'remove')}
 	fields={{ id: removing?.id ?? '' }}
 	submitLabel={m.servers_remove_submit()}
 	onsuccess={() => {

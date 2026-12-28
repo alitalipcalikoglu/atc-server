@@ -90,7 +90,9 @@
 			<StatusBadge tone="warn" text={m.rdisk_pending({ count: d.pending })} />
 		{/if}
 	</RowTitle>
-	<div class="text-sm break-all text-muted-foreground">{diskKindLabels[d.kind]()} · {d.target}</div>
+	<div class="text-sm wrap-anywhere text-muted-foreground">
+		{diskKindLabels[d.kind]()} · {d.target}
+	</div>
 	{#if d.state !== 'connected' && d.error}
 		<div class="text-sm break-words text-destructive">{d.error}</div>
 	{/if}

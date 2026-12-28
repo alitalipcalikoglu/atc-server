@@ -34,6 +34,8 @@ export function endedJobs(
 export const PANEL_UPDATE_KIND = 'panel.update';
 /** An update that waits for running work to end (update-wait.ts). */
 export const PANEL_WAIT_KIND = 'panel.update.wait';
+/** One mail sent to try the way out: what the other server answered is explained. */
+export const MAIL_TEST_KIND = 'mail.test';
 const PANEL_UPDATE_PREFIX = 'panel-update:';
 export const panelUpdateJobId = (runId: string): string => `${PANEL_UPDATE_PREFIX}${runId}`;
 /** The update run behind a tray entry, or null for an ordinary job. */

@@ -22,7 +22,7 @@
 
 <PageHeader title={m.nav_notifications()}>
 	{#snippet meta()}{m.notif_desc()}{/snippet}
-	{#snippet actions()}<DocsLink doc="notifications" tab={data.tab} />{/snippet}
+	{#snippet docs()}<DocsLink doc="notifications" tab={data.tab} />{/snippet}
 </PageHeader>
 
 <PageTabs tabs={NOTIFICATION_TABS} labels={tabLabels} value={data.tab}>

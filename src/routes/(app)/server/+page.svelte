@@ -147,7 +147,7 @@
 </script>
 
 {#snippet mountCell(disk: Disk)}
-	<div class="font-mono break-all">{disk.mount}</div>
+	<div class="font-mono wrap-anywhere">{disk.mount}</div>
 	<div class="text-xs text-muted-foreground sm:hidden">
 		{disk.device} · {disk.fstype}
 	</div>
@@ -171,9 +171,7 @@
 			/>
 		{/if}
 	{/snippet}
-	{#snippet actions()}
-		<DocsLink doc="server" tab={data.tab} />
-	{/snippet}
+	{#snippet docs()}<DocsLink doc="server" tab={data.tab} />{/snippet}
 </PageHeader>
 
 <UnreadNotice reason={data.unread} scope="server" />

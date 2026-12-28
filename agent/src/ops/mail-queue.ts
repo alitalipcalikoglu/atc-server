@@ -10,7 +10,8 @@ import { DOCKER_BIN } from './docker-engine.ts';
 import { defineOp } from './registry.ts';
 
 const QUEUE_SHOWN = 100;
-const REASON_MAX = 500;
+/** Room for a reply of several sentences; large receivers put their codes at its end. */
+const REASON_MAX = 1000;
 const LOG = '/var/log/mail/mail.log';
 /** Lines of the log looked through for the test mail; a busy server writes this in minutes. */
 const LOG_LINES = 5000;

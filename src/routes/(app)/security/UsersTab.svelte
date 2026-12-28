@@ -23,7 +23,7 @@
 </script>
 
 {#snippet userCell(u: UserView)}
-	<span class="font-medium break-all">{u.name}</span>
+	<span class="font-medium wrap-anywhere">{u.name}</span>
 	<span class="hidden text-sm text-muted-foreground md:inline">
 		{m.security_user_uid({ uid: u.uid })}
 	</span>

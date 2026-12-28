@@ -11,7 +11,7 @@ import { config } from '#lib/server/config.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
 import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js';
-import { filterForLoad, filterReady, repairFilter } from '#lib/server/caddy/filter.js';
+import { filterForLoad, filterMasks, filterReady, repairFilter } from '#lib/server/caddy/filter.js';
 import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { fire, resolve, resolveMissing } from '#lib/server/notify/events.js';
@@ -189,6 +189,7 @@ export function buildCaddyConfig(
 			uploaded: uploadedFor(db),
 			uploadedTrusted: uploadedTrustedFor(db),
 			filter: filterReady(),
+			masks: filterMasks(),
 			...mailNames(db, true),
 			...caddyOptions(db)
 		}

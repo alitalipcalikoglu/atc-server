@@ -33,7 +33,7 @@
 
 <PageHeader title={m.nav_security()}>
 	{#snippet meta()}{m.security_desc()}{/snippet}
-	{#snippet actions()}<DocsLink doc="security" tab={data.tab} />{/snippet}
+	{#snippet docs()}<DocsLink doc="security" tab={data.tab} />{/snippet}
 </PageHeader>
 
 <PageTabs tabs={SECURITY_TABS} labels={tabLabels} value={data.tab}>

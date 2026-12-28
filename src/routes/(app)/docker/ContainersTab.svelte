@@ -56,7 +56,7 @@
 			<StatusBadge tone="info" text={m.docker_image_update()} />
 		{/if}
 	</RowTitle>
-	<div class="min-w-0 text-sm break-all text-muted-foreground">
+	<div class="min-w-0 text-sm wrap-anywhere text-muted-foreground">
 		{c.image}
 		{#if ports.length > 0}
 			<span class="whitespace-nowrap">· {ports.join(', ')}</span>

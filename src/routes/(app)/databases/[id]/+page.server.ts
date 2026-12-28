@@ -1,3 +1,4 @@
+import { forReader } from '#lib/server/auth/reader.js';
 import { totalmem } from 'node:os';
 import { z } from 'zod';
 import { suggestedDbMemoryMb } from '#lib/databases.js';
@@ -51,7 +52,7 @@ export const load: PageServerLoad = async (event) => {
 	const reads = pageReads('database');
 	const containers = await reads.or(listContainers(true), null, 'docker.containers');
 	const container = containers?.find((c) => c.name === row.containerName);
-	return {
+	return forReader(event, {
 		tab,
 		unread: reads.error,
 		database: {
@@ -94,7 +95,7 @@ export const load: PageServerLoad = async (event) => {
 						file: d.path.split('/').pop() ?? String(d.id)
 					}))
 				: []
-	};
+	});
 };
 
 export const actions: Actions = {

@@ -1,6 +1,6 @@
 # Öteki sunucular
 
-**Öteki sunucular** sayfası birden çok sunucunuzu tek yerden gösterir: hangisi yanıt veriyor, işlemci, bellek ve disk ne kadar dolu, açık uyarı var mı.
+**Öteki sunucular** penceresi, menünün üstünde **Dosyalar** simgesinden sonra gelen simgeyle her sayfadan açılır ve birden çok sunucunuzu tek yerden gösterir: hangisi yanıt veriyor, işlemci, bellek ve disk ne kadar dolu, açık uyarı var mı.
 
 Her sunucunun kendi paneli vardır ve tek başına çalışır. Bu panel ötekilere yalnızca sorar; onlarda hiçbir şey değiştiremez. Biri kapanırsa öbürleri etkilenmez. Bir sunucuda iş yapmak için satırındaki bağlantı düğmesi o sunucunun panelini yeni sekmede açar; orada kendi hesabınızla girersiniz.
 

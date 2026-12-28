@@ -68,7 +68,7 @@
 		{/if}
 	</RowTitle>
 	<Muted as="span">{dependencyRoles[d.id]()}</Muted>
-	<span class="font-mono text-sm break-all sm:hidden">
+	<span class="font-mono text-sm wrap-anywhere sm:hidden">
 		{d.version ?? none()}
 		{#if newer}<span class="font-sans text-muted-foreground">
 				→ {d.candidate}
@@ -104,7 +104,11 @@
 				label: m.deps_col_latest(),
 				hideBelow: 'sm',
 				mono: true,
-				text: (d: Dependency) => d.candidate ?? none()
+				// the same long version twice took the room of the descriptions
+				text: (d: Dependency) =>
+					d.candidate !== null && d.candidate === d.version
+						? m.deps_latest_same()
+						: (d.candidate ?? none())
 			},
 			{ label: m.deps_col_source(), hideBelow: 'md', cell: sourceCell }
 		]}

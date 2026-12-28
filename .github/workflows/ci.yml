@@ -342,6 +342,7 @@ jobs:
           fi
           # the panel's own build of Caddy; what a server downloads must be these very bytes
           if grep -q FILTER_BIN "$@"; then
+            (cd caddy && go vet ./... && go test ./...)
             bash scripts/caddy-build.sh "$RUNNER_TEMP/caddy"
             export ATC_CADDY_FILTER="$RUNNER_TEMP/caddy/$(ls "$RUNNER_TEMP/caddy" | grep amd64)"
           fi

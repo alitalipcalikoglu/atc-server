@@ -36,7 +36,7 @@ For people who change ATC Server's code. What the product does is in the other d
 | `.github` | GitHub Actions workflows. |
 | `.vscode` | The extensions the editor suggests. |
 | `e2e` | Browser tests against a fake server. They change nothing on the machine they run on. |
-| `e2e-real` | Tests with a real Docker, restic, Caddy and mail server. They run in CI. The trial of the store apps (`store-apps.store.spec.ts`) takes over an hour: after you add or change a template, start the **Store apps** workflow in the Actions tab, or run `ATC_STORE_APPS=id npx vitest run -c vitest.real.config.ts`, by hand. |
+| `e2e-real` | Tests with a real Docker, restic, Caddy and mail server. They run in CI. The trial of the store apps (`store-apps.store.spec.ts`) takes over an hour: after you add or change a template, start the **Store apps** workflow in the Actions tab, or run `ATC_STORE_APPS=id npx vitest run -c vitest.real.config.ts`, by hand. After you change how PHP is installed or served, start the **PHP versions** workflow: every version is tried on five systems and both processor kinds (`scripts/os-test/php.sh`). |
 | `e2e-live` | Browser tests on an installed server that only read. |
 
 **Who loads whom.** `db`, `agent` and `platform` are lower layers: they load nothing from the topic folders. `notify/events.ts` and `notify/text.ts` are used only to raise alerts, and `auth` for the user in the session. Topic folders can load each other. Files cannot form a cycle (`import-cycle`). The folders are not layers: many of them load each other, and a change in one folder is made by looking at the other folder too. The number of mutual pairs is in `scripts/folder-pairs.mjs`, and it only goes down (`folder-pair`). Pages carry no business rules.

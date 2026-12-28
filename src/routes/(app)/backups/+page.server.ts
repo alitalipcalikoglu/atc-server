@@ -1,3 +1,4 @@
+import { forReader } from '#lib/server/auth/reader.js';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
@@ -50,7 +51,7 @@ export const load: PageServerLoad = async (event) => {
 		.max(1_000_000)
 		.catch(1)
 		.parse(event.url.searchParams.get('page') ?? undefined);
-	return { tab, tag, ...(await loadBackups(tab, tag, repo, page)) };
+	return forReader(event, { tab, tag, ...(await loadBackups(tab, tag, repo, page)) });
 };
 
 export const actions: Actions = {

@@ -45,6 +45,7 @@ const initialServices = (): FakeService[] => [
 	svc('atc-panel.service', 'ATC Server panel'),
 	svc('caddy.service', 'Caddy web server'),
 	svc('cron.service', 'Regular background program processing daemon'),
+	svc('postfix.service', 'Postfix Mail Transport Agent'),
 	svc('ssh.service', 'OpenBSD Secure Shell server'),
 	svc('backup-nightly.service', 'Nightly backup job', {
 		active: 'failed',

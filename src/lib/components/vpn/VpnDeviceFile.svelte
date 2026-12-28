@@ -25,6 +25,6 @@
 		<CopyButton value={file.conf} label={m.vpn_file_copy()} />
 	</div>
 	<pre
-		class="max-h-60 min-w-0 overflow-auto rounded-md border bg-muted p-3 font-mono text-sm break-all whitespace-pre-wrap"
+		class="max-h-60 min-w-0 overflow-auto rounded-md border bg-muted p-3 font-mono text-sm wrap-anywhere whitespace-pre-wrap"
 		data-testid="vpn-conf">{file.conf}</pre>
 </div>

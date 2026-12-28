@@ -120,6 +120,11 @@ ownTest.describe('a read-only account', () => {
 					await expect(nav.getByRole('link', { name: 'Siteler' })).toBeVisible();
 					await expect(nav.getByRole('link', { name: 'Güvenlik' })).toHaveCount(0);
 					await expect(page.getByTestId('open-terminal')).toHaveCount(0);
+					// the one tool that only shows
+					await page.getByTestId('open-servers').click();
+					const servers = page.getByTestId('servers-window');
+					await expect(servers.getByTestId('server-row').first()).toBeVisible();
+					await expect(servers.getByRole('button', { name: 'Sunucu ekle…' })).toHaveCount(0);
 				}
 				// a link to a closed page says so and stays
 				await page.goto('/sites');

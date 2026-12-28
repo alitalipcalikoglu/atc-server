@@ -34,7 +34,7 @@
 	<Dialog.Content size="lg" phoneFull data-testid={testid}>
 		<Dialog.Header>
 			<Dialog.Title>{title}</Dialog.Title>
-			<Dialog.Description class={path ? 'font-mono text-xs break-all' : undefined}>
+			<Dialog.Description class={path ? 'font-mono text-xs wrap-anywhere' : undefined}>
 				{path ?? description}
 			</Dialog.Description>
 		</Dialog.Header>

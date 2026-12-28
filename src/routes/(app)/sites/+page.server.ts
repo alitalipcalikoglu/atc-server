@@ -1,3 +1,4 @@
+import { forReader } from '#lib/server/auth/reader.js';
 import { getRules } from '#lib/server/notify/events.js';
 import { z } from 'zod';
 import { mayChange } from '#lib/server/auth/access.js';
@@ -72,7 +73,7 @@ export const load: PageServerLoad = async (event) => {
 			warnDays
 		})
 	}));
-	return {
+	return forReader(event, {
 		tab,
 		apps,
 		sites,
@@ -86,7 +87,7 @@ export const load: PageServerLoad = async (event) => {
 			...currentPanelDomain(undefined, event.request.headers.get('host')),
 			origin: config.ORIGIN ?? ''
 		}
-	};
+	});
 };
 
 export const actions: Actions = {

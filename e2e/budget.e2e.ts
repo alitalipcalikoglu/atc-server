@@ -10,7 +10,8 @@ const BUDGETS: Record<string, { total: number; files: number }> = {
 	'/': { total: 250 * KB, files: 150 },
 	// 2026-12-28 (1.81.0): the question whether the account may change anything is a small file of its
 	// own, asked by every button of the panel
-	'/apps': { total: 250 * KB, files: 134 },
+	// 2026-12-28 (1.84.1): the window of the other servers opens from every page: 251.4 KB, 153 files
+	'/apps': { total: 255 * KB, files: 138 },
 	'/notifications': { total: 240 * KB, files: 125 },
 	// 2026-12-20: the tools are windows; their old addresses load the home page with the window on it
 	// 2026-12-24 (1.62.4): both stood at their limit and passed it by 86 bytes and by one file with
@@ -22,7 +23,7 @@ const BUDGETS: Record<string, { total: number; files: number }> = {
 	// 2026-12-24 (1.62.20): the layout gained the gate on live reloads, the question about unsaved
 	// text and the windows that load on opening: 317.2 KB measured
 	// 2026-12-28 (1.81.0): stood 1 KB below its limit; the texts of the read-only role took it
-	'/?open=terminal': { total: 326 * KB, files: 150 }
+	'/?open=terminal': { total: 330 * KB, files: 156 }
 };
 /** No single file may grow past this: a new heavy dependency shows up here first. */
 const LARGEST = 80 * KB;
