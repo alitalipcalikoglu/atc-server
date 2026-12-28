@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { putBuild } from '#lib/server/backup/restore-docker.js';
+import { putBuild } from '#lib/server/images/build-restore.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 import { imageApp, stack } from '#lib/server/db/schema.js';
 import { getImageApp, insertImageApp, settingsSchema } from '#lib/server/images/image-apps.js';

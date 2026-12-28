@@ -57,6 +57,7 @@ export const EVENT_KINDS = [
 	'mail.cert',
 	'mail.full',
 	'mail.burst',
+	'mail.queue',
 	'db.integrity',
 	'schedule.interrupted',
 	'schedule.failed',

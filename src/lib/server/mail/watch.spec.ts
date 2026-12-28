@@ -5,7 +5,14 @@ import { openEvents } from '#lib/server/notify/events.js';
 import * as m from '#lib/paraglide/messages.js';
 import { changeMail } from './store.js';
 import { setSetting } from '#lib/server/settings.js';
-import { evaluateMailboxes, evaluateMailServer, evaluateSending, MAIL_BURST } from './watch.js';
+import {
+	evaluateMailboxes,
+	evaluateMailServer,
+	evaluateQueue,
+	evaluateSending,
+	MAIL_BURST,
+	MAIL_STUCK
+} from './watch.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 const NOW = '2026-12-26T00:00:00.000Z';
@@ -95,6 +102,15 @@ describe('the watch on the mail server', () => {
 		sent(MAIL_BURST);
 		expect(open()).toEqual(['mail.burst:small@a.test:critical']);
 		evaluateSending([], { db, now });
+		expect(open()).toEqual([]);
+	});
+
+	it('tells mail that waits for hours, and not a single one', () => {
+		evaluateQueue(MAIL_STUCK - 1, { db, now });
+		expect(open()).toEqual([]);
+		evaluateQueue(MAIL_STUCK, { db, now });
+		expect(open()).toEqual(['mail.queue:queue:warning']);
+		evaluateQueue(0, { db, now });
 		expect(open()).toEqual([]);
 	});
 

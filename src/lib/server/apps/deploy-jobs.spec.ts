@@ -4,7 +4,7 @@ import {
 	JobConflictError,
 	getJob,
 	resetJobs,
-	startJob,
+	startAnyJob as startJob,
 	type Job
 } from '#lib/server/platform/jobs.js';
 import { entered, jobsEnded } from '#lib/server/platform/jobs-testing.js';

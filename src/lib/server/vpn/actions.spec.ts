@@ -42,7 +42,7 @@ vi.mock('./apply.js', () => ({
 
 import * as actions from './actions.js';
 import { testDb } from '#lib/server/db/db-testing.js';
-import { resetJobs, startJob } from '#lib/server/platform/jobs.js';
+import { resetJobs, startAnyJob as startJob } from '#lib/server/platform/jobs.js';
 import { addDevice, getVpn, listDevices, listRules, saveRule, setupVpn } from './store.js';
 
 const post = (fields: Record<string, string>, from = '127.0.0.1') =>

@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     environment:
       PAPERLESS_URL: ${ATC_URL}
-      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_REDIS: redis://:${CACHE_PASSWORD}@broker:6379
       PAPERLESS_DBHOST: db
       PAPERLESS_DBUSER: paperless
       PAPERLESS_DBNAME: paperless
@@ -29,6 +29,16 @@ services:
   broker:
     image: redis:8-alpine
     restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${CACHE_PASSWORD}
+    # the password on the standard input: as an argument the list of processes would show it
+    command:
+      - sh
+      - -c
+      - |
+        exec docker-entrypoint.sh redis-server - <<EOF
+        requirepass $$REDISCLI_AUTH
+        EOF
     volumes:
       - redis:/data
   db:

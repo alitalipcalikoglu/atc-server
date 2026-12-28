@@ -15,7 +15,7 @@ import {
 import {
 	containerLogs,
 	inspectContainer,
-	listContainers,
+	shownContainers,
 	networkNames
 } from '#lib/server/docker/docker.js';
 import { summarizeContainer } from '#lib/server/docker/docker-view.js';
@@ -49,7 +49,7 @@ export const load: PageServerLoad = async (event) => {
 	const [detail, networks, all] = await Promise.all([
 		inspectContainer(id),
 		editOpen ? reads.or(networkNames(), [], 'docker.networks') : null,
-		listContainers(true)
+		shownContainers()
 	]).catch((err: unknown) => {
 		// only a container Docker says it does not have sends back to the list; an answer that did
 		// not come is said as that, on a page that can ask again

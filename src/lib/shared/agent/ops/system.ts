@@ -51,7 +51,11 @@ export const systemOps = {
 						/** It should have been, and still runs or may come back. */
 						stopFailed: z.boolean().optional(),
 						/** The app filled what it may take; the server itself had memory left. */
-						ownLimit: z.boolean().optional()
+						ownLimit: z.boolean().optional(),
+						/** Background work of the panel (a build, a backup), not an app. */
+						work: z.boolean().optional(),
+						/** Nothing was ended: what takes the memory is not among what may be ended. */
+						unknown: z.boolean().optional()
 					})
 				)
 				.max(20)

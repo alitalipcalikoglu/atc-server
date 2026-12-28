@@ -1,6 +1,7 @@
 // The one way a form is sent: `use:enhance={x.enhance}`.
 // FormSubmit  the action answers `{ ok, error?, fieldErrors? }` and the form shows it itself.
 // PageSubmit  the answer arrives through the page's `form` prop; only "busy" is tracked.
+import { untrack } from 'svelte';
 import { followJob } from '#lib/jobs-tray.svelte.js';
 import { live } from '#lib/live.svelte.js';
 import type { ActionResult, SubmitFunction } from '$app/forms';
@@ -18,6 +19,11 @@ type Options = {
 	onsettled?: (data: Data) => void;
 	/** Anything else, after `error` and `fieldErrors` were set. */
 	onerror?: (error: string, data: Data | undefined) => void;
+	/**
+	 * The revision of what the form shows, read when it opens and again after a save. It is sent
+	 * along (`seen`): the server refuses a form whose values somebody else changed meanwhile.
+	 */
+	revision?: () => string;
 	/** Fetch the page data again: after a success (default), whatever the answer, or not at all. */
 	refresh?: 'ok' | 'always' | 'never';
 	/** The request and its refresh are over, however it went. */
@@ -55,9 +61,17 @@ export class FormSubmit {
 	error = $state<string | null>(null);
 	fieldErrors = $state<Record<string, string>>({});
 	#options: Options;
+	#seen: string | undefined;
 
 	constructor(options: Options = {}) {
 		this.#options = options;
+		this.follow();
+	}
+
+	/** What the page shows now is what this form knows of. */
+	follow(): void {
+		const { revision } = this.#options;
+		if (revision) this.#seen = untrack(revision);
 	}
 
 	/** Forgets the last answer (a dialog that opens again). */
@@ -66,8 +80,9 @@ export class FormSubmit {
 		this.fieldErrors = {};
 	}
 
-	enhance: SubmitFunction = () => {
+	enhance: SubmitFunction = ({ formData }) => {
 		const { onstart } = this.#options;
+		if (this.#seen !== undefined) formData.set('seen', this.#seen);
 		this.busy = true;
 		this.clear();
 		onstart?.();
@@ -106,7 +121,10 @@ export class FormSubmit {
 			live.refreshed();
 			await update({ reset: false, navigate: false });
 		}
-		if (answer.ok) onsettled?.(answer.data);
+		if (answer.ok) {
+			this.follow();
+			onsettled?.(answer.data);
+		}
 	}
 }
 

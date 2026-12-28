@@ -1,7 +1,7 @@
 // The form of an application (AppFields.svelte) as `appInput` data.
 import { diskLimitMb } from '#lib/apps.js';
 import { parseEnv } from '#lib/env-text.js';
-import { type AppInput, parseSharedPaths } from '#lib/server/apps/apps.js';
+import { type AppInput, parseSharedPaths, RESERVED_ENV } from '#lib/server/apps/apps.js';
 import { cleanFolder, SOURCE_FIELDS } from '#lib/server/apps/source-input.js';
 import { splitArgs } from '#lib/server/platform/argv.js';
 import { parseForm } from '#lib/server/platform/forms.js';
@@ -39,7 +39,8 @@ const FORM_FIELDS = new Set<string>([
 	'diskLimit',
 	'diskLimitUnit',
 	'env',
-	'id'
+	'id',
+	'seen'
 ]);
 
 const phpInput = (raw: Record<string, string>): Record<string, unknown> => ({
@@ -98,4 +99,12 @@ export function overlay(raw: Record<string, string>, base: Partial<AppInput>): u
 	if (raw.diskLimit !== undefined)
 		input.diskLimitMb = diskLimitMb(raw.diskLimit, raw.diskLimitUnit ?? 'GB');
 	return input;
+}
+
+export type EnvProblems = { reserved: string[]; badLines: number[] };
+
+/** Lines the editor must refuse: reserved keys (set by the panel) and lines that are no KEY=value. */
+export function envProblems(text: string): EnvProblems {
+	const { env, badLines } = parseEnv(text);
+	return { reserved: Object.keys(env).filter((k) => RESERVED_ENV.has(k)), badLines };
 }

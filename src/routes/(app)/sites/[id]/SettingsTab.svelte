@@ -35,6 +35,7 @@
 
 	let values = $state<SiteValues>(untrack(() => valuesOf(site)));
 	const send = new FormSubmit({
+		revision: () => site.revision,
 		onok: (d) => {
 			toast.success(m.sites_edit_done({ name: values.name }));
 			if (typeof d.jobId === 'string') onjob(d.jobId);

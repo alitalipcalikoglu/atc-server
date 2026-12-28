@@ -11,6 +11,8 @@ type End = NonNullable<OpResult<'agent.ping'>['memoryEnds']>[number];
 
 const bodyOf = (e: End) => {
 	const used = formatBytes(e.bytes);
+	if (e.unknown) return say('memory_unknown_body', { free: formatBytes(e.freeBytes) });
+	if (e.work) return say('memory_work_body', { free: formatBytes(e.freeBytes), used });
 	if (e.ownLimit) return say('memory_app_limit_body', { used });
 	const what = e.stopped
 		? 'memory_ended_stopped'
@@ -18,6 +20,12 @@ const bodyOf = (e: End) => {
 			? 'memory_ended_not_stopped'
 			: 'memory_ended_body';
 	return say(what, { free: formatBytes(e.freeBytes), used });
+};
+
+const titleOf = (e: End) => {
+	if (e.unknown) return say('memory_unknown');
+	if (e.work) return say('memory_work');
+	return say(e.ownLimit ? 'memory_app_limit' : 'memory_ended', { name: e.name });
 };
 
 /** Tells the ends that are newer than the last one told; returns their names. */
@@ -28,9 +36,10 @@ export function tellMemoryEnds(ends: readonly End[], db: Db = getDb()): string[]
 		notify(
 			'memory.ended',
 			{
-				key: e.name,
+				// the group of a piece of work is another each time
+				key: e.unknown ? 'unknown' : e.work ? 'work' : e.name,
 				severity: 'critical',
-				title: say(e.ownLimit ? 'memory_app_limit' : 'memory_ended', { name: e.name }),
+				title: titleOf(e),
 				body: bodyOf(e)
 			},
 			{ db }

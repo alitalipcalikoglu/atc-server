@@ -73,7 +73,7 @@
 		title={m.sites_edit_title({ name: site.name })}
 		description={m.sites_edit_desc()}
 		action={act('update')}
-		fields={{ id: site.id }}
+		fields={{ id: site.id, seen: site.revision }}
 		submitLabel={m.action_save()}
 		onsuccess={(d: Record<string, unknown>) => {
 			toast.success(m.sites_edit_done({ name: values.name }));

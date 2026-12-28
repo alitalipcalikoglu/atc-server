@@ -84,6 +84,8 @@ export function runtimeUsage(
 
 /** How an app is deployed: its steps and what goes around them. */
 export type RecipeView = {
+	/** Of the list and the start: see `FormSubmit`. */
+	revision: string;
 	steps: readonly { name: string; command: string; timeoutMs: number; enabled?: boolean }[];
 	/** The deploy ends by starting the new release (the fixed last step). */
 	start: boolean;

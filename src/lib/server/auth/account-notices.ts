@@ -72,6 +72,9 @@ const CHANGES = {
 	password: (user: string) => say('account_password', { user }),
 	twoStepOff: (user: string) => say('account_two_step_off', { user }),
 	invited: (user: string, name: string) => say('account_invited', { user, name }),
+	admin: (user: string, name: string) => say('account_admin', { user, name }),
+	viewer: (user: string, name: string) => say('account_viewer', { user, name }),
+	deleted: (user: string, name: string) => say('account_deleted', { user, name }),
 	apiKey: (user: string, name: string) => say('account_api_key', { user, name })
 } satisfies Record<string, (user: string, name: string) => EventText>;
 

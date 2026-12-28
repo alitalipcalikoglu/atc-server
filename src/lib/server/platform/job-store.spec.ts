@@ -23,7 +23,7 @@ import {
 	startQueued
 } from './job-queue.js';
 import { dbJobStore, interruptOnBoot } from './job-store.js';
-import { getJob, listJobs, resetJobs, setJobStore, startJob } from './jobs.js';
+import { getJob, listJobs, resetJobs, setJobStore, startAnyJob as startJob } from './jobs.js';
 import { z } from 'zod';
 import { testDb } from '#lib/server/db/db-testing.js';
 

@@ -7,7 +7,7 @@ import { applyCaddy, caddyLater } from '#lib/server/caddy/load.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { stack, storeInstall, storeKept } from '#lib/server/db/schema.js';
-import { listContainers, listVolumes } from '#lib/server/docker/docker.js';
+import { listVolumes, shownContainers } from '#lib/server/docker/docker.js';
 import { type ImagePins, stackPins } from '#lib/server/docker/image-pins.js';
 import {
 	createStack,
@@ -164,7 +164,7 @@ export async function installTemplate(
 	if (Object.keys(problems).length) throw new StoreError('answers', 'answers', problems);
 	if (db.select().from(stack).where(eq(stack.name, input.stack)).get())
 		throw new StoreError('exists', `stack ${input.stack} exists`);
-	const kind = `${STORE_JOB}.install:${input.stack}`;
+	const kind = `${STORE_JOB}.install:${input.stack}` as const;
 	// before anything is made: with the line of heavy work full the job could not start, and the
 	// stack, the site and the record stayed behind with passwords nobody was shown
 	needHeavyPlace(kind);
@@ -291,7 +291,7 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 	const rows = listInstalls(db);
 	if (rows.length === 0) return [];
 	const templates = allTemplates(db);
-	const containers = await listContainers(true).catch(() => []);
+	const containers = await shownContainers().catch(() => []);
 	// only where a new version would replace the file: is it still the one the panel wrote?
 	const edits = new Map<string, { before: string; after: string }>();
 	await Promise.all(

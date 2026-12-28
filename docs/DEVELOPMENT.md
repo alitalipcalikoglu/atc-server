@@ -57,7 +57,7 @@ Birim testi, sınadığı dosyanın yanındadır (`x.ts` → `x.spec.ts`, ajanda
 | Sitelerin erişim günlüğü | `src/lib/server/sites/visits.ts`, `agent/src/ops/caddy-access.ts` |
 | Caddy yapılandırmasının üretilmesi ve yüklenmesi | `src/lib/server/caddy/config.ts`, `src/lib/server/caddy/load.ts` |
 | Yedek alma | `src/lib/server/backup/backups.ts` |
-| Yedekten geri yükleme | `src/lib/server/backup/restore-item.ts`; panelin kayıtları `src/lib/server/backup/restore-panel-parts.ts` |
+| Yedekten geri yükleme | `src/lib/server/backup/restore-item.ts`; panelin kayıtları `src/lib/server/backup/restore-panel-parts.ts`, her birinin tanımı tablolarının sahibinin yanında (`*-restore.ts`) |
 | Panelin güncellenmesi ve geri dönüşü | `src/lib/server/panel/updates.ts`, `install/update.sh`, `install/update-txn.sh` |
 | Uyarılar ve gönderilmeleri | `src/lib/server/notify/events.ts` |
 | Gece işleri | `src/lib/server/panel/maintenance.ts` |

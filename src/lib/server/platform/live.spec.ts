@@ -66,6 +66,12 @@ describe('the live hub', () => {
 		expect(scopesOfJob('backup.run')).toContain('backups');
 		expect(scopesOfJob('docker.stack:shop')).toContain('docker');
 		expect(scopesOfJob('caddy.cert')).toContain('sites');
+		// regression: the open page of a site did not follow its deploy, and nothing followed a dump
+		expect(scopesOfJob('deploy:site:blog')).toEqual(expect.arrayContaining(['site', 'sites']));
+		expect(scopesOfJob('deploy:app:shop')).toContain('app');
+		expect(scopesOfJob('deploy:stack:shop')).toContain('docker');
+		expect(scopesOfJob('db.dump:x')).toContain('database');
+		expect(scopesOfJob('something.new')).toEqual([]);
 	});
 
 	// a change another session made right after this page reloaded for its own action was dropped

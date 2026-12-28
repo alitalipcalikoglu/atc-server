@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Message } from '#lib/shared/notify.js';
 import { channelConfigs } from './types.js';
-import { smtp, verifySmtp } from './smtp.js';
+import { smtp } from './smtp.js';
 
 const message = {
 	kind: 'test',
@@ -78,7 +78,6 @@ it('delivers a message over the connection it opened itself', async () => {
 			else s.write('250 ok\r\n');
 		});
 	});
-	await verifySmtp(config);
 	await expect(smtp.send(config, message, ctx)).resolves.toMatchObject({ ok: true });
 	expect(data).toContain('To: me@example.com');
 	await vi.waitFor(() => expect(open.size).toBe(0));

@@ -3,10 +3,9 @@ import { and, asc, or, sql, type SQL } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { SEARCH_KINDS, searchItems, type SearchItem } from '#lib/search-pages.js';
 import { foldText } from '#lib/fold.js';
-import { Cached } from '#lib/server/platform/cache.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, database, site, stack } from '#lib/server/db/schema.js';
-import { listContainers } from '#lib/server/docker/docker.js';
+import { shownContainers } from '#lib/server/docker/docker.js';
 
 /** Docker may be off or slow: the rest is not held up for longer than this. */
 const DOCKER_WAIT_MS = 3000;
@@ -16,8 +15,6 @@ export const SEARCH_PER_KIND = 20;
 const SEARCH_ROWS_MAX = 500;
 
 type Containers = () => Promise<readonly { id: string; name: string; image: string }[]>;
-/** Typing asks again and again: the engine is asked at most every few seconds. */
-const containerNames = new Cached('search.containers', ['docker'], 5000, () => listContainers());
 
 /**
  * The rows that hold every word of `query` in one of `columns`, as searchItems matches them, read by
@@ -35,7 +32,7 @@ function mayMatch(query: string, columns: readonly AnySQLiteColumn[]): SQL | und
 async function containersFor(containers: Containers | null, waitMs: number) {
 	let timer: NodeJS.Timeout | undefined;
 	const list = await Promise.race([
-		(containers ? containers() : containerNames.get()).catch(() => []),
+		(containers ? containers() : shownContainers()).catch(() => []),
 		new Promise<[]>((done) => (timer = setTimeout(() => done([]), waitMs)))
 	]);
 	clearTimeout(timer);

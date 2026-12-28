@@ -1,14 +1,15 @@
 // The jobs of a managed database, and who holds it while one runs.
+import type { JobKind } from '#lib/job-kinds.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import * as m from '#lib/paraglide/messages.js';
 import { type Job, startJob } from '#lib/server/platform/jobs.js';
 
-export const dumpJobKind = (id: string) => `db.dump:${id}`;
-export const restoreJobKind = (id: string) => `db.restore:${id}`;
-export const provisionJobKind = (id: string) => `db.provision:${id}`;
-export const updateJobKind = (id: string) => `db.update:${id}`;
-export const passwordJobKind = (id: string) => `db.password:${id}`;
+export const dumpJobKind = (id: string): JobKind => `db.dump:${id}`;
+export const restoreJobKind = (id: string): JobKind => `db.restore:${id}`;
+export const provisionJobKind = (id: string): JobKind => `db.provision:${id}`;
+export const updateJobKind = (id: string): JobKind => `db.update:${id}`;
+export const passwordJobKind = (id: string): JobKind => `db.password:${id}`;
 
 // A restore, a change of settings, a new password, an update and a removal each stop, replace or
 // rewrite the container or what it holds; two of them at once cut each other in the middle (a port
@@ -99,7 +100,7 @@ export async function shareDatabase<T>(
 export function databaseJob(
 	id: string,
 	mode: DatabaseHold,
-	kind: string,
+	kind: JobKind,
 	run: Parameters<typeof startJob>[1],
 	opts?: Parameters<typeof startJob>[2]
 ): Job {
@@ -113,4 +114,4 @@ export function databaseJob(
 	}
 }
 
-export const copyJobKind = (id: string) => `db.copy:${id}`;
+export const copyJobKind = (id: string): JobKind => `db.copy:${id}`;

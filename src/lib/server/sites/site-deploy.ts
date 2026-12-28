@@ -23,7 +23,9 @@ import type { AgentLike } from '#lib/server/agent/client.js';
 import type { DeployKind, DeployOutcome } from '#lib/server/apps/deploy-context.js';
 import { generateDeployKey } from '#lib/server/apps/deploy-key.js';
 import { siteMirrorId } from '#lib/server/git/git-access.js';
+import { RUN_CUT } from '#lib/server/platform/job-store.js';
 import { SITES_DIR } from '#lib/server/sites/sites.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
 import type { SiteRow } from '#lib/server/sites/site-rows.js';
 import { buildRelease, halfBuilt, siteBuild } from '#lib/server/sites/site-build.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -52,6 +54,35 @@ export function currentSiteRelease(id: string, db: Db = getDb()): string | null 
 		.orderBy(desc(deploy.id))
 		.get();
 	return row?.releaseDir ?? null;
+}
+
+/**
+ * At the start of the panel: the last deploy of a site that was cut after its files had gone live
+ * was written down as failed. The visitors saw the new release while the panel, and with it the
+ * backup, went on with the one before. The folder that is served says which it is.
+ */
+export async function settleCutSiteDeploys(
+	deps: { db?: Db; agent?: AgentLike } = {}
+): Promise<string[]> {
+	const db = deps.db ?? getDb();
+	const settled: string[] = [];
+	for (const row of listSites(db)) {
+		const last = db
+			.select()
+			.from(deploy)
+			.where(and(eq(deploy.targetKind, 'site'), eq(deploy.targetId, row.id)))
+			.orderBy(desc(deploy.id))
+			.get();
+		if (last?.status !== 'failed' || last.error !== RUN_CUT || !last.releaseDir) continue;
+		const { paths } = await (deps.agent ?? realAgent).call('fs.realpath', {
+			paths: [`${siteDir(row.id)}/current`]
+		});
+		const live = paths[0];
+		if (live !== last.releaseDir && !live?.startsWith(`${last.releaseDir}/`)) continue;
+		db.update(deploy).set({ status: 'ok', error: null }).where(eq(deploy.id, last.id)).run();
+		settled.push(row.id);
+	}
+	return settled;
 }
 
 /** The folder of the repository a release of the site was deployed with. */

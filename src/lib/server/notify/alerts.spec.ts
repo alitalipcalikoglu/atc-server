@@ -2,7 +2,11 @@
 // start, a service list that could not be read, a late backup, time the panel was off.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db } from '#lib/server/db/index.js';
-import { notificationChannel, notificationOutbox } from '#lib/server/db/schema.js';
+import {
+	notificationChannel,
+	notificationEvent,
+	notificationOutbox
+} from '#lib/server/db/schema.js';
 import { setSetting, settingSchemas } from '#lib/server/settings.js';
 import { dbLedger } from '#lib/server/platform/schedule-ledger.js';
 import { tellDowntime } from './downtime.js';
@@ -162,6 +166,18 @@ describe('backups and other scheduled work', () => {
 		expect(open()).toEqual(['backup.missed:r']);
 		evaluateBackups([{ ...repo, lastGoodAt: '2026-12-20T11:00:00.000Z' }], 48, { db, now });
 		expect(open()).toEqual([]);
+	});
+
+	// regression: the plan was switched off, and "up to date again" was sent, with the id for a name
+	it('does not call a backup good because nobody watches it any more', () => {
+		const now = at('2026-12-20T12:00:00.000Z');
+		const repo = { id: 'r', name: 'Yerel', lastGoodAt: null, since: '2026-12-01T00:00:00.000Z' };
+		evaluateBackups([repo], 48, { db, now });
+		evaluateBackups([], 48, { db, now });
+		expect(open()).toEqual([]);
+		const last = db.select().from(notificationEvent).all().at(-1)!;
+		expect(last.text).toContain('backup_unwatched');
+		expect(last.text).toContain('Yerel');
 	});
 
 	// regression: backups that end incomplete are no good backups; the notice says that

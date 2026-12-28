@@ -17,7 +17,6 @@ import {
 	revokeOtherSessions,
 	SESSION_TOUCH_MS,
 	sessionCookieName,
-	sessionOpen,
 	sessionsOpen,
 	setSessionDays,
 	sudoActive,
@@ -119,8 +118,8 @@ describe('sessions', () => {
 		const t0 = Date.now();
 		const { token } = createSession(userId, {}, db, t0);
 		setSessionDays(1, db);
-		expect(sessionOpen(hashToken(token), db, t0 + DAY - 1000)).toBe(true);
-		expect(sessionOpen(hashToken(token), db, t0 + DAY + 1000)).toBe(false);
+		expect(sessionsOpen([hashToken(token)], db, t0 + DAY - 1000).size).toBe(1);
+		expect(sessionsOpen([hashToken(token)], db, t0 + DAY + 1000).size).toBe(0);
 		// the same for many at once, as the open event streams are asked about
 		expect([...sessionsOpen([hashToken(token), 'gone'], db, t0 + DAY - 1000)]).toEqual([
 			hashToken(token)
@@ -142,7 +141,7 @@ describe('sessions', () => {
 		setSessionDays(30, db, t0);
 		expect(validateSession(old.token, db, t0)).toBeNull();
 		expect(listSessions(userId, db)).toHaveLength(1);
-		expect(sessionOpen(hashToken(live.token), db, t0 + 29 * DAY)).toBe(true);
+		expect(sessionsOpen([hashToken(live.token)], db, t0 + 29 * DAY).size).toBe(1);
 	});
 
 	it('changes the time and the sessions together or not at all', () => {

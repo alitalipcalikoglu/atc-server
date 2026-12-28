@@ -348,8 +348,9 @@ sudo docker ps -aq | xargs -r sudo docker rm -f
 sudo docker volume ls -q | xargs -r sudo docker volume rm
 sudo rm -rf /opt/atc-server /etc/atc-server /etc/atc-vpn-guards /var/lib/atc-server \
   /var/log/atc-server /var/cache/atc-server /var/backups/atc-server /root/.pm2 \
-  /srv/apps /srv/sites /srv/stacks /srv/atc-git /etc/caddy/atc.json /var/log/caddy
+  /srv/apps /srv/sites /srv/site-builds /srv/stacks /srv/atc-git /etc/caddy/atc.json \
+  /var/log/caddy
 sudo userdel atc-panel; sudo userdel atc-build
 ```
 
-The server accounts of the apps stay. You can see them with `getent passwd | grep /srv/apps` and delete them with `sudo userdel <name>`. If you installed PHP, remove the versions in the **Apps › Versions** tab before the removal. Their packages, repository and nginx go too. If you do not want the Caddy and Docker packages, `sudo apt purge caddy docker-ce docker-ce-cli containerd.io` removes them. The remote backup repository is not touched.
+The server accounts of the apps and of the sites built on the server stay. You can see them with `getent passwd | grep -E '/srv/(apps|site-builds)'` and delete them with `sudo userdel <name>`. If you installed PHP, remove the versions in the **Apps › Versions** tab before the removal. Their packages, repository and nginx go too. If you do not want the Caddy and Docker packages, `sudo apt purge caddy docker-ce docker-ce-cli containerd.io` removes them. The remote backup repository is not touched.

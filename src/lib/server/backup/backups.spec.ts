@@ -239,7 +239,7 @@ describe('a backup', () => {
 		expect(partsOf('another-repo', files, db)).toBeNull();
 		expect(filesOfParts('another-repo', [runs[0].snapshotId!], db).size).toBe(0);
 		// retention left the older complete backups alone
-		expect(calls.some((c) => c.op === 'restic.forget')).toBe(false);
+		expect(calls.some((c) => c.op === 'restic.forget-snapshots')).toBe(false);
 		setPlan({ ...getPlan(db), includeDocker: false }, db);
 		await done(runBackup('manual', { db, agent, docker }));
 		expect(backups()).toEqual([]);
@@ -829,7 +829,7 @@ describe('a backup', () => {
 			['files', 'failed'],
 			['backup', 'failed']
 		]);
-		expect(calls.some((c) => c.op === 'restic.forget')).toBe(false);
+		expect(calls.some((c) => c.op === 'restic.forget-snapshots')).toBe(false);
 	});
 
 	// a backup whose database part failed ended as a success, retention ran and a store update

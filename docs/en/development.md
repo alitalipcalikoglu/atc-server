@@ -57,7 +57,7 @@ A unit test is next to the file it tests (`x.ts` → `x.spec.ts`, `x.test.ts` in
 | The sites' access log | `src/lib/server/sites/visits.ts`, `agent/src/ops/caddy-access.ts` |
 | Producing and loading Caddy's configuration | `src/lib/server/caddy/config.ts`, `src/lib/server/caddy/load.ts` |
 | Taking a backup | `src/lib/server/backup/backups.ts` |
-| Restoring from a backup | `src/lib/server/backup/restore-item.ts`. The panel's records: `src/lib/server/backup/restore-panel-parts.ts` |
+| Restoring from a backup | `src/lib/server/backup/restore-item.ts`. The panel's records: `src/lib/server/backup/restore-panel-parts.ts`, each defined beside the code that owns its tables (`*-restore.ts`) |
 | The panel's update and return | `src/lib/server/panel/updates.ts`, `install/update.sh`, `install/update-txn.sh` |
 | Alerts and their delivery | `src/lib/server/notify/events.ts` |
 | Night jobs | `src/lib/server/panel/maintenance.ts` |

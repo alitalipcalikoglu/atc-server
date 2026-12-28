@@ -115,6 +115,7 @@ describe('row helpers', () => {
 			spa: true,
 			upstreamVerify: null,
 			enabled: true,
+			revision: 'r1',
 			closed: false,
 			unguarded: false
 		};

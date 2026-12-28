@@ -74,6 +74,8 @@ it('refuses builds and new containers, never what gives memory back', async () =
 	await expect(guardMemory('job.runSteps', steps('build'), low)).rejects.toThrow('memory');
 	await guardMemory('job.runSteps', steps('switch'), low);
 	await expect(guardMemory('docker.compose', { verb: 'up' } as never, low)).rejects.toThrow();
+	// regression: a Dockerfile was built however little was left
+	await expect(guardMemory('docker.image.build', {} as never, low)).rejects.toThrow('memory');
 	await guardMemory('docker.compose', { verb: 'stop' } as never, low);
 	// a small server that is not full builds as before
 	const small = server({ totalBytes: GB, availableBytes: 200 * MB });

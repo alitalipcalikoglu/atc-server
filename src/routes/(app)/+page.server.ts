@@ -14,6 +14,7 @@ import { summarize } from '#lib/server/host/system.js';
 import { systemUpdatesView } from '#lib/server/host/system-updates-view.js';
 import { updateAttention } from '#lib/server/panel/update-view.js';
 import { setupStatus } from '#lib/server/panel/setup-status.js';
+import { hosted } from '#lib/server/panel/hosted.js';
 import { selfUsage } from '#lib/server/panel/self-usage.js';
 import type { PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
@@ -27,12 +28,13 @@ export const load: PageServerLoad = async (event) => {
 	const stats = agentUp ? latestStats() : null;
 	// the agent reads are independent and mostly cached: in parallel, the slowest one sets the pace
 	// (what only a window shows is not read here: the window asks, see server/home-parts.ts)
-	const [disk, updates, findings, usage, setup] = await Promise.all([
+	const [disk, updates, findings, usage, setup, mine] = await Promise.all([
 		rootDisk(),
 		agentUp ? systemUpdatesView() : null,
 		agentUp && full ? cachedFindings().catch(() => null) : null,
 		agentUp ? selfUsage() : null,
-		full ? setupStatus(signedIn({ locals }).id, agentUp) : null
+		full ? setupStatus(signedIn({ locals }).id, agentUp) : null,
+		hosted(agentUp)
 	]);
 
 	const panelUpdate = full ? updateAttention() : null;
@@ -49,6 +51,7 @@ export const load: PageServerLoad = async (event) => {
 		securityFindings: findings?.length ?? null,
 		unreadableSettings: full ? unreadableSettings() : [],
 		selfUsage: usage,
+		hosted: mine,
 		setup,
 		backupPlan: planSummary(),
 		// whether the setup card can open Caddy's window: the agent is there to ask

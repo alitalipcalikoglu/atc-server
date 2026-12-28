@@ -25,7 +25,13 @@ import { editedByHand, fileHash, storeWorkRunning, getInstall } from '#lib/serve
 import { recoverStoreUpdates, updateInstall, type UpdateSteps } from '#lib/server/store/update.js';
 import { envFile, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { cancelJob, follow, listJobs, resetJobs, startJob } from '#lib/server/platform/jobs.js';
+import {
+	cancelJob,
+	follow,
+	listJobs,
+	resetJobs,
+	startAnyJob as startJob
+} from '#lib/server/platform/jobs.js';
 import { pinImages } from './compose-import.js';
 import { removeOwnTemplate, saveOwnTemplate, SourceError, templateProblem } from './sources.js';
 import { testDb } from '#lib/server/db/db-testing.js';
@@ -717,7 +723,22 @@ describe('image updates', () => {
 			const journal = { version: '0.1.0', compose: NOW, env: '', pins: {}, at: '' };
 			install({ pendingUpdate: encryptSecret(JSON.stringify(journal)) });
 			const { s } = steps({}, ['engine gone']);
-			await expect(end(recoverStoreUpdates(db, () => s)[0])).rejects.toThrow('engine gone');
+			const twice = { tries: 2, pauseMs: 1 };
+			// regression: tried once, at a moment when Docker may not answer yet
+			const flaky = steps({}, ['engine gone']);
+			const { s: works } = steps();
+			let asked = 0;
+			const jobs = recoverStoreUpdates(db, () => (asked++ ? works : flaky.s), twice);
+			await end(jobs[0]);
+			expect(saved().pendingUpdate).toBeNull();
+			db.delete(notificationEvent).run();
+			resetJobs();
+			db.update(storeInstall)
+				.set({ pendingUpdate: encryptSecret(JSON.stringify(journal)) })
+				.run();
+			await expect(
+				end(recoverStoreUpdates(db, () => s, { tries: 1, pauseMs: 1 })[0])
+			).rejects.toThrow('engine gone');
 			expect(saved().pendingUpdate).not.toBeNull();
 			expect(db.select().from(notificationEvent).all()[0]?.severity).toBe('critical');
 		});

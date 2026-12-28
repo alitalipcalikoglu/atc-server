@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { besideNoBackup } from './backup-gate.js';
 import { listRuns } from '#lib/server/backup/backup-runs.js';
 import { deploy, site } from '#lib/server/db/schema.js';
-import { follow, startJob } from '#lib/server/platform/jobs.js';
+import { follow, startAnyJob as startJob } from '#lib/server/platform/jobs.js';
 import type { runBackup } from './backups.js';
 import { inOrder, restoreAll, restoreItem, snapshotsOnce } from './restore-item.js';
 import { getSite } from '#lib/server/sites/sites.js';

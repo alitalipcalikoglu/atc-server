@@ -13,6 +13,7 @@ import {
 	rmSync,
 	statSync,
 	symlinkSync,
+	truncateSync,
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -71,6 +72,18 @@ const tree = (dir: string, rel = ''): string[] =>
 		});
 const extract = (archive: string, stripTop = false) =>
 	callOp('fs.extract', { archive, dest, stripTop });
+
+// the limit itself was tested, not that it is kept: without the line that refuses, all was green
+it('refuses an archive that opens into more than it may, and writes nothing', async () => {
+	const big = join(src, 'zeros');
+	writeFileSync(big, '');
+	truncateSync(big, 2 * 1024 ** 3 + 4096);
+	const archive = join(base, 'bomb.tar.gz');
+	execFileSync('tar', ['-S', '-czf', archive, 'zeros'], { cwd: src });
+	expect(statSync(archive).size).toBeLessThan(1024 ** 2);
+	await expect(extract(archive)).rejects.toMatchObject({ code: 'forbidden' });
+	expect(tree(dest)).toEqual([]);
+});
 
 describe.each(['zip', 'tar'] as const)('opening a %s archive', (kind) => {
 	it('never writes through a link that waits in the destination', async () => {

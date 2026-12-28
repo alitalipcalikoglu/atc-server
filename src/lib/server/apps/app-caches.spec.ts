@@ -3,7 +3,7 @@ import { appInput, createApp } from '#lib/server/apps/apps.js';
 import { cacheUsage, clearCaches, PM_CACHES, sweepAppCaches } from './app-caches.js';
 import { deployJobKind } from './deploy-jobs.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { resetJobs, startJob } from '#lib/server/platform/jobs.js';
+import { resetJobs, startAnyJob as startJob } from '#lib/server/platform/jobs.js';
 import { setSetting } from '#lib/server/settings.js';
 import { DEFAULT_MAINTENANCE } from '#lib/server/platform/maintenance-settings.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';

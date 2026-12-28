@@ -14,13 +14,15 @@ const CALLED_ELSEWHERE: Record<string, string> = {
 const ROOTS = ['src', 'server', 'scripts', 'install'];
 const SKIP = /(^|\/)(paraglide|node_modules)(\/|$)|src\/lib\/shared\/agent\//;
 
+/** The stand-ins of the tests answer every operation: they counted as its callers. */
+const TESTS = /\.(spec|test|perf)\.|-(fake|testing)\.|^fakes?\./;
+
 function sources(dir: string, out: string[] = []): string[] {
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
 		const path = join(dir, entry.name);
 		if (SKIP.test(path)) continue;
 		if (entry.isDirectory()) sources(path, out);
-		else if (/\.(ts|svelte|mjs|sh)$/.test(entry.name) && !/\.(spec|test)\./.test(entry.name))
-			out.push(path);
+		else if (/\.(ts|svelte|mjs|sh)$/.test(entry.name) && !TESTS.test(entry.name)) out.push(path);
 	}
 	return out;
 }

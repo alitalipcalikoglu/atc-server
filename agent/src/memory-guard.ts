@@ -35,6 +35,7 @@ export const HUNGRY: Needs = {
 	// a rollback runs the same operation without these steps
 	'job.runSteps': (p, m) =>
 		p.steps.some((s) => s.name === 'install' || s.name === 'build') ? buildBytes(m.totalBytes) : 0,
+	'docker.image.build': (_p, m) => buildBytes(m.totalBytes),
 	// a trial of a dump is never worth the memory the server's own databases need
 	'docker.container.create': (p, m) =>
 		p.labels?.[TRIAL_LABEL] ? (p.memoryBytes ?? 0) + startBytes(m.totalBytes) : 0,

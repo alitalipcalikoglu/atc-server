@@ -5,6 +5,7 @@
 import { requestOrigin } from '#lib/server/platform/page-read.js';
 import { z } from 'zod';
 import { streamOp, type AgentStream } from '#lib/server/agent/stream.js';
+import { jobInfo } from '#lib/job-kinds.js';
 import { jobHooks } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';
 import { auditArea, type AuditArea } from '#lib/audit.js';
@@ -73,6 +74,9 @@ function emit(e: LiveEvent): void {
 	}
 }
 
+/** Told every event of the server while a page listens, before the pages are. */
+export const liveHooks: { heard: ((e: LiveEvent) => void)[] } = { heard: [] };
+
 function startStream(): void {
 	if (stream || listeners.size === 0) return;
 	const s = streamOp('events.follow', {}, (event, data) => {
@@ -80,6 +84,7 @@ function startStream(): void {
 		const parsed = agentEvent.safeParse(data);
 		if (!parsed.success) return;
 		retryMs = RETRY_START_MS;
+		for (const hook of liveHooks.heard) hook(parsed.data);
 		emit(parsed.data);
 	});
 	stream = s;
@@ -193,22 +198,10 @@ const AREA_SCOPES: Record<AuditArea, RefreshScope[]> = {
 /** The scopes an audited action (`site.create`, `docker.container.stop`…) changes. */
 export const scopesOfAction = (action: string): RefreshScope[] => AREA_SCOPES[auditArea(action)];
 
-/** Job names whose first word is not an audit area. */
-const JOB_AREAS: Record<string, string> = {
-	backup: 'backups',
-	restic: 'backups',
-	caddy: 'sites',
-	fail2ban: 'security',
-	rclone: 'server',
-	quota: 'apps',
-	runtime: 'apps',
-	php: 'apps'
-};
-
 /** The scopes a finished job (`backup.run`, `docker.stack:shop`…) changed. */
-export function scopesOfJob(name: string): RefreshScope[] {
-	const head = name.split(/[.:]/)[0] ?? '';
-	return scopesOfAction(JOB_AREAS[head] ?? head);
+export function scopesOfJob(kind: string): RefreshScope[] {
+	const known = jobInfo(kind);
+	return known ? AREA_SCOPES[known.info.area] : [];
 }
 
 // a job that ends changes what it worked on: pages that show it follow

@@ -15,10 +15,11 @@
 	} = $props();
 </script>
 
+<!-- stays at the bottom edge while a long body scrolls: the button that saves is always in sight -->
 <div
 	bind:this={ref}
 	data-slot="dialog-footer"
-	class={cn("gap-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)}
+	class={cn("sticky -bottom-6 z-10 -mx-6 -mb-6 border-t bg-popover px-6 py-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)}
 	{...restProps}
 >
 	{@render children?.()}

@@ -4,9 +4,11 @@ import { stripVTControlCharacters } from 'node:util';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { swapContainer } from '#lib/server/docker/container-swap.js';
 import { Cached } from '#lib/server/platform/cache.js';
+import { agentHooks } from '#lib/server/agent/hooks.js';
+import { liveHooks } from '#lib/server/platform/live.js';
 import { followOp, type FollowEnd } from '#lib/server/agent/stream.js';
 import { noStopFromHere, startJob, type Job } from '#lib/server/platform/jobs.js';
-import type { DockerContainer, OpParams, OpResult } from '#lib/shared/agent/ops.js';
+import type { DockerContainer, OpName, OpParams, OpResult } from '#lib/shared/agent/ops.js';
 
 export type DockerStatus = OpResult<'docker.status'>;
 export type ContainerDetail = OpResult<'docker.container.inspect'>;
@@ -58,6 +60,47 @@ export async function listContainers(all = true, images = true): Promise<DockerC
 		)
 	).containers;
 }
+
+/** Operations that change no container and no network; every other `docker.*` one may. */
+const READS: ReadonlySet<string> = new Set<OpName>([
+	'docker.status',
+	'docker.containers',
+	'docker.container.inspect',
+	'docker.images',
+	'docker.image.updates',
+	'docker.image.tags',
+	'docker.image.config',
+	'docker.image.search',
+	'docker.volumes',
+	'docker.networks',
+	'docker.registry.check',
+	'docker.logs',
+	'docker.logs.follow',
+	'docker.stats',
+	'docker.compose.review'
+]);
+/**
+ * The lists the pages show, read once for everyone who asks within a few seconds: each read asks
+ * the engine about every container, and twenty pages opened at once waited for each other.
+ * What decides or changes something asks for the list itself (`listContainers`).
+ */
+const shownList = new Cached('docker.list', ['docker', 'container'], 3000, () =>
+	listContainers(true)
+);
+const shownNets = new Cached('docker.nets', ['docker'], 3000, () => listNetworks());
+export const shownContainers = (): Promise<DockerContainer[]> => shownList.get();
+export const shownNetworks = (): Promise<DockerNetwork[]> => shownNets.get();
+/** A container was changed: by the panel, or by itself (the engine's event). */
+function forgetShown(): void {
+	shownList.invalidate();
+	shownNets.invalidate();
+}
+agentHooks.done.push((op) => {
+	if (op.startsWith('docker.') && !READS.has(op)) forgetShown();
+});
+liveHooks.heard.push((e) => {
+	if (e.type === 'container') forgetShown();
+});
 
 export async function inspectContainer(id: string): Promise<ContainerDetail> {
 	return agent.call('docker.container.inspect', { id }, { timeoutMs: 20_000 });

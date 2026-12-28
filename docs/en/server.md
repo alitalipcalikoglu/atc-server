@@ -6,6 +6,8 @@ The **Server** page shows and manages the machine itself. The sections are in th
 
 CPU, memory, disk and network use stream live. The charts below show the last hour, 24 hours, 7 days or 30 days. If measurements are kept for longer than 30 days, 90 days and 1 year can also be chosen (**Settings › Maintenance**).
 
+The **What this server hosts** card on the panel's first page sums up the state of your apps, the watched addresses and the last backup. Each line leads to its own page.
+
 The **ATC Server footprint** card tells you how much of the resources of this server the panel and the agent use. The apps you host are not counted in this number.
 
 ## Disks
@@ -108,5 +110,7 @@ The server's settings are in three views: **General**, **Updates** and **Memory 
 ### Why memory runs out and what to do
 
 On a server with no swap space, when memory runs out, Linux often does not terminate any process. It reads the running programs from the disk again and again, and the server does not answer for minutes. This happened on the test server (8 GB) when a PDF app grew by 1.5 GB in 1.5 seconds. With the protection on, the same request was cut in 1.3 seconds, and the panel answered during all of this.
+
+A build that grows is seen too: it is terminated before the running apps, and you start it again. If it is not clear what takes the memory, the protection terminates at most two apps in 10 minutes. Then it stops and reports that something else takes the memory. The protection cannot terminate work that you started yourself over SSH.
 
 If you got a notification, put a memory limit on the app, and add swap space or memory to the server. The protection is a safety net: the work that the terminated app was doing at that moment is left unfinished.

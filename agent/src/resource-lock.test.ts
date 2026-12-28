@@ -341,7 +341,7 @@ const HOLD_NOTHING: Record<string, string> = {
 	remote: 'check hostKeys install pair unpair',
 	remotedisk: 'apply reconnect remove status',
 	restic:
-		'backup cache check dump forget forget-snapshots init install open repair restore snapshot snapshot-list stats status unlock wipe',
+		'backup cache check dump forget-snapshots init install open repair restore snapshot snapshot-list stats status unlock wipe',
 	runtime: 'install list remove resolve',
 	service: 'get list',
 	sqlite: 'copies putBack',

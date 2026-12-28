@@ -1,6 +1,7 @@
 // Form-action bodies shared by /sites and /sites/[id]: parse, mutate the `site` row, push the whole
 // Caddy config, audit. A Caddy rejection (or a failed provisioning) restores the previous row, so the
 // database never describes a config the proxy refused.
+import { changedSince } from '#lib/server/platform/revision.js';
 import { goneTo } from '#lib/server/platform/gone.js';
 import { needNameHere, PanelNameError } from '#lib/server/panel/panel-dns.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
@@ -48,6 +49,7 @@ import {
 	siteInput,
 	SiteError,
 	slugSchema,
+	siteRevision,
 	updateSite
 } from '#lib/server/sites/sites.js';
 import { parseDomains } from '#lib/server/sites/site-rows.js';
@@ -75,7 +77,8 @@ const FIELDS = new Set([
 	'spa',
 	'upstreamVerify',
 	'dns',
-	'watch'
+	'watch',
+	'seen'
 ]);
 
 const fieldMessage: Record<string, () => string> = {
@@ -110,7 +113,7 @@ async function readSiteForm(event: RequestEvent, kind: string) {
 	const raw = parsed.data;
 	if (Object.keys(raw).some((k) => !FIELDS.has(k)))
 		return { ok: false as const, outcome: invalid(kind) };
-	const { id, dns, watch, ...rest } = raw;
+	const { id, dns, watch, seen, ...rest } = raw;
 	const { upstreamVerify, ...fields } = rest;
 	const result = siteInput.safeParse({
 		...fields,
@@ -128,7 +131,14 @@ async function readSiteForm(event: RequestEvent, kind: string) {
 		}
 		return { ok: false as const, outcome: invalid(kind, fieldErrors) };
 	}
-	return { ok: true as const, id, input: result.data, dns: dns === '1', watch: watch === '1' };
+	return {
+		ok: true as const,
+		id,
+		seen,
+		input: result.data,
+		dns: dns === '1',
+		watch: watch === '1'
+	};
 }
 
 /** What the visitor would meet on a site just bound to a container; null when all is well. */
@@ -240,6 +250,8 @@ export async function updateSiteAction(event: RequestEvent): Promise<SiteOutcome
 	const id = slugSchema.safeParse(read.id);
 	if (!id.success) return invalid('update');
 	const previous = getSite(id.data);
+	if (previous && changedSince(read.seen, siteRevision(previous)))
+		return { ...invalid('update'), error: m.form_changed_meanwhile() };
 	return guarded(event, 'update', id.data, async () => {
 		// a container that is gone for now may stay chosen
 		if (input.kind === 'container')

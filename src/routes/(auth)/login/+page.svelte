@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import AuthCard from '#lib/components/app/AuthCard.svelte';
+	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
+	import Disclosure from '#lib/components/app/Disclosure.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
@@ -48,4 +51,8 @@
 			</LoadingButton>
 		</div>
 	</form>
+	<Disclosure label={m.auth_login_forgot()} testid="login-forgot">
+		<Muted>{m.auth_login_forgot_desc()}</Muted>
+		<CommandBlock command="sudo atc recover password" label={m.command_copy()} />
+	</Disclosure>
 </AuthCard>

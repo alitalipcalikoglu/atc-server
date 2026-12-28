@@ -32,7 +32,24 @@ git rev-parse "$tag" >/dev/null 2>&1 || git tag -a "$tag" -m "ATC Server $versio
 [ -n "$notes" ] || { echo "the CHANGELOG.md section of $version is empty" >&2; exit 1; }
 git push origin "$tag"
 echo "tag $tag pushed; the release workflow waits for its CI run, then publishes the signed release"
+# The keys wait behind an approval (the `release` environment of the repository): a tag alone, pushed
+# with a stolen token that may only write to the repository, gets nothing signed. The one of the tag
+# made above, whose runs were read above, is approved here.
+sha=$(git rev-parse HEAD)
+approved=0
+approve() {
+	local run envs
+	run=$(gh run list --workflow release.yml --commit "$sha" --branch "$tag" -L 1 --json databaseId -q '.[0].databaseId // empty') || return 0
+	[ -n "$run" ] || return 0
+	envs=$(gh api "repos/{owner}/{repo}/actions/runs/$run/pending_deployments" -q '[.[].environment.id]') || return 0
+	[ "$envs" != '[]' ] || return 0
+	jq -n --argjson e "$envs" --arg c "$tag: the tested commit $sha" '{environment_ids: $e, state: "approved", comment: $c}' |
+		gh api -X POST "repos/{owner}/{repo}/actions/runs/$run/pending_deployments" --input - >/dev/null || return 0
+	approved=1
+	echo "run $run of $tag approved"
+}
 for _ in $(seq 1 600); do
+	[ "$approved" = 1 ] || approve
 	if gh release view "$tag" --json assets -q '.assets[].name' 2>/dev/null | grep -c -e "^$name.sig\$" -e '^install.sh.sig$' | grep -qx 2; then
 		gh release view "$tag" --json url -q .url
 		exit 0

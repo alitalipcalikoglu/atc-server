@@ -1,5 +1,6 @@
 // Caddy sites: rows in the `site` table, rendered into one Caddy config and loaded atomically through
 // the agent. The panel's own route comes from ORIGIN. Pure helpers are exported for tests.
+import { revisionOf } from '#lib/server/platform/revision.js';
 import { CONTAINER_REF } from '#lib/docker.js';
 import { slugify } from '#lib/server/platform/slug.js';
 import {
@@ -276,6 +277,21 @@ export function deleteSite(id: string, db: Db = getDb()): () => boolean {
 		});
 }
 
+/** The revision of the settings form of a site. */
+export const siteRevision = (r: SiteRow): string =>
+	revisionOf([
+		r.name,
+		r.domains,
+		r.kind,
+		r.upstream,
+		r.appId,
+		r.container,
+		r.containerPort,
+		r.tls,
+		r.spa,
+		r.upstreamVerify
+	]);
+
 /** A row as the pages show it. */
 export function siteView(r: SiteRow, appName = ''): SiteView {
 	const rules = readSiteRules(r);
@@ -294,6 +310,7 @@ export function siteView(r: SiteRow, appName = ''): SiteView {
 		spa: r.spa,
 		upstreamVerify: r.upstreamVerify,
 		enabled: r.enabled,
+		revision: siteRevision(r),
 		unreachable: r.kind === 'container' && !r.upstream,
 		closed: rules === null,
 		unguarded: filterMissing() && holdsBack(rules)

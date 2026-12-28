@@ -1,5 +1,5 @@
-// Redis and Valkey: one server under two names. No users and no databases with a name; the password is
-// part of the command its container starts with.
+// Redis and Valkey: one server under two names. No users and no databases with a name; the server
+// reads its password from its standard input, out of the environment of its container.
 import { ENGINES, kvMaxMemoryMb } from '#lib/databases.js';
 import type { Engine } from '#lib/server/databases/types.js';
 import type { DatabaseEngine } from './types.js';
@@ -27,26 +27,37 @@ export function rdbRestoreScript(dataPath: string): string {
 	].join(' && ');
 }
 
+/** Whether a container was made by a panel that gave the password as an argument (up to 1.84.2). */
+export const showsPassword = (cmd: readonly string[]): boolean => cmd.includes('--requirepass');
+
+/**
+ * The start of the server. An argument is read by every account of the server in the list of
+ * processes, those of hosted apps too, so the password comes as the one line of a configuration on
+ * the standard input. `exec` keeps the server the process that Docker stops, and the image's own
+ * entrypoint is asked a second time because it gives up root only for the server itself.
+ */
+export const kvCommand = (engine: KeyValueEngine, args: readonly string[]): string[] => [
+	'sh',
+	'-c',
+	`exec docker-entrypoint.sh ${engine}-server - ${args.join(' ')} <<EOF\nrequirepass $REDISCLI_AUTH\nEOF`
+];
+
 export const keyValue = (engine: KeyValueEngine): DatabaseEngine => ({
 	scheme: 'redis',
 	rootAccount: false,
 	filesOfMajor: false,
 	names: () => ({ user: null, dbName: null }),
 	container: (row, secrets, opts = {}) => ({
-		// for the health check: as an argument every account of the server could read the password
-		// in the list of processes, every ten seconds
+		// for the server and for the health check
 		env: { REDISCLI_AUTH: secrets.password },
-		cmd: [
-			`${engine}-server`,
-			'--requirepass',
-			secrets.password,
+		cmd: kvCommand(engine, [
 			'--appendonly',
 			opts.appendonly === false ? 'no' : 'yes',
 			// under a limit: it refuses new writes before the system ends it with what it holds
 			...(row.memoryMb
 				? ['--maxmemory', `${kvMaxMemoryMb(row.memoryMb)}mb`, '--maxmemory-policy', 'noeviction']
 				: [])
-		],
+		]),
 		healthcheck: { test: [cliOf(engine), 'ping'], intervalSec: 10, retries: 5 }
 	}),
 	dump(_row, secrets) {

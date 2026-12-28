@@ -6,7 +6,7 @@
 		"tr": "Belgelerinizi tarar, metnini okur (OCR) ve aranabilir biçimde arşivler."
 	},
 	"category": "files",
-	"version": "1.0.1",
+	"version": "1.0.2",
 	"color": "#17541f",
 	"website": "https://docs.paperless-ngx.com",
 	"fields": [
@@ -89,6 +89,19 @@
 			"help": {
 				"en": "Left empty, a strong one is made.",
 				"tr": "Boş bırakılırsa güçlü bir parola üretilir."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "CACHE_PASSWORD",
+			"label": {
+				"en": "Cache password",
+				"tr": "Önbellek parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made. Your own may hold letters, digits, - and _ only.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir. Kendiniz yazarsanız yalnız harf, rakam, - ve _ kullanın."
 			},
 			"type": "password",
 			"generate": true

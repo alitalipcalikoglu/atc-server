@@ -4,6 +4,7 @@
 	import { cn } from "#lib/utils.js";
 	import { useSidebar } from "./context.svelte.js";
 	import type { ComponentProps } from "svelte";
+	import * as m from "#lib/paraglide/messages.js";
 
 	let {
 		ref = $bindable(null),
@@ -32,5 +33,5 @@
 	{...restProps}
 >
 	<PanelLeftIcon class="cn-rtl-flip" />
-	<span class="sr-only">Toggle Sidebar</span>
+	<span class="sr-only">{m.sidebar_toggle()}</span>
 </Button>

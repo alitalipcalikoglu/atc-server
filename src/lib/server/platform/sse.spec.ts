@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { sessionRounds, SSE_MAX_OPEN, sseResponse, whileOpen, whileWatched } from './sse.js';
+import { sessionRounds, SSE_MAX_OPEN, sseResponse, whileWatched } from './sse.js';
 
 describe('sseResponse', () => {
 	it('flushes a first byte at once so EventSource reports open before any event', async () => {
@@ -191,7 +191,15 @@ describe('sseResponse', () => {
 });
 
 // regression: live streams went on after their session was revoked
-describe('whileOpen', () => {
+/** A stream that ends once `open()` says no. */
+const whileOpen = (body: ReadableStream<Uint8Array>, open: () => boolean, everyMs: number) =>
+	whileWatched(body, (end) => {
+		const timer = setInterval(() => {
+			if (!open()) end();
+		}, everyMs);
+		return () => clearInterval(timer);
+	});
+describe('whileWatched with a session that ends', () => {
 	it('passes data on, then ends the stream and its source once the session is over', async () => {
 		let open = true;
 		let stopped = 0;

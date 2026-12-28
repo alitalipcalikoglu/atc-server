@@ -124,7 +124,7 @@ const toMessage = (e: EventRow, state: Message['state'], at: Date): Message => (
 	state,
 	title: e.title,
 	body: e.body,
-	data: storedJson(z.record(z.string(), z.unknown()), e.data, () => ({})),
+	data: dataOf(e.data),
 	at: at.toISOString()
 });
 
@@ -259,7 +259,8 @@ const LASTING: EventKind[] = [
 	'mail.down',
 	'mail.cert',
 	'mail.full',
-	'mail.burst'
+	'mail.burst',
+	'mail.queue'
 ];
 
 /** Announces again every lasting alert whose repeat time passed; returns how many. */
@@ -421,11 +422,15 @@ export const openEvents = (db: Db = getDb(), severity?: Severity): EventRow[] =>
 		.all();
 export const recentEvents = (limit = 100, db: Db = getDb()): EventRow[] =>
 	db.select().from(notificationEvent).orderBy(desc(notificationEvent.firedAt)).limit(limit).all();
+const dataOf = (stored: string): Record<string, unknown> =>
+	storedJson(z.record(z.string(), z.unknown()), stored, () => ({}));
+
 /** Closes open events of a kind whose key is not in `liveKeys` (e.g. a disk that was unmounted). */
 export function resolveMissing(
 	kind: EventKind,
 	liveKeys: string[],
-	title: (key: string) => EventText,
+	/** `data`: what was kept with the alert when it was told. */
+	title: (key: string, data: Record<string, unknown>) => EventText,
 	deps: { db?: Db; now?: Clock } = {}
 ): void {
 	const db = deps.db ?? getDb();
@@ -435,7 +440,8 @@ export function resolveMissing(
 		.where(and(eq(notificationEvent.kind, kind), eq(notificationEvent.state, 'firing')))
 		.all();
 	for (const e of open)
-		if (!liveKeys.includes(e.key)) resolve(kind, e.key, { title: title(e.key) }, deps);
+		if (!liveKeys.includes(e.key))
+			resolve(kind, e.key, { title: title(e.key, dataOf(e.data)) }, deps);
 }
 /** An open alert is told no more, or told again; one that ends and comes back is told as a new one. */
 export const silence = (id: number, on: boolean, db: Db = getDb(), now = new Date()): void =>

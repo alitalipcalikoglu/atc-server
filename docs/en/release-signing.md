@@ -19,6 +19,8 @@ GitHub Actions builds and signs the package (`.github/workflows/release.yml`). W
 
 The active key's private half is in the secret value of the repository's GitHub environment named `release`. Only `v*` release tags can enter this environment. A workflow that runs on another branch cannot read the key.
 
+The environment also asks for an **approval**: the workflow does not start, and does not see the key, until the owner of the repository approves it. The checks above stand in files of the tagged commit itself, and somebody who gained write access could take them out. `scripts/release.sh --publish` gives the approval for the tag it pushed itself, after it read that the tests passed. This protects against a stolen token that may only write to the repository. It does not protect against somebody who took over the whole GitHub account.
+
 The private half of the backup key is **not** kept on GitHub. It is in a file that the publisher keeps themselves (an offline disk or a password vault). This way, someone who takes over the GitHub account has not also taken the key that will be used after the key change.
 
 ## Withdrawing a faulty release

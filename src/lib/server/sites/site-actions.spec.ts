@@ -51,7 +51,8 @@ vi.mock('#lib/server/vpn/apply.js', async (importActual) => ({
 import { dnsRemoveAction } from '#lib/server/dns/actions.js';
 import { suggestedMailHost } from '#lib/server/mail/actions.js';
 import { createSiteAction, updateSiteAction } from './site-actions.js';
-import { getSite, setSiteTls } from '#lib/server/sites/sites.js';
+import { getSite, setSiteTls, siteView } from '#lib/server/sites/sites.js';
+import * as m from '#lib/paraglide/messages.js';
 import { vpnRemoveAction } from '#lib/server/vpn/actions.js';
 import { setupVpn } from '#lib/server/vpn/store.js';
 import { testDb } from '#lib/server/db/db-testing.js';
@@ -89,6 +90,19 @@ it('follows the certificate when the form switches HTTPS on, and only then', asy
 	});
 	expect(state.followed).toEqual(['shop']);
 	expect(getSite('shop')?.tls).toBe('auto');
+});
+
+// regression: two people had the same form open; the later save took the domain of the first away
+it('writes nothing over a change made while the form was open', async () => {
+	expect(await createSiteAction(post(form))).toMatchObject({ ok: true });
+	const seen = siteView(getSite('shop')!).revision;
+	const first = { ...form, id: 'shop', seen, domains: 'shop.test, b.test' };
+	expect(await updateSiteAction(post(first))).toMatchObject({ ok: true });
+	const late = await updateSiteAction(post({ ...form, id: 'shop', seen, name: 'Store' }));
+	expect(late).toMatchObject({ ok: false, error: m.form_changed_meanwhile() });
+	expect(getSite('shop')).toMatchObject({ name: 'Shop', domains: '["shop.test","b.test"]' });
+	const again = { ...first, seen: siteView(getSite('shop')!).revision, name: 'Store' };
+	expect(await updateSiteAction(post(again))).toMatchObject({ ok: true });
 });
 
 // regression: a load that failed after Caddy had taken it left the new site in force

@@ -428,7 +428,7 @@ describe('what retention keeps', () => {
 		};
 		const job = await done(runBackup('manual', { db, agent: flaky }));
 		expect(calls.filter((c) => c.op === 'manifest')).toHaveLength(2);
-		expect(calls.map((c) => c.op)).not.toContain('restic.forget');
+		expect(calls.map((c) => c.op)).not.toContain('restic.forget-snapshots');
 		expect(job.status).not.toBe('ok');
 		expect(listRuns(10, db).find((r) => r.kind === 'backup')?.log).toMatch(
 			/failed .* list of parts/
@@ -451,7 +451,7 @@ describe('what retention keeps', () => {
 		} as AgentLike;
 		const job = await done(runBackup('manual', { db, agent: empty }));
 		expect(job.status).not.toBe('ok');
-		expect(calls.map((c) => c.op)).not.toContain('restic.forget');
+		expect(calls.map((c) => c.op)).not.toContain('restic.forget-snapshots');
 		expect(listRuns(10, db).find((r) => r.kind === 'backup')?.status).toBe('partial');
 	});
 

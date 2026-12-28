@@ -2,6 +2,7 @@
 // the root agent answers, runs the same version, and carries out a basic management operation;
 // Caddy, which every site and the panel itself go through, runs. Asked from the server itself only.
 import { isIP } from 'node:net';
+import { PROTOCOL_VERSION } from '#lib/shared/agent/protocol.js';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 
 export type DeepCheck = 'agent' | 'version' | 'system' | 'caddy';
@@ -25,7 +26,7 @@ export async function deepHealth(version: string, a: AgentLike = agent): Promise
 	]);
 	const failed: DeepCheck[] = [];
 	if (!ping) failed.push('agent');
-	else if (ping.version !== version) failed.push('version');
+	else if (ping.version !== version || ping.protocol !== PROTOCOL_VERSION) failed.push('version');
 	if (!system) failed.push('system');
 	if (!caddy?.running) failed.push('caddy');
 	return { ok: failed.length === 0, failed };

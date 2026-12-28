@@ -1,4 +1,5 @@
 // Puts one database back with its settings, beside the one that is there until it runs.
+import { databaseRecord } from '#lib/server/databases/database-restore.js';
 import * as m from '#lib/paraglide/messages.js';
 import { databaseStdin, dbTag } from '#lib/server/backup/backup-selection.js';
 import { remove, type RestoreContext } from '#lib/server/backup/restore-context.js';
@@ -22,13 +23,11 @@ import {
 } from '#lib/server/databases/rows.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
-import { database } from '#lib/server/db/schema.js';
 import { listContainers, listVolumes } from '#lib/server/docker/docker.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { follow } from '#lib/server/platform/jobs.js';
 import type { DockerContainer, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
-import { eq } from 'drizzle-orm';
 
 /** Why a database of the backup cannot be restored right now. */
 export function databaseBlocked(
@@ -125,13 +124,7 @@ async function restoreDatabaseHeld(ctx: RestoreContext, id: string): Promise<voi
 			if (current.volume !== row.volume) await dropVolume(current.volume);
 		});
 	}
-	const write = {
-		table: 'database' as const,
-		insert: (r: DatabaseRow) => void db.insert(database).values(r).run(),
-		update: (r: DatabaseRow) => void db.update(database).set(r).where(eq(database.id, r.id)).run(),
-		remove: (key: string) => void db.delete(database).where(eq(database.id, key)).run()
-	};
-	await putRow(undo, 'record', write, current, row);
+	await putRow(undo, 'record', databaseRecord(db), current, row);
 	await undo.add(
 		'new database',
 		// the volume of the one in use never: a new one only when that one was taken

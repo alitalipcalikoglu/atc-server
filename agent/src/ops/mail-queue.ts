@@ -2,6 +2,7 @@
 // the container of the mail stack: its own commands are asked there, its log is read there.
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { QUEUE_STUCK_HOURS } from '../../../src/lib/shared/agent/ops/mail.ts';
 import { MAIL_STACK } from '../../../src/lib/shared/mail-stack.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams, OpResult } from '../../../src/lib/shared/agent/ops.ts';
@@ -54,7 +55,7 @@ export const realSender = (sender: string): string => {
 };
 
 /** `postqueue -j`: one JSON object per line. */
-export function parseQueue(out: string): OpResult<'mail.queue'> {
+export function parseQueue(out: string, now = Date.now()): OpResult<'mail.queue'> {
 	type Raw = {
 		queue_id: string;
 		arrival_time: number;
@@ -69,6 +70,7 @@ export function parseQueue(out: string): OpResult<'mail.queue'> {
 		.sort((a, b) => b.arrival_time - a.arrival_time);
 	return {
 		total: all.length,
+		stuck: all.filter((r) => r.arrival_time * 1000 < now - QUEUE_STUCK_HOURS * 3_600_000).length,
 		messages: all.slice(0, QUEUE_SHOWN).map((r) => ({
 			id: r.queue_id,
 			arrivedAt: new Date(r.arrival_time * 1000).toISOString(),

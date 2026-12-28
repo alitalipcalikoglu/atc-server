@@ -622,7 +622,13 @@ export function evaluateBackups(
 	resolveMissing(
 		'backup.missed',
 		late.map((r) => r.id),
-		(id) => say('backup_back', { repo: repos.find((r) => r.id === id)?.name ?? id }),
+		(id, data) => {
+			const repo = repos.find((r) => r.id === id);
+			// the plan or the repository was switched off: nothing got better (before: "up to date again")
+			return repo
+				? say('backup_back', { repo: repo.name })
+				: say('backup_unwatched', { repo: typeof data.repo === 'string' ? data.repo : id });
+		},
 		deps
 	);
 }

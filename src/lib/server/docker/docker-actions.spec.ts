@@ -29,7 +29,7 @@ import {
 import { listContainers, listImages, listVolumes } from './docker.js';
 import { fakeDocker } from './docker-fake.js';
 import { pruneImpact } from './docker-view.js';
-import { getJob, resetJobs, startJob } from '#lib/server/platform/jobs.js';
+import { getJob, resetJobs, startAnyJob as startJob } from '#lib/server/platform/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
 import { jobsEnded } from '#lib/server/platform/jobs-testing.js';
 import { testDb } from '#lib/server/db/db-testing.js';

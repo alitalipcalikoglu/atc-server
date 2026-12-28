@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import { containerRef, webPorts, type LinkedSite, type SiteTarget } from '#lib/docker.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { site } from '#lib/server/db/schema.js';
-import { listContainers } from '#lib/server/docker/docker.js';
+import { listContainers, shownContainers } from '#lib/server/docker/docker.js';
 import { log } from '#lib/server/log.js';
 import { streamOp } from '#lib/server/agent/stream.js';
 import { applyCaddy } from '#lib/server/caddy/load.js';
@@ -39,7 +39,7 @@ export function siteTargets(containers: readonly DockerContainer[]): SiteTarget[
 
 /** The targets the site forms offer; none without a running Docker. */
 export const containerTargets = (): Promise<SiteTarget[]> =>
-	listContainers(true).then(siteTargets, () => []);
+	shownContainers().then(siteTargets, () => []);
 
 /**
  * Where the container answers right now, or null. A port published on the server comes first: it

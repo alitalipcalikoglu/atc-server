@@ -150,6 +150,7 @@
 			{:else if t === 'env'}
 				<EnvTab
 					text={data.envText}
+					revision={data.revisions.env}
 					nodeEnv={data.app.nodeEnv}
 					canRestart={data.app.process !== null && data.app.process !== undefined}
 					onrestart={() => (active = { kind: 'restart', app: data.app })}
@@ -158,6 +159,7 @@
 				<SettingsTab
 					app={data.app}
 					settings={data.settings}
+					revision={data.revisions.settings}
 					runtimes={data.runtimes}
 					php={data.php}
 					diskUsedBytes={data.disk?.usedBytes ?? null}

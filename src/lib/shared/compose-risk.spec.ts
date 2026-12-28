@@ -173,10 +173,13 @@ describe('a Compose file as it is resolved', () => {
 		expect(isPanelVolume('shop_data')).toBe(false);
 		expect(
 			composeOutside({
+				name: 'shop',
 				volumes: {
 					theirs: { name: 'blog_uploads', external: true },
 					plain: { external: true },
-					own: { name: 'shop_data' }
+					data: { name: 'shop_data' },
+					// regression: Compose mounts the volume of the other stack all the same
+					quiet: { name: 'notes_data' }
 				},
 				networks: {
 					atc: { name: 'atc', external: true },
@@ -187,6 +190,7 @@ describe('a Compose file as it is resolved', () => {
 		).toEqual([
 			{ kind: 'volume', key: 'theirs', name: 'blog_uploads' },
 			{ kind: 'volume', key: 'plain', name: 'plain' },
+			{ kind: 'volume', key: 'quiet', name: 'notes_data' },
 			{ kind: 'network', key: 'front', name: 'proxy' }
 		]);
 	});

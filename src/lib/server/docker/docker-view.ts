@@ -4,8 +4,9 @@ import {
 	containerStats,
 	dockerStatus,
 	listContainers,
+	shownContainers,
+	shownNetworks,
 	listImages,
-	listNetworks,
 	buildCacheUsage,
 	listVolumes,
 	type DockerStatus,
@@ -67,7 +68,7 @@ export function summarizeContainer(
 }
 
 export async function containerSummaries(): Promise<ContainerSummary[]> {
-	const list = await listContainers(true);
+	const list = await shownContainers();
 	// stats are a nicety: a failed query leaves the columns empty
 	const stats = await containerStats(
 		list.filter((c) => c.state === 'running').map((c) => c.id)
@@ -80,7 +81,7 @@ export async function containerSummaries(): Promise<ContainerSummary[]> {
 }
 
 export async function imageSummaries(): Promise<ImageSummary[]> {
-	const [images, containers] = await Promise.all([listImages(), listContainers(true)]);
+	const [images, containers] = await Promise.all([listImages(), shownContainers()]);
 	return images.map((i) => ({
 		id: i.id,
 		name: imageName(i.tags, i.id),
@@ -101,7 +102,7 @@ export async function volumeSummaries(): Promise<VolumeSummary[]> {
 }
 
 export async function networkSummaries(): Promise<NetworkSummary[]> {
-	return (await listNetworks()).map((n) => ({
+	return (await shownNetworks()).map((n) => ({
 		id: n.id,
 		name: n.name,
 		driver: n.driver,
@@ -133,7 +134,7 @@ export const stackCompose = (row: StackRow): Promise<string> =>
 export async function stackSummaries(): Promise<StackSummary[]> {
 	const rows = listStacks();
 	const sites = listSites();
-	const grouped = groupByProject(await listContainers(true).catch(() => []));
+	const grouped = groupByProject(await shownContainers().catch(() => []));
 	return mapLimit(rows, COMPOSE_READS, async (row) => {
 		const built = isBuilt(row.name);
 		// the file of a built app names its one service, which has the name of the stack
@@ -155,7 +156,7 @@ export async function builtSummary(name: string): Promise<StackSummary> {
 		updatedAt: getStack(name).updatedAt,
 		built: true,
 		services: [name],
-		containers: (await listContainers(true))
+		containers: (await shownContainers())
 			.filter((c) => c.composeProject === name)
 			.map((c) => summarizeContainer(c, sites))
 	};

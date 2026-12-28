@@ -9,8 +9,13 @@
 // So the free memory is looked at here (three small files, less than a millisecond) and at the floor
 // the one that grew most in the last seconds is ended. What it belongs to starts it again: Docker by
 // the container's restart rule, pm2 for an app. One that comes back and does it again is stopped.
+//
+// Background work (worker.ts) counts as well, a build above all: it is new memory altogether, and
+// ended it harms nobody. While it was not seen, a build filled the server and one running app after
+// the other was ended in its place, the mail server among them (2026-12-28: six in 25 seconds).
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { memoryOf, type ServerMemory } from './os/memory.ts';
+import { TASK_SLICE, WORKER_SLICE } from './worker.ts';
 
 const MB = 1024 ** 2;
 /** Memory and swap left at which something is ended: 4 % of the server, 48 to 400 MB. */
@@ -27,22 +32,29 @@ const AGAIN_MS = 10 * 60_000;
 const GROWTH_MS = 60_000;
 /** A growth below this says nothing about who did it. */
 const GROWTH_MIN = 64 * MB;
+/**
+ * Ended although nobody saw them grow, at most this many within `AGAIN_MS`: when that did not help,
+ * something else takes the memory, and the next one would be ended for nothing too.
+ */
+const GUESSES = 2;
 /** How long something that was ended is given to be what it was again. */
 const BACK_MS = 2 * 60_000;
 const ENDS_KEPT = 20;
 
 export type Taker = {
-	kind: 'container' | 'app';
-	/** The container's id, or the app's process id. */
+	kind: 'container' | 'app' | 'work';
+	/** The container's id, the app's process id, or the control group of background work. */
 	id: string;
 	name: string;
 	bytes: number;
 	/** A database: ended only when nothing else is left. */
 	last: boolean;
+	/** A build: all it holds is new, however slowly it came to it. */
+	fresh?: boolean;
 };
 export type MemoryEnd = {
 	at: string;
-	kind: Taker['kind'];
+	kind: 'container' | 'app';
 	name: string;
 	bytes: number;
 	freeBytes: number;
@@ -52,6 +64,10 @@ export type MemoryEnd = {
 	stopFailed?: boolean;
 	/** The app filled what it may take (app-memory.ts); the server itself had memory left. */
 	ownLimit?: boolean;
+	/** Background work of the panel (a build, a backup), not an app. */
+	work?: boolean;
+	/** Nothing was ended: what takes the memory is not among what this may end. */
+	unknown?: boolean;
 };
 
 /** Milliseconds to the next look: seldom while there is plenty, closely when it gets tight. */
@@ -74,7 +90,7 @@ export function chooseTaker(
 
 /** How much larger it is than it was; one never seen before began at nothing. */
 const grownBy = (t: Taker, before: ReadonlyMap<string, number>): number =>
-	t.bytes - (before.get(t.id) ?? 0);
+	t.fresh ? t.bytes : t.bytes - (before.get(t.id) ?? 0);
 
 /** The images of databases, by the last part of their name (`postgis/postgis`, `mongo:8`). */
 const DATABASE =
@@ -100,6 +116,9 @@ export class MemoryWatch {
 	private restUntil = 0;
 	private readonly seen: { at: number; bytes: Map<string, number> }[] = [];
 	private readonly ends: { at: number; name: string }[] = [];
+	/** When something was ended that nobody had seen grow. */
+	private guesses: number[] = [];
+	private toldUnknown = false;
 	/** What was ended lately comes back to the size it had: that is no growth. */
 	private readonly usual = new Map<string, { at: number; bytes: number }>();
 	private readonly d: WatchDeps;
@@ -138,27 +157,49 @@ export class MemoryWatch {
 		const taker = chooseTaker(takers, before);
 		this.seen.push({ at: now, bytes: new Map(takers.map((t) => [t.id, t.bytes])) });
 		if (!taker) return wait;
+		const grew = (before.size > 0 || taker.fresh === true) && grownBy(taker, before) >= GROWTH_MIN;
+		this.guesses = this.guesses.filter((at) => at >= now - AGAIN_MS);
+		if (this.guesses.length === 0) this.toldUnknown = false;
+		if (!grew) {
+			if (this.guesses.length >= GUESSES) {
+				if (!this.toldUnknown)
+					this.d.ended({
+						at: new Date(now).toISOString(),
+						kind: 'app',
+						name: '?',
+						bytes: 0,
+						freeBytes: free,
+						stopped: false,
+						unknown: true
+					});
+				this.toldUnknown = true;
+				return wait;
+			}
+			this.guesses.push(now);
+		}
 		this.d.end(taker);
 		this.restUntil = now + REST_MS;
 		this.low = 0;
 		while (this.ends[0] && this.ends[0].at < now - AGAIN_MS) this.ends.shift();
 		// the biggest is ended when nobody is seen to grow: it comes back as it was, and is no reason to
 		// keep it stopped (before: the database of a site, which only stood in the way of another)
-		const grew = before.size > 0 && grownBy(taker, before) >= GROWTH_MIN;
-		this.usual.set(taker.name, {
-			at: now,
-			bytes: grew ? taker.bytes - grownBy(taker, before) : taker.bytes
-		});
+		if (taker.kind !== 'work')
+			this.usual.set(taker.name, {
+				at: now,
+				bytes: grew ? taker.bytes - grownBy(taker, before) : taker.bytes
+			});
 		if (grew) this.ends.push({ at: now, name: taker.name });
 		const stopped =
 			taker.kind === 'container' && this.ends.filter((e) => e.name === taker.name).length >= AGAIN;
 		const end: MemoryEnd = {
 			at: new Date(now).toISOString(),
-			kind: taker.kind,
+			// said as one of the two kinds a panel of before knows, which reads this as well
+			kind: taker.kind === 'work' ? 'app' : taker.kind,
 			name: taker.name,
 			bytes: taker.bytes,
 			freeBytes: free,
-			stopped: false
+			stopped: false,
+			...(taker.kind === 'work' ? { work: true } : {})
 		};
 		if (!stopped) this.d.ended(end);
 		else {
@@ -228,6 +269,8 @@ export function containerGroups(cgroup = CGROUP): { id: string; dir: string }[] 
 		for (const e of entries) {
 			if (!e.isDirectory()) continue;
 			const id = CONTAINER_DIR.exec(e.name)?.[1];
+			// background work is counted for itself, the containers of a build too
+			if (e.name === WORKER_SLICE) continue;
 			if (id) found.push({ id, dir: `${dir}/${e.name}` });
 			else if (depth < DEPTH) walk(`${dir}/${e.name}`, depth + 1);
 		}
@@ -268,6 +311,38 @@ export function runningApps(cgroup = CGROUP, proc = '/proc'): Taker[] {
 		});
 }
 
+const folders = (dir: string): string[] => {
+	try {
+		return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+			e.isDirectory() ? [`${dir}/${e.name}`] : []
+		);
+	} catch {
+		return []; // nothing of the kind has run yet
+	}
+};
+/**
+ * The background work that runs: each worker and scheduled task has a scope, each step of an image
+ * build a group of its own below `buildkit`. A worker held to little memory (backups, copies) has a
+ * `memory.high`; one without is a build.
+ */
+export function runningWork(cgroup = CGROUP): Taker[] {
+	const take = (dir: string, build: boolean): Taker => ({
+		kind: 'work',
+		id: dir,
+		name: dir.split('/').at(-1) ?? dir,
+		bytes: heldBytes(text(`${dir}/memory.stat`)),
+		last: false,
+		fresh: build
+	});
+	const workers = folders(`${cgroup}/system.slice/${WORKER_SLICE}`).flatMap((dir) =>
+		dir.endsWith('/buildkit')
+			? folders(dir).map((step) => take(step, true))
+			: [take(dir, !/^\d/.test(text(`${dir}/memory.high`)))]
+	);
+	const tasks = folders(`${cgroup}/system.slice/${TASK_SLICE}`).map((dir) => take(dir, false));
+	return [...workers, ...tasks].filter((t) => t.bytes > 0);
+}
+
 /** Names by container id; asked for again when a container appears that is not among them. */
 export type Names = {
 	of: (id: string) => { name: string; image: string } | undefined;
@@ -288,13 +363,17 @@ export const runningTakers = (names: Names, cgroup = CGROUP): Taker[] => {
 		};
 	});
 	if (unknown) names.ask();
-	return [...containers, ...runningApps(cgroup)];
+	return [...containers, ...runningApps(cgroup), ...runningWork(cgroup)];
 };
 
 /** Ends all processes of a taker at once, without asking Docker, which may be stuck like the rest. */
 export function endTaker(t: Taker, cgroup = CGROUP): void {
 	if (t.kind === 'app') {
 		process.kill(Number(t.id), 'SIGKILL');
+		return;
+	}
+	if (t.kind === 'work') {
+		writeFileSync(`${t.id}/cgroup.kill`, '1');
 		return;
 	}
 	const group = containerGroups(cgroup).find((g) => g.id === t.id);

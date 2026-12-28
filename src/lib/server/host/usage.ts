@@ -110,6 +110,9 @@ export async function pruneUsage(db: Db = getDb(), now = new Date()): Promise<vo
 	await older('15m', days * 86_400_000);
 }
 
+/** Written out: SQLite takes the index of the quarters only for a condition it can read. */
+const quarters = sql`${usageSample.bucket} = '15m'`;
+
 export function usageHistory(
 	kind: UsageKind,
 	target: string,
@@ -134,7 +137,7 @@ export function usageHistory(
 			and(
 				eq(usageSample.kind, kind),
 				eq(usageSample.target, target),
-				eq(usageSample.bucket, bucket),
+				bucket === '15m' ? quarters : eq(usageSample.bucket, bucket),
 				gte(usageSample.at, new Date(now.getTime() - ms).toISOString())
 			)
 		)

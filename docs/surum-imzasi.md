@@ -19,6 +19,8 @@ Paketi GitHub Actions oluşturur ve imzalar (`.github/workflows/release.yml`). B
 
 Etkin anahtarın özel yarısı deponun `release` adlı GitHub ortamının (environment) gizli değerinde durur. Bu ortama yalnızca `v*` sürüm etiketleri girebilir; başka bir dalda çalışan bir iş akışı anahtarı okuyamaz.
 
+Ortam ayrıca **onay** ister: iş akışı, deponun sahibi onaylamadan başlamaz ve anahtarı göremez. Yukarıdaki denetimler etiketlenen commit'in kendi dosyalarında durur; yazma yetkisini ele geçiren biri onları çıkarabilirdi. `scripts/release.sh --publish` onayı, kendi gönderdiği etiket için ve testlerin geçtiğini okuduktan sonra verir. Bu, yalnız depoya yazabilen çalınmış bir anahtara karşı korur; GitHub hesabının tamamını ele geçiren birine karşı korumaz.
+
 Yedek anahtarın özel yarısı GitHub'da **durmaz**. Yayıncının kendi sakladığı bir dosyadadır (çevrimdışı bir disk ya da parola kasası). Böylece GitHub hesabını ele geçiren biri, anahtar değişiminden sonra kullanılacak anahtarı da ele geçirmiş olmaz.
 
 ## Hatalı bir sürümü geri çekme

@@ -6,11 +6,9 @@ import {
 	backupArgs,
 	checkOutcome,
 	notForgotten,
-	forgetArgs,
 	initLock,
 	repackLimit,
 	repairArgs,
-	ownForget,
 	pruneLine,
 	repoFolder,
 	toSnapshot,
@@ -104,48 +102,12 @@ describe('restic helpers', () => {
 		});
 	});
 
-	it('turns a policy into forget flags and maps exit codes', () => {
-		expect(
-			forgetArgs({
-				keepLast: 3,
-				keepHourly: 0,
-				keepDaily: 7,
-				keepWeekly: 4,
-				keepMonthly: 12,
-				keepYearly: 3
-			})
-		).toEqual([
-			'--keep-last',
-			'3',
-			'--keep-daily',
-			'7',
-			'--keep-weekly',
-			'4',
-			'--keep-monthly',
-			'12',
-			'--keep-yearly',
-			'3'
-		]);
+	it('maps exit codes', () => {
 		expect(exitMeaning(0)).toBe('ok');
 		expect(exitMeaning(3)).toBe('warning');
 		expect(exitMeaning(11)).toBe('locked');
 		expect(exitMeaning(12)).toBe('wrong_password');
 		expect(exitMeaning(7)).toBe('failed');
-	});
-
-	// regression: in a repository shared by two servers, one thinned out the snapshots of the other
-	it('applies the rule to the snapshots of this server only', () => {
-		const policy = {
-			keepLast: 3,
-			keepHourly: 0,
-			keepDaily: 0,
-			keepWeekly: 0,
-			keepMonthly: 0,
-			keepYearly: 0
-		};
-		const args = ownForget(policy, 'web-1');
-		expect(args.slice(0, 3)).toEqual(['forget', '--host', 'web-1']);
-		expect(args.slice(-2)).toEqual(['--keep-last', '3']);
 	});
 
 	it('maps snapshots and release assets', () => {

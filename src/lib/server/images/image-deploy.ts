@@ -8,6 +8,7 @@ import { type DeployJobOptions, setStackBuilds } from '#lib/server/apps/deploy-j
 import { dropHook } from '#lib/server/apps/deploy-hooks.js';
 import { dropDeploys } from '#lib/server/apps/deploy-records.js';
 import { latest, newestRelease, nextReleaseName } from '#lib/server/apps/deploy-release.js';
+import { onDisk } from '#lib/server/db/durable.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy, imageApp } from '#lib/server/db/schema.js';
 import {
@@ -132,6 +133,8 @@ export async function runImageDeploy(
 			})
 			.where(eq(deploy.id, id))
 			.run();
+		// the way back has to outlive a power cut from here on
+		await onDisk(db);
 		// from here on the container is replaced: stopping half way would leave none
 		noStopFromHere(signal);
 		replaced = { compose: old };

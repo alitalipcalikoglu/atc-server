@@ -27,6 +27,10 @@ const TEXTS = {
 	memory_ended: m.event_memory_ended,
 	memory_app_limit: m.event_memory_app_limit,
 	memory_app_limit_body: m.event_memory_app_limit_body,
+	memory_unknown: m.event_memory_unknown,
+	memory_unknown_body: m.event_memory_unknown_body,
+	memory_work: m.event_memory_work,
+	memory_work_body: m.event_memory_work_body,
 	memory_ended_body: m.event_memory_ended_body,
 	memory_ended_stopped: m.event_memory_ended_stopped,
 	memory_ended_not_stopped: m.event_memory_ended_not_stopped,
@@ -45,6 +49,9 @@ const TEXTS = {
 	account_signin_body: m.event_account_signin_body,
 	account_password: m.event_account_password,
 	account_invited: m.event_account_invited,
+	account_admin: m.event_account_admin,
+	account_viewer: m.event_account_viewer,
+	account_deleted: m.event_account_deleted,
 	account_two_step_off: m.event_account_two_step_off,
 	account_api_key: m.event_account_api_key,
 	account_changed_body: m.event_account_changed_body,
@@ -208,6 +215,7 @@ const TEXTS = {
 	backup_missed_body: m.event_backup_missed_body,
 	backup_missed_partial_body: m.event_backup_missed_partial_body,
 	backup_back: m.event_backup_back,
+	backup_unwatched: m.event_backup_unwatched,
 	backup_not_started: m.event_backup_not_started,
 	schedule_failed: m.event_schedule_failed,
 	schedule_stuck: m.event_schedule_stuck,
@@ -234,6 +242,9 @@ const TEXTS = {
 	mail_full: m.event_mail_full,
 	mail_full_body: m.event_mail_full_body,
 	mail_full_ok: m.event_mail_full_ok,
+	mail_queue: m.event_mail_queue,
+	mail_queue_body: m.event_mail_queue_body,
+	mail_queue_ok: m.event_mail_queue_ok,
 	mail_burst: m.event_mail_burst,
 	mail_burst_body: m.event_mail_burst_body,
 	mail_burst_over: m.event_mail_burst_over,
@@ -290,8 +301,8 @@ export const say = <K extends EventTextId>(
 	...params: keyof ParamsOf<K> extends never ? [] : [ParamsOf<K>]
 ): Said => ({ id, params: params[0] ?? {} });
 
-/** The values of a text that are the words of a program that failed. */
-const RAW_VALUES = ['error', 'reason', 'problems', 'list'];
+/** The values of a text that are the words of a program that failed, or where an administrator was. */
+const RAW_VALUES = ['error', 'reason', 'problems', 'list', 'ip', 'device'];
 /** For who may only look: such words are left out, and what follows `?` in an address, often a key. */
 const forLooking = (text: Said): Said => ({
 	...text,

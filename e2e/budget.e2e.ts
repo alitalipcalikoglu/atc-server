@@ -19,7 +19,8 @@ const BUDGETS: Record<string, { total: number; files: number }> = {
 	// what a few such releases add, not more
 	'/?open=files': { total: 295 * KB, files: 160 },
 	// 2026-12-25 (1.64.0): the mail page shares parts with it, which split into 3 more small files
-	'/server': { total: 450 * KB, files: 195 },
+	// 2026-12-28 (1.85.0): the list of the job kinds and a form's revision are small files of their own
+	'/server': { total: 450 * KB, files: 200 },
 	// 2026-12-24 (1.62.20): the layout gained the gate on live reloads, the question about unsaved
 	// text and the windows that load on opening: 317.2 KB measured
 	// 2026-12-28 (1.81.0): stood 1 KB below its limit; the texts of the read-only role took it

@@ -1,5 +1,6 @@
 // package.json scripts of an app's current release: listed on the Deploy tab and run on request as a
 // job (`npm run <name>` as the app user, in the release directory, with the app's environment).
+import type { JobKind } from '#lib/job-kinds.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { errMessage } from '#lib/shared/error-message.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -19,7 +20,7 @@ export type PackageScript = { name: string; command: string };
 const SCRIPT_TIMEOUT_MS = 30 * 60_000;
 const PACKAGE_MAX_BYTES = 256 * 1024;
 
-export const scriptJobKind = (appId: string): string => `app.script:${appId}`;
+export const scriptJobKind = (appId: string): JobKind => `app.script:${appId}`;
 /** A deploy or a script of the app that is still writing into its folder; none: undefined. */
 export const appWorkRunning = (appId: string): Job | undefined =>
 	deployRunning('app', appId) ?? runningJob(scriptJobKind(appId));

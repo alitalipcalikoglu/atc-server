@@ -109,6 +109,9 @@ function prune(db: Db): void {
 	db.delete(job).where(notInArray(job.id, keep)).run();
 }
 
+/** What a deploy or a dump record says that the panel's end cut. */
+export const RUN_CUT = 'interrupted: the panel restarted while it ran';
+
 /**
  * Boot: a job still "running" in the database ran in the panel that stopped; it ends as interrupted,
  * and so do the deploy and dump records it was writing (backup runs: `closeInterruptedRuns`). Nothing is started again: a deploy
@@ -116,7 +119,7 @@ function prune(db: Db): void {
  */
 export function interruptOnBoot(db: Db = getDb(), now = new Date()): number {
 	const at = now.toISOString();
-	const why = 'interrupted: the panel restarted while it ran';
+	const why = RUN_CUT;
 	return db.transaction((tx) => {
 		const jobs = tx
 			.update(job)

@@ -57,20 +57,6 @@ const call = (name: OpName, params: Record<string, unknown>): Promise<unknown> =
 		{ id: 't', emit: () => {}, signal: new AbortController().signal }
 	);
 };
-const keepAll = {
-	policy: {
-		keepLast: 100,
-		keepHourly: 0,
-		keepDaily: 0,
-		keepWeekly: 0,
-		keepMonthly: 0,
-		keepYearly: 0
-	},
-	tags: ['files'],
-	prune: true,
-	dryRun: false
-};
-
 describe.skipIf(!ready)('the lock of a restic that was killed', () => {
 	beforeAll(async () => {
 		base = mkdtempSync(join(tmpdir(), 'atc-real-test-locks-'));
@@ -87,7 +73,9 @@ describe.skipIf(!ready)('the lock of a restic that was killed', () => {
 			['backup', '--stdin', '--stdin-filename', 'never', '--tag', 'files'],
 			'open'
 		);
-		await expect(call('restic.forget', keepAll)).resolves.toMatchObject({ ok: true });
+		await expect(
+			call('restic.forget-snapshots', { snapshots: [], prune: true })
+		).resolves.toMatchObject({ ok: true });
 		await expect(call('restic.check', {})).resolves.toMatchObject({ ok: true });
 		expect(locks()).toEqual([]);
 	}, 180_000);

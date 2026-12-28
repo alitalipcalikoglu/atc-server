@@ -209,10 +209,10 @@ describe('database actions', () => {
 		expect(databaseBusy('x')).toBe(false);
 
 		const seen: string[] = [];
-		const outer = databaseJob('x', 'alone', 'test.outer:x', async (emit) => {
+		const outer = databaseJob('x', 'alone', 'db.update:x', async (emit) => {
 			// the dump an update takes first: part of the work that holds the database
 			await follow(
-				databaseJob('x', 'shared', 'test.inner:x', () => {
+				databaseJob('x', 'shared', 'db.dump:x', () => {
 					seen.push('inner');
 					return Promise.resolve(null);
 				}),
@@ -223,7 +223,7 @@ describe('database actions', () => {
 			await withDatabase('x', () => Promise.resolve(seen.push('step')));
 			throw new Error('fails');
 		});
-		expect(() => databaseJob('x', 'shared', 'test.other:x', () => Promise.resolve(null))).toThrow(
+		expect(() => databaseJob('x', 'shared', 'db.restore:x', () => Promise.resolve(null))).toThrow(
 			DatabaseBusyError
 		);
 		await jobsEnded();

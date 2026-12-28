@@ -52,6 +52,7 @@ import { sweepTrials } from '#lib/server/databases/trial-load.js';
 import { sweepRdbRestores } from '#lib/server/databases/load.js';
 import { deployHooks } from '#lib/server/apps/deploy-jobs.js';
 import { purgeAfterDeploy } from '#lib/server/dns/purge.js';
+import { settleCutSiteDeploys } from '#lib/server/sites/site-deploy.js';
 import { recoverStoreUpdates } from '#lib/server/store/update.js';
 import {
 	deployEnded,
@@ -110,6 +111,19 @@ export const LEFTOVERS: readonly Step[] = [
 		'apps stopped for a kept path not started again',
 		'apps stopped for a kept path started again',
 		(apps) => (apps.length > 0 ? { apps } : null)
+	),
+	// an update of a store app the panel's end cut: back to the version from before it
+	step(
+		() => recoverStoreUpdates(),
+		'store: cut updates not put back',
+		'store: cut updates are put back',
+		(jobs) => (jobs.length > 0 ? { apps: jobs.length } : null)
+	),
+	step(
+		() => settleCutSiteDeploys(),
+		'deploy: cut site deploys not looked at',
+		'deploy: cut site deploys had been made live',
+		(sites) => (sites.length > 0 ? { sites } : null)
 	),
 	// files of sites whose delete was cut: no delete of before this start is still going
 	step(sweepSiteLeftovers, 'files of deleted sites not looked at', 'files of deleted sites', (r) =>
@@ -194,13 +208,6 @@ function takeUp(agentUp: Promise<void>): void {
 		checkSettings();
 	} catch (err) {
 		log.warn({ err }, 'settings: the stored settings could not be checked');
-	}
-	// an update of a store app the panel's end cut: back to the version from before it
-	try {
-		const back = recoverStoreUpdates();
-		if (back.length) log.warn({ apps: back.length }, 'store: cut updates are put back');
-	} catch (err) {
-		log.warn({ err }, 'store: cut updates not put back');
 	}
 	void tendStandbys();
 	void tendRecoveries().catch((err: unknown) =>

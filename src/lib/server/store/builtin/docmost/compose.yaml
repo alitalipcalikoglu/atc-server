@@ -6,7 +6,7 @@ services:
       APP_URL: ${ATC_URL}
       APP_SECRET: ${SECRET_KEY}
       DATABASE_URL: postgresql://docmost:${DB_PASSWORD}@db:5432/docmost
-      REDIS_URL: redis://cache:6379
+      REDIS_URL: redis://:${CACHE_PASSWORD}@cache:6379
     volumes:
       - files:/app/data/storage
     expose:
@@ -33,6 +33,16 @@ services:
   cache:
     image: valkey/valkey:9.2.2-alpine
     restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${CACHE_PASSWORD}
+    # the password on the standard input: as an argument the list of processes would show it
+    command:
+      - sh
+      - -c
+      - |
+        exec docker-entrypoint.sh valkey-server - <<EOF
+        requirepass $$REDISCLI_AUTH
+        EOF
     volumes:
       - cache:/data
 volumes:

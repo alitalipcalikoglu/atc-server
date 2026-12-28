@@ -5,7 +5,7 @@ services:
     environment:
       DATABASE_URL: postgres://glitchtip:${DB_PASSWORD}@db:5432/glitchtip
       SECRET_KEY: ${SECRET_KEY}
-      VALKEY_URL: redis://cache:6379
+      VALKEY_URL: redis://:${CACHE_PASSWORD}@cache:6379
       GLITCHTIP_DOMAIN: ${ATC_URL}
       PORT: '8000'
       SERVER_ROLE: all_in_one
@@ -35,6 +35,16 @@ services:
   cache:
     image: valkey/valkey:9.2.2-alpine
     restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${CACHE_PASSWORD}
+    # the password on the standard input: as an argument the list of processes would show it
+    command:
+      - sh
+      - -c
+      - |
+        exec docker-entrypoint.sh valkey-server - <<EOF
+        requirepass $$REDISCLI_AUTH
+        EOF
     volumes:
       - cache:/data
 volumes:

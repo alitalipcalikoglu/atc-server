@@ -32,7 +32,6 @@ it('refuses work that fills the disk when little is left, and says how much', as
 	// what frees space, takes back or only starts something goes on
 	for (const [op, params] of [
 		['restic.forget-snapshots', backup],
-		['restic.forget', backup],
 		['restic.repair', backup],
 		['restic.check', backup],
 		['fs.delete', { paths: ['/srv/x'] }],
@@ -72,12 +71,7 @@ it('stops running work once when the disk gets nearly full, and says why', async
 // regression: a prune writes what it keeps of half-used packs again, a check the metadata of
 // the repository into a cache; neither was watched and either could fill the disk
 it('watches cleaning up, repairing and checking a repository, which are never refused', async () => {
-	for (const op of [
-		'restic.forget',
-		'restic.forget-snapshots',
-		'restic.repair',
-		'restic.check'
-	] as const) {
+	for (const op of ['restic.forget-snapshots', 'restic.repair', 'restic.check'] as const) {
 		disk.free = 10 * GB;
 		const stop = vi.fn();
 		const guard = await guardDisk(op, backup, stop, watch);
@@ -85,11 +79,6 @@ it('watches cleaning up, repairing and checking a repository, which are never re
 		await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
 		expect(guard.end()).toMatchObject({ code: 'no_space' });
 	}
-	// only looking at what a policy would remove writes nothing
-	disk.free = 10 * GB;
-	expect(
-		GROWING['restic.forget']?.({ ...(backup as object), dryRun: true } as never, vi.fn())
-	).toBeNull();
 });
 
 it('gives a copy its room before it begins, and a move once it turns out to be one', async () => {

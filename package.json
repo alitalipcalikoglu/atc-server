@@ -1,6 +1,6 @@
 {
 	"name": "atc-server",
-	"version": "1.84.2",
+	"version": "1.85.0",
 	"license": "MIT",
 	"private": true,
 	"type": "module",
@@ -16,7 +16,7 @@
 		"budget": "node scripts/resource-budget.mjs",
 		"build": "vite build && node scripts/messages-built.mjs && node scripts/build-agent.mjs",
 		"build:agent": "node scripts/build-agent.mjs",
-		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc -p agent/tsconfig.json",
+		"check": "paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc -p agent/tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",

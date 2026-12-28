@@ -1,12 +1,10 @@
 // The operations on a backup repository, each a run of restic (restic-run.ts).
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, readdir, rename, rm, rmdir, stat } from 'node:fs/promises';
-import { hostname } from 'node:os';
 import { join } from 'node:path';
 import type {
 	OpParams,
 	OpResult,
-	ResticPolicy,
 	ResticRepo,
 	ResticSnapshot
 } from '../../../src/lib/shared/agent/ops.ts';
@@ -29,18 +27,6 @@ import {
 	runRestic,
 	type RunResult
 } from './restic-run.ts';
-
-export function forgetArgs(p: ResticPolicy): string[] {
-	const out: string[] = [];
-	const add = (flag: string, n: number) => n > 0 && out.push(flag, String(n));
-	add('--keep-last', p.keepLast);
-	add('--keep-hourly', p.keepHourly);
-	add('--keep-daily', p.keepDaily);
-	add('--keep-weekly', p.keepWeekly);
-	add('--keep-monthly', p.keepMonthly);
-	add('--keep-yearly', p.keepYearly);
-	return out;
-}
 
 type RawSnapshot = {
 	id: string;
@@ -319,51 +305,6 @@ async function readSnapshots(
 	if (r.code !== 0) throw failFrom(r, 'restic snapshots');
 	reader.end();
 }
-
-/**
- * Several servers may share a repository, each with its own rule: only the snapshots of this one
- * count (restic names them after the host, as `restic backup` does without `--host`).
- */
-export const ownForget = (
-	policy: Parameters<typeof forgetArgs>[0],
-	host = hostname()
-): string[] => ['forget', '--host', host, '--group-by', 'host,tags', ...forgetArgs(policy)];
-
-defineOp('restic.forget', async ({ repo, policy, tags, prune, dryRun }, ctx) => {
-	const args = ownForget(policy);
-	if (!args.some((a) => a.startsWith('--keep')))
-		throw new AgentError('bad_request', 'empty retention policy');
-	for (const t of tags) args.push('--tag', t);
-	if (prune) args.push('--prune', ...(await tightPrune(repo)));
-	if (dryRun) args.push('--dry-run');
-	let removed = 0;
-	let kept = 0;
-	const r = await runRestic(args, {
-		repo,
-		timeoutMs: UNLIMITED_MS,
-		signal: ctx.signal,
-		onJson: (j) => {
-			const line = pruneLine(j);
-			if (line) ctx.emit('log', { line });
-		},
-		onStderr: (line) => ctx.emit('log', { line })
-	});
-	// 3 is "some snapshots were not removed": not a forget that worked
-	if (r.code !== 0) throw failFrom(r, 'restic forget');
-	// forget prints the groups as one JSON array (first non-NDJSON document)
-	const first = r.stdout.split('\n').find((l) => l.startsWith('['));
-	if (first) {
-		try {
-			for (const g of JSON.parse(first) as { keep?: unknown[]; remove?: unknown[] }[]) {
-				kept += g.keep?.length ?? 0;
-				removed += g.remove?.length ?? 0;
-			}
-		} catch {
-			/* ignore */
-		}
-	}
-	return { ok: true as const, removed, kept };
-});
 
 /**
  * A prune writes what it keeps of half-used packs again before it deletes them. Without room for that

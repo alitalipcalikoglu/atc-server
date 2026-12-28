@@ -312,7 +312,7 @@ function updateJob(
 
 /**
  * Gives the database a new random password as a job: SQL inside the running container for the
- * engines with users, a container recreation with the new `--requirepass` for redis/valkey. The
+ * engines with users, a container recreation with the new password for redis/valkey. The
  * stored secret is replaced last, so a failed step leaves the old password valid.
  */
 export function rotatePassword(row: DatabaseRow, deps: { db?: Db; agent?: AgentLike } = {}): Job {

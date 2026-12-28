@@ -2,6 +2,7 @@
 // HEAVY_JOB_MAX of them run at a time; the next one waits in order, says so in its log, and can be
 // stopped while it waits. A job started from inside a heavy one (a store update that backs its stack
 // up first) is part of that work and never waits for a slot its parent holds.
+import { jobInfo } from '#lib/job-kinds.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -18,9 +19,7 @@ export class HeavyQueueFullError extends BusyError {
 export const HEAVY_JOB_MAX = 2;
 /** Heavy jobs that may wait for a slot; one more is refused (a burst of webhooks or clicks). */
 export const HEAVY_QUEUE_MAX = 16;
-const HEAVY_JOB =
-	/^(deploy:|backup\.(run|restore|restore-item|check|pull-dump|forget|wipe|repair)\b|db\.(dump|restore|update)\b|app\.script\b|runtime\.install\b|php\.install\b|docker\.(pull|stack|create|recreate)\b|store\.(install|update)\b|files\.(compress|extract|copy|move)\b|apt\.upgrade\b)/;
-export const isHeavyJob = (kind: string): boolean => HEAVY_JOB.test(kind);
+export const isHeavyJob = (kind: string): boolean => jobInfo(kind)?.info.heavy === true;
 /** The place a heavy job holds; what it starts is part of it until it ends, and no longer. */
 type HeavyPlace = { held: boolean; over: boolean };
 const heavyPlace = new AsyncLocalStorage<HeavyPlace>();

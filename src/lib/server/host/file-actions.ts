@@ -1,5 +1,6 @@
 // Form actions of the file manager. The Files page registers them as they are; a page that embeds
 // the manager next to its own actions registers them under a prefix (`fileActions('fs_')`).
+import type { JobKind } from '#lib/job-kinds.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { guarded } from '#lib/server/platform/action-kit.js';
 import { claimRealPaths } from '#lib/server/apps/path-claims.js';
@@ -122,7 +123,7 @@ export const renameAction = (event: RequestEvent) =>
  * same paths, or inside or above them.
  */
 async function pathJob(
-	kind: string,
+	kind: JobKind,
 	paths: readonly string[],
 	run: Parameters<typeof startJob>[1]
 ) {
@@ -149,7 +150,7 @@ async function pathJob(
 
 /** Work that is not finished within a moment goes on as a job the page follows. */
 async function quickOrJob(
-	kind: string,
+	kind: JobKind,
 	paths: readonly string[],
 	run: Parameters<typeof startJob>[1]
 ): Promise<{ jobId?: string }> {

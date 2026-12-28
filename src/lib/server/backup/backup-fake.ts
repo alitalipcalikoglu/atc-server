@@ -133,12 +133,6 @@ export const fakeAgent: AgentLike = {
 					opts?.onEvent?.('progress', { snapshots: list.slice(i, i + 500) });
 				return { count: list.length } as OpResult<typeof op>;
 			}
-			case 'restic.forget':
-				return {
-					ok: true,
-					removed: 0,
-					kept: openStore((params as OpParams<'restic.forget'>).repo).snapshots.length
-				} as OpResult<typeof op>;
 			case 'sqlite.copies':
 				return { files: [] } as OpResult<typeof op>;
 			case 'restic.forget-snapshots': {

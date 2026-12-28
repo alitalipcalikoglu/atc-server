@@ -58,16 +58,6 @@ export function setSessionDays(days: SessionDays, database: Db = getDb(), now = 
 	});
 }
 
-/** Whether the session is still open; unlike `validateSession` this does not count as a use. */
-export function sessionOpen(id: string, database: Db = getDb(), now = Date.now()): boolean {
-	const row = database
-		.select({ expiresAt: session.expiresAt })
-		.from(session)
-		.where(eq(session.id, id))
-		.get();
-	return !!row && Date.parse(row.expiresAt) > now;
-}
-
 /** Which of `ids` are still open, in one question (the streams of every signed-in page). */
 export function sessionsOpen(
 	ids: readonly string[],

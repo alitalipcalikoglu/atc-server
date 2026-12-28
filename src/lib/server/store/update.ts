@@ -1,4 +1,5 @@
 // Changes an installed application: a newer template or another address, taken back when it does not start, and finished after a restart of the panel.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -7,6 +8,7 @@ import { listRepos } from '#lib/server/backup/backup-repos.js';
 import { runBackup } from '#lib/server/backup/backups.js';
 import { applyCaddy, caddyAfterUndo } from '#lib/server/caddy/load.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
+import { onDisk } from '#lib/server/db/durable.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { storeInstall } from '#lib/server/db/schema.js';
 import { type ImagePins, stackPins } from '#lib/server/docker/image-pins.js';
@@ -276,6 +278,8 @@ export function updateInstall(
 			if (rewrite) await s.prepare(t.compose, env, emit, signal);
 			stopped();
 			set({ pendingUpdate: encryptSecret(JSON.stringify(journal)) });
+			// the way back has to outlive a power cut from here on
+			await onDisk(db);
 			try {
 				if (rewrite) {
 					// from here the files change
@@ -351,7 +355,7 @@ export async function setInstallAddress(
 	const t = findTemplate(templateRef(row.source as StoreSource, row.templateId), db)?.template;
 	if (!t) throw new StoreError('not_found', 'template not found');
 	if (!t.web) throw new StoreError('domain', 'no web service');
-	const kind = `${STORE_JOB}.update:${row.stack}`;
+	const kind = `${STORE_JOB}.update:${row.stack}` as const;
 	needHeavyPlace(kind);
 	if (storeWorkRunning(row.stack)) throw new StoreError('running', row.stack);
 	let made: SiteRow | null = null;
@@ -415,7 +419,8 @@ export async function setInstallAddress(
  */
 export function recoverStoreUpdates(
 	db: Db = getDb(),
-	stepsOf: (row: InstallRow) => UpdateSteps = (row) => defaultSteps(row, getStack(row.stack), db)
+	stepsOf: (row: InstallRow) => UpdateSteps = (row) => defaultSteps(row, getStack(row.stack), db),
+	again = { tries: 4, pauseMs: 15_000 }
 ): Job[] {
 	const jobs: Job[] = [];
 	for (const row of listInstalls(db)) {
@@ -445,7 +450,17 @@ export function recoverStoreUpdates(
 					async (emit) => {
 						emit(`== the update begun at ${journal.at} did not end: back to ${journal.version}`);
 						try {
-							const back = await putBack(stepsOf(row), journal, row, emit);
+							// right after a start of the server Docker may need longer than the panel
+							let back: Awaited<ReturnType<typeof putBack>> | undefined;
+							for (let left = again.tries; back === undefined;) {
+								try {
+									back = await putBack(stepsOf(row), journal, row, emit);
+								} catch (e) {
+									if (--left <= 0) throw e;
+									emit(`!! ${errorText(e)}; once more in ${again.pauseMs / 1000} s`);
+									await sleep(again.pauseMs);
+								}
+							}
 							db.update(storeInstall)
 								.set({ pendingUpdate: null, ...back })
 								.where(eq(storeInstall.stack, row.stack))

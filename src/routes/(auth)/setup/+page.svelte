@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import AuthCard from '#lib/components/app/AuthCard.svelte';
+	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
@@ -34,6 +35,7 @@
 	{/if}
 	{#if data.step === 1}
 		<Muted>{m.setup_token_intro()}</Muted>
+		<CommandBlock command="sudo atc setup --print-setup-token" label={m.command_copy()} />
 		<form method="POST" action="?/token" class="flex flex-col gap-4" use:enhance={send.enhance}>
 			<FormError message={form?.error} />
 			<TextField

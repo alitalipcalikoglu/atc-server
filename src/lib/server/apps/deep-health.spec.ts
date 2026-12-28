@@ -1,3 +1,4 @@
+import { PROTOCOL_VERSION } from '#lib/shared/agent/protocol.js';
 import { describe, expect, it } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { deepHealth, isLoopback } from './deep-health.js';
@@ -14,10 +15,18 @@ const agentWith = (answers: Record<string, unknown>): AgentLike =>
 // still ran the old release
 describe('deep health', () => {
 	const fine = {
-		'agent.ping': { version: '1.2.0' },
+		'agent.ping': { version: '1.2.0', protocol: PROTOCOL_VERSION },
 		'system.info': { hostname: 'x' },
 		'caddy.status': { running: true }
 	};
+
+	// the number was written down and never looked at
+	it('fails when the two halves speak different protocols', async () => {
+		const old = { ...fine, 'agent.ping': { version: '1.2.0', protocol: PROTOCOL_VERSION + 1 } };
+		await expect(deepHealth('1.2.0', agentWith(old))).resolves.toMatchObject({
+			failed: ['version']
+		});
+	});
 
 	it('passes when the agent of this version answers and Caddy runs', async () => {
 		await expect(deepHealth('1.2.0', agentWith(fine))).resolves.toEqual({ ok: true, failed: [] });

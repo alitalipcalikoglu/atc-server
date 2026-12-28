@@ -93,6 +93,8 @@ test('a form read before the sign-in is small', async () => {
 			'/login/totp',
 			'/setup?/account',
 			'/theme',
+			'/invite',
+			'/en/invite',
 			'/en/login'
 		]) {
 			assert.equal(await post(path, GUEST_BODY_MAX), 200, path);

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { site, stack, storeInstall, storeKept } from '#lib/server/db/schema.js';
 import { decryptSecret } from '#lib/server/crypto.js';
 import { HEAVY_JOB_MAX, HEAVY_QUEUE_MAX } from '#lib/server/platform/heavy-jobs.js';
-import { follow, resetJobs, startJob } from '#lib/server/platform/jobs.js';
+import { follow, resetJobs, startAnyJob as startJob } from '#lib/server/platform/jobs.js';
 import { BusyError } from '#lib/server/platform/busy.js';
 import { listVolumes, removeVolume } from '#lib/server/docker/docker.js';
 import { createStack, deleteStack, getStack, stackJob } from '#lib/server/docker/stacks.js';

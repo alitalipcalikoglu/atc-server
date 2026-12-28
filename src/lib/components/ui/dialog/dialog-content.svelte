@@ -63,7 +63,7 @@
 	>
 		<div
 			class={cn(
-				"grid min-h-0 gap-6 overflow-y-auto overscroll-contain p-6 touch-pan-y",
+				"grid min-h-0 gap-6 overflow-y-auto overscroll-contain p-6 scroll-pb-24 touch-pan-y",
 				phoneFull && DIALOG_PHONE_FULL_BODY_CLASS
 			)}
 			data-slot="dialog-body"

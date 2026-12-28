@@ -7,6 +7,8 @@ const address = z
 	.string()
 	.max(254)
 	.regex(/^[a-z0-9_][a-z0-9._+-]{0,63}@[a-z0-9][a-z0-9.-]+$/);
+/** A mail that waits this long is not only held up by a receiver that asks for a second try. */
+export const QUEUE_STUCK_HOURS = 4;
 const queueId = z.string().regex(/^[0-9A-Za-z]{5,24}$/);
 
 export const mailOps = {
@@ -29,6 +31,8 @@ export const mailOps = {
 		params: z.object({}).strict(),
 		result: z.object({
 			total: z.number().int(),
+			/** How many have waited longer than `QUEUE_STUCK_HOURS`; left out by an older agent. */
+			stuck: z.number().int().optional(),
 			messages: z.array(
 				z.object({
 					id: z.string(),

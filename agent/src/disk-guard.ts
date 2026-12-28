@@ -112,7 +112,6 @@ export const GROWING: Targets = {
 	// they write: a prune what it keeps of half-used packs before it deletes them, a check the
 	// metadata of the repository into a cache of its own. Watched like the rest, and stopped at
 	// the floor.
-	'restic.forget': (p) => (p.dryRun ? null : { paths: repoPaths(p.repo), soft: true }),
 	'restic.forget-snapshots': (p) => ({ paths: repoPaths(p.repo), soft: true }),
 	'restic.repair': (p) => ({ paths: repoPaths(p.repo), soft: true }),
 	'restic.check': () => ({ paths: [CACHE], soft: true }),

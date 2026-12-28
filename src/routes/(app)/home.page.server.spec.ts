@@ -38,6 +38,7 @@ vi.mock('#lib/server/backup/backup-view.js', () => ({
 	backupAttention: () => ['failed'],
 	upcoming: () => ['2026-12-19T03:00:00.000Z']
 }));
+vi.mock('#lib/server/panel/hosted.js', () => ({ hosted: () => Promise.resolve(null) }));
 vi.mock('#lib/server/panel/self-usage.js', () => ({ selfUsage: () => Promise.resolve(null) }));
 vi.mock('#lib/server/settings.js', () => ({ unreadableSettings: () => ['maintenance'] }));
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));

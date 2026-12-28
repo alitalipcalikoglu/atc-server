@@ -115,8 +115,6 @@ export function fakeAgent(
 						warnings: dbWarns && p.tags.includes('db') ? ['x'] : []
 					} as never;
 				}
-				case 'restic.forget':
-					return { ok: true, removed: 2, kept: 9 } as never;
 				case 'restic.snapshot-list': {
 					const tags = (params as { tags?: string[] }).tags ?? [];
 					const all = [...(made.get(calls) ?? [])]

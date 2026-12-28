@@ -1,5 +1,6 @@
 // Pure helpers of the background-job tray: a job's kind string (see the server modules that call
 // `startJob`) mapped to a human label, and the shape the `/api/jobs` list returns.
+import { jobInfo } from '#lib/job-kinds.js';
 import type { Tone } from '#lib/components/app/tone.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -62,85 +63,10 @@ export function jobState(j: Pick<JobSummary, 'status' | 'error'>): { tone: Tone;
 	return { tone, text: text() };
 }
 
-const FIXED: Record<string, () => string> = {
-	[PANEL_UPDATE_KIND]: m.jobkind_panel_update,
-	[PANEL_WAIT_KIND]: m.jobkind_panel_update_wait,
-	'panel.pm2': m.jobkind_panel_pm2,
-	'apt.upgrade': m.jobkind_apt_upgrade,
-	'files.copy': m.jobkind_files_copy,
-	'files.move': m.jobkind_files_move,
-	'files.delete': m.jobkind_files_delete,
-	'files.perms': m.jobkind_files_perms,
-	'files.extract': m.jobkind_files_extract,
-	'files.compress': m.jobkind_files_compress,
-	'docker.install': m.jobkind_docker_install,
-	'fail2ban.install': m.jobkind_fail2ban_install,
-	'quota.enable': m.jobkind_quota_enable,
-	'runtime.install': m.jobkind_runtime_install,
-	'php.install': m.jobkind_php_install,
-	'php.remove': m.jobkind_php_remove,
-	'restic.install': m.jobkind_restic_install,
-	'rclone.install': m.jobkind_rclone_install,
-	'caddy.filter': m.jobkind_caddy_filter,
-	'backup.run': m.jobkind_backup_run,
-	'backup.check': m.jobkind_backup_check,
-	'backup.restore': m.jobkind_backup_restore,
-	'backup.restore-item': m.jobkind_backup_restore_item,
-	'backup.pull-dump': m.jobkind_backup_pull_dump,
-	'backup.forget': m.jobkind_backup_forget,
-	'backup.wipe': m.jobkind_backup_wipe,
-	'backup.repair': m.jobkind_backup_repair,
-	'system.locale': m.jobkind_system_locale,
-	'deps.check': m.jobkind_deps_check,
-	'vpn.apply': m.jobkind_vpn_apply
-};
-
-/** "docker.pull:nginx" → "İmaj indirme: nginx"; an unknown kind is shown as it is. */
+/** "docker.pull:nginx" → "İmaj indirme: nginx"; a kind this release does not know is shown as it is. */
 export function jobLabel(kind: string): string {
-	const fixed = FIXED[kind];
-	if (fixed) return fixed();
-	const sep = kind.indexOf(':');
-	const head = sep < 0 ? kind : kind.slice(0, sep);
-	const rest = sep < 0 ? '' : kind.slice(sep + 1);
-	switch (head) {
-		case 'docker.pull':
-			return m.jobkind_docker_pull({ image: rest });
-		case 'docker.create':
-			return m.jobkind_docker_create({ name: rest });
-		case 'docker.recreate':
-			return m.jobkind_docker_recreate({ name: rest });
-		case 'docker.stack':
-			return m.jobkind_docker_stack({ name: rest });
-		case 'remotedisk.apply':
-			return m.jobkind_remotedisk({ name: rest });
-		case 'servers.install':
-			return m.jobkind_server_install({ host: rest });
-		case 'caddy.cert':
-			return m.jobkind_caddy_cert({ domain: rest });
-		case 'system.swap':
-			return m.jobkind_system_swap();
-		case 'app.wordpress':
-			return m.jobkind_app_wordpress({ name: rest });
-		case 'app.delete':
-			return m.jobkind_app_delete({ name: rest });
-		case 'site.delete':
-			return m.jobkind_site_delete({ name: rest });
-		case 'app.script':
-			return m.jobkind_app_script();
-		case 'db.dump':
-			return m.jobkind_db_dump();
-		case 'db.restore':
-		case 'db.copy':
-			return m.jobkind_db_restore();
-		case 'db.provision':
-			return m.jobkind_db_provision();
-		case 'db.update':
-			return m.jobkind_db_update();
-		case 'deploy':
-			return rest.startsWith('site:') ? m.jobkind_deploy_site() : m.jobkind_deploy_app();
-		default:
-			return kind;
-	}
+	const known = jobInfo(kind);
+	return known ? known.info.label(known.rest) : kind;
 }
 
 /** Running jobs first, then the newest finished ones. */

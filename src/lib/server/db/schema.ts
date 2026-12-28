@@ -1,5 +1,6 @@
 import { ROLES } from '../../access.js';
 import { CHANNEL_KINDS } from '../../shared/notify.js';
+import { sql } from 'drizzle-orm';
 import {
 	blob,
 	index,
@@ -515,8 +516,13 @@ export const usageSample = sqliteTable(
 		memBytes: integer('mem_bytes').notNull()
 	},
 	(t) => [
-		index('usage_kind_target_bucket_at_idx').on(t.kind, t.target, t.bucket, t.at),
-		index('usage_bucket_at_idx').on(t.bucket, t.at)
+		// one row for each target every minute: by time first, so that they land on one page of the
+		// index (by target first, each wrote a page of its own: most of what an idle panel wrote)
+		index('usage_time_idx').on(t.bucket, t.at, t.kind, t.target),
+		// a week or a month of one target
+		index('usage_quarter_idx')
+			.on(t.kind, t.target, t.at)
+			.where(sql`${t.bucket} = '15m'`)
 	]
 );
 

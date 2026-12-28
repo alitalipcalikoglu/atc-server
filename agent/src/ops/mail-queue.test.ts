@@ -34,7 +34,10 @@ describe('the queue', () => {
 			recipients: [{ address: 'b@other.test', reason: 'connect: timed out' }]
 		});
 		expect(q.messages[1]?.recipients[0]?.reason).toBeNull();
-		expect(parseQueue('')).toEqual({ total: 0, messages: [] });
+		expect(parseQueue('')).toEqual({ total: 0, stuck: 0, messages: [] });
+		const hours = (n: number) => 2000 * 1000 + n * 3_600_000;
+		expect(parseQueue(raw('BBBBB2', 2000), hours(3)).stuck).toBe(0);
+		expect(parseQueue(raw('BBBBB2', 2000), hours(5)).stuck).toBe(1);
 		expect(realSender('plain@example.test')).toBe('plain@example.test');
 	});
 });

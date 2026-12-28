@@ -10,6 +10,7 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
+	import HostedCard from './HostedCard.svelte';
 	import SetupCard from './SetupCard.svelte';
 	import BackupPlanDialog from '#lib/components/backup/BackupPlanDialog.svelte';
 	import TwoFactorCards from '#lib/components/account/TwoFactorCards.svelte';
@@ -17,7 +18,6 @@
 	import ChannelFormDialog from '#lib/components/notify/ChannelFormDialog.svelte';
 	import ServiceDialog from '#lib/components/service/ServiceDialog.svelte';
 	import SystemUpdatesDialog from '#lib/components/system/SystemUpdatesDialog.svelte';
-	import PanelUpdates from '#lib/components/update/PanelUpdates.svelte';
 	import { toast } from '#lib/toast.js';
 	import { routeAction } from '#lib/action-url.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
@@ -145,6 +145,69 @@
 </CardGrid>
 
 <CardGrid>
+	<!-- the long list of the setup beside the two short cards; without it those two are a row -->
+	<div class={data.setup ? 'flex min-w-0 flex-col gap-section' : 'contents'}>
+		<HostedCard hosted={data.hosted} />
+		{#if data.selfUsage}
+			{@const u = data.selfUsage}
+			{@const units = [
+				{
+					key: 'atc-panel.service',
+					label: m.home_footprint_panel(),
+					v: u.units['atc-panel.service']
+				},
+				{
+					key: 'atc-agent.service',
+					label: m.home_footprint_agent(),
+					v: u.units['atc-agent.service']
+				},
+				{ key: 'caddy.service', label: m.home_footprint_caddy(), v: u.units['caddy.service'] }
+			]}
+			<SectionCard
+				title={m.home_footprint_title({ name: page.data.appName })}
+				description={m.home_footprint_desc()}
+				layout="rows"
+				data-testid="home-footprint"
+			>
+				{#snippet tools()}
+					<RefreshButton scope="home" />
+				{/snippet}
+
+				{#each units as row (row.key)}
+					<SettingRow
+						label={row.label}
+						description={row.v.running
+							? m.home_footprint_unit({
+									memory: formatBytes(row.v.memoryBytes),
+									cpu: row.v.cpuPct.toFixed(1)
+								})
+							: undefined}
+					>
+						{#snippet control()}
+							<StatusBadge
+								tone={row.v.running ? 'ok' : 'warn'}
+								text={row.v.running ? m.services_state_active() : m.services_state_inactive()}
+							/>
+						{/snippet}
+					</SettingRow>
+				{/each}
+				<SettingRow
+					label={m.home_footprint_disk()}
+					description={m.home_footprint_disk_desc({
+						install: formatBytes(u.disk.install),
+						data: formatBytes(u.disk.data),
+						logs: formatBytes(u.disk.logs)
+					})}
+				>
+					{#snippet control()}
+						<span class="text-sm font-medium whitespace-nowrap">
+							{formatBytes(u.disk.install + u.disk.data + u.disk.logs)}
+						</span>
+					{/snippet}
+				</SettingRow>
+			</SectionCard>
+		{/if}
+	</div>
 	{#if data.setup}
 		<SetupCard
 			setup={data.setup}
@@ -180,65 +243,6 @@
 				</div>
 			{/if}
 		</SetupCard>
-	{/if}
-	{#if data.selfUsage}
-		{@const u = data.selfUsage}
-		{@const units = [
-			{
-				key: 'atc-panel.service',
-				label: m.home_footprint_panel(),
-				v: u.units['atc-panel.service']
-			},
-			{
-				key: 'atc-agent.service',
-				label: m.home_footprint_agent(),
-				v: u.units['atc-agent.service']
-			},
-			{ key: 'caddy.service', label: m.home_footprint_caddy(), v: u.units['caddy.service'] }
-		]}
-		<SectionCard
-			title={m.home_footprint_title({ name: page.data.appName })}
-			description={m.home_footprint_desc()}
-			layout="rows"
-			data-testid="home-footprint"
-		>
-			{#snippet tools()}
-				<RefreshButton scope="home" />
-			{/snippet}
-
-			{#each units as row (row.key)}
-				<SettingRow
-					label={row.label}
-					description={row.v.running
-						? m.home_footprint_unit({
-								memory: formatBytes(row.v.memoryBytes),
-								cpu: row.v.cpuPct.toFixed(1)
-							})
-						: undefined}
-				>
-					{#snippet control()}
-						<StatusBadge
-							tone={row.v.running ? 'ok' : 'warn'}
-							text={row.v.running ? m.services_state_active() : m.services_state_inactive()}
-						/>
-					{/snippet}
-				</SettingRow>
-			{/each}
-			<SettingRow
-				label={m.home_footprint_disk()}
-				description={m.home_footprint_disk_desc({
-					install: formatBytes(u.disk.install),
-					data: formatBytes(u.disk.data),
-					logs: formatBytes(u.disk.logs)
-				})}
-			>
-				{#snippet control()}
-					<span class="text-sm font-medium whitespace-nowrap">
-						{formatBytes(u.disk.install + u.disk.data + u.disk.logs)}
-					</span>
-				{/snippet}
-			</SettingRow>
-		</SectionCard>
 	{/if}
 </CardGrid>
 
@@ -278,7 +282,14 @@
 	>
 		<div class="flex min-w-0 flex-col gap-section">
 			{#if panelUpdates.value}
-				<PanelUpdates data={panelUpdates.value} full={false} refreshScope="home" />
+				<!-- fetched with the window: a release waits only now and then -->
+				{#await import('#lib/components/update/PanelUpdates.svelte')}
+					<DialogLoading failed={false} />
+				{:then { default: PanelUpdates }}
+					<PanelUpdates data={panelUpdates.value} full={false} refreshScope="home" />
+				{:catch}
+					<DialogLoading failed />
+				{/await}
 			{:else}
 				<DialogLoading failed={panelUpdates.failed} />
 			{/if}

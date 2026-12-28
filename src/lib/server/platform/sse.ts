@@ -19,24 +19,6 @@ export type SseSender = {
 export const SESSION_CHECK_MS = 3000;
 
 /**
- * Passes an event stream on until `open()` says no: signing out also ends what is already open.
- * It reads from the source only when its own reader asks (no buffer of its own), so a slow client
- * fills the source's queue and the source's limit (`sseResponse`) applies.
- */
-export function whileOpen(
-	body: ReadableStream<Uint8Array>,
-	open: () => boolean,
-	checkMs = SESSION_CHECK_MS
-): ReadableStream<Uint8Array> {
-	return whileWatched(body, (end) => {
-		const timer = setInterval(() => {
-			if (!open()) end();
-		}, checkMs);
-		return () => clearInterval(timer);
-	});
-}
-
-/**
  * One look for all open streams: every `checkMs` the sessions that have a stream are asked about
  * in one question, and the streams of those that are over end. Each stream had a timer and a
  * question of its own; how soon a sign-out ends a stream is the same. A

@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { claimDatabase } from '#lib/server/databases/holds.js';
 import { closedToNewWork, handleChanges, openToNewWork } from '#lib/server/platform/new-work.js';
 import { afterRunningWork, beginUpdate, endWatch, runningWork } from './update-wait.js';
-import { cancelJob, resetJobs, settled, startJob, type Job } from '#lib/server/platform/jobs.js';
+import {
+	cancelJob,
+	resetJobs,
+	settled,
+	startAnyJob as startJob,
+	type Job
+} from '#lib/server/platform/jobs.js';
 
 const held = () => {
 	let end = (): void => undefined;

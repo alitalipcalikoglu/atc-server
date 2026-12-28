@@ -2,6 +2,10 @@
 // Transport: Unix domain socket, newline-delimited JSON, one frame per line.
 import { z } from 'zod';
 
+/**
+ * Raised with a change that the other side of before it cannot read. The installer and the update
+ * compare it with the version (`deepHealth`): a release whose two halves differ is not kept.
+ */
 export const PROTOCOL_VERSION = 1;
 
 /**

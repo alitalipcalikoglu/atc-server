@@ -29,13 +29,14 @@ In 1.31.0 and before, STARTTLS was not required on port 25. If you use a port 25
 
 The **Thresholds** card sets the fullness, load and time values at which an alert opens. The switches set which events are notified: crashes, deploy and backup results, security updates. When the value falls a little below the threshold, the alert closes by itself. A value that goes back and forth around the threshold does not produce notification after notification. **Notification language** is the language of the texts that go to the channels.
 
-Two events about your account have no switch. They are always recorded: **Sign-in from a new place** (the account was signed in to from that address for the first time) and **Account security change** (the password changed, two-step verification was turned off, or an API key was created). If you do not want one to go to a channel, take it out of that channel's event choice.
+Two events about the accounts have no switch. They are always recorded: **Sign-in from a new place** (the account was signed in to from that address for the first time) and **Account security change** (the password changed, two-step verification was turned off, an API key was created, or an account was invited, given another role or deleted). If you do not want one to go to a channel, take it out of that channel's event choice.
 
 ### When it is sent
 
 - If **Quiet hours** (Notifications > Rules) are on, notifications that are not critical are held during those hours and go when the time ends. Critical notifications do not wait.
 - An unresolved alert is sent again at intervals. It stops when it is resolved or when you silence it.
 - While the **Crashes** switch is on, apps and containers that stop by themselves or keep restarting are notified. Those that were stopped from the panel or by hand are not notified, whatever code they close with.
+- Mail that has waited in the mail server for more than four hours opens an alert that is not critical. The alert closes when no such mail is left. The reasons are in the queue on the **Mail › Sending** tab.
 
 ### Outside watch
 

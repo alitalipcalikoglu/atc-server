@@ -5,6 +5,8 @@ import { parseEnv } from '#lib/env-text.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
 import {
+	appRevisions,
+	changedMeanwhile,
 	type AppOutcome,
 	guarded,
 	inputOf,
@@ -27,7 +29,7 @@ import {
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { dockerStatus } from '#lib/server/docker/docker.js';
 import { appWorkRunning } from '#lib/server/apps/app-scripts.js';
-import { overlay, readRaw } from '#lib/server/apps/app-form.js';
+import { envProblems, overlay, readRaw } from '#lib/server/apps/app-form.js';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
 import {
 	appInput,
@@ -43,7 +45,6 @@ import {
 	provisionApp,
 	recipeFor,
 	recipeStep,
-	RESERVED_ENV,
 	setAppSource,
 	setBackupBeforeDeploy,
 	setProcessExpected,
@@ -71,6 +72,7 @@ import { accountAccess, dropDeployKey, removeMirror } from '#lib/server/git/git-
 import { appPorts, busyPorts } from '#lib/server/host/host-ports.js';
 import { syncAppTasks, syncTasks } from '#lib/server/host/tasks.js';
 import { refusedAs } from '#lib/server/platform/action-kit.js';
+import { changedSince, SEEN_MAX } from '#lib/server/platform/revision.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { handOver, runningJob, startJob } from '#lib/server/platform/jobs.js';
 import { because } from '#lib/server/platform/retry.js';
@@ -186,6 +188,8 @@ export async function updateAppAction(event: RequestEvent): Promise<AppOutcome> 
 			}),
 			unmoved
 		};
+	if (changedSince(raw.seen, appRevisions(ownApp(row.id)).settings))
+		return changedMeanwhile('update');
 	return guarded(event, 'update', row.id, async () => {
 		// the limit first: a refused limit leaves the saved settings as they were
 		await applyDiskLimit(row.user, next, row.diskLimitMb);
@@ -198,14 +202,6 @@ export async function updateAppAction(event: RequestEvent): Promise<AppOutcome> 
 	});
 }
 
-export type EnvProblems = { reserved: string[]; badLines: number[] };
-
-/** Lines the editor must refuse: reserved keys (set by the panel) and lines that are no KEY=value. */
-export function envProblems(text: string): EnvProblems {
-	const { env, badLines } = parseEnv(text);
-	return { reserved: Object.keys(env).filter((k) => RESERVED_ENV.has(k)), badLines };
-}
-
 export async function envAction(event: RequestEvent): Promise<AppOutcome> {
 	requireSudo(event);
 	const row = ownApp(event.params.id);
@@ -215,7 +211,8 @@ export async function envAction(event: RequestEvent): Promise<AppOutcome> {
 			.object({
 				env: z.string().max(200_000),
 				nodeEnv: z.enum([...NODE_ENV_PRESETS, 'custom']).default('production'),
-				nodeEnvCustom: z.string().max(80).default('')
+				nodeEnvCustom: z.string().max(80).default(''),
+				seen: z.string().max(SEEN_MAX).optional()
 			})
 			.strict()
 	);
@@ -234,6 +231,7 @@ export async function envAction(event: RequestEvent): Promise<AppOutcome> {
 	}
 	const env = envSchema.safeParse(parseEnv(parsed.data.env).env);
 	if (!env.success) return invalid('env', { env: m.apps_error_env() });
+	if (changedSince(parsed.data.seen, appRevisions(row).env)) return changedMeanwhile('env');
 	return guarded(event, 'env', row.id, async () => {
 		updateApp(row.id, { ...inputOf(row), env: env.data, nodeEnv: mode.data });
 		await syncAppTasks(row.id);
@@ -245,7 +243,13 @@ export async function recipeAction(event: RequestEvent): Promise<AppOutcome> {
 	const row = ownApp(event.params.id);
 	const parsed = await parseForm(
 		event.request,
-		z.object({ recipe: z.string().max(60_000), start: z.enum(['on', 'off']) }).strict()
+		z
+			.object({
+				recipe: z.string().max(60_000),
+				start: z.enum(['on', 'off']),
+				seen: z.string().max(SEEN_MAX).optional()
+			})
+			.strict()
 	);
 	if (!parsed.data) return invalid('recipe');
 	let steps: unknown;
@@ -256,6 +260,7 @@ export async function recipeAction(event: RequestEvent): Promise<AppOutcome> {
 	}
 	const recipe = z.array(recipeStep).max(30).safeParse(steps);
 	if (!recipe.success) return invalid('recipe', { recipe: m.apps_error_recipe() });
+	if (changedSince(parsed.data.seen, appRevisions(row).recipe)) return changedMeanwhile('recipe');
 	return guarded(event, 'recipe', row.id, () => {
 		updateApp(row.id, { ...inputOf(row), recipe: recipe.data });
 		setStartAfterDeploy(row.id, parsed.data.start === 'on');

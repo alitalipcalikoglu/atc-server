@@ -2,6 +2,42 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.85.0] - 2026-12-28
+
+### Güvenlik
+
+- Redis ve Valkey veritabanlarının parolası, sunucuda çalışan başka programların görebildiği süreç listesinde duruyordu. 1.63.1 yalnız sağlık denetimini düzeltmişti. Güncelleyin, ardından var olan Redis ve Valkey veritabanlarında **Ayarlar** sekmesinden parolayı yenileyin; panel hangisinde gerektiğini veritabanının sayfasında söyler.
+- Nextcloud, GlitchTip, Immich, Docmost ve Paperless-ngx önbelleklerini parolasız başlatıyordu; aynı sunucudaki başka bir uygulama onlara bağlanabiliyordu. Artık her birinin parolası vardır. Güncelleyin, ardından bu uygulamaları mağazadan güncelleyin; parola kendiliğinden üretilir.
+- Başkasının şablonu, başka bir uygulamanın birimini ya da ağını adını yazarak isteyebiliyor, kurulum öncesi inceleme bunu göstermiyordu. Artık gösterir. Güncelleyin.
+- Salt okunur hesaplar, olaylarda yöneticilerin adresini ve cihazını görüyordu. Güncelleyin.
+- Davet formu, giriş formunun boyut ve süre sınırının dışındaydı. Güncelleyin.
+- Sürüm paketi artık ikinci bir onaydan sonra imzalanır: depoya yazabilen çalınmış bir anahtar tek başına imzalı sürüm çıkaramaz. Güncelleyin.
+
+### Eklenenler
+
+- Panelin açılış sayfasındaki **Barındırılanlar** kartı uygulamaların, izlenen adreslerin ve son yedeğin durumunu gösterir.
+- Posta sunucusunda dört saatten uzun süredir bekleyen posta olunca uyarı açılır.
+- Bir hesabın rolü değişince ya da hesap silinince bildirim gider.
+- Giriş sayfasındaki **Parolamı unuttum** satırı yeni parolanın nasıl belirleneceğini gösterir.
+
+### Değişenler
+
+- Uzun pencerelerde ana düğme en baştan görünür; aşağı kaydırmak gerekmez.
+- Bir uygulamanın ya da sitenin ayarı siz düzenlerken başkası tarafından değiştirildiyse kaydınız onu silmez; panel bunu söyler ve sayfayı yenilemenizi ister.
+- Panel boştayken diske daha az yazar. Aynı anda birçok sayfa açıldığında Docker'a tek istek gider.
+- Güncellemeden önce alınan panel kopyalarının son altısı saklanır; önceden üçtü.
+
+### Düzeltilenler
+
+- **Bellek bitince koruma** büyüyen derlemeyi görmüyor, onun yerine çalışan uygulamaları sonlandırıyordu. Artık önce derleme sonlandırılır. Belleği alan bulunamazsa 10 dakikada en çok iki uygulama sonlandırılır ve bu bildirilir. İmaj derlemesi, boş bellek yetmiyorsa başlamaz.
+- Mağaza uygulaması güncellenirken sunucu kapanırsa açılıştaki geri dönüş ajan hazır değilken deneniyor ve yarım kalabiliyordu; artık ajan beklenir ve yeniden denenir. Geri dönüş kaydının diske yazılması da beklenir.
+- Yeni sürümü yayına aldıktan sonra kesilen site dağıtımı başarısız görünüyordu ve o sürüm yedeğe girmiyordu.
+- Yedek gecikmişken yedek planı kapatılınca "yedek yeniden güncel" bildirimi gidiyordu.
+- Site dağıtımı ve veritabanı işi bitince açık sayfa kendiliğinden yenilenmiyordu. Bazı işler listede ham adıyla görünüyordu.
+- Kurulum ekranı anahtarın günlükte olduğunu söylüyordu. Artık anahtarı gösteren komutu yazar.
+- Panelin tümüyle kaldırılmasını anlatan komutlar, sunucuda derlenen sitelerin klasörünü ve hesaplarını unutuyordu.
+- [Panelin güvenliği](docs/panel-guvenligi.md) belgesi, salt okunur hesap olmadığını söylüyordu. Barındırılan uygulamaların ağda birbirinden ayrılmadığı da artık yazıyor.
+
 ## [1.84.2] - 2026-12-28
 
 ### Güvenlik

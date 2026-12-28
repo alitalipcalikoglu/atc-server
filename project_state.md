@@ -194,3 +194,9 @@
 | 182 | Tabloların sütun genişlikleri | bitti (kullanıcı isteği, 2026-12-28) |
 | 183 | Belge simgesinin yeri | bitti (kullanıcı isteği, 2026-12-28) |
 | 184 | Son yedeklemenin uyarıları | bitti (kullanıcı isteği, 2026-12-28) |
+| 185 | Parolalar ve yalıtım | bitti (2026-12-28, 1.85.0) |
+| 186 | Bellek koruması ve derlemeler | bitti (2026-12-28, 1.85.0) |
+| 187 | Yarım kalan işler ve uyarılar | bitti (2026-12-28, 1.85.0) |
+| 188 | İş türlerinin tek tanımı | bitti (2026-12-28, 1.85.0) |
+| 189 | Arayüzde görünmeyenler | bitti (2026-12-28, 1.85.0) |
+| 190 | Bakım ve hız | bitti (2026-12-28, 1.85.0) |

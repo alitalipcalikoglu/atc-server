@@ -2,7 +2,6 @@
 import { ownsProcess } from '#lib/server/apps/app-names.js';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
 import type { Undo } from '#lib/server/backup/undo.js';
-import { and, desc, eq } from 'drizzle-orm';
 import { installRuntime, listRuntimes } from '#lib/server/apps/app-runtime.js';
 import {
 	allocatePort,
@@ -23,7 +22,15 @@ import { SET_ASIDE } from '#lib/server/backup/backup-selection.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { followContainers } from '#lib/server/sites/container-sites.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { app, deploy, deployHook, site } from '#lib/server/db/schema.js';
+import { appRecord } from '#lib/server/apps/app-restore.js';
+import {
+	dropDeploys,
+	insertHook,
+	liveDeploy,
+	setDeploysAside
+} from '#lib/server/apps/deploy-restore.js';
+import { siteRecord } from '#lib/server/sites/site-restore.js';
+import type { deploy } from '#lib/server/db/schema.js';
 import { getHook, getHookFor } from '#lib/server/apps/deploy-hooks.js';
 import { getGitAccount } from '#lib/server/git/git-accounts.js';
 import { follow } from '#lib/server/platform/jobs.js';
@@ -56,69 +63,12 @@ async function replaceDeploys(
 	const { db, undo } = ctx;
 	const aside = `${id}${SET_ASIDE}${ctx.stamp}`;
 	db.transaction((tx) => {
-		tx.update(deploy)
-			.set({ targetId: aside })
-			.where(and(eq(deploy.targetKind, kind), eq(deploy.targetId, id)))
-			.run();
-		// new numbers: the old ones may be taken by now
-		for (const row of rows)
-			tx.insert(deploy)
-				.values({ ...row, id: undefined })
-				.run();
+		setDeploysAside(tx, kind, id, aside, rows);
 		undo.write('releases', { op: 'deploys', kind, id, aside });
 	});
 	await undo.saved();
-	ctx.finish.push(() =>
-		Promise.resolve(
-			void db
-				.delete(deploy)
-				.where(and(eq(deploy.targetKind, kind), eq(deploy.targetId, aside)))
-				.run()
-		)
-	);
+	ctx.finish.push(() => Promise.resolve(dropDeploys(db, kind, aside)));
 }
-
-/**
- * The journal's step: the release records set aside come back, the restore's go. Marked done in
- * the same transaction (`done`): a second run would take the ones that came back for the
- * restore's and delete them.
- */
-export function deploysBack(
-	kind: Target,
-	id: string,
-	aside: string,
-	db: Db,
-	done: () => void = () => undefined
-): void {
-	db.transaction((tx) => {
-		done();
-		tx.delete(deploy)
-			.where(and(eq(deploy.targetKind, kind), eq(deploy.targetId, id)))
-			.run();
-		tx.update(deploy)
-			.set({ targetId: id })
-			.where(and(eq(deploy.targetKind, kind), eq(deploy.targetId, aside)))
-			.run();
-	});
-}
-/** The record of the release the backup brings; the others have no files any more. */
-const liveDeploy = (kind: Target, id: string, releaseDir: string | null, db: Db) =>
-	releaseDir === null
-		? []
-		: db
-				.select()
-				.from(deploy)
-				.where(
-					and(
-						eq(deploy.targetKind, kind),
-						eq(deploy.targetId, id),
-						eq(deploy.status, 'ok'),
-						eq(deploy.releaseDir, releaseDir)
-					)
-				)
-				.orderBy(desc(deploy.id))
-				.limit(1)
-				.all();
 
 /**
  * Columns the restore's own later steps write (a deploy, a container made again): they say what the
@@ -168,26 +118,12 @@ async function putHook(ctx: RestoreContext, kind: Target, id: string): Promise<v
 	const saved = getHookFor(kind, id, archive.db);
 	if (!saved || getHook(saved.id, db)) return;
 	db.transaction((tx) => {
-		tx.insert(deployHook)
-			.values({ ...saved, secretEnc: archive.secret(saved.secretEnc), githubHookId: null })
-			.run();
+		insertHook(tx, { ...saved, secretEnc: archive.secret(saved.secretEnc) });
 		undo.write('record', { op: 'delete', table: 'deployHook', key: saved.id });
 	});
 	await undo.saved();
 	emit(`-- ${m.restore_note_push_deploy()}`);
 }
-const siteTable = (db: Db) => ({
-	table: 'site' as const,
-	insert: (row: SiteRow) => void db.insert(site).values(row).run(),
-	update: (row: SiteRow) => void db.update(site).set(row).where(eq(site.id, row.id)).run(),
-	remove: (id: string) => void db.delete(site).where(eq(site.id, id)).run()
-});
-const appTable = (db: Db) => ({
-	table: 'app' as const,
-	insert: (row: AppRow) => void db.insert(app).values(row).run(),
-	update: (row: AppRow) => void db.update(app).set(row).where(eq(app.id, row.id)).run(),
-	remove: (id: string) => void db.delete(app).where(eq(app.id, id)).run()
-});
 
 /** Why the files of the live release cannot be had; null when they are there or can be fetched. */
 async function filesMissing(
@@ -243,7 +179,7 @@ export async function restoreSite(ctx: RestoreContext, id: string): Promise<void
 	}
 	emit('-- record');
 	const current = getSite(id, db);
-	await putRow(undo, 'record', siteTable(db), current, row);
+	await putRow(undo, 'record', siteRecord(db), current, row);
 	if (!current) await putHook(ctx, 'site', id);
 	await replaceDeploys(
 		ctx,
@@ -276,7 +212,7 @@ export async function restoreLinkedSites(
 		const current = getSite(saved.id, db);
 		if (current) {
 			if (current.kind === 'app' && saved.kind === 'app' && current.appId === null)
-				await putRow(undo, `link of ${saved.name}`, siteTable(db), current, {
+				await putRow(undo, `link of ${saved.name}`, siteRecord(db), current, {
 					...current,
 					appId: saved.appId
 				});
@@ -291,7 +227,7 @@ export async function restoreLinkedSites(
 		await putRow(
 			undo,
 			`site ${saved.name}`,
-			siteTable(db),
+			siteRecord(db),
 			undefined,
 			siteFromArchive(archive, saved)
 		);
@@ -398,7 +334,7 @@ async function putApp(
 	await undo.add('processes', { op: 'pm2-remove', app: id }, () =>
 		current ? inAppTurn(id, () => removeProcesses(id, a)) : destroyApp(row, db, a)
 	);
-	await putRow(undo, 'record', appTable(db), current, row);
+	await putRow(undo, 'record', appRecord(db), current, row);
 	if (!current) await putHook(ctx, 'app', id);
 	const live = hasRelease ? liveDeploy('app', id, release, archive.db) : [];
 	await replaceDeploys(ctx, 'app', id, live);

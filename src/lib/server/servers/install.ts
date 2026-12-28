@@ -1,5 +1,6 @@
 // Installs the panel on another server over SSH and takes that server into the list. The login is
 // used for this one job: it is in no table, no log line and no result.
+import type { JobKind } from '#lib/job-kinds.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -67,7 +68,7 @@ export const keyName = (): string => {
  * One install at a time on a machine, by whatever name or address it was typed: the key of its SSH
  * server is the same, and it is known before anything is done there.
  */
-export const installKind = (hostKey: string): string =>
+export const installKind = (hostKey: string): JobKind =>
 	`${JOB}:${createHash('sha256').update(hostKey).digest('hex').slice(0, 16)}`;
 
 const answersAs = (row: ServerRow, key: string): Promise<'same' | 'refused' | 'unknown'> =>

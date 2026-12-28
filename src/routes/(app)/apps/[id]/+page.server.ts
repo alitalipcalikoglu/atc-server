@@ -33,7 +33,7 @@ import {
 	sourceAction,
 	updateAppAction
 } from '#lib/server/apps/app-actions.js';
-import { ownApp } from '#lib/server/apps/action-outcome.js';
+import { appRevisions, ownApp } from '#lib/server/apps/action-outcome.js';
 import {
 	aggregateProcesses,
 	appLogs,
@@ -127,6 +127,7 @@ export const load: PageServerLoad = async (event) => {
 	]);
 	const p = list === undefined ? undefined : aggregateProcesses(list);
 	const source = appSource(row);
+	const revisions = appRevisions(row);
 	// the releases tab shows the newest records and counts the rest in the database
 	const deploys =
 		tab === 'releases' ? listDeploySummaries(row.id, RELEASES_SHOWN, undefined, 'app') : [];
@@ -186,6 +187,7 @@ export const load: PageServerLoad = async (event) => {
 		accounts: tab === 'deploy' ? accountOptions() : [],
 		recipe: {
 			steps: tab === 'deploy' ? appRecipe(row) : [],
+			revision: revisions.recipe,
 			start: row.startAfterDeploy,
 			startedWith: tab === 'deploy' ? lastStartedWith(row.id) : null,
 			php: row.php !== null,
@@ -235,6 +237,7 @@ export const load: PageServerLoad = async (event) => {
 		releaseOpen: openDir?.name ?? null,
 		releaseFiles,
 		logs,
+		revisions,
 		envText: tab === 'env' ? envToText(appEnv(row)) : '',
 		vpn: tab === 'settings' ? await vpnAccess('app', { id: row.id, name: row.name }) : null,
 		settings:

@@ -304,6 +304,12 @@ defineOp('tasks.sync', async (p) => {
 		await rm(`${SCRIPT_DIR}/${id}.sh`, { force: true });
 		await rm(`${RUN_DIR}/${id}.jsonl`, { force: true });
 	}
+	// one whose last run failed stayed in the list of failed units, without a file
+	if (stale.length)
+		await exec('systemctl', ['reset-failed', ...stale.map((id) => `${PREFIX}${id}.service`)], {
+			timeoutMs: 60_000,
+			okCodes: [0, 1, 5]
+		});
 	await systemctl(['daemon-reload']);
 	await forgetStarts(...on);
 	if (on.length) await systemctl(['enable', '--now', ...on]);

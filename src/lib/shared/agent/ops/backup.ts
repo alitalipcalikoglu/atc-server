@@ -8,7 +8,6 @@ import {
 	remoteDiskName,
 	remoteDisk,
 	remoteDiskStatus,
-	resticPolicy,
 	resticSnapshot
 } from './schemas.ts';
 
@@ -135,19 +134,6 @@ export const backupOps = {
 		// One snapshot by id or prefix; null when the repository has none.
 		params: z.object({ repo: resticRepo, id: z.string().regex(/^[a-f0-9]{8,64}$/) }).strict(),
 		result: z.object({ snapshot: resticSnapshot.nullable() })
-	},
-	'restic.forget': {
-		// Job (prune can take long): applies the policy per tag group, optionally prunes.
-		params: z
-			.object({
-				repo: resticRepo,
-				policy: resticPolicy,
-				tags: z.array(resticTag).max(10).default([]),
-				prune: z.boolean().default(true),
-				dryRun: z.boolean().default(false)
-			})
-			.strict(),
-		result: z.object({ ok: z.literal(true), removed: nonNeg, kept: nonNeg })
 	},
 	'restic.forget-snapshots': {
 		// Job: forgets the given snapshots by id and (with `prune`) drops the data only they used.

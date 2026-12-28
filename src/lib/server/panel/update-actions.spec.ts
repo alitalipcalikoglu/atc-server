@@ -35,7 +35,7 @@ import {
 import { fakeUpdates } from './updates-fake.js';
 import { getSource, lastUpdate, resetUpdateCache, setSource } from './updates.js';
 import { loadUpdates, updateAttention } from './update-view.js';
-import { cancelJob, resetJobs, startJob } from '#lib/server/platform/jobs.js';
+import { cancelJob, resetJobs, startAnyJob as startJob } from '#lib/server/platform/jobs.js';
 import { openToNewWork } from '#lib/server/platform/new-work.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 

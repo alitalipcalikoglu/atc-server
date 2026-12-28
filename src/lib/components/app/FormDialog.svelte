@@ -88,7 +88,7 @@
 		{/each}
 		<FormError message={send.error ?? undefined} />
 		{@render children?.(send.fieldErrors)}
-		<div class="flex flex-wrap justify-end gap-2">
+		<Dialog.Footer class="flex-row flex-wrap justify-end">
 			{#if danger}
 				<AlertDialog.Cancel>{cancelLabel}</AlertDialog.Cancel>
 				{#if extraActions}{@render extraActions()}{/if}
@@ -114,7 +114,7 @@
 					{submitLabel}
 				</LoadingButton>
 			{/if}
-		</div>
+		</Dialog.Footer>
 	</form>
 {/snippet}
 

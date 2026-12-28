@@ -28,7 +28,7 @@ vi.mock('#lib/server/databases/rows.js', () => ({
 		}
 	]
 }));
-vi.mock('#lib/server/docker/docker.js', () => ({ listContainers: docker.list }));
+vi.mock('#lib/server/docker/docker.js', () => ({ shownContainers: docker.list }));
 vi.mock('#lib/server/docker/docker-actions.js', () => ({ statusFor: docker.status }));
 
 const { load } = await import('./+page.server.js');

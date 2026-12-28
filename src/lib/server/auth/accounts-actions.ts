@@ -78,6 +78,7 @@ async function roleAction(event: RequestEvent): Promise<Outcome> {
 	const done = setRole(signedIn(event).id, p.data.id, p.data.role);
 	if (!done.ok) return invalid('userRole', why[done.why]());
 	say(event, 'role', done.username, { role: p.data.role });
+	tellAccountChange(p.data.role, signedIn(event).username, event.getClientAddress(), done.username);
 	return { kind: 'userRole', ok: true };
 }
 
@@ -91,6 +92,13 @@ const onAccount =
 		const done = work(signedIn(event).id, p.data.id);
 		if (!done.ok) return invalid(kind, why[done.why]());
 		say(event, audited, done.username);
+		if (work === deleteAccount)
+			tellAccountChange(
+				'deleted',
+				signedIn(event).username,
+				event.getClientAddress(),
+				done.username
+			);
 		return { kind, ok: true };
 	};
 

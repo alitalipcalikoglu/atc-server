@@ -6,7 +6,7 @@
 		"tr": "Uygulamalarınızın hatalarını toplar; Sentry kitaplıklarıyla çalışır."
 	},
 	"category": "monitoring",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#e22a46",
 	"website": "https://glitchtip.com",
 	"fields": [
@@ -28,6 +28,19 @@
 			"label": {
 				"en": "Database password",
 				"tr": "Veritabanı parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made. Your own may hold letters, digits, - and _ only.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir. Kendiniz yazarsanız yalnız harf, rakam, - ve _ kullanın."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "CACHE_PASSWORD",
+			"label": {
+				"en": "Cache password",
+				"tr": "Önbellek parolası"
 			},
 			"help": {
 				"en": "Left empty, a strong one is made. Your own may hold letters, digits, - and _ only.",

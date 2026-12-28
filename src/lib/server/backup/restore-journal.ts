@@ -27,7 +27,7 @@ import { getDatabase } from '#lib/server/databases/rows.js';
 import { getApp, removeProcesses } from '#lib/server/apps/apps.js';
 import { defaultRunners, type Runners } from '#lib/server/apps/deploy-jobs.js';
 import { putDockerBack } from '#lib/server/backup/restore-docker.js';
-import { deploysBack } from '#lib/server/backup/restore-files.js';
+import { deploysBack } from '#lib/server/apps/deploy-restore.js';
 import { changedSince, mergeBack } from '#lib/server/backup/undo-merge.js';
 import { putPartBack, putRowsBack } from '#lib/server/backup/restore-panel.js';
 import * as m from '#lib/paraglide/messages.js';

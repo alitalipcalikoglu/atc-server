@@ -1,5 +1,8 @@
 // Databases, stacks and single containers out of an opened backup. Data is prepared first, then the
 // old container goes and its volumes are set aside; they are deleted only once the new one answers.
+import { insertStack } from '#lib/server/docker/stack-restore.js';
+import { archivedBuild, putBuild } from '#lib/server/images/build-restore.js';
+import { putStoreLink } from '#lib/server/store/install-restore.js';
 import { dirname } from 'node:path';
 import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
 import { MAIL_STACK } from '#lib/shared/mail-stack.js';
@@ -52,7 +55,7 @@ import { putMailRecords } from '#lib/server/backup/restore-panel.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { pullWithProgress } from '#lib/server/databases/containers.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
-import { imageApp, site, stack, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
+import { stack } from '#lib/server/db/schema.js';
 import {
 	type ContainerCreateInput,
 	type DockerVolume,
@@ -348,55 +351,6 @@ export const settledDown = (list: readonly Pick<DockerContainer, 'state' | 'stat
 			(c.state === 'exited' && /^Exited \(0\)/.test(c.status))
 	);
 
-/**
- * A stack installed from the store comes back as a store app: its record (answers re-encrypted for
- * this server) and, for an own template this server lacks, the template, so it stays updatable. A
- * record already here is kept; the site made at install is linked only while it exists. The steps
- * that take them back are written in the same transaction; the caller awaits `undo.saved()`.
- */
-export function putStoreLink(
-	ctx: Pick<RestoreContext, 'archive' | 'db' | 'undo'>,
-	name: string
-): void {
-	const { archive, db, undo } = ctx;
-	const saved = archive.db.select().from(storeInstall).where(eq(storeInstall.stack, name)).get();
-	if (!saved || db.select().from(storeInstall).where(eq(storeInstall.stack, name)).get()) return;
-	const own =
-		saved.source === 'custom'
-			? archive.db.select().from(storeTemplate).where(eq(storeTemplate.id, saved.templateId)).get()
-			: undefined;
-	db.transaction((tx) => {
-		if (own) {
-			const added = tx.insert(storeTemplate).values(own).onConflictDoNothing().run().changes;
-			if (added) undo.write('record', { op: 'delete', table: 'storeTemplate', key: own.id });
-		}
-		const siteId =
-			saved.siteId && tx.select().from(site).where(eq(site.id, saved.siteId)).get()
-				? saved.siteId
-				: null;
-		tx.insert(storeInstall)
-			.values({ ...saved, siteId, valuesEnc: archive.secret(saved.valuesEnc) })
-			.run();
-		undo.write('record', { op: 'delete', table: 'storeInstall', key: name });
-	});
-}
-
-/** An app built from a repository, as the backup has it, its variables under this server's key. */
-function archivedBuild(ctx: Pick<RestoreContext, 'archive'>, name: string) {
-	const { archive } = ctx;
-	const saved = archive.db.select().from(imageApp).where(eq(imageApp.stack, name)).get();
-	return saved ? { ...saved, envEnc: archive.secret(saved.envEnc) } : null;
-}
-/** Where its image comes from; a record already here is kept, as that of a store app. */
-export function putBuild(ctx: Pick<RestoreContext, 'archive' | 'db' | 'undo'>, name: string): void {
-	const saved = archivedBuild(ctx, name);
-	if (!saved) return;
-	ctx.db.transaction((tx) => {
-		if (tx.insert(imageApp).values(saved).onConflictDoNothing().run().changes)
-			ctx.undo.write('record', { op: 'delete', table: 'imageApp', key: name });
-	});
-}
-
 /** What stands ready before the present one is stopped. */
 type Brought = {
 	work: string;
@@ -648,9 +602,7 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		const row: StackRow = saved ?? { name, dir, createdAt: stamp, updatedAt: stamp };
 		if (!currentRow)
 			db.transaction((tx) => {
-				tx.insert(stack)
-					.values({ ...row, dir })
-					.run();
+				insertStack(tx, { ...row, dir });
 				undo.write('record', { op: 'delete', table: 'stack', key: name });
 			});
 		putStoreLink(ctx, name);

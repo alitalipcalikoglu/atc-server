@@ -31,6 +31,21 @@ describe('what was ended for want of memory', () => {
 			m.event_memory_app_limit({ name: 'pdf-1' })
 		);
 		const rows = db.select().from(notificationEvent).all();
+		tellMemoryEnds(
+			[
+				{ ...end, at: '2026-12-26T00:19:00.000Z', name: 'step1', work: true },
+				{ ...end, at: '2026-12-26T00:20:00.000Z', name: '?', unknown: true }
+			],
+			db
+		);
+		expect(
+			db
+				.select()
+				.from(notificationEvent)
+				.all()
+				.slice(-2)
+				.map((r) => r.title)
+		).toEqual([m.event_memory_work(), m.event_memory_unknown()]);
 		expect(rows.map((r) => [r.kind, r.severity])).toEqual([
 			['memory.ended', 'critical'],
 			['memory.ended', 'critical'],

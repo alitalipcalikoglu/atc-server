@@ -1,4 +1,5 @@
 // What an action of an application answers: the problems of its fields, and the reason of a failure in words.
+import { revisionOf } from '#lib/server/platform/revision.js';
 import { goneTo } from '#lib/server/platform/gone.js';
 import * as m from '#lib/paraglide/messages.js';
 import {
@@ -127,3 +128,21 @@ export function inputOf(row: AppRow): Omit<AppInput, 'source'> {
 		diskLimitMb: row.diskLimitMb
 	};
 }
+
+/** The revision of each form of an application's page. */
+export function appRevisions(row: AppRow): Record<'settings' | 'env' | 'recipe', string> {
+	const { env, nodeEnv, recipe, ...settings } = inputOf(row);
+	return {
+		settings: revisionOf(settings),
+		env: revisionOf({ env, nodeEnv }),
+		recipe: revisionOf({ recipe, start: row.startAfterDeploy })
+	};
+}
+
+/** The answer to a form whose values were changed by somebody else while it was open. */
+export const changedMeanwhile = (kind: string): AppOutcome => ({
+	kind,
+	ok: false,
+	error: m.form_changed_meanwhile(),
+	fieldErrors: {}
+});

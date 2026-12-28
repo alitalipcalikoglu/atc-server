@@ -154,13 +154,3 @@ export const smtp: ChannelAdapter<'smtp'> = {
 		}
 	}
 };
-
-/** "Test connection": DNS, TCP, TLS and login, without sending. */
-export async function verifySmtp(config: ChannelConfigs['smtp']): Promise<void> {
-	const t = await transportFor(config);
-	try {
-		await t.verify();
-	} finally {
-		t.close();
-	}
-}

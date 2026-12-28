@@ -106,6 +106,8 @@ export type SiteView = {
 	/** The certificate of an `https://` upstream is checked; null: as `upstreamVerifiedByDefault`. */
 	upstreamVerify: boolean | null;
 	enabled: boolean;
+	/** Of its settings: the form sends it back, so that nobody's change is written over. */
+	revision: string;
 	/** The container is not running: visitors get "unavailable". */
 	unreachable: boolean;
 	/** Its stored rules cannot be read: it answers 503 to everybody until they are set again. */

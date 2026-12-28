@@ -4,7 +4,7 @@ Panelin kendisini nasıl koruduğunu ve bu korumanın sınırlarını anlatır. 
 
 ## Panelin yetkisi: panele giren root'tur
 
-Panel bir sunucu yönetim aracıdır. **Panele oturum açabilen biri sunucuda root'un yapabildiği her şeyi yapabilir**: root olarak terminal açar, her dosyayı okur ve değiştirir, servisleri ve kapsayıcıları yönetir, kullanıcı ekler. Panelde kısıtlı kullanıcı ya da salt okunur oturum yoktur. Panel hesabınızı root parolası gibi koruyun.
+Panel bir sunucu yönetim aracıdır. **Panele yönetici olarak girebilen biri sunucuda root'un yapabildiği her şeyi yapabilir**: root olarak terminal açar, her dosyayı okur ve değiştirir, servisleri ve kapsayıcıları yönetir, kullanıcı ekler. Yönetici hesabınızı root parolası gibi koruyun. Yalnız durumları görmesi gereken kişiye [salt okunur hesap](ayarlar.md#kullanıcılar) verin; o hesap hiçbir şeyi değiştiremez.
 
 ### Nasıl çalışır
 
@@ -22,6 +22,10 @@ Ajan her isteğin biçimini denetler, bazı işlemleri de hiç yapmaz (sistemin 
 - **Korur:** web tarafındaki bir hatanın doğrudan root dosyalarına yazması ya da sunucudaki başka bir hesabın ajana bağlanması engellenir.
 - **Korumaz:** `atc-panel` hesabında kod çalıştırabilen biri ajana da istek gönderebilir. Yani panelin ele geçirilmesi sunucunun ele geçirilmesidir. Panel oturumunun ya da parolasının çalınması için de aynısı geçerlidir.
 - `/etc/atc-server/` klasörünü ve panelin veritabanını birlikte okuyabilen biri, panelde saklanan bütün gizli değerleri çözebilir. Yedek arşivleri ikisini de içerir; yedek deposunun parolasını buna göre saklayın.
+
+### Barındırılan uygulamalar birbirinden nasıl ayrılır
+
+Her uygulamanın kendi yetkisiz hesabı vardır; öteki uygulamaların dosyalarını okuyamaz. Ağda ise ayrılmazlar: sunucuda çalışan her program, sunucunun yalnız kendisine açık portlarına (`127.0.0.1`) ve kapsayıcıların iç adreslerine bağlanabilir. Bu yol Caddy'den geçmediği için sitenin parola ya da VPN koşulu orada geçerli değildir. Panelin kurduğu veritabanları ve mağaza uygulamalarının önbellekleri bu yüzden parola ister. Kendi yığınlarınızda da her servise parola verin.
 
 ### Sürümün derlenmesi
 
@@ -101,7 +105,7 @@ Panel, kim olduğu belli olmayan isteklere bellek ve zaman ayırmaz:
 
 | İstek | Gövde sınırı | Gövdenin gelmesi için süre |
 | --- | --- | --- |
-| Giriş, ikinci adım, kurulum ve tema formları (oturum açılmadan okunanlar) | 64 KB | 30 saniye |
+| Giriş, ikinci adım, kurulum, davet ve tema formları (oturum açılmadan okunanlar) | 64 KB | 30 saniye |
 | Öteki formlar ve API çağrıları | 1 MB | 120 saniye |
 | Dağıtım webhook'u | 2 MB; aynı anda en çok 8 gövde bellekte tutulur | 30 saniye |
 | Yüklemeler (dosya, arşiv, veritabanı dökümü) | Kendi sınırları; gövde diske akar | Toplam süre yok; 120 saniye boyunca hiç bayt gelmezse kesilir |

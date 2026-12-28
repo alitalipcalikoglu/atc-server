@@ -45,6 +45,8 @@ Göremedikleri: terminal, dosyalar, günlükler, ortam değişkenleri, bağlant�
 - **Oturumlarını kapat…** hesabı silmeden her yerden çıkarır; açık terminalleri de kapanır.
 - Silinen hesabın API anahtarları da silinir. Yaptıkları [denetim günlüğünde](#denetim-günlüğü) adıyla kalır.
 - Kendi rolünüzü değiştiremez, kendi hesabınızı silemezsiniz. Böylece panelde her zaman bir yönetici kalır.
+- Bir davet, rol değişikliği ya da hesap silme bildirilir: kimin, hangi adresten yaptığı yazar.
+- Bir uygulamanın ya da sitenin ayarı siz düzenlerken değiştiyse kaydınız geri çevrilir ve panel bunu söyler. Sayfayı yenileyip değişikliğinizi yeniden yapın.
 - En çok 50 hesap ve davet olabilir. Oturum süresi ve oturum sayısı ayarları bütün hesaplar için geçerlidir.
 
 ## Bakım

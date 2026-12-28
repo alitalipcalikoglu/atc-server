@@ -8,6 +8,7 @@ import { listContainers } from '#lib/server/docker/docker.js';
 import { fire, resolveMissing } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import type { MailState } from '#lib/mail.js';
+import { QUEUE_STUCK_HOURS } from '#lib/shared/agent/ops/mail.js';
 import { mailState, mailWorkRunning } from './service.js';
 import { roleAliases } from './files.js';
 import { mailHeld } from './turn.js';
@@ -159,6 +160,26 @@ export function evaluateSending(
 	);
 }
 
+/** Mails that wait for hours: one or two are a receiver's fault, more are this server's. */
+export const MAIL_STUCK = 3;
+/** A provider that closes port 25 or a relay that refuses: the server runs, and nothing arrives. */
+export function evaluateQueue(stuck: number, deps: Deps = {}): void {
+	const waiting = stuck >= MAIL_STUCK;
+	if (waiting)
+		fire(
+			'mail.queue',
+			'queue',
+			{
+				severity: 'warning',
+				title: say('mail_queue', { count: stuck }),
+				body: say('mail_queue_body', { hours: QUEUE_STUCK_HOURS }),
+				data: { count: stuck }
+			},
+			deps
+		);
+	resolveMissing('mail.queue', waiting ? ['queue'] : [], () => say('mail_queue_ok'), deps);
+}
+
 /** Every ten minutes. A server without the mail server costs one look at a setting. */
 export async function mailTurn(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
 	const s = getMail(db);
@@ -166,6 +187,7 @@ export async function mailTurn(db: Db = getDb(), via: AgentLike = agent): Promis
 	if (!s?.enabled) {
 		evaluateMailServer('off', deps);
 		evaluateMailboxes(new Map(), deps);
+		evaluateQueue(0, deps);
 		return evaluateSending([], deps);
 	}
 	const containers =
@@ -176,4 +198,5 @@ export async function mailTurn(db: Db = getDb(), via: AgentLike = agent): Promis
 	if (state !== 'running') return;
 	evaluateMailboxes(await boxSizes(via), deps);
 	evaluateSending((await via.call('mail.sent', { minutes: 60 }, ASK)).senders, deps);
+	evaluateQueue((await via.call('mail.queue', {}, ASK)).stuck ?? 0, deps);
 }

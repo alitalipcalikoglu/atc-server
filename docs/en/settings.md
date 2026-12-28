@@ -45,6 +45,8 @@ What it cannot see: the terminal, files, logs, environment variables, connection
 - **End the sessions…** signs the account out everywhere without deleting it. Its open terminals are closed too.
 - The API keys of a deleted account are deleted too. What it did stays in the [audit log](#audit-log) with its name.
 - You cannot change your own role, and you cannot delete your own account. This way there is always an administrator in the panel.
+- An invitation, a change of role or the deletion of an account is notified, with who did it and from which address.
+- If a setting of an app or a site changed while you were editing it, your save is refused and the panel says so. Reload the page and make your change again.
 - There can be at most 50 accounts and invitations. The settings for session length and the number of sessions apply to all accounts.
 
 ## Maintenance

@@ -4,7 +4,15 @@ import { listDeploys } from '#lib/server/apps/deploy-records.js';
 import { createSite, getSite, siteInput } from '#lib/server/sites/sites.js';
 import { gitAccount } from '#lib/server/db/schema.js';
 import { encryptSecret } from '#lib/server/crypto.js';
-import { currentSiteRelease, runSiteDeploy, setSiteSource, siteSource } from './site-deploy.js';
+import {
+	currentSiteRelease,
+	runSiteDeploy,
+	setSiteSource,
+	settleCutSiteDeploys,
+	siteSource
+} from './site-deploy.js';
+import { interruptOnBoot } from '#lib/server/platform/job-store.js';
+import { deploy } from '#lib/server/db/schema.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
@@ -83,6 +91,36 @@ describe('static site deploys', () => {
 		expect((jobs[0].steps as { name: string }[]).map((s) => s.name)).toEqual(['clone', 'commit']);
 		expect(currentSiteRelease('blog', db)).toBe('/srv/sites/blog/releases/20261214-160000');
 	});
+	// regression: the panel ended after the switch; it went on with the release of before, and the
+	// backup left out what the visitors saw
+	it('takes a deploy that was cut after it went live for what it is', async () => {
+		const db = testDb();
+		createSite(siteInput.parse({ name: 'Blog', domains: 'blog.test', kind: 'static' }), db);
+		const cut = (releaseDir: string) =>
+			db
+				.insert(deploy)
+				.values({
+					targetKind: 'site',
+					targetId: 'blog',
+					kind: 'git',
+					actor: 'admin',
+					status: 'running',
+					startedAt: now().toISOString(),
+					releaseDir
+				})
+				.run();
+		cut('/srv/sites/blog/releases/1');
+		interruptOnBoot(db);
+		const { agent } = fakeAgent(undefined, [], { current: '/srv/sites/blog/releases/1/dist' });
+		expect(await settleCutSiteDeploys({ db, agent })).toEqual(['blog']);
+		expect(currentSiteRelease('blog', db)).toBe('/srv/sites/blog/releases/1');
+		// one that was cut before the switch stays failed
+		cut('/srv/sites/blog/releases/2');
+		interruptOnBoot(db);
+		expect(await settleCutSiteDeploys({ db, agent })).toEqual([]);
+		expect(currentSiteRelease('blog', db)).toBe('/srv/sites/blog/releases/1');
+	});
+
 	it('publishes a folder of an account repository; an older release keeps its own', async () => {
 		const db = testDb();
 		const at = now().toISOString();

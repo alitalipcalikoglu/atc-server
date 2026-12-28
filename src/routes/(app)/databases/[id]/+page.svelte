@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/app/Notice.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -49,6 +50,11 @@
 </PageHeader>
 
 <UnreadNotice reason={data.unread} scope="database" />
+{#if data.passwordShown}
+	<Notice tone="warn" title={m.db_password_shown_title()} testid="password-shown">
+		{m.db_password_shown_body()}
+	</Notice>
+{/if}
 <!-- another record on the same route starts its parts over: nothing of the one before stays -->
 {#key d.id}
 	<PageTabs {tabs} labels={tabLabels} value={data.tab}>

@@ -6,6 +6,8 @@
 
 İşlemci, bellek, disk ve ağ kullanımı canlı akar. Altındaki grafikler son 1 saati, 24 saati, 7 günü ya da 30 günü gösterir; ölçümler 30 günden uzun saklanıyorsa 90 gün ve 1 yıl da seçilir (**Ayarlar › Bakım**).
 
+Panelin açılış sayfasındaki **Barındırılanlar** kartı uygulamalarınızın, izlenen adreslerin ve son yedeğin durumunu özetler; her satır kendi sayfasına götürür.
+
 **ATC Server yükü** kartı panelin ve ajanın bu sunucuda ne kadar kaynak kullandığını yazar; barındırdığınız uygulamalar bu sayıya girmez.
 
 ## Diskler
@@ -108,5 +110,7 @@ Sunucunun ayarları üç bölümdedir: **Genel**, **Güncellemeler** ve **Bellek
 ### Bellek neden biter, ne yapmalı
 
 Takas alanı olmayan bir sunucuda bellek bitince Linux çoğu zaman hiçbir süreci sonlandırmaz; çalışan programları diskten tekrar tekrar okur ve sunucu dakikalarca yanıt vermez. Deneme sunucusunda (8 GB) bir PDF uygulaması 1,5 saniyede 1,5 GB büyüyünce böyle oldu. Koruma açıkken aynı istek 1,3 saniyede kesildi ve panel bütün bu sırada yanıt verdi.
+
+Büyüyen bir derleme de görülür: çalışan uygulamalardan önce o sonlandırılır, siz yeniden başlatırsınız. Belleği alanın hangisi olduğu anlaşılamazsa koruma 10 dakikada en çok iki uygulama sonlandırır, sonra durur ve belleği başka bir şeyin aldığını bildirir. Sunucuya SSH ile girip kendiniz başlattığınız bir işi koruma sonlandıramaz.
 
 Bildirim geldiyse uygulamaya bellek sınırı koyun, sunucuya takas alanı ya da bellek ekleyin. Koruma bir güvenlik ağıdır: sonlandırılan uygulamanın o anda yaptığı iş yarıda kalır.

@@ -115,7 +115,8 @@ verify_release() { # verify_release <file> <signature> <allowed signers file>
 		ssh-keygen -Y verify -f "$3" -I atc-server-release -n atc-server-release -s "$2" <"$1" >/dev/null 2>&1
 }
 
-# Keeps the newest <n> pre-update snapshots.
+# Keeps the newest <n> pre-update snapshots. An update makes two (update.sh and install.sh), and going
+# back to the oldest kept release needs the one from before the update after it: six for three releases.
 prune_snapshots() { # prune_snapshots <dir> <n>
 	ls -1t "$1"/pre-update-*.db 2>/dev/null | tail -n +"$(($2 + 1))" | xargs -r rm -f
 }
@@ -636,7 +637,7 @@ install_from() { # install_from <dir>
 		PHASE=backup; state running "$PHASE"
 		watched "$(say "veritabanının kopyası alınamadı" "the database could not be copied")" db_snapshot "$PREV" "$DB" "$SNAPSHOT"
 		log "geri dönüş için veritabanı kopyası: $SNAPSHOT" "copy of the database for the way back: $SNAPSHOT"
-		prune_snapshots /var/backups/atc-server 3
+		prune_snapshots /var/backups/atc-server 6
 	fi
 	if [ -n "$PREV" ] && schema_changed "$PREV" "$FROM"; then
 		SCHEMA_CHANGED=1

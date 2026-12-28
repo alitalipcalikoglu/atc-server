@@ -21,6 +21,7 @@
 	let {
 		app,
 		settings,
+		revision,
 		runtimes,
 		php,
 		diskUsedBytes = null,
@@ -31,6 +32,7 @@
 		quota?: QuotaStatus | null;
 		app: { id: string; name: string; user: string; dir: string };
 		settings: Omit<AppValues, keyof SourceValues>;
+		revision: string;
 		runtimes: readonly string[];
 		php: readonly PhpVersionView[];
 		diskUsedBytes?: number | null;
@@ -40,6 +42,7 @@
 	/** Kept paths the form did not take by name: the running release holds files there. */
 	let unmoved = $state<string[]>([]);
 	const send = new FormSubmit({
+		revision: () => revision,
 		onstart: () => (unmoved = []),
 		onok: () => toast.success(m.apps_settings_saved({ name: values.name })),
 		onerror: (_error, data) => {
@@ -47,7 +50,16 @@
 			unmoved = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : [];
 		}
 	});
+	// moving a path is a change of these settings by the form itself: it goes on from there
+	let moving = false;
+	$effect(() => {
+		void revision;
+		if (!moving) return;
+		moving = false;
+		send.follow();
+	});
 	function moved(path: string): void {
+		moving = true;
 		unmoved = unmoved.filter((p) => p !== path);
 		// the list has the path now: what the form said about it no longer holds
 		if (unmoved.length === 0) send.clear();

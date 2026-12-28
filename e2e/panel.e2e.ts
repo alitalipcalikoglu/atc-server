@@ -56,6 +56,19 @@ test('home shows stat tiles and the setup status card', async ({ page }) => {
 	await expect.poll(() => busted).toEqual(['{"scope":"home"}']);
 });
 
+// the home page said nothing about the user's own apps, watched addresses and backups
+test('home says how the hosted things are and leads to each of them', async ({ page }) => {
+	await page.goto('/');
+	const card = page.getByTestId('home-hosted');
+	await expect(card.getByRole('heading', { name: 'Barındırılanlar', level: 2 })).toBeVisible();
+	for (const [name, to] of [
+		['Uygulamalara git', '/apps'],
+		['İzlemeye git', '/uptime'],
+		['Yedeklere git', '/backups']
+	])
+		await expect(card.getByRole('link', { name })).toHaveAttribute('href', to);
+});
+
 test('health endpoint reports ok', async ({ request }) => {
 	const res = await request.get('/api/health');
 	expect(res.status()).toBe(200);

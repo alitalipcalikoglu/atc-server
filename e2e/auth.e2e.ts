@@ -14,6 +14,15 @@ test.describe('signed out', () => {
 		expect(o.scroll).toBeLessThanOrEqual(o.client);
 	});
 
+	// nothing on the page said what to do without the password
+	test('the login page says how to set a new password', async ({ page }) => {
+		await page.goto('/login');
+		const forgot = page.getByTestId('login-forgot');
+		await expect(forgot.getByText('sudo atc recover password')).toBeHidden();
+		await forgot.getByRole('button', { name: 'Parolamı unuttum' }).click();
+		await expect(forgot.getByText('sudo atc recover password')).toBeVisible();
+	});
+
 	// regression: a half-typed address was kept as the target, so signing in ended on a 404
 	test('an address that is no page is not returned to after signing in', async ({ page }) => {
 		const target = page.locator('input[name="next"]');

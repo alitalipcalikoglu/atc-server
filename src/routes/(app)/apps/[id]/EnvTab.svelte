@@ -20,10 +20,17 @@
 
 	let {
 		text,
+		revision,
 		nodeEnv,
 		canRestart,
 		onrestart
-	}: { text: string; nodeEnv: string; canRestart: boolean; onrestart: () => void } = $props();
+	}: {
+		text: string;
+		revision: string;
+		nodeEnv: string;
+		canRestart: boolean;
+		onrestart: () => void;
+	} = $props();
 
 	let value = $state(untrack(() => text));
 	// the text as it was saved last: leaving with another one asks first
@@ -36,6 +43,7 @@
 		{ value: 'custom', label: m.apps_env_mode_custom() }
 	];
 	const send = new FormSubmit({
+		revision: () => revision,
 		onstart: () => (saved = false),
 		onok: () => {
 			saved = true;

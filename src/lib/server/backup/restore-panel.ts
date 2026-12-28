@@ -5,7 +5,9 @@
 // written over in place, never deleted and made again (that would delete their history with them).
 import { count, eq, inArray, notInArray } from 'drizzle-orm';
 import { PANEL_PARTS, type PanelPart } from '#lib/restore.js';
-import { PARTS, restoreMail, type PartTable } from '#lib/server/backup/restore-panel-parts.js';
+import type { PartTable } from '#lib/server/backup/panel-part.js';
+import { PARTS } from '#lib/server/backup/restore-panel-parts.js';
+import { restoreMail } from '#lib/server/mail/mail-restore.js';
 import type { Db, DbOrTx } from '#lib/server/db/index.js';
 import { mailAccount, mailAlias, mailDomain, setting } from '#lib/server/db/schema.js';
 import { changedSince, mergeBack, rowHashes, type Hashes } from '#lib/server/backup/undo-merge.js';

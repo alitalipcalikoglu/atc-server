@@ -17,6 +17,7 @@ import {
 	noteEnd,
 	pm2Name,
 	runningTakers,
+	runningWork,
 	type Taker
 } from './memory-watch.ts';
 
@@ -167,6 +168,34 @@ describe('the memory of the server runs out', () => {
 		expect([one, swap, off].map((x) => x.s.killed)).toEqual([[], [], []]);
 	});
 
+	// regression (seen live 2026-12-28): an image build filled the server, was not looked at, and six
+	// apps that had not grown were ended one after the other within 25 seconds
+	it('ends the build that fills the server, not the apps beside it', () => {
+		const { s, look } = server();
+		const build = (mb: number): Taker => ({ ...taker('step', mb), kind: 'work', fresh: true });
+		for (const mb of [300, 900, 1500]) {
+			s.list = [taker('mail', 900), taker('n8n', 700), build(mb)];
+			look(1000);
+		}
+		// it grew more than a minute ago and rests at that size
+		s.at += 90_000;
+		for (let i = 0; i < 3; i++) look(200);
+		expect(s.killed).toEqual(['step']);
+		expect(s.ends).toMatchObject([{ kind: 'app', work: true }]);
+		expect(s.stopped).toEqual([]);
+	});
+
+	it('ends no third app for nothing, says so once, and still ends one that grows', () => {
+		const { s, look } = server();
+		s.list = ['a', 'b', 'c', 'd'].map((n, i) => taker(n, 500 - i));
+		for (let i = 0; i < 100; i++) look(200);
+		expect(s.killed).toHaveLength(2);
+		expect(s.ends.map((e) => e.unknown ?? false)).toEqual([false, false, true]);
+		s.list = [...s.list, taker('new', 600)];
+		for (let i = 0; i < 3; i++) look(200);
+		expect(s.killed.at(-1)).toBe('new');
+	});
+
 	it('has a floor that fits small and big servers', () => {
 		expect(floorBytes(1 * GB)).toBe(48 * MB);
 		expect(Math.round(floorBytes(8 * GB) / MB)).toBe(328);
@@ -237,6 +266,38 @@ describe('the control groups', () => {
 		expect(runningTakers(names('shop'), dir)[0]?.last).toBe(false);
 		expect(runningTakers(names('ghost-db-1', 'mysql:8.4'), dir)[0]?.last).toBe(true);
 		expect(asked).toBe(1);
+	});
+
+	it('hold the background work: a build is new memory, a backup is judged by its growth', () => {
+		const work = 'system.slice/system-atcworker.slice';
+		const group = (path: string, high: string, mb = 200) => {
+			mkdirSync(join(dir, path), { recursive: true });
+			writeFileSync(join(dir, path, 'memory.stat'), `anon ${mb * MB}\n`);
+			writeFileSync(join(dir, path, 'memory.high'), `${high}\n`);
+		};
+		group(`${work}/buildkit/step1`, 'max');
+		group(`${work}/run-build.scope`, 'max');
+		group(`${work}/run-backup.scope`, '536870912');
+		group(`${work}/docker-${id}.scope`, 'max');
+		group(`${work}/run-over.scope`, 'max', 0);
+		group('system.slice/system-atctask.slice/task.scope', 'max');
+		expect(runningWork(dir).map((t) => [t.name, t.fresh])).toEqual(
+			expect.arrayContaining([
+				['step1', true],
+				['run-build.scope', true],
+				['run-backup.scope', false],
+				[`docker-${id}.scope`, true],
+				['task.scope', false]
+			])
+		);
+		expect(runningWork(dir)).toHaveLength(5);
+		// not a second time as a container
+		expect(containerGroups(dir)).toEqual([]);
+		endTaker(
+			runningWork(dir).find((t) => t.name === 'step1')!,
+			dir
+		);
+		expect(readFileSync(join(dir, `${work}/buildkit/step1/cgroup.kill`), 'utf8')).toBe('1');
 	});
 
 	it('count what cannot be thrown away, not the page cache', () => {

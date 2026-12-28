@@ -1,6 +1,7 @@
 // Deploys as panel jobs: one running deploy per target, log lines streamed through the job registry
 // (`/api/jobs/[id]/stream`), the deploy row written by the pipeline itself. Archive deploys first
 // receive the upload in a folder only root enters, then run like any other deploy.
+import type { JobKind } from '#lib/job-kinds.js';
 import { fake } from '#lib/server/fake.js';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { getApp, type AppRow, type AppSource } from '#lib/server/apps/apps.js';
@@ -42,13 +43,15 @@ const targetName = (target: DeployTarget, id: string): string | undefined =>
 			? id
 			: undefined
 		: (target === 'app' ? getApp(id) : getSite(id))?.name;
-export const deployJobKind = (target: DeployTarget, id: string) => `deploy:${target}:${id}`;
+export const deployJobKind = (target: DeployTarget, id: string): JobKind =>
+	`deploy:${target}:${id}`;
 /** The deploy of a site or an app that is running now, if any. */
 export const deployRunning = (target: DeployTarget, id: string): Job | undefined =>
 	runningJob(deployJobKind(target, id));
 
 /** The job that deletes a site or an app (and everything it holds). */
-export const deleteJobKind = (target: DeployTarget, id: string) => `${target}.delete:${id}`;
+export const deleteJobKind = (target: 'app' | 'site', id: string): JobKind =>
+	`${target}.delete:${id}`;
 
 export const archiveName = z
 	.string()
@@ -152,7 +155,8 @@ export function startDeploy(
 	if (name === undefined) throw new Error(`${target} not found`);
 	needOtherIdle(target, id);
 	// its files are being deleted: a deploy would write into what goes away
-	if (runningJob(deleteJobKind(target, id))) throw new Error(m.deploy_error_deleting());
+	if (target !== 'stack' && runningJob(deleteJobKind(target, id)))
+		throw new Error(m.deploy_error_deleting());
 	return startJob(
 		deployJobKind(target, id),
 		async (emit, signal) => {
@@ -255,7 +259,8 @@ export async function uploadAndDeploy(
 /** Throws when the target is gone, is being deleted, or has a deploy running or waiting. */
 export function deployable(target: DeployTarget, id: string): void {
 	if (targetName(target, id) === undefined) throw new Error(`${target} not found`);
-	if (runningJob(deleteJobKind(target, id))) throw new Error(m.deploy_error_deleting());
+	if (target !== 'stack' && runningJob(deleteJobKind(target, id)))
+		throw new Error(m.deploy_error_deleting());
 	const kind = deployJobKind(target, id);
 	const running = runningJob(kind);
 	if (running) throw new JobConflictError(kind, running.id);

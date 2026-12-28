@@ -1,7 +1,12 @@
 import { pm2Name } from '#lib/server/apps/app-names.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deployJobKind } from './deploy-jobs.js';
-import { getJob, JobConflictError, resetJobs, startJob } from '#lib/server/platform/jobs.js';
+import {
+	getJob,
+	JobConflictError,
+	resetJobs,
+	startAnyJob as startJob
+} from '#lib/server/platform/jobs.js';
 import { renewPm2 } from './pm2-renew.js';
 import type { AgentLike } from '#lib/server/panel/updates.js';
 

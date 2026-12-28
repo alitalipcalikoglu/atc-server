@@ -524,3 +524,9 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 182 | Tabloların sütun genişlikleri | Bütün tablolar tek tek incelenir: boş yer varken hücre daralmaz, metin ikiye bölünüp satırı yükseltmez. |
 | 183 | Belge simgesinin yeri | Kullanım belgesi simgesi başlığın solunda durur. |
 | 184 | Son yedeklemenin uyarıları | Genel bakışta "uyarıyla bitti" yazan yedeklemenin yanındaki simge, uyarıları ve ne yapılacağını bir pencerede gösterir. |
+| 185 | Parolalar ve yalıtım | Anahtar-değer veritabanlarının ve mağaza önbelleklerinin parolası, şablon incelemesi, salt okunur hesabın gördükleri, sürüm imzasının onayı. |
+| 186 | Bellek koruması ve derlemeler | Bellek bitince büyüyen derleme görülür ve uygulamalardan önce sonlandırılır; tahminle kapatma sınırlıdır. |
+| 187 | Yarım kalan işler ve uyarılar | Açılıştaki geri dönüş ajanı bekler, kesilen site dağıtımı doğru yazılır, bekleyen posta ve hesap değişiklikleri bildirilir. |
+| 188 | İş türlerinin tek tanımı | Bir işin adı, yenilediği sayfa ve ağırlığı tek tablodadır. |
+| 189 | Arayüzde görünmeyenler | Ana düğme hep görünür, ana sayfa barındırılanları özetler, unutulan parola ve kurulum anahtarı için komut yazar, eşzamanlı kayıt korunur. |
+| 190 | Bakım ve hız | Geri yükleme konuların kendi klasöründe, Docker listesi paylaşılır, boşta daha az yazılır. |

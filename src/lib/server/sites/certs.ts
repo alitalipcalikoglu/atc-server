@@ -113,7 +113,7 @@ export function firstCerts(
 	deps: { ask?: Ask; certs?: () => Promise<CertFile[] | null> } = {}
 ): Job {
 	const domains = parseDomains(row);
-	const kind = `${CERT_JOB}:${domains[0]}`;
+	const kind = `${CERT_JOB}:${domains[0]}` as const;
 	// switched off and on again while the first look still waits: that one goes on. Refused, the
 	// switch went back in the panel, and Caddy kept sending visitors to https
 	const under = runningJob(kind);

@@ -73,7 +73,6 @@ export const LEFTOVER_CONFLICTS: ReadonlySet<OpName> = new Set<OpName>([
 	'restic.init',
 	'restic.wipe',
 	'restic.unlock',
-	'restic.forget',
 	'restic.forget-snapshots',
 	'restic.backup',
 	'restic.restore',

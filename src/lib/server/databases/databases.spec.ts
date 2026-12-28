@@ -19,7 +19,7 @@ import {
 } from '#lib/server/databases/rows.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { PG_DUMP } from './engines/postgres.js';
-import { rdbRestoreScript } from './engines/key-value.js';
+import { rdbRestoreScript, showsPassword } from './engines/key-value.js';
 import { connectionInfo, portAnswers } from './connection.js';
 import {
 	dumpDatabase,
@@ -103,8 +103,13 @@ describe('managed databases', () => {
 				.MARIADB_ROOT_PASSWORD
 		).toBe('root');
 		const redis = engineOf({ engine: 'redis' }).container({ dbName: null, dbUser: null }, secrets);
-		expect(redis.cmd).toEqual(['redis-server', '--requirepass', 'pw', '--appendonly', 'yes']);
-		// run every ten seconds: its arguments are read by every account of the server
+		// regression: arguments are read by every account of the server in the list of processes
+		expect(redis.cmd?.join(' ')).not.toContain('pw');
+		expect(redis.cmd?.[2]).toBe(
+			'exec docker-entrypoint.sh redis-server - --appendonly yes <<EOF\nrequirepass $REDISCLI_AUTH\nEOF'
+		);
+		expect(showsPassword(redis.cmd ?? [])).toBe(false);
+		expect(showsPassword(['redis-server', '--requirepass', 'x'])).toBe(true);
 		expect(redis.healthcheck.test).toEqual(['redis-cli', 'ping']);
 		expect(redis.env).toEqual({ REDISCLI_AUTH: 'pw' });
 		expect(
@@ -511,17 +516,9 @@ describe('uploaded dumps', () => {
 		expect(script).toContain('mv /data/dump.rdb.restore /data/dump.rdb');
 		const row = { engine: 'redis', dbName: null, dbUser: null } as const;
 		const secrets = { password: 'pw', rootPassword: null };
-		expect(engineOf(row).container(row, secrets).cmd).toEqual([
-			'redis-server',
-			'--requirepass',
-			'pw',
-			'--appendonly',
-			'yes'
-		]);
-		expect(engineOf(row).container(row, secrets, { appendonly: false }).cmd?.slice(-2)).toEqual([
-			'--appendonly',
-			'no'
-		]);
+		expect(engineOf(row).container(row, secrets, { appendonly: false }).cmd?.[2]).toContain(
+			'--appendonly no'
+		);
 		expect(engineOf(row).load(row, secrets)).toBeNull();
 	});
 });
@@ -1052,15 +1049,15 @@ describe('the port of a database', () => {
 describe('the memory limit of a database', () => {
 	const limited = { engine: 'valkey', dbName: null, dbUser: null, memoryMb: 512 } as const;
 	it('is asked of the container, and a key/value store stops taking writes below it', async () => {
-		expect(engineOf(limited).container(limited, { password: 'x', rootPassword: null }).cmd).toEqual(
-			expect.arrayContaining(['--maxmemory', '384mb', '--maxmemory-policy', 'noeviction'])
-		);
+		expect(
+			engineOf(limited).container(limited, { password: 'x', rootPassword: null }).cmd?.[2]
+		).toContain('--maxmemory 384mb --maxmemory-policy noeviction <<EOF');
 		// one without a limit is made as before
 		const free = engineOf(limited).container(
 			{ ...limited, memoryMb: null },
 			{ password: 'x', rootPassword: null }
 		);
-		expect(free.cmd).not.toContain('--maxmemory');
+		expect(free.cmd?.[2]).not.toContain('--maxmemory');
 
 		const db = testDb();
 		const row = createDatabase(

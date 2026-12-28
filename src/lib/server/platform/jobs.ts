@@ -2,6 +2,7 @@
 // (capped), can be observed by any number of subscribers, and keeps its result after it ends.
 // Running jobs live in memory; with a store (the panel database, set on boot) every job and its
 // lines are also kept, so the tray and job windows still show them after a restart.
+import type { JobKind } from '#lib/job-kinds.js';
 import { randomUUID } from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
 import { JOB_STOPPED } from '#lib/jobs.js';
@@ -164,7 +165,10 @@ export const jobHooks: { finished: ((job: Job) => void)[] } = { finished: [] };
  * `run` gets a signal that fires when a `cancellable` job is stopped.
  * With `exclusive`, throws JobConflictError while another job of the same kind is running.
  */
-export function startJob(
+export const startJob = (kind: JobKind, ...rest: StartRest): Job => startAnyJob(kind, ...rest);
+type StartRest = Parameters<typeof startAnyJob> extends [string, ...infer R] ? R : never;
+/** The same for a kind of no list: what the tests of the job runner start. */
+export function startAnyJob(
 	kind: string,
 	run: (emit: (line: string) => void, signal: AbortSignal) => Promise<unknown>,
 	/** `urgent`: small work a server in trouble waits for (going back to a release); never in line. */

@@ -21,7 +21,7 @@ import {
 	setJobStore,
 	jobHooks,
 	runningJob,
-	startJob,
+	startAnyJob as startJob,
 	untilDone,
 	type JobEvent
 } from './jobs.js';

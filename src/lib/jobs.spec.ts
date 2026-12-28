@@ -11,6 +11,10 @@ describe('job tray helpers', () => {
 		expect(jobLabel('deploy:app:abc')).toBe('Uygulama dağıtımı');
 		expect(jobLabel('db.dump:x1')).toBe('Veritabanı yedeği');
 		expect(jobLabel('something.new')).toBe('something.new');
+		// regression: these were shown as they are
+		expect(jobLabel('mail.server')).toBe('Posta sunucusu');
+		expect(jobLabel('store.update:blog')).toBe('blog güncellemesi');
+		expect(jobLabel('panel.update.wait')).toBe('Güncelleme sırasını bekliyor');
 	});
 	it('notices every job that ended between two lists', () => {
 		const a = { id: 'a', status: 'running' as const };

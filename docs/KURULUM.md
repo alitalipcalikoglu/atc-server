@@ -348,8 +348,9 @@ sudo docker ps -aq | xargs -r sudo docker rm -f
 sudo docker volume ls -q | xargs -r sudo docker volume rm
 sudo rm -rf /opt/atc-server /etc/atc-server /etc/atc-vpn-guards /var/lib/atc-server \
   /var/log/atc-server /var/cache/atc-server /var/backups/atc-server /root/.pm2 \
-  /srv/apps /srv/sites /srv/stacks /srv/atc-git /etc/caddy/atc.json /var/log/caddy
+  /srv/apps /srv/sites /srv/site-builds /srv/stacks /srv/atc-git /etc/caddy/atc.json \
+  /var/log/caddy
 sudo userdel atc-panel; sudo userdel atc-build
 ```
 
-Uygulamaların sunucu hesapları kalır; `getent passwd | grep /srv/apps` ile görüp `sudo userdel <ad>` ile silebilirsiniz. PHP kurduysanız kaldırmadan önce **Uygulamalar › Sürümler** sekmesinden sürümleri kaldırın; paketleri, deposu ve nginx de gider. Caddy ve Docker paketlerini istemiyorsanız `sudo apt purge caddy docker-ce docker-ce-cli containerd.io` kaldırır. Uzaktaki yedek deposuna dokunulmaz.
+Uygulamaların ve derlenen sitelerin sunucu hesapları kalır; `getent passwd | grep -E '/srv/(apps|site-builds)'` ile görüp `sudo userdel <ad>` ile silebilirsiniz. PHP kurduysanız kaldırmadan önce **Uygulamalar › Sürümler** sekmesinden sürümleri kaldırın; paketleri, deposu ve nginx de gider. Caddy ve Docker paketlerini istemiyorsanız `sudo apt purge caddy docker-ce docker-ce-cli containerd.io` kaldırır. Uzaktaki yedek deposuna dokunulmaz.

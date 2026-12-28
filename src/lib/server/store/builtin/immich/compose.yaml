@@ -8,6 +8,7 @@ services:
       DB_DATABASE_NAME: immich
       DB_PASSWORD: ${DB_PASSWORD}
       REDIS_HOSTNAME: cache
+      REDIS_PASSWORD: ${CACHE_PASSWORD}
       TZ: ${TIMEZONE}
     volumes:
       - photos:/data
@@ -43,6 +44,16 @@ services:
   cache:
     image: valkey/valkey:9.2.2-alpine
     restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${CACHE_PASSWORD}
+    # the password on the standard input: as an argument the list of processes would show it
+    command:
+      - sh
+      - -c
+      - |
+        exec docker-entrypoint.sh valkey-server - <<EOF
+        requirepass $$REDISCLI_AUTH
+        EOF
     volumes:
       - cache:/data
 volumes:

@@ -2,7 +2,7 @@ import { forReader } from '#lib/server/auth/reader.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { createDatabaseAction } from '#lib/server/databases/database-actions.js';
 import { listDatabases } from '#lib/server/databases/rows.js';
-import { listContainers } from '#lib/server/docker/docker.js';
+import { shownContainers } from '#lib/server/docker/docker.js';
 import { statusFor } from '#lib/server/docker/docker-actions.js';
 import type { DatabaseSummary } from '#lib/databases.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -16,7 +16,7 @@ export const load: PageServerLoad = async (event) => {
 	const [status, containers] = await Promise.all([
 		// the same status as the Docker page (its E2E seam included)
 		reads.or(statusFor(event), null, 'docker.status'),
-		reads.or(listContainers(true), null, 'docker.containers')
+		reads.or(shownContainers(), null, 'docker.containers')
 	]);
 	// a list that did not come is not an empty one: the state of every database is unknown then
 	const byName = containers && new Map(containers.map((c) => [c.name, c]));

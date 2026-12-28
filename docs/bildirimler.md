@@ -29,13 +29,14 @@ Bildirimin gideceği yer bir kanaldır; **Kanal ekle…** ile kurulur. Kaydettik
 
 **Eşikler** kartı hangi doluluk, yük ve süre değerlerinde uyarı açılacağını, anahtarlar hangi olayların bildirileceğini belirler: çökmeler, dağıtım ve yedek sonuçları, güvenlik güncellemeleri. Değer eşiğin biraz altına inince uyarı kendiliğinden kapanır; eşik çevresinde gidip gelen bir değer art arda bildirim üretmez. **Bildirim dili** kanallara giden metinlerin dilidir.
 
-Hesabınızla ilgili iki olayın anahtarı yoktur, her zaman kaydedilir: **Yeni bir yerden giriş** (hesaba o adresten ilk kez girildi) ve **Hesap güvenliği değişikliği** (parola değişti, iki adımlı doğrulama kapatıldı ya da API anahtarı oluşturuldu). Bir kanala gitmesini istemiyorsanız o kanalın olay seçiminden çıkarın.
+Hesaplarla ilgili iki olayın anahtarı yoktur, her zaman kaydedilir: **Yeni bir yerden giriş** (hesaba o adresten ilk kez girildi) ve **Hesap güvenliği değişikliği** (parola değişti, iki adımlı doğrulama kapatıldı, API anahtarı oluşturuldu, bir hesap davet edildi, rolü değişti ya da silindi). Bir kanala gitmesini istemiyorsanız o kanalın olay seçiminden çıkarın.
 
 ### Ne zaman gönderilir
 
 - **Sessiz saatler** (Bildirimler > Kurallar) açıksa kritik olmayan bildirimler o saatlerde bekletilir ve süre bitince gider. Kritik bildirimler beklemez.
 - Çözülmemiş bir uyarı aralıklarla yeniden gönderilir; çözülünce ya da siz susturunca durur.
 - **Çökmeler** anahtarı açıkken, kendiliğinden duran ya da sürekli yeniden başlayan uygulama ve kapsayıcılar bildirilir. Panelden ya da elle durdurulanlar, hangi kodla kapanırlarsa kapansınlar, bildirilmez.
+- Posta sunucusunda dört saatten uzun süredir bekleyen postalar kritik olmayan bir uyarı açar; bekleyen kalmayınca kapanır. Nedenleri **Posta › Gönderim** sekmesindeki kuyrukta yazar.
 
 ### Dış gözetim
 

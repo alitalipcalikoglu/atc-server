@@ -4,7 +4,7 @@ This document describes how the panel protects itself and where that protection 
 
 ## The panel's privileges: whoever gets into the panel is root
 
-The panel is a server management tool. **Someone who can sign in to the panel can do everything root can do on the server**: open a terminal as root, read and change every file, manage services and containers, add users. The panel has no restricted user and no read-only session that limits this. Protect your panel account like the root password.
+The panel is a server management tool. **Someone who can sign in to the panel as an administrator can do everything root can do on the server**: open a terminal as root, read and change every file, manage services and containers, add users. Protect your administrator account like the root password. Give someone who only needs to see the state of things a [read-only account](settings.md#users); it can change nothing.
 
 ### How it works
 
@@ -26,6 +26,10 @@ The agent checks the form of every request, and it does not do some actions at a
 ### Building the release
 
 Installation and updating build the panel on the server. The build and the installation of packages run with the `atc-build` account, which owns no file: it cannot read the panel's keys, the database or your sites. Of the packages, only two that have parts written in C (`argon2`, `node-pty`) may run their own script during installation.
+
+### How hosted apps are kept apart
+
+Each app has an account of its own without privileges and cannot read the files of the other apps. On the network they are not kept apart: every program on the server can connect to the ports that are open to the server itself (`127.0.0.1`) and to the inner addresses of the containers. That way does not go through Caddy, so a site's password or VPN condition does not hold there. This is why the databases the panel makes and the caches of store apps ask for a password. Give every service in your own stacks a password too.
 
 ### API keys
 
@@ -101,7 +105,7 @@ The panel does not give memory and time to requests whose sender is not known:
 
 | Request | Body limit | Time for the body to arrive |
 | --- | --- | --- |
-| Sign-in, second step, setup and theme forms (those read before a session is opened) | 64 KB | 30 seconds |
+| Sign-in, second step, setup, invitation and theme forms (those read before a session is opened) | 64 KB | 30 seconds |
 | Other forms and API calls | 1 MB | 120 seconds |
 | Deploy webhook | 2 MB; at most 8 bodies are held in memory at the same time | 30 seconds |
 | Uploads (file, archive, database dump) | Their own limits; the body streams to disk | No total time; it is cut off if no byte arrives for 120 seconds |

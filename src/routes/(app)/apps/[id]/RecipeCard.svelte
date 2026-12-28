@@ -34,7 +34,10 @@
 	);
 	// the steps are shown from the start: what a deploy runs is read here more often than changed
 	let recipeOpen = $state(true);
-	const recipeSave = new FormSubmit({ onok: () => toast.success(m.apps_recipe_saved()) });
+	const recipeSave = new FormSubmit({
+		revision: () => recipe.revision,
+		onok: () => toast.success(m.apps_recipe_saved())
+	});
 	const recipeJson = $derived(
 		JSON.stringify(
 			steps.map(({ name, command, timeoutMs, enabled }) => ({ name, command, timeoutMs, enabled }))

@@ -54,6 +54,47 @@ async function deployFromGit(page: Page): Promise<void> {
 	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 }
 
+// regression: the buttons of a long form were below the edge of the window until it was scrolled
+ownTest('the button that saves a long form is in sight from the start', async ({ own }) => {
+	const { page } = own;
+	const dialog = await openCreate(page);
+	const submit = dialog.getByRole('button', { name: 'Uygulamayı oluştur' });
+	await expect(submit).toBeInViewport({ ratio: 1 });
+	// the last fields are not hidden behind it once scrolled to
+	const body = dialog.locator('[data-slot="dialog-body"]');
+	await body.evaluate((e) => e.scrollTo(0, e.scrollHeight));
+	await expect(submit).toBeInViewport({ ratio: 1 });
+	const gap = await dialog.evaluate((d) => {
+		const foot = d.querySelector('[data-slot="dialog-footer"]')!;
+		const last = foot.previousElementSibling!.getBoundingClientRect();
+		return foot.getBoundingClientRect().top - last.bottom;
+	});
+	expect(gap).toBeGreaterThanOrEqual(0);
+});
+
+// regression: two people with the same settings open; the later save undid the first in silence
+ownTest("a save over somebody else's change is refused", async ({ own }, info) => {
+	const { page } = own;
+	const id = await createApp(page, `seen-${project(info)}`);
+	await page.goto(`/apps/${id}?tab=env`);
+	const other = await page.context().newPage();
+	await other.goto(`/apps/${id}?tab=env`);
+	const save = async (on: Page, text: string) => {
+		await on.locator('#app-env').fill(text);
+		await on.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	};
+	await save(other, 'A=1');
+	await expect(other.getByText(/kaydedildi/).first()).toBeVisible();
+	// once more from the same page: its own save is not somebody else's
+	await save(other, 'A=2');
+	await expect(other.getByText(/siz düzenlerken değişti/)).toHaveCount(0);
+	await other.close();
+	await save(page, 'B=1');
+	await expect(page.getByText(/siz düzenlerken değişti/)).toBeVisible();
+	await page.reload();
+	await expect(page.locator('#app-env')).toHaveValue(/A=2/);
+});
+
 // user request (2026-12-22): the root folder is asked among the rarely needed settings
 ownTest(
 	'the new-app dialog asks for the root folder under the advanced settings',

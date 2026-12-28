@@ -244,7 +244,11 @@ export function composeDangers(config: unknown, projectDir: string): string[] {
 	return out;
 }
 
-/** What a file takes from outside itself and is not refused: shown before it is installed. */
+/**
+ * What a file takes from outside itself and is not refused: shown before it is installed. A name
+ * written out counts too: Compose uses the volume or network of another stack that is called so,
+ * with no more than a warning in its log, whether or not the file says `external`.
+ */
 export type ComposeOutside = { kind: 'volume' | 'network'; key: string; name: string };
 /** The network of the panel, which every stack may join. */
 export const PANEL_NETWORK = 'atc';
@@ -254,8 +258,10 @@ export function composeOutside(config: unknown): ComposeOutside[] {
 	for (const kind of ['volume', 'network'] as const)
 		for (const [key, raw] of Object.entries(dict(top[`${kind}s`]))) {
 			const v = dict(raw);
-			if (!v.external) continue;
 			const name = typeof v.name === 'string' ? v.name : key;
+			// what Compose itself calls the ones of a stack (a resolved file has every name)
+			const own = typeof top.name === 'string' && name === `${top.name}_${key}`;
+			if (!v.external && (v.name === undefined || own)) continue;
 			if (kind === 'network' && name === PANEL_NETWORK) continue;
 			found.push({ kind, key, name });
 		}

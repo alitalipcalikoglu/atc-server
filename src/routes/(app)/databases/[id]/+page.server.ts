@@ -30,7 +30,8 @@ import { runningJob } from '#lib/server/platform/jobs.js';
 
 /** The dumps tab lists this many of the newest dumps and says how many there are in all. */
 const DUMPS_SHOWN = 50;
-import { listContainers } from '#lib/server/docker/docker.js';
+import { inspectContainer, shownContainers } from '#lib/server/docker/docker.js';
+import { isKeyValue, showsPassword } from '#lib/server/databases/engines/key-value.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 import { pageReads } from '#lib/server/platform/reads.js';
@@ -50,10 +51,19 @@ export const load: PageServerLoad = async (event) => {
 		.catch('overview')
 		.parse(event.url.searchParams.get('tab') ?? undefined);
 	const reads = pageReads('database');
-	const containers = await reads.or(listContainers(true), null, 'docker.containers');
+	const containers = await reads.or(shownContainers(), null, 'docker.containers');
 	const container = containers?.find((c) => c.name === row.containerName);
+	// a Redis or Valkey of an older panel, whose password stands in the list of processes
+	const passwordShown =
+		isKeyValue(row.engine) && container?.state === 'running'
+			? await inspectContainer(container.id).then(
+					(c) => showsPassword(c.cmd),
+					() => false
+				)
+			: false;
 	return forReader(event, {
 		tab,
+		passwordShown,
 		unread: reads.error,
 		database: {
 			id: row.id,

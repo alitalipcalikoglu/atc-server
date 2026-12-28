@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyDiskLimit, diskLimitProblem } from '#lib/server/apps/disk-limit.js';
-import { envProblems } from '#lib/server/apps/app-actions.js';
+import { envProblems } from '#lib/server/apps/app-form.js';
 import type { QuotaStatus } from '#lib/server/host/disk-quota.js';
 
 describe('envProblems', () => {
