@@ -8,6 +8,7 @@ import {
 	monitorRunAction,
 	monitorSaveAction,
 	monitorToggleAction,
+	readerUptime,
 	uptimeTargets,
 	uptimeViews
 } from '#lib/server/uptime/uptime-actions.js';
@@ -18,16 +19,9 @@ export const load: PageServerLoad = (event) => {
 	event.depends(REFRESH.uptime);
 	requireSudo(event);
 	const checks = uptimeViews();
-	// a watched address may carry a key of its own
-	const shown = mayChange(event)
-		? checks
-		: checks.map((c) => {
-				const url = c.url.split('?')[0] ?? '';
-				return { ...c, keyword: null, url, name: c.name === c.url ? url : c.name };
-			});
+	const targets = uptimeTargets();
 	return forReader(event, {
-		checks: shown,
-		targets: uptimeTargets(),
+		...(mayChange(event) ? { checks, targets } : readerUptime(checks, targets)),
 		keepDays: getMaintenance().uptimeDays
 	});
 };

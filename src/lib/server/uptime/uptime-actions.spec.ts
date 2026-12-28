@@ -23,6 +23,7 @@ import {
 	monitorDeleteAction,
 	monitorSaveAction,
 	monitorToggleAction,
+	readerUptime,
 	uptimeViews
 } from './uptime-actions.js';
 import { getCheck, listChecks } from '#lib/server/uptime/checks.js';
@@ -158,4 +159,18 @@ describe('uptime actions', () => {
 		expect(r).toMatchObject({ ok: false });
 		expect(listChecks()).toEqual([]);
 	});
+});
+
+// regression: the addresses of the form's list came whole with the page a read-only account opens
+it('shows a read-only account no key that an address carries', () => {
+	const url = 'http://127.0.0.1:4000/health?key=secret';
+	const one = { id: 'a', name: 'Shop', url };
+	const shown = readerUptime([{ url, name: url, keyword: 'secret' }], {
+		unwatched: ['Blog'],
+		sites: [one],
+		apps: [one]
+	});
+	expect(JSON.stringify(shown)).not.toContain('secret');
+	expect(shown.targets.unwatched).toEqual(['Blog']);
+	expect(shown.checks[0].url).toBe('http://127.0.0.1:4000/health');
 });

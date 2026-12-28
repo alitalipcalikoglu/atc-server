@@ -11,7 +11,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Aynı sunucudaki başka bir program, PHP uygulamasına ziyaretçi adresini ve HTTPS bilgisini uydurabiliyordu; uygulama artık yalnız Caddy'nin bildirdiğine inanır. Güncelleyin ve PHP uygulamalarınızı yeniden dağıtın.
 - PHP paketlerinin güvenlik yamaları sunucunun günlük otomatik yamalarına dahil değildi; artık dahildir ve yamadan sonra uygulama kendiliğinden yeniden başlar. Güncelleyin.
 - Sitenin güvenlik duvarı, takılan isteğin içeriğini sunucudaki günlüğüne olduğu gibi yazıyordu; bu bir parola da olabilir. Artık yalnız kuralın numarası ve adı yazılır, eski kayıtlardaki içerik silinir. Güncelleyin; koruma bileşeni o gece kendiliğinden yenilenir, beklemek istemezseniz **Sunucu › Bağımlılıklar** sekmesinden yenileyin.
-- Salt okunur hesaplar, bazı sayfalarda komut çıktısı içerebilen ham hata metinlerini görebiliyordu. Güncelleyin.
+- Salt okunur hesaplar, bazı sayfalarda komut çıktısı içerebilen ham hata metinlerini, **İzleme** sayfasının verisinde de uygulamaların sağlık adresini soru işaretinden sonrasıyla birlikte alabiliyordu. Güncelleyin.
 
 ### Eklenenler
 

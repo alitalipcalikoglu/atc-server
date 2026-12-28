@@ -78,6 +78,23 @@ export function uptimeTargets(): UptimeTargets {
 	};
 }
 
+/**
+ * What a read-only account is shown: a watched address may carry a key of its own, and so may the
+ * health path of an app. The addresses to choose from belong to the form, which it does not have.
+ */
+export function readerUptime<C extends { url: string; name: string; keyword: string | null }>(
+	checks: readonly C[],
+	{ unwatched }: UptimeTargets
+): { checks: C[]; targets: UptimeTargets } {
+	return {
+		checks: checks.map((c) => {
+			const url = c.url.split('?')[0] ?? '';
+			return { ...c, keyword: null, url, name: c.name === c.url ? url : c.name };
+		}),
+		targets: { unwatched, sites: [], apps: [] }
+	};
+}
+
 type Outcome =
 	| { kind: string; ok: true; [key: string]: unknown }
 	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
