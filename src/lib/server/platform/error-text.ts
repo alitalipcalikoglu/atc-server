@@ -24,6 +24,7 @@ export function notUndoneOf(err: unknown): { what: string; error: string }[] {
 /** For the page. A reason the panel worded itself is shown as it is. */
 export function errText(err: unknown): string {
 	const detail = errMessage(err);
+	if (/\bENAMETOOLONG\b/.test(detail)) return m.agent_error_name_long();
 	if (err instanceof AgentError) {
 		// a change whose way back failed too: what was left is said in a sentence of its own
 		const left = notUndoneOf(err);
@@ -45,6 +46,10 @@ export function errText(err: unknown): string {
 				return /^agent (?:connection closed|socket unavailable)/.test(detail)
 					? m.agent_error_unreachable()
 					: m.agent_error_internal({ detail });
+			case 'conflict': {
+				const there = /^(.*?):? already exists$/.exec(detail);
+				return there ? m.agent_error_exists({ name: there[1] }) : detail;
+			}
 			default:
 				// busy is worded by the client; the rest is the answer of a tool or of a check
 				return detail;
@@ -53,5 +58,7 @@ export function errText(err: unknown): string {
 	// fetch: "fetch failed", the reason in its cause
 	if (err instanceof TypeError && /^(?:fetch failed|Failed to fetch)$/.test(detail))
 		return m.network_error({ detail: err.cause instanceof Error ? err.cause.message : detail });
-	return detail;
+	if (err instanceof Error && err.name === 'TimeoutError') return m.network_timeout();
+	const host = /^cannot resolve (\S+)$/.exec(detail);
+	return host ? m.network_unknown_name({ host: host[1] }) : detail;
 }

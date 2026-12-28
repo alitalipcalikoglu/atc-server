@@ -366,19 +366,31 @@ function cacheRoutes(site: Site): Route[] {
 
 type RuleContext = { id: string; panel: PanelAsked };
 
+/** A character of a path as a browser may write it: as it is, or as its bytes in `%XX`. */
+const pathChar = (c: string): string => {
+	const coded = [...Buffer.from(c, 'utf8')]
+		.map((b) => `%${b.toString(16).padStart(2, '0')}`)
+		.join('');
+	return `(?:${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|${coded})`;
+};
+
 /**
- * `/old/* /new/*`: what stands in place of the first star goes where the second one is. Slashes at
- * its front are left out: `//elsewhere.example` as an answer would lead to another server. So are
- * control characters and spaces there: a browser drops a tab, and `/<tab>/elsewhere.example` led away.
+ * `/old/* /new/*`: what stands in place of the first star goes where the second one is, as the
+ * visitor wrote it (a coded `?` or space stays coded), with the query behind it; an address that has
+ * a query of its own keeps that one. Slashes at its front are left out: `//elsewhere.example` as an
+ * answer would lead to another server. So are control characters and spaces there: a browser drops a
+ * tab, and `/<tab>/elsewhere.example` led away.
  */
 function redirectRoute(r: SiteRules['redirects'][number], name: string): Route {
 	if (!r.from.endsWith('*') || !r.to.endsWith('*'))
 		return { match: [{ path: [r.from] }], handle: [redirect(r.to, r.status)] };
-	const front = r.from.slice(0, -1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-	const pattern = `(?i)^${front}[\\x00-\\x20/\\\\]*(.*)$`;
+	const front = [...r.from.slice(0, -1)].map(pathChar).join('');
+	const away = '(?:[\\x00-\\x20/\\\\]|%[01][0-9a-f]|%20|%2f|%5c)*';
+	const pattern = `(?i)^${front}${away}([^?]*)(\\?.*)?$`;
+	const query = r.to.includes('?') ? '' : `{http.regexp.${name}.2}`;
 	return {
-		match: [{ path: [r.from], path_regexp: { name, pattern } }],
-		handle: [redirect(`${r.to.slice(0, -1)}{http.regexp.${name}.1}`, r.status)]
+		match: [{ path: [r.from], vars_regexp: { '{http.request.uri}': { name, pattern } } }],
+		handle: [redirect(`${r.to.slice(0, -1)}{http.regexp.${name}.1}${query}`, r.status)]
 	};
 }
 
@@ -485,10 +497,11 @@ function siteRoutes(sites: readonly Site[], panel: PanelSite, trusted: readonly 
 		for (const kind of ['whole', 'wild'] as const) {
 			const hosts = names[kind];
 			if (hosts.length === 0) continue;
-			// the names of one kind keep the plain id; a site with both has a second route
-			const id = kind === 'wild' && names.whole.length > 0 ? `site-${s.id}-wild` : `site-${s.id}`;
+			// the names of one kind keep the plain id; a site with both has a second route. No id of a
+			// site has a colon: with a dash, the site "shop" took the id of a site called "shop-wild"
+			const id = kind === 'wild' && names.whole.length > 0 ? `site-${s.id}:wild` : `site-${s.id}`;
 			const into = kind === 'whole' ? whole : wild;
-			if (https) into.push(httpsRoute(`${id}-https`, hosts, trusted));
+			if (https) into.push(httpsRoute(`${id}:https`, hosts, trusted));
 			into.push(siteRoute(s, panel, hosts, id));
 		}
 	}

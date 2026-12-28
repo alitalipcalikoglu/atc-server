@@ -7,7 +7,8 @@ const state = vi.hoisted(() => ({
 	applied: 0,
 	refuse: false,
 	later: 0,
-	followed: [] as string[]
+	followed: [] as string[],
+	freed: [] as string[]
 }));
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<typeof import('#lib/server/db/index.js')>()),
@@ -19,7 +20,10 @@ vi.mock('#lib/server/sites/site-deploy.js', async (importActual) => ({
 	provisionSite: () => Promise.resolve()
 }));
 vi.mock('#lib/server/sites/site-leftovers.js', () => ({
-	freeSiteName: () => Promise.resolve(),
+	freeSiteName: (id: string) => {
+		state.freed.push(id);
+		return Promise.resolve();
+	},
 	noteLeftover: () => undefined,
 	clearLeftover: () => undefined
 }));
@@ -65,7 +69,7 @@ const post = (fields: Record<string, string>) =>
 
 beforeEach(() => {
 	state.db = testDb();
-	Object.assign(state, { applied: 0, refuse: false, later: 0, followed: [] });
+	Object.assign(state, { applied: 0, refuse: false, later: 0, followed: [], freed: [] });
 });
 
 const form = { name: 'Shop', domains: 'shop.test', kind: 'static', tls: 'auto' };
@@ -123,4 +127,13 @@ it('offers a mail name in the domain of the panel, not under an ending', () => {
 	expect(offers('ornek.com.tr')).toBe('mail.ornek.com.tr');
 	expect(offers('a.b.ornek.com', ['ornek.com'])).toBe('mail.ornek.com');
 	expect(offers(null)).toBe('');
+});
+
+// regression: a site Caddy refused left its empty folder under /srv/sites
+it('removes the folder of a new site that was refused', async () => {
+	state.refuse = true;
+	expect(await createSiteAction(post(form))).toMatchObject({ ok: false });
+	expect(getSite('shop')).toBeUndefined();
+	// once before the name is taken, once after it was given back
+	expect(state.freed).toEqual(['shop', 'shop']);
 });

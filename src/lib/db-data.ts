@@ -70,6 +70,8 @@ export type DataField = {
 	nullable: boolean;
 	/** Why it can only be read is said by the window; false: it can only be read. */
 	editable: boolean;
+	/** Only the first of its items are read. */
+	first?: { shown: number; total: number };
 };
 export type QueryResult = {
 	columns: string[];

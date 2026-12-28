@@ -9,7 +9,7 @@
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import { act } from '#lib/action-url.js';
 	import type { DataField } from '#lib/db-data.js';
-	import { changedValues, editOf, type FieldEdit } from '#lib/db-data-form.js';
+	import { changedValues, editOf, type FieldEdit, takesEmptyText } from '#lib/db-data-form.js';
 	import { getJson, ReplyError } from '#lib/get-json.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.js';
@@ -90,7 +90,9 @@
 						mono
 						plain
 						rows={rowsOf(f)}
-						bind:value={() => edits[i].text, (text) => (edits[i] = { text, nothing: false })}
+						bind:value={
+							() => edits[i].text, (text) => (edits[i] = { text, nothing: fresh && !text })
+						}
 					/>
 					{#if f.nullable && !fresh}
 						<CheckboxField
@@ -99,11 +101,23 @@
 							bind:checked={edits[i].nothing}
 						/>
 					{/if}
+					{#if fresh && f.value === null && takesEmptyText(f)}
+						<CheckboxField
+							id="data-empty-{i}"
+							label={m.db_data_empty_text()}
+							bind:checked={
+								() => !edits[i].nothing && !edits[i].text,
+								(on) => (edits[i] = { text: '', nothing: !on })
+							}
+						/>
+					{/if}
 				{:else if !fresh}
 					<TextareaField
 						id="data-field-{i}"
 						label={f.name}
-						help={m.db_data_field_read({ type: f.type })}
+						help={f.first
+							? m.db_data_field_first({ type: f.type, ...f.first })
+							: m.db_data_field_read({ type: f.type })}
 						mono
 						plain
 						readonly

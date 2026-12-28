@@ -13,9 +13,13 @@ import { readSql } from './sql-text.js';
 import { DataError, type DataSource, type Job } from './types.js';
 
 const quoted = (name: string): string => `\`${name.replaceAll('`', '``')}\``;
-/** As bytes: whether a backslash counts in a quoted value depends on a setting of the server. */
+/**
+ * As bytes: whether a backslash counts in a quoted value depends on a setting of the server. As a
+ * literal and not through `convert`: a literal takes the collation of the column it is compared
+ * with, the result of a function has one of its own (ERROR 1267, tables of `utf8mb4_unicode_ci`).
+ */
 const text = (value: string): string =>
-	value ? `convert(x'${Buffer.from(value, 'utf8').toString('hex')}' using utf8mb4)` : `''`;
+	value ? `_utf8mb4 x'${Buffer.from(value, 'utf8').toString('hex')}'` : `''`;
 
 /** MariaDB puts a JSON value there as it was written, with its line ends: one record is one line. */
 const oneLine = (e: string): string =>

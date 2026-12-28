@@ -6,6 +6,7 @@
 // changes: `container_name:` goes (two installs would clash), a `./data` folder mount becomes a
 // named volume (kept with the stack and in Docker backups), and the web port is no longer published
 // on the host (the site proxies it) but listed under `expose:`.
+import { parseCompose } from '#lib/shared/compose-raw.js';
 import { PANEL_KEYS, type StoreField } from '#lib/store.js';
 
 export type ComposeProblem =
@@ -129,19 +130,27 @@ export function containerPort(item: string): { port: number; proto: 'tcp' | 'udp
 /** A mount source that names a file (has an extension): it comes with the repository. */
 const FILE = /\/[^/]*\.[A-Za-z0-9]{1,8}$/;
 
-const VARIABLE = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-?+])([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)/g;
+const VARIABLE =
+	/\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-?+])((?:[^{}]|\$?\{[^{}]*\})*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)/g;
 const SECRET = /PASS|SECRET|TOKEN|KEY|SALT/i;
 const MAX_FIELDS = 30;
 
 /** One question per variable the file reads, in the order they first appear. */
 export function composeFields(yaml: string): StoreField[] | null {
 	const seen = new Map<string, StoreField>();
+	const found: { key: string; fallback: string | undefined }[] = [];
+	const look = (text: string): void => {
+		for (const m of text.matchAll(VARIABLE)) {
+			found.push({ key: m[1] ?? m[4], fallback: m[2]?.endsWith('-') ? m[3] : undefined });
+			// `${B:-http://${D:-x}}`: what stands in for one variable reads another
+			if (m[3]?.includes('$')) look(m[3]);
+		}
+	};
 	// `$$` is a literal dollar for Compose
-	for (const m of yaml.replace(/\$\$/g, '').matchAll(VARIABLE)) {
-		const key = m[1] ?? m[4];
+	look(yaml.replace(/\$\$/g, ''));
+	for (const { key, fallback } of found) {
 		if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(key)) continue;
 		if ((PANEL_KEYS as readonly string[]).includes(key) || seen.has(key)) continue;
-		const fallback = m[2] === '-' || m[2] === ':-' ? m[3] : undefined;
 		const secret = SECRET.test(key);
 		seen.set(
 			key,
@@ -153,7 +162,10 @@ export function composeFields(yaml: string): StoreField[] | null {
 						type: 'text',
 						required: fallback === undefined,
 						generate: false,
-						...(fallback !== undefined && fallback.length <= 500 ? { default: fallback } : {})
+						// one that reads another variable is no text to fill in: left empty, Compose uses it
+						...(fallback !== undefined && fallback.length <= 500 && !fallback.includes('$')
+							? { default: fallback }
+							: {})
 					}
 		);
 	}
@@ -180,12 +192,24 @@ function servicesOf(lines: Line[]): Service[] {
 	});
 }
 
+/** The services with what they take over from an anchor (`<<: *app`), which the lines do not show. */
+function whole(yaml: string): Record<string, { image?: unknown; build?: unknown } | undefined> {
+	for (const doc of parseCompose(yaml).docs) {
+		const own = (doc as { services?: unknown } | null)?.services;
+		if (typeof own === 'object' && own !== null) return own as ReturnType<typeof whole>;
+	}
+	return {};
+}
+type Whole = ReturnType<typeof whole>;
+
 /** What of a service a template cannot carry. */
-function serviceProblems(lines: Line[], list: Service[]): ComposeProblem[] {
+function serviceProblems(lines: Line[], list: Service[], all: Whole): ComposeProblem[] {
 	const problems: ComposeProblem[] = [];
 	for (const s of list) {
-		if (s.keys.has('build')) problems.push({ code: 'build', service: s.name });
-		else if (!s.keys.has('image')) problems.push({ code: 'no_image', service: s.name });
+		if (s.keys.has('build') || all[s.name]?.build)
+			problems.push({ code: 'build', service: s.name });
+		else if (!s.keys.has('image') && !all[s.name]?.image)
+			problems.push({ code: 'no_image', service: s.name });
 		// the stack's own `.env` holds the answers: reading it is fine, another file is not there
 		const env = s.keys.get('env_file');
 		if (env !== undefined) {
@@ -363,7 +387,8 @@ export function importCompose(
 	const list = servicesOf(lines);
 	if (list.length === 0) return { ok: false, problems: [{ code: 'no_services' }] };
 	const { folders, problems: files } = mounts(lines);
-	const problems = [...serviceProblems(lines, list), ...files];
+	const all = whole(yaml);
+	const problems = [...serviceProblems(lines, list, all), ...files];
 	if (problems.length) return { ok: false, problems };
 
 	const web = webService(lines, list);
@@ -390,7 +415,9 @@ export function importCompose(
 			images: Object.fromEntries(
 				list.flatMap((s) => {
 					const at = s.keys.get('image');
-					return at === undefined ? [] : [[s.name, unquote(valueOf(lines[at]))]];
+					const taken = all[s.name]?.image;
+					if (at === undefined) return typeof taken === 'string' ? [[s.name, taken]] : [];
+					return [[s.name, unquote(valueOf(lines[at]))]];
 				})
 			),
 			web: web && { service: web.service.name, port: web.port },

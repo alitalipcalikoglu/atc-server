@@ -176,6 +176,8 @@ export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome
 		});
 		const row = createSite(input);
 		id = row.id;
+		// written down until the site is there: a refused one leaves no folder behind
+		noteLeftover(id);
 		try {
 			if (row.kind === 'static') await provisionSite(row);
 			if (row.kind === 'container') await resolveContainerSites();
@@ -183,8 +185,10 @@ export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome
 		} catch (err) {
 			putSiteBack(id, undefined, row);
 			caddyAfterUndo(err);
+			await freeSiteName(id).catch(() => undefined);
 			throw err;
 		}
+		clearLeftover(id);
 		// asked for in the dialog: each domain is pointed here; one that cannot be is reported, the
 		// site stays
 		const dns = read.dns ? await pointDomains(parseDomains(getSite(id)!)) : null;

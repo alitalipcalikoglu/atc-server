@@ -481,7 +481,7 @@ describe('what stands in front of and behind a site', () => {
 		expect(both.server.routes.map((r) => r['@id'])).toEqual([
 			'visit-notes',
 			'proven-plain',
-			'site-a-https',
+			'site-a:https',
 			'site-a',
 			'panel-https',
 			'panel'
@@ -580,7 +580,7 @@ describe('what the generated routes promise', () => {
 		]) {
 			const ids = routesOf(wildFirst(wild, whole)).map((r) => r['@id'] as string);
 			expect(ids.indexOf(`site-${whole}`), ids.join()).toBeLessThan(ids.indexOf(`site-${wild}`));
-			expect(ids.indexOf(`site-${whole}-https`)).toBeLessThan(ids.indexOf(`site-${wild}-https`));
+			expect(ids.indexOf(`site-${whole}:https`)).toBeLessThan(ids.indexOf(`site-${wild}:https`));
 			expect(ids[1]).toBe('panel-https');
 		}
 	});
@@ -606,7 +606,7 @@ describe('what the generated routes promise', () => {
 			'visit-notes',
 			'site-both',
 			'site-one',
-			'site-both-wild',
+			'site-both:wild',
 			'panel'
 		]);
 		expect(routesOf(c)[3].match).toEqual([{ host: ['*.example.com'] }]);

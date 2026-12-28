@@ -294,10 +294,10 @@ export async function remoteHead(
 					cmd: 'git',
 					args: [
 						'ls-remote',
-						'--heads',
 						'--',
 						ctx.access?.url ?? ctx.source.url,
-						ctx.source.branch
+						// whole: "main" alone also names `feature/main`, which git lists first
+						`refs/heads/${ctx.source.branch}`
 					],
 					timeoutMs: 30_000,
 					okCodes: [0]

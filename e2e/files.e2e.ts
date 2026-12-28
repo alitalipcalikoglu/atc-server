@@ -225,7 +225,7 @@ ownTest('renames an item', async ({ own }, testInfo) => {
 	await menu(page, 'yeni-ad.txt', 'Yeniden adlandır…');
 	await dialog.getByLabel('Ad', { exact: true }).fill('dolu.txt');
 	await dialog.getByRole('button', { name: 'Yeniden adlandır', exact: true }).click();
-	await expect(dialog.getByRole('alert')).toContainText('already exists');
+	await expect(dialog.getByRole('alert')).toContainText('zaten var');
 	await expect(dialog).toBeVisible();
 });
 

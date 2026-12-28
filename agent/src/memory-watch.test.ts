@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	chooseTaker,
+	isDatabaseImage,
 	containerGroups,
 	endTaker,
 	floorBytes,
@@ -112,8 +113,11 @@ describe('the memory of the server runs out', () => {
 			const { s, look } = server();
 			s.stopFails = fails;
 			for (let round = 0; round < 3; round++) {
+				s.list = [taker('mysql', 473), taker('pdf', 100)];
+				look(1000);
+				s.list = [taker('mysql', 473), taker('pdf', 2191)];
 				for (let i = 0; i < 3; i++) look(28);
-				s.at += 60_000;
+				s.at += 180_000;
 			}
 			expect(s.killed).toEqual(['pdf', 'pdf', 'pdf']);
 			expect(s.stopped).toEqual(['pdf']);
@@ -128,6 +132,28 @@ describe('the memory of the server runs out', () => {
 			]);
 		}
 	);
+
+	// regression (seen live 2026-12-27): the database of a site was started again after an end, was
+	// taken for the one that grows, and after the third time it stayed stopped, while another
+	// container took the memory
+	it('neither takes what comes back for what grows, nor stops the biggest for good', () => {
+		const { s, look } = server();
+		for (let round = 0; round < 4; round++) {
+			// ended as the biggest: nobody was seen to grow
+			s.list = [taker('shop-search', 480), taker('leak', 100)];
+			for (let i = 0; i < 3; i++) look(28);
+			expect(s.killed.splice(0)).toEqual(['shop-search']);
+			// it starts again, and beside it something else takes the memory
+			s.at += 6_000;
+			s.list = [taker('shop-search', 20), taker('leak', 100)];
+			look(1000);
+			s.list = [taker('shop-search', 480), taker('leak', 400)];
+			for (let i = 0; i < 3; i++) look(28);
+			expect(s.killed.splice(0)).toEqual(['leak']);
+			s.at += 300_000;
+		}
+		expect(s.stopped).not.toContain('shop-search');
+	});
 
 	it('ends nothing for one low look, with swap left, or when it is switched off', () => {
 		const one = server();
@@ -152,7 +178,24 @@ describe('who is ended', () => {
 	it('is the biggest when nobody is known to have grown', () => {
 		expect(chooseTaker([taker('a', 100), taker('b', 900)], new Map())?.name).toBe('b');
 	});
-	it('is a database of the panel only when nothing else runs', () => {
+	it('knows a database by its image, whoever started it', () => {
+		for (const image of [
+			'mysql:8.4',
+			'docker.io/library/postgres:17-alpine',
+			'postgis/postgis:17-3.5',
+			'pgvector/pgvector:pg17',
+			'mongo@sha256:abc',
+			'registry.test:5000/x/redis-stack:7',
+			'mcr.microsoft.com/mssql/server'
+		])
+			expect([image, isDatabaseImage(image)]).toEqual([
+				image,
+				image !== 'mcr.microsoft.com/mssql/server'
+			]);
+		for (const image of ['ghost:5', 'redisinsight', 'adminer', 'mongo-express:1', 'sha256:abc'])
+			expect([image, isDatabaseImage(image)]).toEqual([image, image === 'mongo-express:1']);
+	});
+	it('is a database only when nothing else runs', () => {
 		const db = taker('atc-db-shop', 3000, true);
 		expect(chooseTaker([db, taker('a', 100)], new Map())?.name).toBe('a');
 		expect(chooseTaker([db], new Map())?.name).toBe('atc-db-shop');
@@ -184,11 +227,15 @@ describe('the control groups', () => {
 	it('of a container whose name is not known yet is not ended before the others', () => {
 		mkdirSync(join(dir, `docker/${id}`), { recursive: true });
 		let asked = 0;
-		const names = (name?: string) => ({ of: () => name, ask: () => void asked++ });
+		const names = (name?: string, image = 'node:26') => ({
+			of: () => (name ? { name, image } : undefined),
+			ask: () => void asked++
+		});
 		expect(runningTakers(names(), dir)[0]).toMatchObject({ last: true, name: 'a'.repeat(12) });
 		expect(asked).toBe(1);
 		expect(runningTakers(names('atc-db-shop'), dir)[0]?.last).toBe(true);
 		expect(runningTakers(names('shop'), dir)[0]?.last).toBe(false);
+		expect(runningTakers(names('ghost-db-1', 'mysql:8.4'), dir)[0]?.last).toBe(true);
 		expect(asked).toBe(1);
 	});
 

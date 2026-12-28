@@ -4,7 +4,8 @@ const state = vi.hoisted((): { standby: Record<string, { dir: string }> } => ({ 
 vi.mock('#lib/server/apps/standby.js', () => ({ keptStandbys: () => state.standby }));
 
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import { linkedRelease, removeReleaseDirs } from './release-dirs.js';
+import { agent } from '#lib/server/agent/client.js';
+import { linkedRelease, listReleaseDirs, removeReleaseDirs } from './release-dirs.js';
 
 // regression: the release folders were deleted by the record alone; after a deploy that could
 // not be finished the link may show another folder than the record, and that one is what runs
@@ -50,4 +51,18 @@ it('keeps what runs, whichever button asks, and says which folders are gone', as
 	const all = ['live', 'linked', 'beside', 'gone', 'old'].map(at);
 	expect(await removeReleaseDirs(row, all, a)).toEqual([at('gone'), at('old')]);
 	expect(deleted).toEqual([at('old')]);
+});
+
+// regression: a link in place of `releases` listed the folders of another app as this one's
+it('lists nothing when releases is a link to somewhere else', async () => {
+	const call = vi
+		.spyOn(agent, 'call')
+		.mockImplementation((op: string) =>
+			op === 'fs.realpath'
+				? Promise.resolve({ paths: ['/srv/apps/shop', '/srv/apps/bank/releases'] })
+				: Promise.reject(new Error('not asked for'))
+		);
+	expect(await listReleaseDirs('/srv/apps/shop')).toEqual([]);
+	expect(call).toHaveBeenCalledTimes(1);
+	call.mockRestore();
 });

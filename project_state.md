@@ -169,4 +169,11 @@
 | 154 | Koruma, geri yükleme, push ve uzak kurulumda kalan açıklar | bitti (2026-12-28, 1.79.2) |
 | 155 | Canlı denemede bulunanlar (açılmış yedek, bileşenin adı) | bitti (2026-12-28, 1.79.3) |
 | 156 | Yedek ve veri kaybı düzeltmeleri | bitti (2026-12-28, 1.79.4) |
-| 157 | Barındırılan uygulamaya karşı korumalar, günlüklerin yaşı, Caddy ve Docker sürümleri | bitti (2026-12-28, 1.79.5) |
+| 157 | Barındırılan uygulamaya karşı korumalar, günlüklerin yaşı, Caddy ve Docker sürümleri | bitti (2026-12-28, 1.79.6) |
+| 158 | Çalışmayan özellikler: başlatma betikleri, Compose okuma, MySQL düzenleyicisi, bellek koruması | bitti (2026-12-28, 1.79.6) |
+| 164 | Git deposundaki Dockerfile'dan uygulama | sırada |
+| 165–166 | Birden çok kullanıcı ve salt okunur rol | sırada |
+| 167–168 | PHP barındırma | sırada |
+| 169 | Silinemeyen yedek deposu | sırada |
+| 170 | Daha geniş mağaza | sırada |
+| 171 | İngilizce belge ve kurulum | sırada |

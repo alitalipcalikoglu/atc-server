@@ -218,7 +218,10 @@ async function main() {
 	await round(
 		[
 			{ unit: env.ATC_AGENT_UNIT ?? 'atc-agent.service', ask: () => askAgent(socket) },
-			{ unit: env.ATC_PANEL_UNIT ?? 'atc-panel.service', ask: () => askPanel(existsSync(own) ? own : port) }
+			{
+				unit: env.ATC_PANEL_UNIT ?? 'atc-panel.service',
+				ask: () => askPanel(existsSync(own) ? own : port)
+			}
 		],
 		{
 			stateFile: env.ATC_WATCHDOG_STATE ?? STATE_FILE,

@@ -49,6 +49,17 @@ describe('composeServices', () => {
 		].join('\n');
 		expect(composeServices(yaml)).toEqual(['web', 'db']);
 		expect(composeServices('version: "3"\n')).toEqual([]);
+		// regression: files Compose accepts were refused with "no services"
+		for (const text of [
+			'services:\n    web:\n        image: a',
+			'services: # all\n  web: # the site\n    image: a',
+			'services:\n  "web":\n    image: a',
+			'{"services":{"web":{"image":"a"}}}',
+			'services: { web: { image: a } }',
+			'x-app: &app\n  image: a\nservices:\n  web:\n    <<: *app'
+		])
+			expect(composeServices(text)).toEqual(['web']);
+		expect(composeServices('services: [')).toEqual([]);
 	});
 });
 

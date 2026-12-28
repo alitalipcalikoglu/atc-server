@@ -5,7 +5,8 @@ import { storedList } from '#lib/server/platform/stored-list.js';
 import { dirname, posix } from 'node:path';
 import { z } from 'zod';
 import { RESERVED_ENV, type AppRow } from '#lib/server/apps/apps.js';
-import { splitArgs } from '#lib/server/platform/argv.js';
+import { nodeWords } from '#lib/server/apps/node-words.js';
+import { needsShell, splitArgs } from '#lib/server/platform/argv.js';
 
 export const ECOSYSTEM_FILES = [
 	'ecosystem.config.cjs',
@@ -245,7 +246,11 @@ export function parsePackageScripts(text: string): { name: string; command: stri
 		.map(([name, command]) => ({ name, command }));
 }
 
-/** The `start` script of a package.json as argv; null when there is none. */
+/**
+ * The `start` script of a package.json as argv; null when there is none. One that only npm runs as
+ * it is meant is left to npm: it needs a shell (`node migrate.js && node server.js`), or a
+ * `prestart` or `poststart` belongs to it.
+ */
 export function parsePackageStart(text: string): string[] | null {
 	let pkg: unknown;
 	try {
@@ -253,8 +258,10 @@ export function parsePackageStart(text: string): string[] | null {
 	} catch {
 		throw new StartPlanError('package.json is not valid JSON');
 	}
-	const start = (pkg as { scripts?: Record<string, unknown> })?.scripts?.start;
+	const scripts = (pkg as { scripts?: Record<string, unknown> })?.scripts;
+	const start = scripts?.start;
 	if (typeof start !== 'string' || !start.trim()) return null;
+	if (needsShell(start) || scripts?.prestart || scripts?.poststart) return ['npm', 'start'];
 	return splitArgs(start.trim());
 }
 
@@ -323,12 +330,9 @@ export function entryFromStart(
 	settings: ProcessSettings = {} as ProcessSettings
 ): StartEntry {
 	if (argv[0] === 'node') {
-		const nodeArgs: string[] = [];
-		let i = 1;
-		while (i < argv.length && argv[i].startsWith('-')) nodeArgs.push(argv[i++]);
-		const script = argv[i];
+		const { nodeArgs, script, args } = nodeWords(argv.slice(1));
 		if (script && relPath.safeParse(script).success)
-			return { ...singleEntry, ...shaped(settings), script, args: argv.slice(i + 1), nodeArgs };
+			return { ...singleEntry, ...shaped(settings), script, args, nodeArgs };
 	}
 	return {
 		...singleEntry,

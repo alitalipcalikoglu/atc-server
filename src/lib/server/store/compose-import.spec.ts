@@ -23,6 +23,27 @@ describe('compose import', () => {
 		expect(containerPort('nonsense')).toBeNull();
 	});
 
+	// regression: an image taken over from an anchor was not seen ("no image")
+	it('reads what a service takes over from an anchor', () => {
+		const v = ok(
+			"x-app: &app\n  image: ghcr.io/x/app:1\nservices:\n  web:\n    <<: *app\n    ports: ['80:80']\n  worker:\n    <<: *app\n    command: work\n"
+		);
+		expect(v.images).toEqual({ web: 'ghcr.io/x/app:1', worker: 'ghcr.io/x/app:1' });
+		const built = importCompose(
+			'x-a: &a\n  build: .\nservices:\n  web:\n    <<: *a\n    image: x\n'
+		);
+		expect(built).toEqual({ ok: false, problems: [{ code: 'build', service: 'web' }] });
+	});
+
+	// regression: the default ended at the first brace, `x ${D:-y`
+	it('reads a variable inside the default of another', () => {
+		expect(composeFields('a: ${B:-http://${D:-y}/}')).toMatchObject([
+			{ key: 'B', required: false },
+			{ key: 'D', required: false, default: 'y' }
+		]);
+		expect(composeFields('a: ${B:-http://${D:-y}/}')![0]).not.toHaveProperty('default');
+	});
+
 	it('makes a template of a typical single-service file: web port exposed, name dropped', () => {
 		const v = ok(`version: "3.8"
 services:

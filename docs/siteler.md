@@ -103,7 +103,7 @@ SQL enjeksiyonu, XSS ve komut çalıştırma gibi bilinen saldırıları OWASP C
 
 Bir sitenin **Erişim ve yönlendirme** sekmesinde yazdığınız yanıt başlıkları uygulamanın gönderdiği aynı adlı başlığın yerine geçer. Aynı adı birden çok satıra yazarsanız değerler tek başlıkta birleştirilir. Tek değer alan başlıklar (`Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options` gibi) ikinci kez yazılamaz; kayıt, hangi satırın fazla olduğunu söyler.
 
-Yönlendirmede yolun sonundaki `*`, altındaki her adresi kapsar. Hedef de `/*` ile bitiyorsa geri kalan yol oraya taşınır: `/eski/* /yeni/*` kuralı `/eski/a/b` adresini `/yeni/a/b` adresine gönderir. Hedefte `*` yalnız bu biçimde kullanılır.
+Yönlendirmede yolun sonundaki `*`, altındaki her adresi kapsar. Hedef de `/*` ile bitiyorsa geri kalan yol oraya taşınır: `/eski/* /yeni/*` kuralı `/eski/a/b` adresini `/yeni/a/b` adresine gönderir. Adresin soru işaretinden sonraki kısmı (`?sayfa=2`) da taşınır. Hedefte `*` yalnız bu biçimde kullanılır.
 
 ### Site parolası
 

@@ -1,5 +1,6 @@
 // The data tab: its addresses, and what of a row's window is sent.
-import type { Cell, DataField, RowsQuery, Values } from '#lib/db-data.js';
+import type { DataField, RowsQuery, Values } from '#lib/db-data.js';
+import { withLineEnds } from '#lib/line-ends.js';
 
 export type FieldEdit = { text: string; nothing: boolean };
 
@@ -8,15 +9,13 @@ export const editOf = (field: DataField): FieldEdit => ({
 	nothing: field.value === null
 });
 
-/** A text field of the browser knows one line end only: the one the value had is put back. */
-const withLineEnds = (text: string, before: Cell): string =>
-	before && /\r\n/.test(before) && !/(?:^|[^\r])\n/.test(before)
-		? text.replace(/\r?\n/g, '\r\n')
-		: text;
+/** Whether an empty text is a value of its own in the field: not in a number or a date. */
+export const takesEmptyText = (field: DataField): boolean =>
+	/char|text|enum|\bset\b/i.test(field.type);
 
 /**
- * The fields that differ from what was read, and what those were. Of a new row (`fresh`) a field
- * nobody touched is left out, so the database fills it.
+ * The fields that differ from what was read, and what those were. Of a new row a field nobody
+ * wrote in is left out, so the database fills it; an empty text that was asked for is sent.
  */
 export function changedValues(
 	fields: readonly DataField[],
@@ -29,7 +28,7 @@ export function changedValues(
 		const edit = edits[i];
 		if (!field.editable || !edit) return;
 		const now = edit.nothing ? null : withLineEnds(edit.text, field.value);
-		if (now === field.value || (fresh && !now)) return;
+		if (now === field.value || (fresh && now === null)) return;
 		values[field.name] = now;
 		was[field.name] = field.value;
 	});

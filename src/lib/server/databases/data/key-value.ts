@@ -210,13 +210,18 @@ export function keyValueData(row: DatabaseRow, a?: AgentLike): DataSource {
 			const [type, ttl, size, items] = reply as [string, number, number, Reply];
 			if (type === 'none') throw new DataError(m.db_data_row_gone());
 			const text = type === 'string' ? textOf(word(items)) : null;
+			const flat = Array.isArray(items) ? items.length : 0;
+			const shownItems = type === 'hash' || type === 'zset' ? flat / 2 : flat;
 			return [
 				{
 					name: 'value',
 					type,
 					value: type === 'string' ? (text ?? word(items)) : itemsText(type, items),
 					nullable: false,
-					editable: text !== null && size <= VALUE_CHARS
+					editable: text !== null && size <= VALUE_CHARS,
+					...(type !== 'string' && shownItems < size
+						? { first: { shown: shownItems, total: size } }
+						: {})
 				},
 				ttlField(ttl < 0 ? null : String(Math.ceil(ttl / 1000)))
 			];

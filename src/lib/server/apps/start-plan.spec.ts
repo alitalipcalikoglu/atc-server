@@ -100,6 +100,25 @@ describe('package.json start', () => {
 			nodeArgs: ['--enable-source-maps'],
 			args: ['--x']
 		});
+		// regression: the value of a flag was taken for the file to start
+		expect(
+			entryFromStart(['node', '-r', 'dotenv/config', '--import=./a.js', 'server.js'], '/n/bin/node')
+		).toMatchObject({
+			script: 'server.js',
+			nodeArgs: ['-r', 'dotenv/config', '--import=./a.js'],
+			args: []
+		});
+		// regression: only the first program ran, with "&&" and the rest as its arguments; and a
+		// `prestart` (a migration) was left out without a word
+		for (const scripts of [
+			{ start: 'node migrate.js && node server.js' },
+			{ start: 'node server.js --port $PORT' },
+			{ prestart: 'node migrate.js', start: 'node server.js' }
+		]) {
+			const argv = parsePackageStart(JSON.stringify({ scripts }))!;
+			expect(entryFromStart(argv, '/n/bin/node').args).toEqual(['start']);
+			expect(entryFromStart(argv, '/n/bin/node').script).toMatch(/npm-cli\.js$/);
+		}
 		expect(entryFromStart(['tsx', 'src/server.ts'], '/opt/n/bin/node')).toMatchObject({
 			script: '/opt/n/lib/node_modules/npm/bin/npm-cli.js',
 			args: ['start']

@@ -67,7 +67,7 @@ async function fileTail(id: string, count: number): Promise<LogRecord[] | null> 
 /** The names of the running containers by their full id, for the memory watch: asked in the
  * background, at most once in five seconds. */
 export function containerNames(): Names {
-	const names = new Map<string, string>();
+	const names = new Map<string, { name: string; image: string }>();
 	let asked = 0;
 	return {
 		of: (id) => names.get(id),
@@ -78,7 +78,10 @@ export function containerNames(): Names {
 				(r) => {
 					names.clear();
 					for (const c of json<RawContainer[]>(r))
-						names.set(c.Id, (c.Names?.[0] ?? c.Id.slice(0, 12)).replace(/^\//, ''));
+						names.set(c.Id, {
+							name: (c.Names?.[0] ?? c.Id.slice(0, 12)).replace(/^\//, ''),
+							image: c.Image
+						});
 				},
 				() => undefined
 			);

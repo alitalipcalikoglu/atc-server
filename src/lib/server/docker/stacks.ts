@@ -1,6 +1,7 @@
 // Compose stacks: a named directory under DATA_DIR/stacks with a compose.yaml the admin edits in the
 // panel; `docker compose` runs through the agent as a job (up/down/pull/restart), the containers
 // show up in the container list under the project label.
+import { parseCompose } from '#lib/shared/compose-raw.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { needRoom } from '#lib/server/platform/room.js';
 import { randomBytes } from 'node:crypto';
@@ -49,22 +50,17 @@ export function getStack(name: string): StackRow {
 	return row;
 }
 
-/** Top-level service names of a compose file; a text scan good enough for summaries and the fake. */
-export function composeServices(yaml: string): string[] {
-	const out: string[] = [];
-	let inServices = false;
-	for (const raw of yaml.split('\n')) {
-		const line = raw.replace(/\t/g, '  ');
-		if (/^services:\s*$/.test(line)) {
-			inServices = true;
-			continue;
-		}
-		if (/^\S/.test(line) && line.trim() !== '') inServices = false;
-		const m = inServices ? /^ {2}([A-Za-z0-9][A-Za-z0-9_.-]*):\s*$/.exec(line) : null;
-		if (m) out.push(m[1]);
-	}
-	return out;
+/** The names of the services of a compose file, however it is written (JSON is YAML too); null: it cannot be read. */
+export function readServices(yaml: string): string[] | null {
+	const { docs, error } = parseCompose(yaml);
+	if (error !== null) return null;
+	const services = docs.flatMap((d) => {
+		const own = typeof d === 'object' && d !== null && 'services' in d ? d.services : null;
+		return typeof own === 'object' && own !== null && !Array.isArray(own) ? Object.keys(own) : [];
+	});
+	return [...new Set(services)];
 }
+export const composeServices = (yaml: string): string[] => readServices(yaml) ?? [];
 
 /** The containers of each stack, by project name, from one container list. */
 export function groupByProject(containers: DockerContainer[]): Map<string, DockerContainer[]> {
@@ -135,8 +131,9 @@ export async function validateCompose(
 	/** `file`, `envFile`: the files in the folder to judge, when not the ones in use. */
 	opts: { via?: AgentLike; file?: string; envFile?: string } = {}
 ): Promise<void> {
-	if (composeServices(yaml).length === 0)
-		throw new StackError('invalid', 'the file defines no services');
+	// a file with a mistake in it goes on to Compose, which names the line
+	if (readServices(yaml)?.length === 0)
+		throw new StackError('invalid', m.docker_stack_no_services());
 	try {
 		await (opts.via ?? agent).call(
 			'docker.compose',

@@ -42,6 +42,15 @@ describe('variables as text', () => {
 		expect(r.badLines).toEqual([5]);
 	});
 
+	// regression: the note at the end of a line became part of the value
+	it('leaves out a note behind a value and the `export` in front of a name', () => {
+		const r = parseEnv('A=value # note\nexport B=1\nC= # nothing\nCOLOR=#fff\nD=a#b');
+		expect(r).toEqual({
+			env: { A: 'value', B: '1', C: '', COLOR: '#fff', D: 'a#b' },
+			badLines: []
+		});
+	});
+
 	it('does not swallow the next lines after a lone quote', () => {
 		expect(parseEnv('A="abc\nB="x"\nC=3').env).toEqual({ A: '"abc', B: 'x', C: '3' });
 		expect(parseEnv('A="a" and "b"').env).toEqual({ A: '"a" and "b"' });

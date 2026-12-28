@@ -2,7 +2,7 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
-## [1.79.5] - 2026-12-28
+## [1.79.6] - 2026-12-28
 
 ### Güvenlik
 
@@ -19,6 +19,18 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Düzeltilenler
 
+- **Bellek azalınca, belleği tüketmeyen bir veritabanı durdurulabiliyordu.** Bellek koruması artık mağaza uygulamalarının ve yığınların veritabanlarını da tanır ve onları en sona bırakır; yeni başlayan bir kapsayıcıyı hızla büyüyor saymaz.
+- `node` ile başlayan ama birden çok komut içeren `start` betikleri (`node a.js && node b.js`) ve `node -r dotenv/config server.js` çalışmıyordu. `prestart` ve `poststart` betikleri de sessizce atlanıyordu.
+- Geçerli bazı Compose dosyaları "servis yok" diye geri çevriliyordu: dört boşluklu girinti, satır sonu yorumu, tırnaklı servis adı, JSON biçimi. Mağaza kaynağında da YAML çapaları artık okunur.
+- MySQL veri düzenleyicisi `utf8mb4_unicode_ci` kullanan tablolarda süzerken ve satır kaydederken hata veriyordu.
+- Yıldızlı yönlendirme adresin `?` sonrasını düşürüyor, kodlanmış karakterleri de bozuyordu.
+- Depoda `feature/main` gibi bir dal varken `main` için yanlış sürüm görünebiliyordu.
+- Adı benzeyen iki site, kaydı engelleyebiliyordu. Kaydedilemeyen bir site artık boş klasör bırakmaz.
+- Yapıştırılan `.env` metninde satır sonundaki yorum değere giriyordu; `export` ile başlayan satır da artık okunur.
+- Veritabanında yeni satır açarken bir alana boş metin yazılamıyordu.
+- Redis'te çok öğeli bir değerin yalnız ilk 1000 öğesi gösteriliyordu; ekran artık bunu söyler.
+- Dosya düzenleyicisi Windows satır sonlarını değiştirmez.
+- Zaten var olan ad, çok uzun ad, bulunamayan alan adı ve geciken yanıt için hata metinleri artık arayüzün dilindedir.
 - Az ziyaret alan bir sitenin erişim günlüğü 14 günden çok daha uzun süre saklanıyordu. Eski kayıtlar artık her gece ayrılır ve süresi dolunca silinir.
 - Erişim günlüğünde Türkçe harfli arama sonuç vermiyordu; adresler de harfleriyle görünür.
 

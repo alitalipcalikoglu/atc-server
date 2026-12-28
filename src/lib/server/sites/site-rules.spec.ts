@@ -251,7 +251,7 @@ describe('site rules in the Caddy config', () => {
 		});
 		expect(siteIds(routes)).toEqual([
 			'site-shop-canonical-example.com',
-			'site-shop-https',
+			'site-shop:https',
 			'site-shop'
 		]);
 	});
@@ -260,8 +260,8 @@ describe('site rules in the Caddy config', () => {
 	// redirect of its own and an https site answered plain HTTP as well
 	it('sends plain HTTP to HTTPS unless the site says no or has no certificate', () => {
 		const routes = routesOf(generateCaddyConfig(panel, [make({})]));
-		expect(byId(routes, 'site-shop-https')).toEqual({
-			'@id': 'site-shop-https',
+		expect(byId(routes, 'site-shop:https')).toEqual({
+			'@id': 'site-shop:https',
 			match: [
 				{
 					host: ['example.com', 'www.example.com'],
@@ -282,7 +282,7 @@ describe('site rules in the Caddy config', () => {
 		const behind = routesOf(
 			generateCaddyConfig(panel, [make({})], [], { trusted: ['173.245.48.0/20'] })
 		);
-		expect(byId(behind, 'site-shop-https')?.match).toEqual([
+		expect(byId(behind, 'site-shop:https')?.match).toEqual([
 			{
 				host: ['example.com', 'www.example.com'],
 				protocol: 'http',
@@ -360,12 +360,20 @@ describe('site rules in the Caddy config', () => {
 		const redirects = [{ from: '/old.v1/*', to: '/new/*', status: 301 as const }];
 		const route = byId(routesOf(generateCaddyConfig(panel, [make({ redirects })])), 'site-shop');
 		const moved = (route.handle[0] as { routes: Route[] }).routes[0];
-		const [{ path_regexp: found }] = moved.match as { path_regexp: { pattern: string } }[];
+		const [{ vars_regexp: found }] = moved.match as {
+			vars_regexp: Record<string, { pattern: string }>;
+		}[];
+		const { pattern } = found['{http.request.uri}'];
 		expect(moved.handle[0]).toMatchObject({
-			headers: { Location: ['/new/{http.regexp.moved0.1}'] }
+			headers: { Location: ['/new/{http.regexp.moved0.1}{http.regexp.moved0.2}'] }
 		});
-		const rest = (path: string) =>
-			new RegExp(found.pattern.replace('(?i)', ''), 'i').exec(path)?.[1];
+		const parts = (uri: string) => new RegExp(pattern.replace('(?i)', ''), 'i').exec(uri)?.slice(1);
+		const rest = (uri: string) => parts(uri)?.[0];
+		// regression: the query was lost, and a coded `?` or space came out bare
+		expect(parts('/old.v1/x?page=2&a=/b')).toEqual(['x', '?page=2&a=/b']);
+		expect(rest('/old.v1/a%3Fb%25%20c')).toBe('a%3Fb%25%20c');
+		expect(rest('/%6Fld.v1/a')).toBe('a');
+		expect(rest('/old.v1/%2F%5C%09%2felsewhere.example')).toBe('elsewhere.example');
 		expect(rest('/old.v1/a/b.html')).toBe('a/b.html');
 		expect(rest('/old.v1///elsewhere.example')).toBe('elsewhere.example');
 		expect(rest('/old.v1/\\elsewhere.example')).toBe('elsewhere.example');

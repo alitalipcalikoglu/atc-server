@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { DataField } from './db-data.js';
-import { changedValues, dataSearch, editOf } from './db-data-form.js';
+import { changedValues, dataSearch, editOf, takesEmptyText } from './db-data-form.js';
 
 const field = (name: string, value: string | null, editable = true): DataField => ({
 	name,
@@ -34,9 +34,18 @@ it('keeps the line ends a value had', () => {
 });
 
 it('leaves the fields of a new row to the database when nobody wrote in them', () => {
-	const fields = [field('a', null), field('b', null)];
-	const edits = [{ text: 'x', nothing: false }, editOf(fields[1])];
-	expect(changedValues(fields, edits, true).values).toEqual({ a: 'x' });
+	const fields = [field('a', null), field('b', null), field('c', null)];
+	// regression: an empty text could not be given at all
+	const edits = [{ text: 'x', nothing: false }, editOf(fields[1]), { text: '', nothing: false }];
+	expect(changedValues(fields, edits, true).values).toEqual({ a: 'x', c: '' });
+	const typed = (type: string) => takesEmptyText({ ...fields[0], type });
+	expect(['varchar(20)', 'text', 'character varying', 'int', 'timestamp'].map(typed)).toEqual([
+		true,
+		true,
+		true,
+		false,
+		false
+	]);
 });
 
 it('writes the address of a part of the data', () => {

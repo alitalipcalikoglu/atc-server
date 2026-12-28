@@ -20,6 +20,21 @@ describe('errText', () => {
 		expect(errText(new AgentError('exec_failed', 'E: no such package'))).toBe('E: no such package');
 		expect(errText(new Error('Bu ad kullanılıyor.'))).toBe('Bu ad kullanılıyor.');
 	});
+	it('words a name that is taken, one that is too long, a host nobody knows and a slow answer', () => {
+		expect(errText(new AgentError('conflict', '/srv/a.txt: already exists'))).toBe(
+			m.agent_error_exists({ name: '/srv/a.txt' })
+		);
+		expect(errText(new AgentError('conflict', 'changed on disk'))).toBe('changed on disk');
+		expect(errText(new AgentError('internal', "ENAMETOOLONG: name too long, open 'x'"))).toBe(
+			m.agent_error_name_long()
+		);
+		expect(errText(new Error('cannot resolve yok.test'))).toBe(
+			m.network_unknown_name({ host: 'yok.test' })
+		);
+		expect(errText(new DOMException('aborted due to timeout', 'TimeoutError'))).toBe(
+			m.network_timeout()
+		);
+	});
 	it('says why an address could not be reached', () => {
 		const err = new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND x.test') });
 		expect(errText(err)).toBe(m.network_error({ detail: 'getaddrinfo ENOTFOUND x.test' }));

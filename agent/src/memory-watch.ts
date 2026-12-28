@@ -27,6 +27,8 @@ const AGAIN_MS = 10 * 60_000;
 const GROWTH_MS = 60_000;
 /** A growth below this says nothing about who did it. */
 const GROWTH_MIN = 64 * MB;
+/** How long something that was ended is given to be what it was again. */
+const BACK_MS = 2 * 60_000;
 const ENDS_KEPT = 20;
 
 export type Taker = {
@@ -35,7 +37,7 @@ export type Taker = {
 	id: string;
 	name: string;
 	bytes: number;
-	/** A database the panel runs: ended only when nothing else is left. */
+	/** A database: ended only when nothing else is left. */
 	last: boolean;
 };
 export type MemoryEnd = {
@@ -59,7 +61,7 @@ export function chooseTaker(
 	now: readonly Taker[],
 	before: ReadonlyMap<string, number>
 ): Taker | null {
-	const grown = (t: Taker): number => t.bytes - (before.get(t.id) ?? 0);
+	const grown = (t: Taker): number => grownBy(t, before);
 	const pick = (list: Taker[]): Taker | null => {
 		const byGrowth = [...list].sort((a, b) => grown(b) - grown(a))[0];
 		if (byGrowth && before.size > 0 && grown(byGrowth) >= GROWTH_MIN) return byGrowth;
@@ -67,6 +69,16 @@ export function chooseTaker(
 	};
 	return pick(now.filter((t) => !t.last)) ?? pick([...now]);
 }
+
+/** How much larger it is than it was; one never seen before began at nothing. */
+const grownBy = (t: Taker, before: ReadonlyMap<string, number>): number =>
+	t.bytes - (before.get(t.id) ?? 0);
+
+/** The images of databases, by the last part of their name (`postgis/postgis`, `mongo:8`). */
+const DATABASE =
+	/^(?:mysql|mariadb|percona|postgres|postgis|pgvector|timescaledb|supabase-postgres|mongo|mongodb|redis|valkey|keydb|dragonfly|clickhouse|cassandra|scylla|couchdb|influxdb|elasticsearch|opensearch|cockroach|neo4j|mssql)(?:[-_.].*|server.*|db.*)?$/;
+export const isDatabaseImage = (image: string): boolean =>
+	DATABASE.test((image.split('@')[0]?.split('/').at(-1)?.split(':')[0] ?? '').toLowerCase());
 
 export type WatchDeps = {
 	memory: () => ServerMemory;
@@ -86,6 +98,8 @@ export class MemoryWatch {
 	private restUntil = 0;
 	private readonly seen: { at: number; bytes: Map<string, number> }[] = [];
 	private readonly ends: { at: number; name: string }[] = [];
+	/** What was ended lately comes back to the size it had: that is no growth. */
+	private readonly usual = new Map<string, { at: number; bytes: number }>();
 	private readonly d: WatchDeps;
 	constructor(d: WatchDeps) {
 		this.d = d;
@@ -114,6 +128,11 @@ export class MemoryWatch {
 			for (const [id, bytes] of s.bytes)
 				before.set(id, Math.min(before.get(id) ?? Infinity, bytes));
 		const takers = this.d.takers();
+		for (const [name, u] of this.usual) if (u.at < now - BACK_MS) this.usual.delete(name);
+		for (const t of takers) {
+			const u = this.usual.get(t.name);
+			if (u) before.set(t.id, Math.max(before.get(t.id) ?? 0, u.bytes));
+		}
 		const taker = chooseTaker(takers, before);
 		this.seen.push({ at: now, bytes: new Map(takers.map((t) => [t.id, t.bytes])) });
 		if (!taker) return wait;
@@ -121,7 +140,14 @@ export class MemoryWatch {
 		this.restUntil = now + REST_MS;
 		this.low = 0;
 		while (this.ends[0] && this.ends[0].at < now - AGAIN_MS) this.ends.shift();
-		this.ends.push({ at: now, name: taker.name });
+		// the biggest is ended when nobody is seen to grow: it comes back as it was, and is no reason to
+		// keep it stopped (before: the database of a site, which only stood in the way of another)
+		const grew = before.size > 0 && grownBy(taker, before) >= GROWTH_MIN;
+		this.usual.set(taker.name, {
+			at: now,
+			bytes: grew ? taker.bytes - grownBy(taker, before) : taker.bytes
+		});
+		if (grew) this.ends.push({ at: now, name: taker.name });
 		const stopped =
 			taker.kind === 'container' && this.ends.filter((e) => e.name === taker.name).length >= AGAIN;
 		const end: MemoryEnd = {
@@ -241,19 +267,22 @@ export function runningApps(cgroup = CGROUP, proc = '/proc'): Taker[] {
 }
 
 /** Names by container id; asked for again when a container appears that is not among them. */
-export type Names = { of: (id: string) => string | undefined; ask: () => void };
+export type Names = {
+	of: (id: string) => { name: string; image: string } | undefined;
+	ask: () => void;
+};
 export const runningTakers = (names: Names, cgroup = CGROUP): Taker[] => {
 	let unknown = false;
 	const containers = containerGroups(cgroup).map(({ id, dir }): Taker => {
-		const name = names.of(id);
-		unknown ||= name === undefined;
+		const known = names.of(id);
+		unknown ||= known === undefined;
 		return {
 			kind: 'container',
 			id,
-			name: name ?? id.slice(0, 12),
+			name: known?.name ?? id.slice(0, 12),
 			bytes: heldBytes(text(`${dir}/memory.stat`)),
 			// one without a name yet may be a database
-			last: name?.startsWith('atc-db-') ?? true
+			last: !known || known.name.startsWith('atc-db-') || isDatabaseImage(known.image)
 		};
 	});
 	if (unknown) names.ask();

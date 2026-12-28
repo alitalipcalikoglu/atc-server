@@ -499,3 +499,12 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 155 | Canlı denemede bulunanlar | Güncellemeden önce açılmış yedek okunur; adı değişen bileşen siteleri kapatmaz. |
 | 156 | Yedek ve veri kaybı düzeltmeleri | Kırk gecelik dizide her yeni yedek kalır; MongoDB yedeği uyarısız biter; UTF-8 olmayan satır ve dosya bozulmaz. |
 | 157 | Barındırılan uygulamaya karşı korumalar, panelin soketi, pm2 kanalı, günlüklerin yaşı, Caddy ve Docker sürümleri | Panelin portunu alan bir program ne paneli durdurur ne ziyaretçisini alır; uygulamanın mesajı pm2'ye ulaşmaz; parola hiçbir sürecin komut satırında görünmez; aygıt içeren arşiv açılmaz; az ziyaretli sitede de kayıt 14 günde silinir. |
+| 158 | Çalışmayan özellikler | Zorlu `start` betiği, Compose dosyası, `utf8mb4_unicode_ci` tablo ve yıldızlı yönlendirme gerçek sunucuda doğru çalışır; bellek azalınca veritabanı en sona kalır. |
+| 164 | Git deposundaki Dockerfile'dan uygulama | Depo adresi ve dal girilir; imaj panelde derlenir, sağlık denetiminden sonra yayına alınır, push ile yenilenir ve önceki imaja dönülür. Derleme bellek ve disk sınırına uyar. |
+| 165 | Birden çok kullanıcı: hesaplar ve yetki | Her yol, form işlemi, API ve canlı akış yetki listesindedir; listede olmayan yol testi düşürür. Salt okunur hesap hiçbir şeyi değiştiremez, terminale, dosya içeriğine ve gizli değerlere ulaşamaz. |
+| 166 | Birden çok kullanıcı: arayüz | Yönetici davet eder, rol verir, oturumu kapatır ve hesabı siler; son yönetici silinemez. Denetim kaydı işi yapanın adını taşır. |
+| 167 | PHP barındırma: çalıştırma | Sürüm panelden kurulur; her site kendi hesabı ve kendi PHP-FPM havuzuyla çalışır, öteki sitenin dosyasını okuyamaz. |
+| 168 | PHP barındırma: kullanım | WordPress ve Composer kullanan bir proje panelden kurulur; PHP ayarları, kayıtlar, zamanlanmış görev, git ile dağıtım ve yedek aynı sayfalardan yönetilir. |
+| 169 | Silinemeyen yedek deposu | Sunucunun elindeki bilgiyle eski yedek silinemez ve değiştirilemez; saklama süresi depo tarafında işler. Silme denemesi gerçek depoda reddedilir. |
+| 170 | Daha geniş mağaza | Eklenen her uygulama sabit sürümle gelir, iki işlemci türünde de kurulur ve kurulum, güncelleme, yedek ve silme denemesinden geçer. |
+| 171 | İngilizce belge ve kurulum | README, belgeler, kurucu, `atc` komutları ve paneldeki belge sayfası iki dildedir; bir dilde eksik kalan başlık testi düşürür. |

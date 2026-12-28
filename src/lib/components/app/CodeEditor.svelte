@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { cspNonce } from '#lib/csp-nonce.js';
+	import { plainLineEnds, withLineEnds } from '#lib/line-ends.js';
 	import { guardUnsaved } from '#lib/unsaved.js';
 	// A code editor field (CodeMirror, loaded on demand): line numbers, highlighting for the given
 	// language, theme colours. The value also sits in a hidden textarea under `name`, so a plain form
@@ -35,6 +36,8 @@
 	// Text the user typed here and did not send yet: leaving the page asks first. Sending the
 	// form it is in counts as saved; its own window closing takes the editor away with it.
 	let typed = false;
+	/** The text as it came from outside: its line ends are kept, the editor knows one kind only. */
+	let given = untrack(() => value);
 	onMount(() => {
 		const form = host?.closest('form');
 		const sent = (): void => {
@@ -122,7 +125,7 @@
 						}),
 						EditorView.updateListener.of((u) => {
 							if (!u.docChanged) return;
-							value = u.state.doc.toString();
+							value = withLineEnds(u.state.doc.toString(), given);
 							// typed, pasted or cut by the user; a document put there from outside is not
 							if (u.transactions.some((t) => t.annotation(Transaction.userEvent))) typed = true;
 						})
@@ -143,7 +146,10 @@
 		const next = value;
 		if (!view) return;
 		const current = view.state.doc.toString();
-		if (current !== next) view.dispatch({ changes: { from: 0, to: current.length, insert: next } });
+		const text = plainLineEnds(next);
+		if (current === text) return;
+		given = next;
+		view.dispatch({ changes: { from: 0, to: current.length, insert: text } });
 	});
 </script>
 
