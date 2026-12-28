@@ -11,6 +11,7 @@ import {
 	evaluateAgent,
 	evaluateBackups,
 	evaluateReboot,
+	evaluateUpdates,
 	evaluateServices
 } from '#lib/server/notify/rules.js';
 import { getRules } from './events.js';
@@ -59,6 +60,19 @@ describe('lasting alerts', () => {
 		evaluateReboot(null, getRules(db), { db });
 		expect(open()).toHaveLength(1);
 		evaluateReboot(false, getRules(db), { db });
+		expect(open()).toEqual([]);
+	});
+});
+
+describe('waiting versions of Caddy and Docker', () => {
+	const none = { count: 0, security: 0, outside: [] };
+	it('are told beside the security updates, and each ends on its own', () => {
+		evaluateUpdates({ count: 3, security: 1, outside: ['caddy 2.11.10'] }, getRules(db), { db });
+		expect(open().sort()).toEqual(['security.updates:apt', 'security.updates:outside']);
+		expect(sent().some((x) => JSON.stringify(x).includes('caddy 2.11.10'))).toBe(true);
+		evaluateUpdates({ ...none, outside: ['caddy 2.11.10'] }, getRules(db), { db });
+		expect(open()).toEqual(['security.updates:outside']);
+		evaluateUpdates(none, getRules(db), { db });
 		expect(open()).toEqual([]);
 	});
 });

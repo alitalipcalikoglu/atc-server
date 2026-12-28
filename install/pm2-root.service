@@ -27,6 +27,9 @@ Delegate=cpu pids
 LimitCORE=0
 Environment=PATH=/opt/atc-server/runtime/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Environment=PM2_HOME=/root/.pm2
+# the apps get no message channel to the daemon: what one sent there could end it, and every app
+# with it (install/pm2-no-channel.cjs)
+Environment="PM2_NODE_OPTIONS=--require /opt/atc-server/current/install/pm2-no-channel.cjs"
 PIDFile=/root/.pm2/pm2.pid
 Restart=on-failure
 # the kernel killing one app for its memory is that app's end, not the end of every app: without

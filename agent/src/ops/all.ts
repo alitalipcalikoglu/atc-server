@@ -5,6 +5,7 @@ import './archives.ts';
 import './caddy.ts';
 import './caddy-access.ts';
 import './caddy-filter.ts';
+import './caddy-log-age.ts';
 import './certs.ts';
 import './compose-judge.ts';
 import './deps.ts';

@@ -33,7 +33,7 @@ vi.mock('node:fs/promises', async (actual) => {
 });
 
 import './archives.ts';
-import { sweepExtracts } from './archives.ts';
+import { ArchiveListing, sweepExtracts } from './archives.ts';
 import { callOp } from './op-call.ts';
 
 let base = '';
@@ -431,5 +431,31 @@ describe('packing', () => {
 		await expect(compress('zip', archive, ['a'])).rejects.toMatchObject({ code: 'conflict' });
 		expect(readdirSync(outside)).toEqual([]);
 		expect(readdirSync(dest)).toEqual(['out.zip']);
+	});
+});
+
+// regression: a line of the listing that was no file was passed over; root opened the device file in
+// the archive and gave it to the app
+describe('an archive with something that is no file', () => {
+	it('is refused before anything of it is opened', async () => {
+		put('readme.txt', 'readme');
+		execFileSync('mkfifo', [join(src, 'pipe')]);
+		await expect(extract(pack('tar', ['readme.txt', 'pipe']))).rejects.toMatchObject({
+			code: 'forbidden',
+			message: expect.stringContaining('other than files, folders and links') as string
+		});
+		expect(readdirSync(dest)).toEqual([]);
+	});
+	it('knows a device by its line, and files, links and odd names as what they are', () => {
+		const strange = (l: string) => {
+			const listing = new ArchiveListing('tar');
+			return !listing.take(l) && listing.strange === l;
+		};
+		expect(strange('brw-rw-rw- 0/0             8,0 2026-12-28 10:00 disk')).toBe(true);
+		expect(strange('crw-rw-rw- 0/0             1,3 2026-12-28 10:00 null')).toBe(true);
+		expect(strange('something else')).toBe(true);
+		expect(strange('hrw-r--r-- 0/0               0 2026-12-28 10:00 b link to a')).toBe(false);
+		expect(strange('lrwxrwxrwx 0/0               0 2026-12-28 10:00 b -> a')).toBe(false);
+		expect(strange('-rw-r--r-- 1000/1000        12 2026-12-28 10:00 bo\\305\\237.txt')).toBe(false);
 	});
 });

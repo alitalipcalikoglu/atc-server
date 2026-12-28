@@ -19,6 +19,10 @@ ExecStartPre=+/bin/sh -c 'if [ -e /etc/atc-server/panel.env.new-key ]; then exec
 # panel then held 550 MB that it did not need. A cap keeps the heap close to what is in use.
 # --use-system-ca: a Git server of one's own with a certificate of the company's authority is
 # trusted when the system trusts it, as git itself does
+# Caddy reaches the panel here and not at its port, which any program could take while the panel
+# restarts (server/listen.mjs). systemd makes the folder, so no hosted app can put a socket there.
+RuntimeDirectory=atc-panel
+Environment=PANEL_SOCKET=/run/atc-panel/panel.sock
 ExecStart=/opt/atc-server/runtime/node/bin/node --max-old-space-size=256 --use-system-ca server/index.mjs
 # The heap cap does not cover what lives outside the heap (file contents on their way to a browser,
 # text waiting on the agent's connection). A ceiling on the whole service: past the first the kernel

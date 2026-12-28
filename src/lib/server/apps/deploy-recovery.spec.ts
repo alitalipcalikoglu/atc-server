@@ -167,7 +167,8 @@ describe('deploys cut by a stop of the panel', () => {
 		});
 		expect(calls.find((c) => c.op === 'fs.delete')?.params).toEqual({
 			paths: [fresh],
-			recursive: true
+			recursive: true,
+			below: row.dir
 		});
 		expect(recoveryOf(row.id, db)).toBeUndefined();
 	});

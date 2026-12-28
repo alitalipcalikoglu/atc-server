@@ -133,7 +133,12 @@ export const filesOps = {
 	},
 	'fs.delete': {
 		params: z
-			.object({ paths: z.array(absPath).min(1).max(1000), recursive: z.boolean().default(false) })
+			.object({
+				paths: z.array(absPath).min(1).max(1000),
+				recursive: z.boolean().default(false),
+				/** The folders between this one and the paths must be themselves, none of them a link. */
+				below: absPath.optional()
+			})
 			.strict(),
 		result: z.object({ ok: z.literal(true), deleted: nonNeg })
 	},

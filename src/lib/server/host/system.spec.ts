@@ -60,7 +60,8 @@ describe('system adapter', () => {
 		expect(await system.updatesSummary()).toEqual({
 			count: 4,
 			security: 1,
-			rebootRequired: expect.any(Boolean) as boolean
+			rebootRequired: expect.any(Boolean) as boolean,
+			outside: []
 		});
 	});
 

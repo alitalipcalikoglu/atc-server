@@ -83,6 +83,29 @@ export async function savedWhole(
 	}
 }
 
+/** Names the docker client reads itself: such a value is given as an argument. */
+const CLIENTS_OWN = /^(?:PATH|HOME|DOCKER_.*|LD_.*|GO[A-Z]+|HTTPS?_PROXY|NO_PROXY)$/i;
+
+/**
+ * The environment of a command in a container: its names as arguments, its values in the
+ * environment of the docker client. Every account of the server reads the arguments of a process,
+ * and the passwords of the databases stood there.
+ */
+export function execEnv(env: readonly string[]): { args: string[]; own: Record<string, string> } {
+	const args: string[] = [];
+	const own: Record<string, string> = {};
+	for (const e of env) {
+		const cut = e.indexOf('=');
+		const name = cut < 0 ? e : e.slice(0, cut);
+		if (cut < 0 || CLIENTS_OWN.test(name)) args.push('-e', e);
+		else {
+			args.push('-e', name);
+			own[name] = e.slice(cut + 1);
+		}
+	}
+	return { args, own };
+}
+
 defineOp('docker.exec', async (params, ctx) => {
 	const { id, cmd, env, stdoutFile, stdoutMax, stdinFile, stdin, raw, gunzip, timeoutMs } = params;
 	const layers =
@@ -99,18 +122,15 @@ defineOp('docker.exec', async (params, ctx) => {
 	// the command carries a mark of its own: ending the docker client does not end what runs inside
 	// the container, and by the mark it is found from here (marked.ts)
 	const mark = randomUUID();
-	const args = [
-		'exec',
-		'-i',
-		'-e',
-		`${EXEC_MARK}=${mark}`,
-		...env.flatMap((e) => ['-e', e]),
-		id,
-		...cmd
-	];
+	const given = execEnv(env);
+	const args = ['exec', '-i', '-e', `${EXEC_MARK}=${mark}`, ...given.args, id, ...cmd];
 	return new Promise((resolve, reject) => {
 		const child = spawn(DOCKER_BIN, args, {
-			env: { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', HOME: '/root' },
+			env: {
+				...given.own,
+				PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+				HOME: '/root'
+			},
 			stdio: [stdinFile || stdin !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
 			detached: true
 		});

@@ -498,3 +498,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 154 | Koruma, geri yükleme, push ve uzak kurulumda kalan açıklar | Bileşen yokken korumalı site 503 verir; eksik yedekten sonra geri yükleme başlamaz; iptal edilen kurulum anahtar bırakmaz. |
 | 155 | Canlı denemede bulunanlar | Güncellemeden önce açılmış yedek okunur; adı değişen bileşen siteleri kapatmaz. |
 | 156 | Yedek ve veri kaybı düzeltmeleri | Kırk gecelik dizide her yeni yedek kalır; MongoDB yedeği uyarısız biter; UTF-8 olmayan satır ve dosya bozulmaz. |
+| 157 | Barındırılan uygulamaya karşı korumalar, panelin soketi, pm2 kanalı, günlüklerin yaşı, Caddy ve Docker sürümleri | Panelin portunu alan bir program ne paneli durdurur ne ziyaretçisini alır; uygulamanın mesajı pm2'ye ulaşmaz; parola hiçbir sürecin komut satırında görünmez; aygıt içeren arşiv açılmaz; az ziyaretli sitede de kayıt 14 günde silinir. |

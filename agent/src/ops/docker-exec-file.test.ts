@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { savedWhole } from './docker-exec.ts';
+import { execEnv, savedWhole } from './docker-exec.ts';
 
 let dir: string;
 beforeEach(async () => {
@@ -56,5 +56,22 @@ describe('the output of a command that goes to a file', () => {
 		const done = savedWhole(from, createWriteStream(file), file, () => 999);
 		from.end('short');
 		await expect(done).rejects.toThrow('5 bytes are in the file, 999 were written to it');
+	});
+});
+
+// regression: the passwords of the databases stood in the arguments of `docker exec`, which every
+// account of the server reads
+describe('the environment of a command in a container', () => {
+	it('has its names in the arguments and its values in the environment of the client', () => {
+		expect(execEnv(['PGPASSWORD=s3=cret\nx', 'EMPTY='])).toEqual({
+			args: ['-e', 'PGPASSWORD', '-e', 'EMPTY'],
+			own: { PGPASSWORD: 's3=cret\nx', EMPTY: '' }
+		});
+	});
+	it('leaves what the client reads itself alone', () => {
+		expect(execEnv(['HOME=/tmp', 'DOCKER_HOST=tcp://x', 'NAME'])).toEqual({
+			args: ['-e', 'HOME=/tmp', '-e', 'DOCKER_HOST=tcp://x', '-e', 'NAME'],
+			own: {}
+		});
 	});
 });

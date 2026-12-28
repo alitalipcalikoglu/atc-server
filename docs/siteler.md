@@ -57,11 +57,11 @@ Sitenin **Önbellek** sekmesi iki işi yapar.
 Sitenin **Erişim günlüğü** sekmesi siteye gelen istekleri gösterir: zaman, yanıt kodu, istenen adres, ziyaretçinin IP adresi ve yanıtın süresi. Satırdaki düğme tarayıcıyı ve gelinen sayfayı da açar.
 
 - Yanıta göre süzebilir (örneğin yalnız 5xx), adreste, IP'de, tarayıcıda ya da gelinen sayfada arayabilirsiniz. En yeni 500 eşleşme gösterilir. Süzgeç adres çubuğunda durur; bağlantıyı paylaşabilirsiniz.
-- Kayıtlar 14 gün tutulur ve site başına en çok 110 MB yer kaplar. **Günlüğü temizle…** hepsini, güvenlik duvarının bu istekler için yazdıklarıyla birlikte siler. Silinemeyen dosya kalırsa panel adını yazar.
+- Kayıtlar 14 gün tutulur ve site başına en çok 110 MB yer kaplar. Eskiyen kayıtları panel her gece ayırır; az ziyaret alan sitede de süre aynıdır. **Günlüğü temizle…** hepsini, güvenlik duvarının bu istekler için yazdıklarıyla birlikte siler. Silinemeyen dosya kalırsa panel adını yazar.
 - Çerezler, istek başlıkları ve parolalar yazılmaz. Adresteki ve gelinen sayfadaki `token`, `password`, `code` gibi değerlerin yerine `REDACTED` yazılır. Bir sırrı başka bir adla adreste taşıyan uygulamanız varsa günlüğü kapatın.
 - Günlük yeni ve eski her sitede açıktır. **İstekleri kaydet** kapatılınca kayıtlar silinir ve yeni istekler hiçbir yere yazılmaz. IP adresi kişisel veridir; gizlilik metninizde belirtin.
 - Site bir vekilin arkasındaysa gerçek ziyaretçi adresi, vekile güvenildiğinde görünür: [Ön vekil](#ön-vekil).
-- Dosyalar sunucuda `/var/log/caddy/site-<kimlik>.log` adındadır. Adı hiçbir siteye ait olmayan istekler ve panelin kendi istekleri `/var/log/caddy/access.log` dosyasındadır.
+- Dosyalar sunucuda `/var/log/caddy/site-<kimlik>.log` adındadır. Adı hiçbir siteye ait olmayan istekler ve panelin kendi istekleri `/var/log/caddy/access.log` dosyasındadır. O dosyaya da başlıklar ve çerezler yazılmaz; en çok 14 gün, 300 MB tutulur.
 
 ### Koruma
 

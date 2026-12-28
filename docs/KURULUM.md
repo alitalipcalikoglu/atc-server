@@ -103,7 +103,7 @@ Betik sırasıyla şunları yapar:
 2. `/opt/atc-server/runtime` altına izole bir Node sürümü indirir; sistemin Node'u kullanılmaz.
 3. Caddy'yi kurar ve paneli 80/443'te yayınlar.
 4. En son GitHub sürümünü (`atc-server-<sürüm>.tar.gz`) indirir. Paketin SHA-256 özetini ve yayıncı imzasını doğrular, ikisi de tutarsa `/opt/atc-server/releases/<sürüm>` altına açar. İmzası olmayan ya da tutmayan paket kurulmaz. Ayrıntılar: [Sürüm imzası](surum-imzasi.md).
-5. `atc-panel` ve `atc-agent` systemd servislerini kurar ve başlatır; panel `127.0.0.1:3900`'de, ajan root yetkisiyle bir unix soketinde çalışır. Ajan her açılışında iki şeyi daha yerine koyar: panelin bellek tavanını sunucunun belleğine göre yazar (`atc-panel.service.d/atc-memory.conf`) ve `atc-watchdog.timer` zamanlayıcısını başlatır. Zamanlayıcı dakikada bir panele ve ajana küçük bir soru sorar; üç dakika üst üste yanıt alamadığı süreci sonlandırır, systemd onu yeniden başlatır ve panel bunu bildirir.
+5. `atc-panel` ve `atc-agent` systemd servislerini kurar ve başlatır; panel `127.0.0.1:3900`'de ve kendi soketinde (`/run/atc-panel/panel.sock`), ajan root yetkisiyle bir unix soketinde çalışır. Ajan her açılışında iki şeyi daha yerine koyar: panelin bellek tavanını sunucunun belleğine göre yazar (`atc-panel.service.d/atc-memory.conf`) ve `atc-watchdog.timer` zamanlayıcısını başlatır. Zamanlayıcı dakikada bir panele ve ajana küçük bir soru sorar; üç dakika üst üste yanıt alamadığı süreci sonlandırır, systemd onu yeniden başlatır ve panel bunu bildirir.
 6. Yapılandırmayı `/etc/atc-server/` altına yazar, veritabanı göçlerini çalıştırır.
 7. Sağlık kontrolü yapar ve ekrana **panel adresini ve tek kullanımlık kurulum anahtarını** yazar.
 
@@ -124,7 +124,7 @@ Anahtarı bir yere kopyalayın. Kaçırdıysanız tekrar yazdırabilirsiniz:
 sudo atc setup --print-setup-token
 ```
 
-Seçenekler: `--replace-caddy` sunucudaki Caddy'nin kendi yapılandırmasını bırakmasını onaylar, `--port N` panelin iç portu (varsayılan 3900), `--release vX.Y.Z` belirli bir sürüm (en az v1.30.0; önceki sürümler imzasızdır ve kurulmaz), `--no-ssl` alan adı var ama sertifika istenmiyor, `--ssl` (alan adı verilmeden) panel `https://<sunucu-ip>` adresinden Caddy'nin kendi imzaladığı sertifikayla açılır.
+Seçenekler: `--replace-caddy` sunucudaki Caddy'nin kendi yapılandırmasını bırakmasını onaylar, `--port N` panelin iç portu (varsayılan 3900; Caddy panele soketinden ulaşır), `--release vX.Y.Z` belirli bir sürüm (en az v1.30.0; önceki sürümler imzasızdır ve kurulmaz), `--no-ssl` alan adı var ama sertifika istenmiyor, `--ssl` (alan adı verilmeden) panel `https://<sunucu-ip>` adresinden Caddy'nin kendi imzaladığı sertifikayla açılır.
 
 ## 5. Güvenlik duvarı
 

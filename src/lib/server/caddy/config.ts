@@ -217,6 +217,12 @@ const redirect = (location: string, status: number): Route => ({
 	headers: { Location: [location] }
 });
 
+/** What a question to the panel needs of it. */
+type PanelAsked = Pick<PanelSite, 'port' | 'socket' | 'proxyToken' | 'passwordKey'>;
+/** The panel's socket: its port is free while it restarts, for any program that waits for it. */
+const panelDial = (panel: PanelAsked): string =>
+	panel.socket ? `unix/${panel.socket}` : `127.0.0.1:${panel.port}`;
+
 /** How long Caddy goes on asking a panel that does not answer: longer than a stopping panel waits
  * for its last answers (`SHUTDOWN_MS` in server/index.mjs) and the start after it. */
 const PASSWORD_TRY = '15s';
@@ -228,17 +234,13 @@ const PASSWORD_TRY = '15s';
  * the site, no query, no body, and no `Upgrade`, which the panel would take for a terminal. A site
  * whose password nobody can check is closed, never open.
  */
-function passwordRoute(
-	id: string,
-	auth: NonNullable<SiteRules['auth']>,
-	panel: Pick<PanelSite, 'port' | 'proxyToken' | 'passwordKey'>
-): Route {
+function passwordRoute(id: string, auth: NonNullable<SiteRules['auth']>, panel: PanelAsked): Route {
 	if (!panel.passwordKey) return { handle: [UNAVAILABLE] };
 	return {
 		handle: [
 			{
 				handler: 'reverse_proxy',
-				upstreams: [{ dial: `127.0.0.1:${panel.port}` }],
+				upstreams: [{ dial: panelDial(panel) }],
 				// GET: the body stays with the request, for the site
 				rewrite: { method: 'GET', uri: SITE_AUTH_URI },
 				headers: {
@@ -362,7 +364,7 @@ function cacheRoutes(site: Site): Route[] {
 	});
 }
 
-type RuleContext = { id: string; panel: Pick<PanelSite, 'port' | 'proxyToken' | 'passwordKey'> };
+type RuleContext = { id: string; panel: PanelAsked };
 
 /**
  * `/old/* /new/*`: what stands in place of the first star goes where the second one is. Slashes at
@@ -542,28 +544,6 @@ function canonicalRoutes(site: Site): Route[] {
 	}));
 }
 
-/**
- * Where Caddy writes. Without a `default` log of its own Caddy sends every record to stderr too:
- * each visitor request went to access.log and to the journal, and pushed the other units out of
- * the journal's share. Requests go to the file alone; the journal keeps the
- * rest (certificate errors are looked for there), with the admin API's line for every load of the
- * panel only from a warning on.
- */
-const CADDY_LOGS = {
-	default: { exclude: ['http.log.access', 'admin.api', ...SHIELD_LOGGERS] },
-	admin: { level: 'WARN', include: ['admin.api'] },
-	access: {
-		writer: {
-			output: 'file',
-			filename: '/var/log/caddy/access.log',
-			roll_size_mb: 50,
-			roll_keep: 5
-		},
-		encoder: { format: 'json' },
-		include: ['http.log.access']
-	}
-};
-
 /** Names of a query part whose value lets somebody in: it is not written down. */
 const SECRET_QUERY = [
 	'access_token',
@@ -584,12 +564,54 @@ const HIDE_SECRETS = {
 	actions: SECRET_QUERY.map((parameter) => ({ type: 'replace', parameter, value: 'REDACTED' }))
 };
 
+/**
+ * What of a request is written down. Its headers are left out: keys, cookies and the secret of a
+ * push service (`X-Gitlab-Token`) are in them.
+ */
+const VISIT_ENCODER = {
+	format: 'filter',
+	wrap: { format: 'json' },
+	fields: {
+		'request>headers': { filter: 'delete' },
+		'request>tls': { filter: 'delete' },
+		resp_headers: { filter: 'delete' },
+		'request>uri': HIDE_SECRETS,
+		// the page before is an address of this site as often as not, with its token in it
+		referer: HIDE_SECRETS
+	}
+};
+
+/**
+ * Where Caddy writes. Without a `default` log of its own Caddy sends every record to stderr too:
+ * each visitor request went to access.log and to the journal, and pushed the other units out of
+ * the journal's share. Requests go to the file alone; the journal keeps the
+ * rest (certificate errors are looked for there), with the admin API's line for every load of the
+ * panel only from a warning on.
+ */
+const CADDY_LOGS = {
+	default: { exclude: ['http.log.access', 'admin.api', ...SHIELD_LOGGERS] },
+	admin: { level: 'WARN', include: ['admin.api'] },
+	access: {
+		writer: {
+			output: 'file',
+			filename: '/var/log/caddy/access.log',
+			mode: '0600',
+			roll_size_mb: 50,
+			roll_keep: 5,
+			roll_keep_days: 14
+		},
+		encoder: VISIT_ENCODER,
+		include: ['http.log.access']
+	}
+};
+
 const logsVisits = (s: Site): boolean => s.rules?.log ?? true;
 
 /**
- * A file per site for its visits, read by the agent (agent/src/ops/caddy-access.ts). What an app is
- * sent in its headers (keys, cookies) stays out: only the browser and the page a visitor came from
- * are written, added by `VISIT_NOTES`. Turned over by size and thrown away after two weeks.
+ * A file per site for its visits, read by the agent (agent/src/ops/caddy-access.ts). Of the headers
+ * only the browser and the page a visitor came from are written, added by `VISIT_NOTES`. Caddy turns
+ * the files over by size; the agent does it by age, or a quiet site kept its visits for years
+ * (agent/src/ops/caddy-log-age.ts). Thrown away after two weeks.
  */
 function accessLogs(sites: readonly Site[]): Record<string, unknown> {
 	const own = sites.filter(logsVisits).map((s) => `site-${s.id}`);
@@ -614,18 +636,7 @@ function accessLogs(sites: readonly Site[]): Record<string, unknown> {
 						roll_keep: 10,
 						roll_keep_days: 14
 					},
-					encoder: {
-						format: 'filter',
-						wrap: { format: 'json' },
-						fields: {
-							'request>headers': { filter: 'delete' },
-							'request>tls': { filter: 'delete' },
-							resp_headers: { filter: 'delete' },
-							'request>uri': HIDE_SECRETS,
-							// the page before is an address of this site as often as not, with its token in it
-							referer: HIDE_SECRETS
-						}
-					}
+					encoder: VISIT_ENCODER
 				}
 			])
 		)
@@ -695,7 +706,7 @@ function panelRoutes(panel: PanelSite, ownTls: string | null, trusted: readonly 
 	// answers for a handful of signed-in people. Compressing those would cost the server CPU at every
 	// request to save them little, and a compressed page that carries a secret beside something the
 	// asker chose gives its length away (BREACH). The sites of the server are compressed: ENCODE.
-	const proxy = proxyHandler(`127.0.0.1:${panel.port}`, {
+	const proxy = proxyHandler(panelDial(panel), {
 		websocketFriendly: true,
 		proxyToken: panel.proxyToken
 	});

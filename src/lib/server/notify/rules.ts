@@ -521,11 +521,24 @@ export function evaluatePatches(
 }
 
 export function evaluateUpdates(
-	summary: { count: number; security: number } | null,
+	summary: { count: number; security: number; outside: readonly string[] } | null,
 	rules: NotifyRules,
 	deps: Deps = {}
 ): void {
 	if (!summary || !rules.notifySecurityUpdates) return;
+	if (summary.outside.length)
+		fire(
+			'security.updates',
+			'outside',
+			{
+				severity: 'warning',
+				title: say('outside_updates', { packages: summary.outside.join(', ') }),
+				body: say('outside_updates_body'),
+				data: { packages: summary.outside }
+			},
+			deps
+		);
+	else resolve('security.updates', 'outside', { title: say('outside_updates_done') }, deps);
 	if (summary.security > 0)
 		fire(
 			'security.updates',

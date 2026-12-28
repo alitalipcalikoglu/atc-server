@@ -105,7 +105,11 @@ async function removeHalfMade(
 	if (!releaseDir.startsWith(`${row.dir}/releases/`)) return;
 	if (!fetchedAndNeverGood(row.id, releaseDir, db)) return;
 	await a
-		.call('fs.delete', { paths: [releaseDir], recursive: true }, { timeoutMs: 300_000 })
+		.call(
+			'fs.delete',
+			{ paths: [releaseDir], recursive: true, below: row.dir },
+			{ timeoutMs: 300_000 }
+		)
 		.catch((err: unknown) =>
 			log.warn({ err, dir: releaseDir }, 'deploy: half-made release not removed')
 		);

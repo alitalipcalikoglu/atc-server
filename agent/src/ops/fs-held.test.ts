@@ -225,3 +225,22 @@ describe('copying in a folder somebody else may write to', () => {
 function readdirNames(dir: string): string[] {
 	return readdirSync(dir).sort();
 }
+
+// regression: an app put a link in the place of its `releases`; "delete the unknown folders" then
+// deleted the releases of another app
+describe('deleting below a folder', () => {
+	it('goes through no link on the way', async () => {
+		mkdirSync(at('other', 'releases', 'one'), { recursive: true });
+		symlinkSync(at('other', 'releases'), at('app', 'releases'));
+		const gone = (path: string) =>
+			callOp('fs.delete', { paths: [path], recursive: true, below: at('app') });
+		await expect(gone(at('app', 'releases', 'one'))).rejects.toMatchObject({ code: 'forbidden' });
+		expect(existsSync(at('other', 'releases', 'one'))).toBe(true);
+		await expect(gone(at('other', 'releases', 'one'))).rejects.toMatchObject({
+			code: 'forbidden'
+		});
+		await expect(gone(at('app', 'none', 'one'))).rejects.toMatchObject({ code: 'not_found' });
+		await gone(at('app', 'conf'));
+		expect(existsSync(at('app', 'conf'))).toBe(false);
+	});
+});

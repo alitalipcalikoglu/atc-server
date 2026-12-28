@@ -30,7 +30,19 @@ export type JournalFilter = {
 	boot: boolean;
 };
 export type Updates = OpResult<'packages.updates'>;
-export type UpdatesSummary = { count: number; security: number; rebootRequired: boolean };
+export type UpdatesSummary = {
+	count: number;
+	security: number;
+	rebootRequired: boolean;
+	/** Waiting packages of Caddy and Docker with their new versions. */
+	outside: string[];
+};
+/**
+ * Caddy and Docker come from their makers' package sources. Those have no separate security part:
+ * nothing there counts as a security update, and the daily install takes only the system's own. The
+ * two that face the network were thus the ones nobody was told about.
+ */
+const OUTSIDE = /^(?:caddy|docker-ce|docker-ce-cli|containerd\.io)$/;
 
 // ---- services ----------------------------------------------------------------------------------
 /** `enabled: false` for who reads the state alone (the alert rule): one program less each time. */
@@ -126,7 +138,8 @@ export async function listUpdates(refresh: boolean): Promise<Updates> {
 export const summarize = (u: Updates): UpdatesSummary => ({
 	count: u.packages.length,
 	security: u.packages.filter((p) => p.security).length,
-	rebootRequired: u.rebootRequired
+	rebootRequired: u.rebootRequired,
+	outside: u.packages.filter((p) => OUTSIDE.test(p.name)).map((p) => `${p.name} ${p.candidate}`)
 });
 
 /** Cached for 10 minutes, never refreshes the package index; null when unknown or the agent is down. */

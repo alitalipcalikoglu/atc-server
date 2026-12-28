@@ -13,7 +13,9 @@ import { sessionWatch } from './session-watch.mjs';
 import { terminalUpgrade } from './upgrade.mjs';
 import { eventStreams } from './event-streams.mjs';
 import { guardProcess } from './process-guard.mjs';
+import { closeAll, listen } from './listen.mjs';
 import { sessionSecure } from '../scripts/lib/env.mjs';
+import { askPanel } from '../scripts/lib/panel-http.mjs';
 import {
 	PROXY_HEADER,
 	forwardedAddress,
@@ -23,6 +25,10 @@ import {
 
 const HOST = process.env.HOST ?? '127.0.0.1';
 const PORT = Number(process.env.PORT ?? 3900);
+/** The panel's own socket, where Caddy and the scripts reach it (scripts/lib/panel-http.mjs). */
+const SOCKET = process.env.PANEL_SOCKET;
+/** What reaches the socket has no address: it came from this machine. */
+const addressOf = (socket) => socket.remoteAddress ?? '127.0.0.1';
 const AGENT_SOCKET = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
 const ORIGIN = process.env.ORIGIN;
 const SESSION_SECURE = sessionSecure(process.env.SESSION_SECURE);
@@ -49,24 +55,28 @@ const nextWorker =
 		: () => false;
 
 const streams = eventStreams();
-const server = http.createServer(SERVER_OPTIONS, (req, res) => {
-	withClientAddress(req.headers, req.socket.remoteAddress, PROXY_TOKEN);
+const answer = (req, res) => {
+	withClientAddress(req.headers, addressOf(req.socket), PROXY_TOKEN);
 	watchBody(req, res);
 	streams.watch(req, res);
 	if (tooLarge(req, res) || nextWorker(req, res)) return;
 	handler(req, res);
-});
-server.maxConnections = MAX_CONNECTIONS;
+};
+/** One for the port and, installed, one for the socket. */
+const servers = [HOST, SOCKET].filter(Boolean).map(() => http.createServer(SERVER_OPTIONS, answer));
+for (const s of servers) s.maxConnections = MAX_CONNECTIONS;
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
 async function ask(req, path, { signal, ...init } = {}) {
 	const limit = AbortSignal.timeout(5000);
-	const res = await fetch(`http://127.0.0.1:${PORT}/api/terminal/${path}`, {
+	// never over the port when there is a socket: this carries the session of the one who asks
+	const at = SOCKET ? { socketPath: SOCKET } : { host: '127.0.0.1', port: PORT };
+	const res = await askPanel(at, `/api/terminal/${path}`, {
 		...init,
 		headers: {
 			...init.headers,
 			cookie: req.headers.cookie ?? '',
-			'x-forwarded-for': forwardedAddress(req.headers, req.socket.remoteAddress),
+			'x-forwarded-for': forwardedAddress(req.headers, addressOf(req.socket)),
 			// the address was settled when the upgrade came in (terminalUpgrade); vouch for it as Caddy does
 			...(PROXY_TOKEN ? { [PROXY_HEADER]: PROXY_TOKEN } : {})
 		},
@@ -93,16 +103,14 @@ const shellOf = async (req, user) => {
 	return shell;
 };
 
-server.on(
-	'upgrade',
-	terminalUpgrade({
-		token: PROXY_TOKEN,
-		own: (req) => ({ origin: ORIGIN, host: req.headers.host, secure: SESSION_SECURE }),
-		authorize,
-		accept: (req, socket, head, session) =>
-			wss.handleUpgrade(req, socket, head, (ws) => bridgeTo(ws, req, session))
-	})
-);
+const upgrade = terminalUpgrade({
+	token: PROXY_TOKEN,
+	own: (req) => ({ origin: ORIGIN, host: req.headers.host, secure: SESSION_SECURE }),
+	authorize,
+	accept: (req, socket, head, session) =>
+		wss.handleUpgrade(req, socket, head, (ws) => bridgeTo(ws, req, session))
+});
+for (const s of servers) s.on('upgrade', upgrade);
 
 // Signing out, a revoked session or a changed password also ends the terminals opened with it, the
 // ones whose page was left included.
@@ -138,7 +146,7 @@ function bridgeTo(ws, req, resumeId) {
 	});
 }
 
-server.listen(PORT, HOST, () => console.log(`Listening on http://${HOST}:${PORT}`));
+listen({ servers, port: PORT, host: HOST, socket: SOCKET });
 
 let stopping = false;
 function shutdown(signal, code = 0) {
@@ -146,10 +154,10 @@ function shutdown(signal, code = 0) {
 	stopping = true;
 	console.log(`${signal}: shutting down`);
 	for (const ws of wss.clients) ws.close(1001, 'server restart');
-	server.close(() => process.exit(code));
+	void closeAll(servers).then(() => process.exit(code));
 	streams.end();
 	setTimeout(() => {
-		server.closeAllConnections();
+		for (const s of servers) s.closeAllConnections();
 		process.exit(code);
 	}, SHUTDOWN_MS).unref();
 }

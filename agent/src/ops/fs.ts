@@ -35,7 +35,7 @@ import { ids, resolveGroup, resolveUser } from '../account-ids.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { exec } from '../exec.ts';
 import { fsError } from '../fs-error.ts';
-import { chmodTree, held, O_PATH, pinDir, removeIn } from '../pinned.ts';
+import { chmodTree, held, O_PATH, pinBelow, pinDir, removeIn } from '../pinned.ts';
 import { assertMayGo, entryIn, isProtected, realPathOf } from '../protected-paths.ts';
 import { runInWorker } from '../worker-process.ts';
 import { fileVersion, placeNew } from './fs-write.ts';
@@ -261,13 +261,26 @@ defineOp('fs.rename', async ({ from, to, overwrite }) => {
 	return { ok: true as const };
 });
 
+/** The folder `path` below `root`, with no link on the way: an app writes to the folders there. */
+async function pinOwn(root: string, path: string): Promise<FileHandle> {
+	const rel = relative(root, path);
+	const dir = rel.startsWith('..') ? null : await pinBelow(root, rel);
+	if (dir) return dir;
+	// a folder that is gone has nothing to delete in it; a link there is refused
+	await lstat(path).catch((e) => {
+		throw fsError(e, path);
+	});
+	throw new AgentError('forbidden', `${path}: a link stands in the way`);
+}
+
 type Found = { path: string; above: FileHandle; folder: boolean };
 /** What can be known before anything goes: a refusal of the third had deleted two already. */
 async function lookBeforeDelete(
 	paths: string[],
 	recursive: boolean,
 	/** The held folders by their paths; the caller closes them. */
-	pins: Map<string, FileHandle>
+	pins: Map<string, FileHandle>,
+	below?: string
 ) {
 	const found: Found[] = [];
 	const left: NotDeleted[] = [];
@@ -275,7 +288,9 @@ async function lookBeforeDelete(
 		// (`/` and the like: they lie in no folder that could be held)
 		if (isProtected(path)) throw new AgentError('forbidden', `${path}: protected path`);
 		try {
-			const above = pins.get(dirname(path)) ?? (await pinDir(dirname(path)));
+			const above =
+				pins.get(dirname(path)) ??
+				(below ? await pinOwn(below, dirname(path)) : await pinDir(dirname(path)));
 			pins.set(dirname(path), above);
 			await assertMayGo(path, above);
 			const at = held(above, basename(path));
@@ -317,10 +332,10 @@ function partlyDeleted(deleted: string[], left: NotDeleted[]): AgentError {
 	);
 }
 
-defineOp('fs.delete', async ({ paths, recursive }, ctx) => {
+defineOp('fs.delete', async ({ paths, recursive, below }, ctx) => {
 	const pins = new Map<string, FileHandle>();
 	try {
-		const { found, left } = await lookBeforeDelete(paths, recursive, pins);
+		const { found, left } = await lookBeforeDelete(paths, recursive, pins, below);
 		const deleted: string[] = [];
 		for (const { path, above, folder } of found)
 			try {

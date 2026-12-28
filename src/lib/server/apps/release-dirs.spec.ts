@@ -37,9 +37,10 @@ it('keeps what runs, whichever button asks, and says which folders are gone', as
 	const at = (n: string) => `${dir}/releases/${n}`;
 	const deleted: string[] = [];
 	const a = {
-		call: ((op: string, p: { paths: string[] }) => {
+		call: ((op: string, p: { paths: string[]; below?: string }) => {
 			if (op === 'fs.realpath') return Promise.resolve({ paths: [`${at('linked')}/apps/web`] });
 			if (p.paths[0] === at('gone')) return Promise.reject(new AgentError('not_found', 'gone'));
+			expect(p.below).toBe(dir);
 			deleted.push(...p.paths);
 			return Promise.resolve({ ok: true });
 		}) as never

@@ -13,14 +13,16 @@ import { lookForCloudflare } from '#lib/server/sites/trusted-proxies.js';
 /** The panel's own hostname and TLS mode, from ORIGIN; an IP origin has no domain. */
 export function panelSite(
 	origin: string | undefined = config.ORIGIN,
-	port = config.PORT
+	port = config.PORT,
+	socket = config.PANEL_SOCKET
 ): PanelSite {
-	if (!origin) return { domain: null, port, tls: false };
+	const at = { port, ...(socket ? { socket } : {}) };
+	if (!origin) return { domain: null, ...at, tls: false };
 	const u = new URL(origin);
 	const isIp = /^[\d.]+$/.test(u.hostname) || u.hostname.includes(':');
 	return {
 		domain: isIp || u.hostname === 'localhost' ? null : u.hostname,
-		port,
+		...at,
 		tls: u.protocol === 'https:',
 		// the address it is opened at without a domain: over HTTPS the certificate is made for it
 		...(isIp ? { address: u.hostname.replace(/^\[|\]$/g, '') } : {})

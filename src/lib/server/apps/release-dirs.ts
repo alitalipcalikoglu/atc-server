@@ -31,6 +31,9 @@ export function isReleaseDir(appDir: string, path: string): boolean {
 export async function listReleaseDirs(appDir: string): Promise<ReleaseDir[]> {
 	let entries: Awaited<ReturnType<typeof listDir>>;
 	try {
+		// the app may put a link in its place: what is at its end is none of its releases
+		const { paths } = await agent.call('fs.realpath', { paths: [appDir, releasesRoot(appDir)] });
+		if (paths[1] !== releasesRoot(paths[0] ?? '')) return [];
 		entries = await listDir(releasesRoot(appDir));
 	} catch (err) {
 		if (err instanceof AgentError && err.code === 'not_found') return [];
@@ -110,7 +113,7 @@ export async function removeReleaseDirs(
 	for (const path of all) {
 		if (live.has(path)) continue;
 		try {
-			await a.call('fs.delete', { paths: [path], recursive: true });
+			await a.call('fs.delete', { paths: [path], recursive: true, below: row.dir });
 		} catch (err) {
 			if (!(err instanceof AgentError && err.code === 'not_found')) throw err;
 		}

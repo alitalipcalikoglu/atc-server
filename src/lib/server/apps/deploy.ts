@@ -354,7 +354,7 @@ async function prune(r: Run, leaveStopped: boolean): Promise<void> {
 
 /** After a failure or a stop: puts back what the deploy touched, and removes what it fetched. */
 async function goBack(r: Run, e: unknown): Promise<void> {
-	const { opts, d, emit, previous, releaseDir } = r;
+	const { opts, d, emit, previous, releaseDir, row } = r;
 	// it may have failed before its turn: what comes now touches the processes and the stand-in
 	await r.takeTurn();
 	const stopped = opts.signal?.aborted === true;
@@ -369,14 +369,13 @@ async function goBack(r: Run, e: unknown): Promise<void> {
 	else if (previous !== releaseDir) await bringBack(r, previous, stopped);
 	// before the folder goes: the stand-in runs from it
 	const free = await settleStandby(r);
+	const gone = { paths: [releaseDir], recursive: true, below: row.dir };
 	if (free && fetched(r) && r.linked !== releaseDir && !r.unfinished)
-		await d.agent
-			.call('fs.delete', { paths: [releaseDir], recursive: true }, { timeoutMs: 300_000 })
-			.then(
-				() => emit(`-- removed ${releaseDir}`),
-				// nothing was fetched yet, or the next deploy removes it
-				() => undefined
-			);
+		await d.agent.call('fs.delete', gone, { timeoutMs: 300_000 }).then(
+			() => emit(`-- removed ${releaseDir}`),
+			// nothing was fetched yet, or the next deploy removes it
+			() => undefined
+		);
 }
 
 /** Nothing to go back to: what does not work must not go on restarting itself. */

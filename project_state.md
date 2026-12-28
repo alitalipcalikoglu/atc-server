@@ -169,3 +169,4 @@
 | 154 | Koruma, geri yükleme, push ve uzak kurulumda kalan açıklar | bitti (2026-12-28, 1.79.2) |
 | 155 | Canlı denemede bulunanlar (açılmış yedek, bileşenin adı) | bitti (2026-12-28, 1.79.3) |
 | 156 | Yedek ve veri kaybı düzeltmeleri | bitti (2026-12-28, 1.79.4) |
+| 157 | Barındırılan uygulamaya karşı korumalar, günlüklerin yaşı, Caddy ve Docker sürümleri | bitti (2026-12-28, 1.79.5) |

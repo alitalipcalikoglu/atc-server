@@ -173,6 +173,35 @@ describe('where Caddy writes', () => {
 	});
 });
 
+// regression: Caddy sent the panel's visitors to its port, which a hosted app could take while the
+// panel restarted, and their passwords went with them
+describe('the socket of the panel', () => {
+	it('is where every question to the panel goes, and nobody is sent to its port', () => {
+		const text = JSON.stringify(
+			generateCaddyConfig(
+				{
+					domain: 'panel.test',
+					port: 3900,
+					socket: '/run/atc-panel/panel.sock',
+					tls: true,
+					passwordKey: 'k'.repeat(43)
+				},
+				[
+					site({
+						id: 'app',
+						domains: ['app.test'],
+						kind: 'proxy',
+						upstream: '127.0.0.1:4001',
+						rules: siteRulesSchema.parse({ auth: { user: 'a', hash: '$argon2id$x' } })
+					})
+				]
+			)
+		);
+		expect(text.split('"dial":"unix//run/atc-panel/panel.sock"')).toHaveLength(3);
+		expect(text).not.toContain('127.0.0.1:3900');
+	});
+});
+
 describe('proxy token', () => {
 	it('goes to the panel upstream only', () => {
 		const c = generateCaddyConfig(
@@ -494,6 +523,14 @@ describe('the visits of a site', () => {
 
 	it('go to a file of its own and to no other', () => {
 		const c = logged(true);
+		// regression: the log of everything else had the headers of a request in it, and in them the
+		// secret of a push service
+		const shared = (c as unknown as { logging: { logs: { access: { encoder: unknown } } } }).logging
+			.logs.access.encoder;
+		expect(shared).toMatchObject({
+			format: 'filter',
+			fields: { 'request>headers': { filter: 'delete' }, resp_headers: { filter: 'delete' } }
+		});
 		expect(c.logging.logs['site-shop'].writer?.filename).toBe('/var/log/caddy/site-shop.log');
 		expect(c.logging.logs.access.exclude).toEqual([
 			'http.log.access.none',

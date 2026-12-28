@@ -238,7 +238,11 @@ export async function runSiteDeploy(
 			} else
 				for (const path of [releaseDir, ...(build ? halfBuilt(releaseDir) : [])])
 					await agent
-						.call('fs.delete', { paths: [path], recursive: true }, { timeoutMs: 300_000 })
+						.call(
+							'fs.delete',
+							{ paths: [path], recursive: true, below: dir },
+							{ timeoutMs: 300_000 }
+						)
 						.catch(() => undefined);
 		}
 	}

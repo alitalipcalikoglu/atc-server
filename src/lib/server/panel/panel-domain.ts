@@ -179,6 +179,7 @@ async function changeAddress(
 	const next: PanelSite = {
 		domain,
 		port: current.port,
+		socket: current.socket,
 		tls,
 		twin,
 		https: routing.https,

@@ -35,11 +35,20 @@ describe('apt updates cache', () => {
 		expect(await updatesSummary()).toEqual({
 			count: 2,
 			security: 1,
-			rebootRequired: expect.any(Boolean) as boolean
+			rebootRequired: expect.any(Boolean) as boolean,
+			outside: []
 		});
 		expect((await listUpdates(false)).packages).toHaveLength(2);
 		expect(call).toHaveBeenCalledTimes(1);
 		expect(call.mock.calls[0][1]).toEqual({ refresh: false });
+	});
+
+	// regression: Caddy and Docker have no security part in their sources: a waiting version of the
+	// programs that face the network was told to nobody
+	it('names the waiting versions of Caddy and Docker', async () => {
+		const of = (name: string) => ({ name, current: '1', candidate: '2.11.9', security: false });
+		call.mockResolvedValue({ ...updates(0), packages: ['caddy', 'docker-ce', 'vim'].map(of) });
+		expect((await updatesSummary())?.outside).toEqual(['caddy 2.11.9', 'docker-ce 2.11.9']);
 	});
 
 	it('a refresh replaces the cache and a scope bust empties it', async () => {
@@ -50,12 +59,18 @@ describe('apt updates cache', () => {
 		expect(await updatesSummary()).toEqual({
 			count: 3,
 			security: 1,
-			rebootRequired: expect.any(Boolean) as boolean
+			rebootRequired: expect.any(Boolean) as boolean,
+			outside: []
 		});
 		expect(call).toHaveBeenCalledTimes(2);
 		expect(bustScope('services')).toContain('packages.updates');
 		call.mockResolvedValueOnce(updates(0));
-		expect(await updatesSummary()).toEqual({ count: 0, security: 0, rebootRequired: false });
+		expect(await updatesSummary()).toEqual({
+			count: 0,
+			security: 0,
+			rebootRequired: false,
+			outside: []
+		});
 		expect(call).toHaveBeenCalledTimes(3);
 	});
 });

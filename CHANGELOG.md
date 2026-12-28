@@ -2,6 +2,26 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.79.5] - 2026-12-28
+
+### Güvenlik
+
+- Veritabanı parolaları, panel bir veritabanına bağlanırken sunucudaki her hesabın görebildiği komut satırında duruyordu. Artık orada yazmazlar. Sunucunuzda başkasının uygulaması çalışıyorsa veritabanı parolalarını yenileyin. Güncelleyin.
+- Panel yeniden başlarken iç portunu (3900) sunucudaki başka bir program alabiliyor, Caddy de panelin ziyaretçilerini ona gönderiyordu. Caddy panele artık yalnız panelin açabildiği bir soketten ulaşır. Güncelleyin.
+- Tek bir uygulama, kendi sürecinden gönderdiği bir mesajla pm2'yi ve onunla bütün uygulamaları durdurabiliyor ya da pm2'deki adını değiştirip panelden saklanabiliyordu. pm2 artık uygulamalardan mesaj almaz. Koruma pm2 yeniden başlayınca etkinleşir: Güncelleyin, sonra uygun bir zamanda Ayarlar › Güncelleme sayfasından pm2'yi yenileyin.
+- Tar arşivindeki bir aygıt dosyası açılıp uygulamanın hesabına veriliyordu; uygulama bununla sunucunun diskine erişebilirdi. Dosya, klasör ve bağ dışında bir şey içeren arşiv artık açılmaz. Güncelleyin.
+- Bir uygulama `releases` klasörünün yerine bağ koyarsa, kayıtsız sürüm klasörlerini silmek başka bir uygulamanın klasörlerini silebiliyordu. Güncelleyin.
+- Genel erişim günlüğüne istek başlıkları da yazılıyordu; GitLab'ın webhook sırrı bunların içindedir. Artık yazılmaz. GitLab ile otomatik dağıtım kullanıyorsanız sırrı yenileyin. Güncelleyin.
+
+### Eklenenler
+
+- Caddy ve Docker'ın yeni sürümü çıkınca bildirim gelir. Her gün kurulan güvenlik yamaları bu ikisini kapsamaz; ayar sayfası da artık bunu söyler.
+
+### Düzeltilenler
+
+- Az ziyaret alan bir sitenin erişim günlüğü 14 günden çok daha uzun süre saklanıyordu. Eski kayıtlar artık her gece ayrılır ve süresi dolunca silinir.
+- Erişim günlüğünde Türkçe harfli arama sonuç vermiyordu; adresler de harfleriyle görünür.
+
 ## [1.79.4] - 2026-12-28
 
 ### Düzeltilenler

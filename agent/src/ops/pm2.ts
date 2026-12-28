@@ -255,7 +255,8 @@ export function toProcess(d: Description): Pm2Process {
 	const env = d.pm2_env ?? {};
 	const instances = runnerInstances(env);
 	return {
-		name: d.name,
+		// (a daemon from before install/pm2-no-channel.cjs let an app put anything here)
+		name: typeof d.name === 'string' ? d.name : `#${d.pm_id}`,
 		pmId: d.pm_id,
 		pid: d.pid && d.pid > 0 ? d.pid : null,
 		status: env.status ?? 'unknown',

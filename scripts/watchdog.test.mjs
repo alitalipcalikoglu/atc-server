@@ -79,6 +79,18 @@ test('the panel is asked over HTTP: any answer counts, also one that says it is 
 	);
 	assert.equal(await askPanel(unwell.address().port, 2000), 'answered');
 	await close(unwell);
+	// at its own socket, which no hosted app can take (server/listen.mjs)
+	const dir = mkdtempSync(join(tmpdir(), 'wd-'));
+	try {
+		const own = await listen(
+			http.createServer((req, res) => res.end()),
+			join(dir, 'p.sock')
+		);
+		assert.equal(await askPanel(join(dir, 'p.sock'), 2000), 'answered');
+		await close(own);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 	const held = [];
 	const silent = await listen(
 		createServer((sock) => held.push(sock)),

@@ -3,6 +3,7 @@ import { accessSync, constants, existsSync, readFileSync, statfsSync, statSync }
 import { createRequire } from 'node:module';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { APP_DIR, CONF_DIR, readEnv } from './lib/env.mjs';
+import { askPanel, panelAt } from './lib/panel-http.mjs';
 import { problemOf, unreadableSettingsOf } from './lib/panel-copies.mjs';
 import { pendingRestore } from './lib/restore-core.mjs';
 import { deepProblems, failedUnits, pinnedNode, spaceProblem } from './lib/doctor-checks.mjs';
@@ -154,10 +155,10 @@ if (!pm2Rests)
 ok(`ajan soketi ${socket}`, existsSync(socket) && statSync(socket).isSocket());
 try {
 	// deep: the agent of the same version answers and carries out an operation, Caddy runs
-	const res = await fetch(`http://127.0.0.1:${port}/api/health?deep=1`, {
+	const res = await askPanel(panelAt(port), '/api/health?deep=1', {
 		signal: AbortSignal.timeout(15_000)
 	});
-	const body = await res.json();
+	const body = res.json();
 	const problems = deepProblems(body);
 	ok(
 		`panel sağlığı :${port}`,

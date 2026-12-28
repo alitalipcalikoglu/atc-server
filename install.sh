@@ -483,10 +483,13 @@ SNAPSHOT=""
 # `deep` the agent (same version, a management operation) and Caddy must answer too; a release before
 # 1.31 ignores it.
 answers() { # answers <port> <version> [deep]
-	local body
-	body="$(curl -fsS -m 10 "http://127.0.0.1:$1/api/health${3:+?deep=1}" 2>/dev/null || true)"
+	local body sock=""
+	# the installed panel at its own socket when that release has one: its port may be another
+	# program's (server/listen.mjs). A trial start has only its port
+	[ "$1" != "${panel_port:-}" ] || [ ! -S /run/atc-panel/panel.sock ] || sock=/run/atc-panel/panel.sock
+	body="$(curl -fsS -m 10 ${sock:+--unix-socket "$sock"} "http://127.0.0.1:$1/api/health${3:+?deep=1}" 2>/dev/null || true)"
 	printf '%s' "$body" | grep -q '"ok":true' && printf '%s' "$body" | grep -q "\"version\":\"$2\"" &&
-		[ "$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$1/login")" -lt 500 ]
+		[ "$(curl -s -o /dev/null -m 5 ${sock:+--unix-socket "$sock"} -w '%{http_code}' "http://127.0.0.1:$1/login")" -lt 500 ]
 }
 # Starts a release on a free port with a copy of the database, as the panel user, with the trial
 # flag (migrations only, nothing that reaches outside); succeeds when it answers in time.

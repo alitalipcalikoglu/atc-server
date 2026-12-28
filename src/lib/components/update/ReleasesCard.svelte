@@ -80,7 +80,13 @@
 		{#if row.path === releases?.pm2}<StatusBadge tone="muted" text={m.selfupdate_pm2()} />{/if}
 	</div>
 	{#if behind && row.path === releases?.pm2}
-		<Muted>{newer ? m.selfupdate_pm2_outdated(newer) : m.selfupdate_pm2_help()}</Muted>
+		<Muted>
+			{behind.unguarded
+				? m.selfupdate_pm2_unguarded()
+				: newer
+					? m.selfupdate_pm2_outdated(newer)
+					: m.selfupdate_pm2_help()}
+		</Muted>
 		<div class="mt-2">
 			<ConfirmForm
 				action={routeAction('/settings', 'updateRenewPm2')}

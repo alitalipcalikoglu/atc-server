@@ -1,6 +1,7 @@
 // Nightly cleanup of the panel's own records: notification events, the delivery history, the audit
 // log, login attempts, backup run records and metric samples. The limits come from the
 // `maintenance` setting; the Settings › Maintenance tab shows the counts and prunes on demand.
+import { agent } from '#lib/server/agent/client.js';
 import { renewFilter } from '#lib/server/caddy/filter.js';
 import { applyCaddy } from '#lib/server/caddy/load.js';
 import { pruneExpiredSessions } from '#lib/server/auth/sessions.js';
@@ -129,6 +130,11 @@ export function nightlySteps(): Record<string, () => unknown> {
 		'opened-backups': async () => {
 			const r = await sweepRestoreFolders();
 			if (r.removed.length + r.adopted.length > 0) log.info(r, 'opened backups put in order');
+		},
+		// the logs of requests by age: Caddy turns them over by size alone
+		'visit-logs': async () => {
+			const r = await agent.call('caddy.logs.age', {}, { timeoutMs: 600_000 });
+			if (r.failed.length) throw new Error(r.failed.join('; '));
 		},
 		'site-leftovers': async () => {
 			const r = await sweepSiteLeftovers();

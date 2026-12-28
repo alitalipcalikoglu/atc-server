@@ -91,6 +91,8 @@ export const panelOps = {
 					installedAt: z.string(),
 					/** The pm2 this release brings along. */
 					pm2Version: z.string().nullable().optional(),
+					/** Its pm2 gives the apps no message channel (install/pm2-no-channel.cjs). */
+					pm2Guarded: z.boolean().optional(),
 					/** Its package.json is broken: `version` is the folder's name; only removable. */
 					unreadable: z.boolean().optional()
 				})

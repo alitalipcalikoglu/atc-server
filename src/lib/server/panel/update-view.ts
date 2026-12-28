@@ -39,7 +39,13 @@ export type UpdatesData = {
 		/** The one the pm2 daemon runs from; it cannot be deleted. */
 		pm2: string | null;
 		/** pm2 runs from an older release: its version, the active one's, and the apps it runs. */
-		pm2Behind: { from: string | null; to: string | null; running: number } | null;
+		pm2Behind: {
+			from: string | null;
+			to: string | null;
+			/** An app can still end this pm2, and every app with it; the active release's it cannot. */
+			unguarded: boolean;
+			running: number;
+		} | null;
 		/** `notes`: the version's section of the CHANGELOG.md that release shipped with. */
 		items: {
 			path: string;
@@ -90,6 +96,8 @@ export async function loadUpdates(): Promise<UpdatesData> {
 	const peek = peekUpdate();
 	const [releases, last] = await Promise.all([soft(listReleases()), loadLastRun()]);
 	const pm2At = releases?.pm2 && releases.pm2 !== releases.current ? releases.pm2 : null;
+	const guarded = (path: string | null | undefined) =>
+		releases?.releases.some((r) => r.path === path && r.pm2Guarded) ?? false;
 	const pm2Of = (path: string | null | undefined) =>
 		releases?.releases.find((r) => r.path === path)?.pm2Version ?? null;
 	return {
@@ -124,6 +132,7 @@ export async function loadUpdates(): Promise<UpdatesData> {
 						? {
 								from: pm2Of(pm2At),
 								to: pm2Of(releases.current),
+								unguarded: !guarded(pm2At) && guarded(releases.current),
 								running: (await soft(runningApps())) ?? 0
 							}
 						: null,

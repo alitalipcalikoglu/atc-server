@@ -144,6 +144,8 @@ export type Site = z.infer<typeof siteSchema>;
 export type PanelSite = {
 	domain: string | null;
 	port: number;
+	/** Where Caddy reaches the panel, before its port (server/listen.mjs). */
+	socket?: string | null;
 	tls: boolean;
 	/** Only through the VPN: the device addresses let in. */
 	vpn?: string[] | null;

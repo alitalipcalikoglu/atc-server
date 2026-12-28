@@ -438,7 +438,9 @@ health() { # health <expected version> [deep: the agent of that version and Cadd
 	local p; p="$(port)"; p="${p:-3900}"
 	for _ in $(seq 1 45); do
 		sleep 2
-		local body; body="$(curl -fsS -m 10 "http://127.0.0.1:$p/api/health${2:+?deep=1}" 2>/dev/null || true)"
+		# its own socket when that release has one: the port may be another program's (server/listen.mjs)
+		local sock=""; [ ! -S /run/atc-panel/panel.sock ] || sock=/run/atc-panel/panel.sock
+		local body; body="$(curl -fsS -m 10 ${sock:+--unix-socket "$sock"} "http://127.0.0.1:$p/api/health${2:+?deep=1}" 2>/dev/null || true)"
 		if printf '%s' "$body" | grep -q '"ok":true' && printf '%s' "$body" | grep -q "\"version\":\"$1\""; then return 0; fi
 	done
 	return 1

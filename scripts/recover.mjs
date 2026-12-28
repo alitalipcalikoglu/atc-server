@@ -23,6 +23,7 @@ import {
 	unlock
 } from './lib/recover-core.mjs';
 import { makeRoomToOpen } from '../src/lib/shared/node/db-room.ts';
+import { askPanel, panelAt } from './lib/panel-http.mjs';
 import { localCopies } from './lib/panel-copies.mjs';
 import { changeKey, keyChangePending, resealCopies } from './lib/rekey-core.mjs';
 
@@ -106,7 +107,7 @@ function doorStatus() {
 
 async function healthy() {
 	for (let i = 0; i < 60; i++) {
-		const ok = await fetch(`http://127.0.0.1:${panel.PORT ?? '3900'}/api/health`, {
+		const ok = await askPanel(panelAt(panel.PORT ?? 3900), '/api/health', {
 			signal: AbortSignal.timeout(3000)
 		}).then(
 			(r) => r.ok,

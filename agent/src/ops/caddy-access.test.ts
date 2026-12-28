@@ -4,7 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearVisits, findingsOf, readFindings, readVisits, visitOf } from './caddy-access.ts';
+import {
+	clearVisits,
+	findingsOf,
+	readableUri,
+	readFindings,
+	readVisits,
+	visitOf
+} from './caddy-access.ts';
 
 let dir = '';
 beforeEach(async () => void (dir = await mkdtemp(join(tmpdir(), 'visits-'))));
@@ -207,5 +214,20 @@ describe('the visits of a site', () => {
 		await put('site-two.log', [line(3, { waf: 'other' })]);
 		await clearVisits('shop', false, dir);
 		expect([...(await readFindings(dir)).keys()]).toEqual(['other', 'under-way']);
+	});
+});
+
+// regression: a search for a name with Turkish letters found nothing: the file has them as bytes
+describe('addresses with letters of their own', () => {
+	it('are shown and found by their letters', async () => {
+		const at = (uri: string) => line(1, { request: { host: 'a.test', uri, method: 'GET' } });
+		await put('site-shop.log', [at('/bo%C5%9F%20klas%C3%B6r?a=1'), at('/other')]);
+		expect(await uris({ q: 'boş' })).toEqual(['/boş%20klasör?a=1']);
+		expect(await uris({ q: 'KLASÖR' })).toHaveLength(1);
+		expect(await uris({ q: '/bo%C5%9F' })).toHaveLength(1);
+	});
+	it('keep what would change the line they stand in', () => {
+		for (const uri of ['/a%0Ab', '/%E2%80%AEtxt', '/%C2%85', '/%C5', '/50%25'])
+			expect(readableUri(uri)).toBe(uri);
 	});
 });

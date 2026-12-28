@@ -10,6 +10,7 @@
 // before it listens, which may take long), and one that is not running was stopped by somebody.
 // Node's own modules only: this file runs as it is, from the release folder.
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { createConnection } from 'node:net';
@@ -65,10 +66,10 @@ export function askAgent(socketPath, ms = ANSWER_MS) {
 
 /**
  * The same for the panel: any HTTP answer of its health address counts, whatever it says.
- * @param {number} port
+ * @param {number | string} at its port, or the path of its socket
  * @returns {Promise<Answer>}
  */
-export function askPanel(port, ms = ANSWER_MS) {
+export function askPanel(at, ms = ANSWER_MS) {
 	return new Promise((resolve) => {
 		let taken = false;
 		/** @param {Answer} result */
@@ -79,11 +80,10 @@ export function askPanel(port, ms = ANSWER_MS) {
 		};
 		const req = http.get(
 			{
-				host: '127.0.0.1',
-				port,
+				...(typeof at === 'string' ? { socketPath: at } : { host: '127.0.0.1', port: at }),
 				path: '/api/health',
 				agent: false,
-				headers: { connection: 'close' }
+				headers: { host: '127.0.0.1', connection: 'close' }
 			},
 			(res) => {
 				res.resume();
@@ -212,11 +212,13 @@ async function main() {
 		() => ''
 	);
 	const port = Number(/^PORT=(\d+)$/m.exec(panelEnv)?.[1] ?? 3900);
+	// its own socket when the running release has one (server/listen.mjs)
+	const own = env.ATC_PANEL_SOCKET ?? '/run/atc-panel/panel.sock';
 	const socket = env.ATC_AGENT_SOCKET ?? '/run/atc-server/agent.sock';
 	await round(
 		[
 			{ unit: env.ATC_AGENT_UNIT ?? 'atc-agent.service', ask: () => askAgent(socket) },
-			{ unit: env.ATC_PANEL_UNIT ?? 'atc-panel.service', ask: () => askPanel(port) }
+			{ unit: env.ATC_PANEL_UNIT ?? 'atc-panel.service', ask: () => askPanel(existsSync(own) ? own : port) }
 		],
 		{
 			stateFile: env.ATC_WATCHDOG_STATE ?? STATE_FILE,

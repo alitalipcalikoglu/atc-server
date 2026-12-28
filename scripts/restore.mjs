@@ -15,6 +15,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
+import { askPanel, panelAt } from './lib/panel-http.mjs';
 import {
 	DEFAULT_REPO,
 	keyProblemOf,
@@ -78,7 +79,6 @@ const ignoreKey = args.flags.has('--ignore-key');
 if (!verifyOnly && !list) underAdminLock();
 
 const panel = readEnv('panel');
-const base = `http://127.0.0.1:${panel.PORT ?? '3900'}`;
 const deps = {
 	db: panel.DATABASE_URL ?? '/var/lib/atc-server/panel.db',
 	confDir: CONF_DIR,
@@ -91,7 +91,9 @@ const deps = {
 	async healthy() {
 		for (let i = 0; i < 90; i++) {
 			try {
-				const res = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(3000) });
+				const res = await askPanel(panelAt(panel.PORT ?? 3900), '/api/health', {
+					signal: AbortSignal.timeout(3000)
+				});
 				if (res.ok) return true;
 			} catch {
 				// starting

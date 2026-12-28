@@ -36,6 +36,11 @@ export function expansionCap(archiveSize: number): number {
 /** `unzip -l` prints "  size  date time  name"; the last line is the total. */
 const ZIP_ENTRY = /^\s*(\d+)\s+\S+\s+\S+\s+(.+)$/;
 /** `tar -tvf` prints "-rw-r--r-- user/group size date time name", a link with ` -> its end`. */
+/**
+ * A file, a folder or a link. Anything else in an archive is refused: a device file that root opens
+ * and hands to an app is the disk of the server in its hands.
+ */
+const TAR_PLAIN = /^[-dlhV]/;
 const TAR_ENTRY = /^\S+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+(.+?)(?: -> .*)?$/;
 
 /**
@@ -53,6 +58,8 @@ export class ArchiveListing {
 	bytes = 0;
 	/** The first name that would leave the destination; reading ends there. */
 	escaping: string | null = null;
+	/** The first line that is no file, folder or link; reading ends there. */
+	strange: string | null = null;
 	/** The first part of every name so far: undefined before the first, null when they differ. */
 	private top: string | null | undefined;
 	private below = false;
@@ -61,6 +68,10 @@ export class ArchiveListing {
 
 	/** One line of the listing; false when no more needs to be read. */
 	take(line: string): boolean {
+		if (this.kind === 'tar' && line && !(TAR_PLAIN.test(line) && TAR_ENTRY.test(line))) {
+			this.strange = line.slice(0, 300);
+			return false;
+		}
 		const m = (this.kind === 'zip' ? ZIP_ENTRY : TAR_ENTRY).exec(line);
 		const name = m?.[2];
 		if (!m || !name || (this.kind === 'zip' && /^-+$/.test(name))) return true;
@@ -96,16 +107,25 @@ async function readListing(
 	const listing = new ArchiveListing(kind);
 	const cmd = kind === 'zip' ? 'unzip' : 'tar';
 	let complaints = '';
-	const code = await execLines(cmd, kind === 'zip' ? ['-l', '--', archive] : ['-tvf', archive], {
-		timeoutMs: UNLIMITED_MS,
-		worker: {},
-		signal,
-		onLine: (line) => listing.take(line),
-		onError: (line) => void (complaints = `${complaints}${line}\n`.slice(-4000))
-	});
+	const code = await execLines(
+		cmd,
+		kind === 'zip' ? ['-l', '--', archive] : ['--numeric-owner', '-tvf', archive],
+		{
+			timeoutMs: UNLIMITED_MS,
+			worker: {},
+			signal,
+			onLine: (line) => listing.take(line),
+			onError: (line) => void (complaints = `${complaints}${line}\n`.slice(-4000))
+		}
+	);
 	if (signal.aborted) throw new AgentError('cancelled', `${cmd} cancelled`);
 	if (listing.escaping !== null)
 		throw new AgentError('forbidden', `archive entry escapes the destination: ${listing.escaping}`);
+	if (listing.strange !== null)
+		throw new AgentError(
+			'forbidden',
+			`the archive holds something other than files, folders and links: ${listing.strange}`
+		);
 	if (code !== 0)
 		throw new AgentError('exec_failed', `${cmd} exited with ${code}`, {
 			code,

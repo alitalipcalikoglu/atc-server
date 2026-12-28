@@ -20,6 +20,8 @@ const schema = z.object({
 	/** Read by `sessionSecure`, as the panel's own server, the agent and the setup read it. */
 	SESSION_SECURE: z.string().optional(),
 	AGENT_SOCKET: z.string().min(1).default('/run/atc-server/agent.sock'),
+	/** Where the panel listens for Caddy (server/listen.mjs); without it Caddy goes to the port. */
+	PANEL_SOCKET: z.string().startsWith('/').optional(),
 	/** Where wildcard certificates are ordered (Let's Encrypt; its staging one for trials). */
 	ACME_DIRECTORY: z.url().default('https://acme-v02.api.letsencrypt.org/directory'),
 	/** The backup time answered at the installation; used until a plan is saved in the panel. */
@@ -36,6 +38,7 @@ export interface Config {
 	readonly APP_KEY: string;
 	readonly SESSION_SECURE: boolean;
 	readonly AGENT_SOCKET: string;
+	readonly PANEL_SOCKET: string | undefined;
 	readonly ACME_DIRECTORY: string;
 	readonly BACKUP_CRON: string | undefined;
 	readonly LOG_LEVEL: string;
@@ -92,6 +95,7 @@ export function parseConfig(
 		APP_KEY: appKeyValue,
 		SESSION_SECURE: secure,
 		AGENT_SOCKET: p.AGENT_SOCKET,
+		PANEL_SOCKET: p.PANEL_SOCKET,
 		ACME_DIRECTORY: p.ACME_DIRECTORY,
 		BACKUP_CRON: p.BACKUP_CRON,
 		LOG_LEVEL: p.LOG_LEVEL,

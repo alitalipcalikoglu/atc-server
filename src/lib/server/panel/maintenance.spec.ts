@@ -337,6 +337,7 @@ describe('maintenance', () => {
 			'caddy-filter',
 			'runtimes',
 			'opened-backups',
+			'visit-logs',
 			'site-leftovers',
 			'deploy-uploads',
 			'self-samples',

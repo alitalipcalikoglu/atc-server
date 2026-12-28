@@ -115,6 +115,21 @@ export const findingsOf = (dir = CADDY_LOG_DIR): Promise<Findings> =>
 		return kept.findings;
 	});
 
+/**
+ * An address with its letters: Caddy writes `/bo%C5%9F` for `/boş`, and nobody found it by its
+ * name. Only letters, marks and digits come out: a line end or a mark that turns the direction of
+ * the text stays as it was sent.
+ */
+export const readableUri = (uri: string): string =>
+	uri.replace(/(?:%[C-F][0-9A-F](?:%[89AB][0-9A-F]){1,3})+/gi, (coded) => {
+		try {
+			const said = decodeURIComponent(coded);
+			return /^[\p{L}\p{M}\p{N}]+$/u.test(said) ? said : coded;
+		} catch {
+			return coded;
+		}
+	});
+
 /** One line of the file as a visit; null for what is none. */
 export function visitOf(line: string): Noted | null {
 	let r: Record<string, unknown>;
@@ -130,7 +145,7 @@ export function visitOf(line: string): Noted | null {
 		ip: text(q.client_ip, 64) || text(q.remote_ip, 64),
 		method: text(q.method, 16),
 		host: text(q.host, 253),
-		uri: text(q.uri, 600),
+		uri: readableUri(text(q.uri, 2000)).slice(0, 600),
 		status: Math.trunc(num(r.status)),
 		size: Math.max(0, Math.trunc(num(r.size))),
 		ms: Math.max(0, Math.round(num(r.duration) * 10_000) / 10),
@@ -149,9 +164,11 @@ function wanted(line: string, w: Look): Noted | null {
 	const v = visitOf(line);
 	if (w.found && !w.known?.get(v?.waf ?? '')?.rules.length) return null;
 	if (!v || (w.status && String(v.status)[0] !== w.status)) return null;
-	const q = w.q?.toLowerCase();
+	const fold = (s: string): string => s.toLocaleLowerCase('tr').replaceAll('ı', 'i');
+	// typed with its letters or copied as the browser sends it
+	const q = w.q && fold(readableUri(w.q));
 	return !q ||
-		`${v.ip} ${v.method} ${v.host}${v.uri} ${v.agent} ${v.referer}`.toLowerCase().includes(q)
+		fold(`${v.ip} ${v.method} ${v.host}${v.uri} ${v.agent} ${readableUri(v.referer)}`).includes(q)
 		? v
 		: null;
 }

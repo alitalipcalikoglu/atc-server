@@ -37,7 +37,7 @@ export function terminalUpgrade({ token, own, authorize, accept }) {
 		// an upgrade never passes the server's request listener: the address it names is settled
 		// here, or any local process named the one it liked (before: a session bound to its address
 		// opened a terminal from elsewhere, and the audit log said the administrator's own)
-		withClientAddress(req.headers, socket.remoteAddress, token);
+		withClientAddress(req.headers, socket.remoteAddress ?? '127.0.0.1', token);
 		// Node takes its own listener off the socket before it emits `upgrade`: a connection reset while
 		// the session is asked for was an 'error' event nobody listened to, which ends the process
 		const gone = () => socket.destroy();

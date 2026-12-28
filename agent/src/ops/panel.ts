@@ -12,6 +12,7 @@ import {
 	readdir,
 	realpath
 } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { stripVTControlCharacters } from 'node:util';
 import { defineOp } from './registry.ts';
@@ -376,7 +377,8 @@ defineOp('panel.releases', async () => {
 			(t) => versionIn(t),
 			() => null
 		);
-		const base = { path, installedAt: st.mtime.toISOString(), pm2Version };
+		const pm2Guarded = existsSync(`${path}/install/pm2-no-channel.cjs`);
+		const base = { path, installedAt: st.mtime.toISOString(), pm2Version, pm2Guarded };
 		// a file cut short by a full disk or a power cut made the whole list fail, and with it the
 		// page that could have removed the folder: listed, by its folder's name
 		const version = versionIn(text);

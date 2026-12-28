@@ -180,6 +180,12 @@ export const caddyOps = {
 			cut: z.boolean()
 		})
 	},
+	'caddy.logs.age': {
+		// Turns over the logs of requests that hold a record older than a day and throws away the
+		// copies past their time. `failed`: files that could not be, each with its reason.
+		params: z.object({}).strict(),
+		result: z.object({ turned: nonNeg, removed: nonNeg, failed: z.array(z.string()) })
+	},
 	'caddy.access.clear': {
 		// With what the firewall wrote down about these visits. `gone`: Caddy no longer writes to the
 		// file (the log is off, the site is removed). Fails with the names of the files that are left.
