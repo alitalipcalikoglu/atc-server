@@ -189,7 +189,8 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	);
 });
 
-ownTest('backs up to a server that refuses to delete', { tag: '@phone' }, async ({ own }, t) => {
+ownTest('backs up to a server that refuses to delete', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
 	const { page } = own;
 	const name = `depo-${project(t)}`;
 	await page.goto('/backups?tab=repository');
