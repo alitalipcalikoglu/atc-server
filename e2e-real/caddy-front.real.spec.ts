@@ -377,7 +377,7 @@ describe('the generated Caddy configuration', () => {
 		);
 		await ask('log.test', '/a?token=secret-value&page=2', {
 			'user-agent': 'Browser/1',
-			referer: 'https://from.test/',
+			referer: 'https://log.test/reset?token=secret-value&page=1',
 			'x-api-key': 'secret-value',
 			cookie: 'secret-value'
 		});
@@ -393,7 +393,7 @@ describe('the generated Caddy configuration', () => {
 			status: 200,
 			host: 'log.test',
 			agent: 'Browser/1',
-			referer: 'https://from.test/'
+			referer: 'https://log.test/reset?page=1&token=REDACTED'
 		});
 		expect(await of('log-two')).toEqual(['/c']);
 		const text = (name: string) => readFileSync(join(dir, name), 'utf8');
@@ -426,7 +426,10 @@ describe('the generated Caddy configuration', () => {
 		}
 		const plain = join(dir, 'plain');
 		mkdirSync(plain, { recursive: true });
-		const redirects = [{ from: '/old/*', to: '/new/*', status: 301 }];
+		const redirects = [
+			{ from: '/old/*', to: '/new/*', status: 301 },
+			{ from: '/gone/*', to: '/*', status: 301 }
+		];
 		await serve(
 			[
 				site({
@@ -461,6 +464,12 @@ describe('the generated Caddy configuration', () => {
 		expect(await got('/any/where', 'spa.test')).toEqual([200, 'home']);
 		expect(await got('/old/a/b')).toEqual([301, '/new/a/b']);
 		expect(await got('/old//elsewhere.test')).toEqual([301, '/new/elsewhere.test']);
+		// read as a browser does, which drops tabs: the visitor stays on this server
+		for (const way of ['/', '%2F', '%5C', '%09/', '%09%2F', '/%09/', '%20/', '%0D/', '%0A/']) {
+			const [status, to] = await got(`/gone/${way}elsewhere.test`);
+			const host = status === 301 ? new URL(String(to), 'http://w.test').host : 'w.test';
+			expect(host, way).toBe('w.test');
+		}
 	});
 
 	it('passes a stream on line by line and a large upload whole', async () => {

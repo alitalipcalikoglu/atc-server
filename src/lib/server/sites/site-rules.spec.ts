@@ -369,6 +369,8 @@ describe('site rules in the Caddy config', () => {
 		expect(rest('/old.v1/a/b.html')).toBe('a/b.html');
 		expect(rest('/old.v1///elsewhere.example')).toBe('elsewhere.example');
 		expect(rest('/old.v1/\\elsewhere.example')).toBe('elsewhere.example');
+		for (const front of ['\t/', '\t\\', '/\t/', ' /', '\x01/'])
+			expect(rest(`/old.v1/${front}elsewhere.example`), front).toBe('elsewhere.example');
 		expect(rest('/oldxv1/a')).toBeUndefined();
 	});
 

@@ -365,13 +365,14 @@ type RuleContext = { id: string; panel: Pick<PanelSite, 'port' | 'proxyToken' | 
 
 /**
  * `/old/* /new/*`: what stands in place of the first star goes where the second one is. Slashes at
- * its front are left out: `//elsewhere.example` as an answer would lead to another server.
+ * its front are left out: `//elsewhere.example` as an answer would lead to another server. So are
+ * control characters and spaces there: a browser drops a tab, and `/<tab>/elsewhere.example` led away.
  */
 function redirectRoute(r: SiteRules['redirects'][number], name: string): Route {
 	if (!r.from.endsWith('*') || !r.to.endsWith('*'))
 		return { match: [{ path: [r.from] }], handle: [redirect(r.to, r.status)] };
 	const front = r.from.slice(0, -1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-	const pattern = `(?i)^${front}[/\\\\]*(.*)$`;
+	const pattern = `(?i)^${front}[\\x00-\\x20/\\\\]*(.*)$`;
 	return {
 		match: [{ path: [r.from], path_regexp: { name, pattern } }],
 		handle: [redirect(`${r.to.slice(0, -1)}{http.regexp.${name}.1}`, r.status)]
@@ -577,6 +578,10 @@ const SECRET_QUERY = [
 	'state',
 	'token'
 ];
+const HIDE_SECRETS = {
+	filter: 'query',
+	actions: SECRET_QUERY.map((parameter) => ({ type: 'replace', parameter, value: 'REDACTED' }))
+};
 
 const logsVisits = (s: Site): boolean => s.rules?.log ?? true;
 
@@ -615,14 +620,9 @@ function accessLogs(sites: readonly Site[]): Record<string, unknown> {
 							'request>headers': { filter: 'delete' },
 							'request>tls': { filter: 'delete' },
 							resp_headers: { filter: 'delete' },
-							'request>uri': {
-								filter: 'query',
-								actions: SECRET_QUERY.map((parameter) => ({
-									type: 'replace',
-									parameter,
-									value: 'REDACTED'
-								}))
-							}
+							'request>uri': HIDE_SECRETS,
+							// the page before is an address of this site as often as not, with its token in it
+							referer: HIDE_SECRETS
 						}
 					}
 				}

@@ -4,6 +4,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [1.79.1] - 2026-12-28
 
+### Güvenlik
+
+- Erişim günlüğü adresteki `token`, `password` gibi değerleri gizliyordu ama aynı değerler "gelinen sayfa" alanına açık yazılıyordu; orada da gizlenir. 1.79.0 kurduysanız eski satırları **Günlüğü temizle…** ile silin. Güncelleyin.
+- `/eski/* /*` gibi hedefi sitenin kökü olan bir yönlendirme, içinde sekme karakteri olan hazırlanmış bir bağlantıyla ziyaretçiyi başka bir siteye götürebiliyordu. Güncelleyin.
+
 ### Eklenenler
 
 - Güvenlik duvarına **Denetlenmeyen yollar**. **Engelle** seçiliyken WordPress'te sıradan bir yazı bile kaydedilemiyordu; tek çare kuralı bütün sitede kapatmaktı. Artık yalnız düzenleyicinin yollarını (`/wp-admin/*`, `/wp-json/*`) dışarıda bırakırsınız.
