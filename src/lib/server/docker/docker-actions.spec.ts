@@ -174,11 +174,7 @@ describe('docker actions', () => {
 			dangling: tags.length === 0
 		});
 		const kept = image('aaaaaaaaaaa3', ['localhost/atc-build/blog:20261228-101500']);
-		fakeDocker().images.push(
-			image('aaaaaaaaaaa1', ['old/app:1']),
-			image('aaaaaaaaaaa2', []),
-			kept
-		);
+		fakeDocker().images.push(image('aaaaaaaaaaa1', ['old/app:1']), image('aaaaaaaaaaa2', []), kept);
 		const impact = await pruneImpact();
 		expect(impact.allImages.count).toBeGreaterThan(impact.images.count);
 		const before = fakeDocker().images.length;
