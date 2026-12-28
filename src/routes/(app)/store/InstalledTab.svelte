@@ -71,6 +71,8 @@
 		<div class="flex min-w-0 flex-col">
 			<span class="font-medium break-words">{a.name}</span>
 			<span class="font-mono text-sm break-all text-muted-foreground">{a.stack}</span>
+			<!-- a column of its own left the name a few letters of room on a phone -->
+			<div class="pt-1 sm:hidden">{@render versionCell(a)}</div>
 		</div>
 	</div>
 {/snippet}
@@ -123,7 +125,7 @@
 		row={(a: StoreInstallView) => ({ 'data-testid': 'store-install-row', 'data-stack': a.stack })}
 		columns={[
 			{ label: m.store_col_app(), main: true, wrap: true, cell: appCell },
-			{ label: m.store_col_version(), cell: versionCell },
+			{ label: m.store_col_version(), hideBelow: 'sm', cell: versionCell },
 			{ label: m.store_col_state(), cell: stateCell },
 			{ label: m.store_col_site(), hideBelow: 'md', cell: siteCell },
 			{

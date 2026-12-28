@@ -9,6 +9,7 @@ import {
 	updateApp
 } from '#lib/server/apps/apps.js';
 import { inputOf, issueErrors } from '#lib/server/apps/action-outcome.js';
+import { appTaskEnv } from '#lib/server/apps/app-scripts.js';
 import { overlay } from '#lib/server/apps/app-form.js';
 import { fakeAgent, okFetch } from '#lib/server/apps/deploy-testing.js';
 import { appPath } from '#lib/server/apps/deploy-context.js';
@@ -117,6 +118,13 @@ describe('starting an app on PHP', () => {
 		const row = createApp(blog(), testDb());
 		expect(appPath('/n/bin/node', row)[0]).toBe('/opt/atc-server/php/8.4/bin');
 		expect(appPath('/n/bin/node')[0]).toBe('/n/bin');
+	});
+
+	it("gives a scheduled task of the app its PHP by name, before the system's", () => {
+		const env = appTaskEnv(createApp(blog(), testDb()), '/srv/apps/blog/current');
+		const path = env.PATH.split(':');
+		expect(path).toContain('/opt/atc-server/php/8.4/bin');
+		expect(path.indexOf('/opt/atc-server/php/8.4/bin')).toBeLessThan(path.indexOf('/usr/bin'));
 	});
 
 	it('passes Composer over where there is nothing for it', () => {

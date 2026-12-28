@@ -17,6 +17,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Düzeltilenler
 
 - Sertifikasını sistemin tanıdığı özel bir kurumun verdiği yedek sunucusuna bağlanılamıyordu (`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`); ajan da artık sistemin güvendiği kurumlara güvenir.
+- Telefonda mağazanın **Kurulu** listesinde uygulama adları harf harf bölünüyordu.
 - "Depoyu incele" artık `Thumbs.db` dosyasını ve Laravel'in `public/storage` bağlantısını kalıcı yol olarak önermez; ikincisi `php artisan storage:link` komutunu durduruyordu.
 
 ## [1.83.0] - 2026-12-28

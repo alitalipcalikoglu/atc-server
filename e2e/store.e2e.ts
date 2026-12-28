@@ -31,8 +31,13 @@ ownTest('the store lists the built-in apps by category and search @phone', async
 	await page.goto('/store');
 	await expect(page.locator('h1')).toHaveText('Uygulama mağazası');
 	const items = page.getByTestId('store-item');
-	for (const name of ['WordPress', 'Nextcloud', 'n8n', 'Grafana'])
-		await expect(items.filter({ hasText: name }).first()).toBeVisible();
+	// they are more than one page holds; the last by name are a page away
+	await expect(items.filter({ hasText: 'Ghost' })).toBeVisible();
+	await page.goto('/store?tab=catalog&page=2');
+	await expect(items.filter({ hasText: 'Nextcloud' })).toBeVisible();
+	await page.goto('/store?tab=catalog&page=3');
+	await expect(items.filter({ hasText: 'WordPress' })).toBeVisible();
+	await page.goto('/store');
 	await page.getByRole('radio', { name: 'İzleme', exact: true }).click();
 	await expect(page).toHaveURL(/category=monitoring/);
 	await expect(items.filter({ hasText: 'Grafana' })).toHaveCount(1);
