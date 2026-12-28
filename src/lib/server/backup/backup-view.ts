@@ -33,6 +33,7 @@ import {
 	isDefaultRepo,
 	getRepo,
 	listRepos,
+	undeletable,
 	type BackupRepo
 } from '#lib/server/backup/backup-repos.js';
 import { filesSelection, getPlan, backupHooks } from '#lib/server/backup/backup-selection.js';
@@ -57,6 +58,7 @@ import {
 	type BackupTab,
 	type PolicyValues,
 	type RepoKind,
+	type Undeletable,
 	type RunStatus,
 	snapshotKind,
 	type BackupGap,
@@ -115,6 +117,7 @@ export type RepoView = {
 	mount: string | null;
 	target: string;
 	passwordless: boolean;
+	undeletable: Undeletable;
 	/** The server's own repository; it cannot be disconnected. */
 	isDefault: boolean;
 	scheduled: boolean;
@@ -384,6 +387,7 @@ export async function loadBackups(
 				...describeRepo(spec),
 				mount: spec.kind === 'local' ? (spec.mount ?? null) : null,
 				passwordless: spec.password === '',
+				undeletable: undeletable(spec),
 				isDefault: isDefaultRepo(spec),
 				last: last ? runView(last, names) : null,
 				stats: stats?.value
@@ -535,6 +539,7 @@ export function backupAttention(now = new Date()): BackupIssue[] {
 		});
 	});
 	for (const worst of ['failed', 'partial'] as const) if (issues.includes(worst)) return [worst];
+	if (listRepos().some((r) => undeletable(r.spec) === 'lost')) return ['deletable'];
 	return issues.slice(0, 1);
 }
 

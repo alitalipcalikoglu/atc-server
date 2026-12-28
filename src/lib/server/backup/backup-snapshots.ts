@@ -2,7 +2,7 @@
 // database dumps, forgetting and pruning.
 import * as m from '#lib/paraglide/messages.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
+import { type BackupRepo, keepsItself } from '#lib/server/backup/backup-repos.js';
 import {
 	type Deps,
 	depsOf,
@@ -113,6 +113,7 @@ export function forgetSnapshots(
 	over: () => void = () => undefined
 ): Job {
 	const { db, a, now } = depsOf(deps);
+	if (keepsItself(repo)) throw new Error(m.backup_error_undeletable());
 	return startJob(
 		'backup.forget',
 		async (emit, signal) => {

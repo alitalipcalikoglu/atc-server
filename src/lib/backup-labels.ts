@@ -33,6 +33,7 @@ export const filterLabels: Record<SnapshotFilter, () => string> = {
 export function repoDisk(r: { kind: RepoKind; mount: string | null }): string {
 	if (r.kind === 'sftp') return m.backup_repo_sftp();
 	if (r.kind === 's3') return m.backup_repo_s3();
+	if (r.kind === 'rest') return m.backup_repo_rest();
 	return r.mount ? (r.mount.split('/').at(-1) ?? r.mount) : m.path_picker_this_server();
 }
 
@@ -138,7 +139,8 @@ export function tagLabel(tag: string, names: DbNames): string {
 export const issueTitles: Record<BackupIssue, () => string> = {
 	failed: m.home_backup_failed,
 	partial: m.home_backup_partial,
-	stale: m.home_backup_stale
+	stale: m.home_backup_stale,
+	deletable: m.home_backup_deletable
 };
 
 /** Run length of a backup (src/lib/format.ts runLength). */

@@ -2,6 +2,14 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.83.0] - 2026-12-28
+
+### Eklenenler
+
+- Silinemeyen yedek deposu: **Yedekler › Depolar › Depo ekle** penceresinde **Yedek sunucusu** seçilebilir. Bu sunucuyu ele geçiren biri oradaki eski yedekleri silemez ve değiştiremez; süresi dolanları yedek sunucusu siler.
+- Panel, yedek sunucusunun silmeyi reddettiğini bağlanırken ve her yedekten önce deneyerek denetler; artık reddetmiyorsa ana sayfada uyarır.
+- Uygulama mağazasında **Restic Server**: başka bir sunucunun yedeklerini saklar, saklama süresini kendisi uygular.
+
 ## [1.82.0] - 2026-12-28
 
 ### Eklenenler

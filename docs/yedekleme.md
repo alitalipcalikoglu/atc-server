@@ -196,6 +196,27 @@ Uzak disk formundaki **En çok yükleme hızı** alanı yüklemeyi sınırlar (s
 
 Genel bakış sekmesi, sunucu dışındaki hiçbir depoda yakın tarihli başarılı yedek yoksa bunu söyler: uzak depo otomatik yedekten çıkarılmışsa ya da o depoya yedekler başarısız oluyorsa yeni yedekler yalnızca bu sunucudadır.
 
+### Silinemeyen depo
+
+Sunucuyu ele geçiren biri, sunucunun bağlı olduğu diskteki yedekleri de silebilir: silmek için gereken her şey o sunucudadır. Yedek sunucusu bunu engeller. Yeni yedek kabul eder ve okutur, ama eski yedeğin silinmesini ve değiştirilmesini reddeder; süresi dolan yedekleri kendisi siler.
+
+1. Yedek sunucusunu **başka bir makineye** kurun. O makinede de ATC Server varsa Uygulama mağazasındaki **Restic Server** uygulamasını kurun, HTTPS sitesini açın ve saklama süresini seçin. Yoksa restic'in `rest-server` programını `--append-only --private-repos` seçenekleriyle çalıştırın.
+2. Korunacak sunucuda **Yedekler › Depolar › Depo ekle** penceresinde **Yedek sunucusu**'nu seçin; adresi, kullanıcıyı ve iki parolayı girin.
+3. Panel, sunucudan bir şey silmesini gerçekten ister. Reddedilirse depo **Silinemez** olarak işaretlenir; reddedilmezse depo yine eklenir ama uyarılırsınız.
+
+Böyle bir depoda:
+
+- Plandaki saklama kuralı işlemez, anlık görüntü silme ve onarma da yoktur; bunlar yedek sunucusunda yapılır.
+- Restic Server uygulaması günde bir kez, seçtiğiniz günden eski yedekleri siler. Süre en yeni yedeğe göre sayılır: yedekler durursa eskiler silinmez.
+- Panel her yedekten önce yeniden sorar. Sunucu silmeye izin vermeye başlarsa depo **Artık silinebilir** olur ve ana sayfada uyarı çıkar.
+- Her sunucu için ayrı bir Restic Server kurun; her kurulum tek bir kullanıcıya hizmet eder.
+
+Korumanın sınırları:
+
+- Yedek sunucusunun kendisine, paneline ya da SSH erişimine bu sunucudan ulaşılabiliyorsa koruma yoktur. İki makinede aynı parolayı ve anahtarı kullanmayın.
+- Ele geçirilen sunucu gereksiz yedek göndererek karşı tarafın diskini doldurabilir ve eski yedekleri okuyabilir.
+- Saldırı saklama süresinden uzun süre fark edilmezse sağlam yedekler süresi dolduğu için silinir. Süreyi buna göre seçin.
+
 ### Depo doğrulaması ve geri yükleme provası
 
 Depo doğrulaması (varsayılan: haftada bir) deponun yapısını ve veri paketlerinin on ikide birini okur; on iki haftada bütün paketler okunmuş olur. Uzak depoda okunan bölüm indirilir: indirme ücreti alan bir depolamada her doğrulama deponun on ikide biri kadar indirme demektir, böyle bir depoda aylık doğrulamayı seçin.

@@ -7,6 +7,7 @@ import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { backupRepo as table, backupSet } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
+import type { Undeletable } from '#lib/backups.js';
 import { DEFAULT_REPO_PATH, resticRepo, type ResticRepo } from '#lib/shared/agent/ops.js';
 
 export type BackupRepo = {
@@ -30,6 +31,8 @@ export function defaultName(spec: ResticRepo): string {
 			return spec.host;
 		case 's3':
 			return spec.bucket;
+		case 'rest':
+			return new URL(spec.url).hostname;
 	}
 }
 
@@ -135,8 +138,20 @@ export function describeRepo(spec: ResticRepo): { kind: ResticRepo['kind']; targ
 				kind: 's3',
 				target: `${spec.endpoint}/${spec.bucket}${spec.prefix ? `/${spec.prefix}` : ''}`
 			};
+		case 'rest':
+			return { kind: 'rest', target: spec.url };
 	}
 }
+
+/** Whether what is in it can be deleted from this server. */
+export const undeletable = (spec: ResticRepo): Undeletable =>
+	spec.kind === 'rest' ? spec.undeletable : 'no';
+/**
+ * The other side lets old backups go; nothing is deleted from here. One that stopped refusing counts
+ * all the same: that it can be deleted now is a reason to look, not to begin.
+ */
+export const keepsItself = (repo: Pick<BackupRepo, 'spec'>): boolean =>
+	undeletable(repo.spec) !== 'no';
 
 /** The repositories that are kept on the disk mounted at `mount`. */
 export const reposOnDisk = (mount: string, db: Db = getDb()): BackupRepo[] =>

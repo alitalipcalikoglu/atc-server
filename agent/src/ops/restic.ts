@@ -18,6 +18,7 @@ import { oneAtATime } from '../one-at-a-time.ts';
 import { isProtected } from '../protected-paths.ts';
 import { defineOp, type OpContext } from './registry.ts';
 import { JsonArrayReader, Pager } from './restic-list.ts';
+import { refusesDeleting } from './restic-depot.ts';
 import {
 	assertReachable,
 	exitMeaning,
@@ -120,10 +121,15 @@ async function placeOf(repo: ResticRepo) {
 	return { path: repo.path, mount: mountOf(await mountPoints(), repo.path) };
 }
 
+/** What a backup server says of deleting; asked first, so one that is away is known at once. */
+const deletingAt = async (repo: ResticRepo): Promise<{ appendOnly?: boolean }> =>
+	repo.kind === 'rest' ? { appendOnly: await refusesDeleting(repo) } : {};
+
 defineOp('restic.open', async ({ repo }) => {
+	const said = await deletingAt(repo);
 	const r = await runRestic(['cat', 'config'], { repo, foreground: true, timeoutMs: 120_000 });
 	if (r.code !== 0) throw failFrom(r, 'restic cat config');
-	return { ok: true as const, mount: (await placeOf(repo)).mount };
+	return { ok: true as const, mount: (await placeOf(repo)).mount, ...said };
 });
 
 defineOp('restic.init', async ({ repo: wanted, ownFolder, setAside }) => {
@@ -139,10 +145,14 @@ defineOp('restic.init', async ({ repo: wanted, ownFolder, setAside }) => {
 		repo = { ...repo, path: repoFolder(repo.path, names) };
 	}
 	const target = repo;
+	const said = await deletingAt(target);
 	// two `restic init` at once each write a key, and the config of the second one does not open
 	// with the first key: the repository is lost. The panel start and the restic install both create
 	// the default repository, so inits of one place wait for each other; the later one finds it ready.
-	return oneAtATime(`init:${repoEnv(target).repository}`, () => initRepo(target, setAside));
+	return oneAtATime(`init:${repoEnv(target).repository}`, async () => ({
+		...(await initRepo(target, setAside)),
+		...said
+	}));
 });
 
 async function initRepo(repo: ResticRepo, setAside: boolean | undefined) {

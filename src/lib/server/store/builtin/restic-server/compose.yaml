@@ -1,0 +1,48 @@
+services:
+  server:
+    image: restic/rest-server:0.15.0
+    init: true
+    restart: unless-stopped
+    entrypoint:
+      - sh
+      - -c
+      - printf '%s' "$$DEPOT_PASSWORD" | htpasswd -iBc "$$PASSWORD_FILE" "$$DEPOT_USER" && exec /entrypoint.sh
+    environment:
+      OPTIONS: --append-only --private-repos
+      DEPOT_USER: ${DEPOT_USER}
+      DEPOT_PASSWORD: ${DEPOT_PASSWORD}
+      TZ: ${TIMEZONE}
+    volumes:
+      - data:/data
+    expose:
+      - '8000'
+  keeper:
+    image: restic/restic:0.20.0
+    init: true
+    restart: unless-stopped
+    entrypoint:
+      - sh
+      - -c
+      - |
+        while true; do
+          pause=600
+          if [ -f "$$RESTIC_REPOSITORY/config" ]; then
+            pause=3600
+            restic unlock &&
+              restic forget --retry-lock 2h --group-by '' --keep-within "$${KEEP_DAYS}d" --prune &&
+              pause=86400
+          fi
+          sleep "$$pause"
+        done
+    environment:
+      RESTIC_REPOSITORY: /data/${DEPOT_USER}
+      RESTIC_PASSWORD: ${BACKUP_PASSWORD}
+      RESTIC_CACHE_DIR: /cache
+      KEEP_DAYS: ${KEEP_DAYS}
+      TZ: ${TIMEZONE}
+    volumes:
+      - data:/data
+      - cache:/cache
+volumes:
+  data:
+  cache:

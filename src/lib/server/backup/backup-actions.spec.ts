@@ -72,6 +72,7 @@ const settle = () =>
 		{ timeout: 10_000, interval: 10 }
 	);
 const local = (password = 'correct-horse-battery') => ({
+	where: 'folder',
 	path: '/srv/backups/restic',
 	password
 });
@@ -137,6 +138,33 @@ describe('backup actions', () => {
 		expect(listRepos(state.db!)).toMatchObject([{ spec: { kind: 'local' } }]);
 		expect(JSON.stringify(state.audits)).not.toContain('correct-horse');
 		expect(await connectAction(event(local()))).toMatchObject({ ok: false });
+	});
+
+	it('connects a backup server by its address alone, and lets nothing in it be deleted', async () => {
+		const server = {
+			where: 'server',
+			url: 'https://depo.example.com/',
+			user: 'web1',
+			secret: 'depot-secret',
+			password: 'correct-horse-battery'
+		};
+		const bad = await connectAction(event({ ...server, url: 'ftp://x', secret: '', password: '' }));
+		expect(Object.keys((bad as { fieldErrors: object }).fieldErrors).sort()).toEqual([
+			'password',
+			'secret',
+			'url'
+		]);
+		expect(await connectAction(event(server))).toMatchObject({ ok: true, deletable: false });
+		expect(listRepos(state.db!)).toMatchObject([
+			{
+				name: 'depo.example.com',
+				spec: { kind: 'rest', url: 'https://depo.example.com/web1', undeletable: 'yes' }
+			}
+		]);
+		expect(JSON.stringify(state.audits)).not.toContain('depot-secret');
+		// one that deletes is connected too, and said to be one
+		const open = { ...server, url: 'https://deletes.example.com/a/b' };
+		expect(await connectAction(event(open))).toMatchObject({ ok: true, deletable: true });
 	});
 
 	it('maps a wrong password on re-open to the password field', async () => {

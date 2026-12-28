@@ -25,6 +25,7 @@ import {
 	getRepo,
 	hasRepo,
 	isDefaultRepo,
+	keepsItself,
 	listRepos,
 	updateRepo,
 	type BackupRepo
@@ -70,12 +71,52 @@ const snapshotId = z.string().regex(/^[0-9a-f]{8,64}$/);
 const repoId = z.string().regex(/^[a-z0-9]{1,16}$/);
 const repoName = z.string().trim().max(60);
 
-/** A folder on a disk of this server; disks themselves are added on the Server page only. */
-const repoForm = z
-	.object({ name: repoName.default(''), path: z.string().max(500), password: z.string().max(512) })
-	.strict();
+/** A folder on a disk of this server (disks themselves are added elsewhere), or a backup server. */
+const repoForm = z.discriminatedUnion('where', [
+	z
+		.object({
+			where: z.literal('folder'),
+			name: repoName.default(''),
+			path: z.string().max(500),
+			password: z.string().max(512)
+		})
+		.strict(),
+	z
+		.object({
+			where: z.literal('server'),
+			name: repoName.default(''),
+			url: z.string().trim().max(500),
+			user: z.string().trim().max(64),
+			secret: z.string().max(512),
+			password: z.string().max(512)
+		})
+		.strict()
+]);
+
+/** The address alone is enough: a backup server gives each user the folder of that name. */
+const ownFolderOf = (url: string, user: string): string => {
+	const u = URL.parse(url);
+	return u?.pathname === '/' && !u.search && !u.hash ? `${url.replace(/\/+$/, '')}/${user}` : url;
+};
+const repoOf = (form: z.output<typeof repoForm>): unknown =>
+	form.where === 'folder'
+		? { kind: 'local', path: form.path, password: form.password }
+		: {
+				kind: 'rest',
+				url: ownFolderOf(form.url, form.user),
+				user: form.user,
+				secret: form.secret,
+				password: form.password
+			};
+const REPO_FIELD_ERRORS: Record<string, () => string> = {
+	path: m.backup_error_folder,
+	url: m.backup_error_depot_url,
+	user: m.backup_error_depot_user,
+	secret: m.backup_error_depot_secret
+};
 
 const WRONG_PASSWORD = /wrong password|no key found/i;
+const DEPOT_REFUSED = /backup server refused the user or password/;
 const notReady = async (kind: string): Promise<Outcome | null> =>
 	(await resticStatus().catch(() => null))?.installed
 		? null
@@ -97,17 +138,17 @@ export async function connectAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const parsed = await parseForm(event.request, repoForm);
 	if (!parsed.data) return invalid('connect', m.backup_error_invalid(), parsed.fieldErrors);
-	const candidate = resticRepo.safeParse({
-		kind: 'local',
-		path: parsed.data.path,
-		password: parsed.data.password
-	});
+	const candidate = resticRepo.safeParse(repoOf(parsed.data));
 	if (!candidate.success) {
 		const fieldErrors: Record<string, string> = {};
 		for (const issue of candidate.error.issues) {
 			const key = String(issue.path[0] ?? '_form');
-			fieldErrors[key] ??=
-				key === 'password' ? m.backup_error_password_short() : m.backup_error_folder();
+			fieldErrors[key] ??= (
+				REPO_FIELD_ERRORS[key] ??
+				(parsed.data.where === 'server'
+					? m.backup_error_password_needed
+					: m.backup_error_password_short)
+			)();
 		}
 		return invalid('connect', m.backup_error_invalid(), fieldErrors);
 	}
@@ -124,9 +165,17 @@ export async function connectAction(event: RequestEvent): Promise<Outcome> {
 				throw e instanceof RepoExistsError ? new Error(m.backup_error_repo_exists()) : e;
 			});
 			invalidateBackupCaches();
-			return { existed: r.existed, name: r.repo.name };
+			return {
+				existed: r.existed,
+				name: r.repo.name,
+				deletable: r.repo.spec.kind === 'rest' && !keepsItself(r.repo)
+			};
 		}
 	);
+	if (!outcome.ok && DEPOT_REFUSED.test(outcome.error))
+		return invalid('connect', m.backup_error_depot_refused(), {
+			secret: m.backup_error_depot_refused()
+		});
 	if (!outcome.ok && WRONG_PASSWORD.test(outcome.error))
 		return invalid('connect', m.backup_error_wrong_password(), {
 			password: m.backup_error_wrong_password()

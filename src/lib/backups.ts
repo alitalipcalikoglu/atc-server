@@ -10,8 +10,10 @@ export type BackupTab = (typeof BACKUP_TABS)[number];
 export const SNAPSHOT_FILTERS = ['all', 'files', 'db', 'docker'] as const;
 export type SnapshotFilter = (typeof SNAPSHOT_FILTERS)[number];
 
-export const REPO_KINDS = ['local', 'sftp', 's3'] as const;
+export const REPO_KINDS = ['local', 'sftp', 's3', 'rest'] as const;
 export type RepoKind = (typeof REPO_KINDS)[number];
+/** Whether a repository lets go of old backups: `lost` is one that used to refuse and no longer does. */
+export type Undeletable = 'yes' | 'no' | 'lost';
 
 export const CRON_PRESETS = [
 	{ id: 'nightly', cron: '0 3 * * *' },
@@ -215,7 +217,7 @@ export function runSeconds(startedAt: string, finishedAt: string | null): number
 	return Math.max(0, Math.round((Date.parse(finishedAt) - Date.parse(startedAt)) / 1000));
 }
 
-export type BackupIssue = 'failed' | 'partial' | 'stale';
+export type BackupIssue = 'failed' | 'partial' | 'stale' | 'deletable';
 /** Without a good backup for this long a daily plan is late; a rarer one after two of its turns. */
 export const STALE_HOURS = 48;
 export const staleHours = (everyHours: number | null): number =>

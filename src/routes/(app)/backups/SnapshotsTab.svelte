@@ -51,6 +51,8 @@
 		const page = next.page && next.page > 1 ? `&page=${next.page}` : '';
 		return href(`/backups?tab=snapshots${other}${filter}${page}`);
 	};
+	/** Where the backup server refuses to delete, there is nothing to press for it. */
+	const deletable = $derived((data.repos.find((r) => r.id === repo)?.undeletable ?? 'no') === 'no');
 	const restorePath = (log: string) => log.split('\n')[0] ?? log;
 	// the bare `db` and `docker` tags only group the filter; the tag beside them says which one. The
 	// mark of a backup with a list of parts is the panel's own
@@ -174,7 +176,7 @@
 >
 	{#snippet tools()}
 		<RefreshButton scope="backups" />
-		{#if data.snapshots && data.snapshots.length > 0}
+		{#if deletable && data.snapshots && data.snapshots.length > 0}
 			<DangerIconButton
 				label={m.backup_snapshots_delete_all()}
 				onclick={() =>
@@ -202,6 +204,9 @@
 				label={m.backup_col_repo()}
 				href={(id: string) => listHref({ repo: id })}
 			/>
+		{/if}
+		{#if !deletable}
+			<Muted data-testid="snapshots-undeletable">{m.backup_undeletable_note()}</Muted>
 		{/if}
 		<FilterTabs
 			value={tag as SnapshotFilter}
@@ -304,22 +309,24 @@
 							/>
 						{/if}
 
-						<RowMenuItem
-							icon={Trash2Icon}
-							label={m.backup_snapshot_delete()}
-							danger
-							onselect={() =>
-								(active = {
-									kind: 'deleteSnapshot',
-									repo,
-									snapshot: s.id,
-									shortId: s.shortId,
-									label: visibleTags(s.tags)
-										.map((t) => tagLabel(t, names))
-										.join(', '),
-									time: formatDateTime(s.time)
-								})}
-						/>
+						{#if deletable}
+							<RowMenuItem
+								icon={Trash2Icon}
+								label={m.backup_snapshot_delete()}
+								danger
+								onselect={() =>
+									(active = {
+										kind: 'deleteSnapshot',
+										repo,
+										snapshot: s.id,
+										shortId: s.shortId,
+										label: visibleTags(s.tags)
+											.map((t) => tagLabel(t, names))
+											.join(', '),
+										time: formatDateTime(s.time)
+									})}
+							/>
+						{/if}
 					</RowMenu>
 				{/snippet}
 			</RecordTable>

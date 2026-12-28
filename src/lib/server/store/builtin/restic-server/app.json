@@ -1,0 +1,116 @@
+{
+	"id": "restic-server",
+	"name": "Restic Server",
+	"description": {
+		"en": "Keeps the backups of another server; they cannot be deleted from there.",
+		"tr": "Başka bir sunucunun yedeklerini saklar; yedekler o sunucudan silinemez."
+	},
+	"category": "security",
+	"version": "1.0.0",
+	"color": "#0f766e",
+	"website": "https://github.com/restic/rest-server",
+	"fields": [
+		{
+			"key": "DEPOT_USER",
+			"label": {
+				"en": "User name",
+				"tr": "Kullanıcı adı"
+			},
+			"help": {
+				"en": "One word, no spaces. The other server signs in with it.",
+				"tr": "Boşluksuz tek sözcük. Diğer sunucu bununla bağlanır."
+			},
+			"type": "text",
+			"required": true,
+			"default": "sunucu"
+		},
+		{
+			"key": "DEPOT_PASSWORD",
+			"label": {
+				"en": "User password",
+				"tr": "Kullanıcı parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made and shown after the install.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir ve kurulumdan sonra gösterilir."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "BACKUP_PASSWORD",
+			"label": {
+				"en": "Repository password",
+				"tr": "Depo parolası"
+			},
+			"help": {
+				"en": "Encrypts the backups. Enter the same one on the other server when you add the repository.",
+				"tr": "Yedekleri şifreler. Diğer sunucuda depoyu eklerken aynısını girin."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "KEEP_DAYS",
+			"label": {
+				"en": "How long backups are kept",
+				"tr": "Yedekler ne kadar saklansın"
+			},
+			"type": "select",
+			"required": true,
+			"default": "90",
+			"options": [
+				{
+					"value": "30",
+					"label": {
+						"en": "30 days",
+						"tr": "30 gün"
+					}
+				},
+				{
+					"value": "90",
+					"label": {
+						"en": "90 days",
+						"tr": "90 gün"
+					}
+				},
+				{
+					"value": "180",
+					"label": {
+						"en": "180 days",
+						"tr": "180 gün"
+					}
+				},
+				{
+					"value": "365",
+					"label": {
+						"en": "365 days",
+						"tr": "365 gün"
+					}
+				}
+			]
+		},
+		{
+			"key": "TIMEZONE",
+			"label": {
+				"en": "Time zone",
+				"tr": "Saat dilimi"
+			},
+			"help": {
+				"en": "E.g. Europe/Istanbul.",
+				"tr": "Ör. Europe/Istanbul."
+			},
+			"type": "text",
+			"required": true,
+			"default": "Europe/Istanbul"
+		}
+	],
+	"web": {
+		"service": "server",
+		"port": 8000
+	},
+	"notes": {
+		"en": "Install it on another machine than the one it is to protect. On that server open Backups › Repositories › Add repository, choose Backup server and enter ${ATC_URL} with the user ${DEPOT_USER} and the two passwords.",
+		"tr": "Bunu, korunacak sunucudan başka bir makineye kurun. Korunacak sunucuda Yedekler › Depolar › Depo ekle penceresinde Yedek sunucusu'nu seçin; ${ATC_URL} adresini, ${DEPOT_USER} kullanıcısını ve iki parolayı girin."
+	}
+}

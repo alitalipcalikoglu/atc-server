@@ -27,6 +27,7 @@
 	"stale-locks.real.spec.ts": 11,
 	"step-leftovers.real.spec.ts": 3,
 	"terminal-groups.real.spec.ts": 1,
+	"undeletable.real.spec.ts": 30,
 	"volume-hold.real.spec.ts": 1,
 	"watchdog.real.spec.ts": 6,
 	"worker-leftovers.real.spec.ts": 11

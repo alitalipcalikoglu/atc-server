@@ -173,6 +173,21 @@ export const repoPassword = z
 	.string()
 	.max(512)
 	.refine((p) => p === '' || p.length >= 8, 'empty or at least 8 characters');
+/** The address of a backup server, without a slash at the end; user and password go beside it. */
+const backupServerUrl = z
+	.string()
+	.max(500)
+	.refine((text) => {
+		const u = URL.parse(text);
+		return (
+			u !== null &&
+			(u.protocol === 'https:' || u.protocol === 'http:') &&
+			!u.username &&
+			!u.password &&
+			!/[?#\s]/.test(text)
+		);
+	}, 'an http or https address')
+	.transform((text) => text.replace(/\/+$/, ''));
 export const resticRepo = z.discriminatedUnion('kind', [
 	z.object({
 		kind: z.literal('local'),
@@ -211,6 +226,17 @@ export const resticRepo = z.discriminatedUnion('kind', [
 		accessKey: z.string().min(1).max(256),
 		secretKey: z.string().min(1).max(512),
 		password: repoPassword
+	}),
+	z.object({
+		/** A backup server (restic's rest-server), which can refuse to delete what it was given. */
+		kind: z.literal('rest'),
+		url: backupServerUrl,
+		user: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/),
+		secret: z.string().min(1).max(512),
+		/** What the server said last: it refuses to delete, it deletes, or it used to refuse. */
+		undeletable: z.enum(['yes', 'no', 'lost']).default('no'),
+		// off this server, on a machine others may read: never without encryption
+		password: z.string().min(8).max(512)
 	})
 ]);
 export type ResticRepo = z.infer<typeof resticRepo>;

@@ -10,6 +10,7 @@ import {
 	listRepos,
 	addRepo,
 	isDefaultRepo,
+	keepsItself,
 	hasRepo,
 	updateRepo,
 	getRepo
@@ -34,7 +35,9 @@ export async function connectRepo(
 	const placed: ResticRepo =
 		spec.kind === 'local'
 			? { ...spec, path: r.path ?? spec.path, mount: r.mount ?? undefined }
-			: spec;
+			: spec.kind === 'rest'
+				? { ...spec, undeletable: r.appendOnly ? 'yes' : 'no' }
+				: spec;
 	const { target } = describeRepo(placed);
 	if (listRepos(db).some((x) => describeRepo(x.spec).target === target))
 		throw new RepoExistsError();
@@ -135,6 +138,8 @@ export type Repair = (typeof REPAIRS)[number];
  */
 export function repairRepo(repo: BackupRepo, what: Repair, deps: Deps = {}): Job {
 	const { a, db } = depsOf(deps);
+	// every repair writes something anew and deletes the old one
+	if (keepsItself(repo)) throw new Error(m.backup_error_undeletable());
 	return startJob(
 		'backup.repair',
 		async (emit, signal) => {
@@ -179,4 +184,11 @@ export async function openRepo(
 	// repositories connected before disks were remembered
 	if (repo.spec.kind === 'local' && !repo.spec.mount && r.mount)
 		updateRepo(repo.id, { spec: { ...repo.spec, mount: r.mount } }, db);
+	if (repo.spec.kind === 'rest' && r.appendOnly !== undefined) {
+		const before = repo.spec.undeletable;
+		const now = r.appendOnly ? 'yes' : before === 'no' ? 'no' : 'lost';
+		if (now === before) return;
+		if (now === 'lost') log.warn({ repo: repo.name }, 'the backup server deletes backups now');
+		updateRepo(repo.id, { spec: { ...repo.spec, undeletable: now } }, db);
+	}
 }

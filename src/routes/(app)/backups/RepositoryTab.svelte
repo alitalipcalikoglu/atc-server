@@ -46,6 +46,11 @@
 		{#if r.isDefault}
 			<StatusBadge tone="muted" text={m.backup_default_badge()} />
 		{/if}
+		{#if r.undeletable === 'yes'}
+			<StatusBadge tone="ok" text={m.backup_undeletable_badge()} />
+		{:else if r.undeletable === 'lost'}
+			<StatusBadge tone="err" text={m.backup_undeletable_lost()} />
+		{/if}
 		{#if r.stats}
 			<Muted as="span" data-testid="repo-size">
 				{m.backup_repo_size({
@@ -90,6 +95,12 @@
 		<a class="underline underline-offset-4" href={toOverview}>
 			{m.backup_repo_needs_restic_link()}
 		</a>
+	</Notice>
+{/if}
+
+{#if data.repos.some((r) => r.undeletable === 'lost')}
+	<Notice tone="err" title={m.home_backup_deletable()} testid="repo-deletable">
+		{m.backup_undeletable_lost_desc()}
 	</Notice>
 {/if}
 
@@ -146,11 +157,13 @@
 						label={m.backup_check()}
 						onselect={() => (active = { kind: 'check', repo: r.id })}
 					/>
-					<RowMenuItem
-						icon={WrenchIcon}
-						label={m.backup_repair()}
-						onselect={() => (active = { kind: 'repair', repo: r.id, name: r.name })}
-					/>
+					{#if r.undeletable === 'no'}
+						<RowMenuItem
+							icon={WrenchIcon}
+							label={m.backup_repair()}
+							onselect={() => (active = { kind: 'repair', repo: r.id, name: r.name })}
+						/>
+					{/if}
 				{/if}
 				<RowMenuItem
 					icon={PencilIcon}

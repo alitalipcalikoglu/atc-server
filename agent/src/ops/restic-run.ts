@@ -60,6 +60,12 @@ export function repoEnv(repo: ResticRepo): {
 				args: []
 			};
 		}
+		case 'rest':
+			return {
+				repository: `rest:${repo.url}/`,
+				env: { RESTIC_REST_USERNAME: repo.user, RESTIC_REST_PASSWORD: repo.secret },
+				args: []
+			};
 	}
 }
 

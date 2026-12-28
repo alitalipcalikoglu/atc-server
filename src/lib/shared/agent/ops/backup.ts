@@ -43,13 +43,20 @@ export const backupOps = {
 			existed: z.boolean(),
 			path: z.string().nullable(),
 			mount: z.string().nullable(),
-			movedTo: z.string().optional()
+			movedTo: z.string().optional(),
+			/** Of a backup server: whether it refuses to delete what is in it. */
+			appendOnly: z.boolean().optional()
 		})
 	},
 	'restic.open': {
 		/** Reaches the repository and opens it with its password; creates nothing. */
 		params: z.object({ repo: resticRepo }).strict(),
-		result: z.object({ ok: z.literal(true), mount: z.string().nullable() })
+		result: z.object({
+			ok: z.literal(true),
+			mount: z.string().nullable(),
+			/** Of a backup server: whether it refuses to delete what is in it. */
+			appendOnly: z.boolean().optional()
+		})
 	},
 	'restic.wipe': {
 		/** Deletes the files of a repository on a disk of this server; other files there stay. */

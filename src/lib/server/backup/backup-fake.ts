@@ -24,6 +24,9 @@ function openStore(repo: ResticRepo) {
 	if (store.password !== repo.password) throw new Error('wrong password or no key found');
 	return store;
 }
+/** The backup server of the tests refuses to delete, unless its address says otherwise. */
+const refuses = (repo: ResticRepo): { appendOnly?: boolean } =>
+	repo.kind === 'rest' ? { appendOnly: !repo.url.includes('deletes') } : {};
 /** The copy of the panel's database the last backup took: the only file it keeps. */
 let savedPanel: Buffer | null = null;
 export function fakeRestic(): typeof fakeState {
@@ -75,7 +78,8 @@ export const fakeAgent: AgentLike = {
 					id: existed ? null : 'fake-repo',
 					existed,
 					path: repo.kind === 'local' ? repo.path : null,
-					mount: null
+					mount: null,
+					...refuses(repo)
 				} as OpResult<typeof op>;
 			}
 			case 'restic.wipe': {
@@ -87,7 +91,11 @@ export const fakeAgent: AgentLike = {
 			}
 			case 'restic.open':
 				openStore((params as OpParams<'restic.open'>).repo);
-				return { ok: true, mount: null } as OpResult<typeof op>;
+				return {
+					ok: true,
+					mount: null,
+					...refuses((params as OpParams<'restic.open'>).repo)
+				} as OpResult<typeof op>;
 			case 'restic.backup': {
 				const p = params as OpParams<'restic.backup'>;
 				if (p.paths.some((path) => PANEL_COPY().startsWith(`${path}/`)) && existsSync(PANEL_COPY()))
@@ -136,6 +144,7 @@ export const fakeAgent: AgentLike = {
 			case 'restic.forget-snapshots': {
 				const { snapshots: ids, repo } = params as OpParams<'restic.forget-snapshots'>;
 				const store = openStore(repo);
+				if (refuses(repo).appendOnly) throw new AgentError('exec_failed', 'blob not removed (403)');
 				const before = store.snapshots.length;
 				store.snapshots = store.snapshots.filter(
 					(s) => !ids.some((id) => s.id === id || s.id.startsWith(id))

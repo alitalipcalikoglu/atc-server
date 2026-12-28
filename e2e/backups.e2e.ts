@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { auditActions, withDb } from './auth';
-import { expect, ownTest, whenStill, expectNoOverflow, isPhone } from './fixtures';
+import { expect, ownTest, whenStill, expectNoOverflow, isPhone, project } from './fixtures';
 
 // The Backups page runs on the in-process fake restic (ATC_E2E_FAKE_STATS=1) that every test file and
 // both Playwright projects share: not installed at first, a repository that remembers its password,
@@ -94,7 +94,9 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	await page.getByRole('button', { name: 'Depo ekle…' }).click();
 	const dialog = page.getByRole('dialog');
 	// only a folder on a disk the server has; other disks are added on the Server page
-	await expect(dialog.getByRole('combobox')).toHaveCount(0);
+	await expect(dialog.getByRole('combobox', { name: 'Nerede' })).toContainText(
+		'Bir diskteki klasör'
+	);
 	await expect(dialog.getByRole('button', { name: 'Uzak disk ekle…' })).toBeVisible();
 	await pickFolder(page, 'srv');
 
@@ -185,6 +187,43 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 			'backups.repo.remove'
 		])
 	);
+});
+
+ownTest('backs up to a server that refuses to delete', { tag: '@phone' }, async ({ own }, t) => {
+	const { page } = own;
+	const name = `depo-${project(t)}`;
+	await page.goto('/backups?tab=repository');
+	await page.getByRole('button', { name: 'Depo ekle…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('combobox', { name: 'Nerede' }).click();
+	await page.getByRole('option', { name: 'Yedek sunucusu (silinemeyen depo)' }).click();
+	await expect(dialog.getByLabel('Disk ve klasör')).toHaveCount(0);
+	await dialog.getByLabel('Yedek sunucusunun adresi').fill('yanlis');
+	await dialog.getByLabel('Kullanıcı adı').fill('web1');
+	await dialog.getByLabel('Kullanıcı parolası').fill('gizli-parola');
+	await dialog.getByLabel('Depo adı').fill(name);
+	await dialog.getByLabel('Depo parolası', { exact: true }).fill(PASSWORD);
+	await expectNoOverflow(page);
+	await dialog.getByRole('button', { name: 'Depoyu ekle' }).click();
+	await expect(dialog.getByText('https:// ile başlayan bir adres girin')).toBeVisible();
+	await dialog.getByLabel('Yedek sunucusunun adresi').fill(`https://${name}.example.com`);
+	await dialog.getByRole('button', { name: 'Depoyu ekle' }).click();
+	const row = page.locator(`[data-testid="repo-row"][data-name="${name}"]`);
+	await expect(row).toContainText('Silinemez');
+	await expect(row).toContainText(`https://${name}.example.com/web1`);
+	await expect(row).not.toContainText('gizli-parola');
+	await page.getByRole('button', { name: `${name} işlemleri` }).click();
+	await expect(page.getByRole('menuitem', { name: 'Depoyu doğrula…' })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Depoyu onar…' })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await page.goto('/backups?tab=snapshots');
+	await page.getByRole('radio', { name, exact: true }).click();
+	await expect(page.getByTestId('snapshots-undeletable')).toBeVisible();
+	await page.goto('/backups?tab=repository');
+	await repoMenu(page, name, 'Bağlantıyı kaldır…');
+	const remove = page.getByRole('alertdialog');
+	await remove.getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
+	await expect(row).toHaveCount(0);
 });
 
 ownTest('names what is in no backup and puts it into the plan', async ({ own }, t) => {

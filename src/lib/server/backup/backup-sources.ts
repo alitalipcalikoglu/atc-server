@@ -16,7 +16,7 @@ import {
 } from '#lib/server/backup/backup-docker.js';
 import { forgetStarted, noteStarted } from '#lib/server/backup/backup-pause.js';
 import { ownerTag } from '#lib/server/backup/backup-owner.js';
-import { getRepo, type BackupRepo } from '#lib/server/backup/backup-repos.js';
+import { getRepo, keepsItself, type BackupRepo } from '#lib/server/backup/backup-repos.js';
 import {
 	INCONSISTENT_TAG,
 	message,
@@ -250,11 +250,18 @@ export async function warmCopy(
 		return null;
 	}
 }
-export const forgetWarm = (repo: BackupRepo, { a, db, emit, signal }: Run, id: string) =>
-	a
+/** Where nothing can be deleted it stays: it holds no data the backup itself does not. */
+export const forgetWarm = async (
+	repo: BackupRepo,
+	{ a, db, emit, signal }: Run,
+	id: string
+): Promise<void> => {
+	if (keepsItself(repo)) return;
+	await a
 		.call(
 			'restic.forget-snapshots',
 			{ repo: getRepo(repo.id, db)?.spec ?? repo.spec, snapshots: [id], prune: false },
 			{ timeoutMs: UNLIMITED_MS, signal }
 		)
 		.catch((e: unknown) => emit(`first pass not removed: ${message(e)}`));
+};

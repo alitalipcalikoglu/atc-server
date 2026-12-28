@@ -3,7 +3,7 @@ import { hostname } from 'node:os';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { ownedBy } from '#lib/server/backup/backup-owner.js';
 import { PartsLost, partsOfBackup, sameBackup } from '#lib/server/backup/backup-parts.js';
-import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
+import { type BackupRepo, keepsItself } from '#lib/server/backup/backup-repos.js';
 import {
 	manifestOf,
 	retentionForget,
@@ -201,6 +201,10 @@ async function keepWhole(
 	// left parts without their backup, and pending ones unseen)
 	// parts let go elsewhere (by hand, by another panel) are no parts any more
 	reconcileSets(repo.id, snapshots, db);
+	if (keepsItself(repo)) {
+		emit('retention: the backup server lets old backups go itself; nothing is deleted from here');
+		return { kept: snapshots.length, removed: 0, pruned: false };
+	}
 	// a run cut short first finishes what it began; weighed again, the policy could keep the rest
 	// of a backup it had let go of in part. restic forgets none of a list with one that is gone:
 	// only those still there are asked for
