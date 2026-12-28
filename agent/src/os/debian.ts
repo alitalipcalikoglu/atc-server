@@ -4,6 +4,7 @@ import { exists, read } from './files.ts';
 import { apt, DEBIAN_PACKAGE_NAMES, installDockerFromApt } from './apt.ts';
 import { localeGenFromList } from './locale-gen.ts';
 import { parseSupportDates } from './distro-info.ts';
+import { suryPhp } from './sury.ts';
 import { ufw } from './ufw.ts';
 import { unattendedUpgrades } from './unattended-upgrades.ts';
 import type { Platform } from './types.ts';
@@ -16,6 +17,7 @@ export const debian: Platform = {
 	fail2banPackages: ['fail2ban', 'python3-systemd'],
 	vpnPackages: ['wireguard-tools', 'dnsmasq-base'],
 	installDocker: (step, log) => installDockerFromApt('debian', step, log),
+	php: suryPhp,
 	firewall: ufw,
 	autoUpdates: unattendedUpgrades,
 	locales: localeGenFromList,

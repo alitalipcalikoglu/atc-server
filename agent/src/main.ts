@@ -22,6 +22,7 @@ import { restPm2, watchLimits } from './ops/pm2.ts';
 import { ensureGitUser } from './ops/users.ts';
 import { restoreReplaced } from './ops/certs.ts';
 import { ownRuntimes } from './ops/runtime.ts';
+import { renewComposer } from './ops/php.ts';
 import { installedVersion as resticVersion, installRestic } from './ops/restic-install.ts';
 import { sweepCheckCaches, sweepOldCaches } from './ops/restic-cache.ts';
 import { watchRemoteDisks } from './ops/remote-disk-watch.ts';
@@ -111,6 +112,7 @@ void sweepRuntimeLeftovers().then(
 	(names) => names.length > 0 && log.warn({ names }, 'unfinished Node installations removed'),
 	(err: unknown) => log.warn({ err }, 'unfinished Node installations not looked at')
 );
+void renewComposer().catch((err: unknown) => log.warn({ err }, 'Composer was not renewed'));
 void sweepCheckCaches()
 	.then(
 		(n) => n > 0 && log.info({ folders: n }, 'what a killed check of a repository left removed')

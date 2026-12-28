@@ -25,7 +25,19 @@
 		installed: boolean;
 		lts: boolean;
 	};
-	type Found = { profile: RepoProfile | null; node: NodeChoice | null; reason: string | null };
+	type PhpChoice = {
+		range: string;
+		source: string;
+		dir: string;
+		version: string | null;
+		installed: boolean;
+	};
+	type Found = {
+		profile: RepoProfile | null;
+		node: NodeChoice | null;
+		php: PhpChoice | null;
+		reason: string | null;
+	};
 
 	const verbs = new RowActions();
 	let error = $state<string | null>(null);
@@ -92,6 +104,10 @@
 		}));
 		shared = (f.profile?.sharedPaths ?? []).map((p) => p.path);
 		if (f.node?.version) values.nodeVersion = f.node.version;
+		// what the repository is, whatever was chosen before it was read
+		values.runtime = f.php ? 'php' : 'node';
+		if (f.php) values.phpDir = f.php.dir;
+		if (f.php?.version) values.phpVersion = f.php.version;
 	}
 </script>
 
@@ -138,28 +154,39 @@
 					}
 				/>
 			{/if}
-			{#if !p.isNode && !p.folders.length}
+			{#if !p.isNode && !p.php && !p.folders.length}
 				<Notice tone="warn" title={m.apps_inspect_not_node()} />
 			{/if}
-			<p class="text-sm" data-testid="inspect-node">
-				{#if found.node?.version}
-					{found.node.installed
-						? m.apps_inspect_node_installed({
-								range: found.node.range,
-								source: found.node.source,
-								version: found.node.version
-							})
-						: m.apps_inspect_node_download({
-								range: found.node.range,
-								source: found.node.source,
-								version: found.node.version
-							})}
-				{:else if found.node}
-					{m.apps_inspect_node_none({ range: found.node.range, source: found.node.source })}
-				{:else}
-					{m.apps_inspect_node_any()}
-				{/if}
-			</p>
+			{#if found.php}
+				{@const php = found.php}
+				<p class="text-sm" data-testid="inspect-php">
+					{php.version === null
+						? m.apps_inspect_php_none({ range: php.range, source: php.source })
+						: php.installed
+							? m.apps_inspect_php({ version: php.version, source: php.source })
+							: m.apps_inspect_php_install({ version: php.version, source: php.source })}
+				</p>
+			{:else}
+				<p class="text-sm" data-testid="inspect-node">
+					{#if found.node?.version}
+						{found.node.installed
+							? m.apps_inspect_node_installed({
+									range: found.node.range,
+									source: found.node.source,
+									version: found.node.version
+								})
+							: m.apps_inspect_node_download({
+									range: found.node.range,
+									source: found.node.source,
+									version: found.node.version
+								})}
+					{:else if found.node}
+						{m.apps_inspect_node_none({ range: found.node.range, source: found.node.source })}
+					{:else}
+						{m.apps_inspect_node_any()}
+					{/if}
+				</p>
+			{/if}
 			{#if found.node?.version}
 				<NodeLtsNote version={found.node.version} lts={found.node.lts} />
 			{/if}
@@ -180,9 +207,9 @@
 					</LoadingButton>
 				</div>
 			{/if}
-			<p class="text-sm">
-				{m.apps_inspect_pm({ name: p.packageManager.name, source: p.packageManager.source })}
-			</p>
+			{#if p.isNode}<p class="text-sm">
+					{m.apps_inspect_pm({ name: p.packageManager.name, source: p.packageManager.source })}
+				</p>{/if}
 			{#if env.length}
 				<div class="flex min-w-0 flex-col gap-3">
 					<span class="text-sm font-medium">{m.apps_inspect_env()}</span>

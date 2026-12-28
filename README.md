@@ -3,7 +3,7 @@
 [![Son sürüm](https://img.shields.io/github/v/release/alitalipcalikoglu/atc-server?label=s%C3%BCr%C3%BCm)](https://github.com/alitalipcalikoglu/atc-server/releases/latest)
 [![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-blue)](LICENSE)
 
-Ubuntu ve Debian sunucular için tarayıcıdan yönetilen kontrol paneli. Tek komutla kurulur; siteler, Node ve Docker uygulamaları, veritabanları, güvenlik duvarı ve SSH, yedekler, bildirimler ve panelin kendi güncellemeleri web arayüzünden yönetilir. Arayüz Türkçe ve İngilizcedir; telefonda da çalışır.
+Ubuntu ve Debian sunucular için tarayıcıdan yönetilen kontrol paneli. Tek komutla kurulur; siteler, Node, PHP ve Docker uygulamaları, veritabanları, güvenlik duvarı ve SSH, yedekler, bildirimler ve panelin kendi güncellemeleri web arayüzünden yönetilir. Arayüz Türkçe ve İngilizcedir; telefonda da çalışır.
 
 ![Panel ana sayfası](docs/ekran-goruntuleri/panel.webp)
 
@@ -24,7 +24,7 @@ Bütün sayfalar ve pencereler: [ekran görüntüleri](docs/ekran-goruntuleri/RE
 | **Öteki sunucular** | Bağladığınız sunucuların kullanımı ve uyarıları tek listede; yanıt vermeyen sunucu için bildirim; yeni sunucuya SSH ile kurulum |
 | **Siteler** | Statik site (istenirse kaynağından derlenerek), ters vekil ya da uygulama yayınlama; otomatik HTTPS, sertifika takibi, joker alan adı (`*.alan.com`) için DNS doğrulamalı sertifika, eski sürüme dönme; alan adlarının DNS kayıtlarını görme ve sağlayıcıda bu sunucuya yönlendirme, site silinirken bu kayıtları da silme (Cloudflare); www yönlendirmesi, özel yönlendirmeler, parola koruması, IP izin listesi, bakım sayfası, yanıt başlıkları, tarayıcı önbellek süreleri ve Cloudflare önbelleğini temizleme (istenirse her dağıtımdan sonra); erişim günlüğü, istek sınırı ve web uygulama güvenlik duvarı (OWASP kuralları); yol yönlendirme (`/api` başka bir uygulamaya), kendi sertifikanı yükleme, Cloudflare ve yük dengeleyici arkasında gerçek ziyaretçi adresi |
 | **İzleme** | Site, uygulama ya da herhangi bir açık adres için erişilebilirlik kontrolü: aralık (1 dakikadan 24 saate), beklenen durum kodu, aranan metin, kaç başarısızlıkta çökmüş sayılacağı; yanıt süresi grafiği, çalışma oranı, çökünce ve düzelince bildirim |
-| **Uygulamalar** | Node uygulamaları: GitHub, GitLab ya da Gitea hesabından, Git adresinden ya da arşivden dağıtım; monorepo alt klasörü, alt modüller ve Git LFS; push gelince otomatik dağıtım (GitHub, GitLab, Gitea); npm, pnpm, Yarn ve Bun; uygulama başına Node sürümü, ortam değişkenleri, canlı günlük; işlemci ve bellek geçmişi, bellek sınırına yaklaşınca uyarı |
+| **Uygulamalar** | Node ve PHP uygulamaları: GitHub, GitLab ya da Gitea hesabından, Git adresinden ya da arşivden dağıtım; monorepo alt klasörü, alt modüller ve Git LFS; push gelince otomatik dağıtım (GitHub, GitLab, Gitea); npm, pnpm, Yarn ve Bun; uygulama başına Node ya da PHP sürümü (7.4–8.6, Composer ile), ortam değişkenleri, canlı günlük; işlemci ve bellek geçmişi, bellek sınırına yaklaşınca uyarı |
 | **Docker** | Kapsayıcılar, imajlar, birimler, ağlar ve Compose yığınları; Dockerfile'ı olan bir Git deposundan uygulama (sunucuda derleme, push ile dağıtım, önceki imaja dönme); imaj arama, konsol, günlük; kapsayıcı başına işlemci ve bellek geçmişi |
 | **Veritabanları** | PostgreSQL, MySQL, MariaDB, MongoDB, Redis ve Valkey: kurma, bağlantı bilgisi, kayıtları görüp düzenleme ve sorgu çalıştırma, yedek alma ve geri yükleme |
 | **Güvenlik** | Güvenlik duvarı, SSH ayarları, Fail2ban, kullanıcılar ve anahtarlar, bulgu listesi |

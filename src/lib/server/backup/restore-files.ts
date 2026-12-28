@@ -16,6 +16,7 @@ import {
 	releaseRoot
 } from '#lib/server/apps/apps.js';
 import { liveCommit, setReleaseCommit } from '#lib/server/apps/deploy-records.js';
+import { havePhp } from '#lib/server/apps/release-settings.js';
 import { setAsidePorts } from '#lib/server/host/host-ports.js';
 import type { Archive } from '#lib/server/backup/archive.js';
 import { SET_ASIDE } from '#lib/server/backup/backup-selection.js';
@@ -346,6 +347,7 @@ export async function restoreApp(ctx: RestoreContext, id: string): Promise<void>
 		emit(`-- Node ${row.nodeVersion}`);
 		await follow(installRuntime(row.nodeVersion), emit);
 	}
+	await havePhp(row, { agent: a }, emit);
 
 	const folder = await bringFolder(ctx, row.dir);
 	// from here on the processes change: no stop, start or deploy of somebody else in between

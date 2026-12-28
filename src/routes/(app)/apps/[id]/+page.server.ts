@@ -61,6 +61,8 @@ import { configFiles, loadFileList } from '#lib/server/host/files-view.js';
 import { listPackageScripts } from '#lib/server/apps/app-scripts.js';
 import { listReleaseDirs, orphanDirs, totalBytes } from '#lib/server/apps/release-dirs.js';
 import { linkedSite } from '#lib/server/sites/container-sites.js';
+import { phpOf } from '#lib/server/apps/php-settings.js';
+import { phpVersionOf, phpVersions } from '#lib/server/apps/php-runtimes.js';
 import { listSites } from '#lib/server/sites/site-rows.js';
 import {
 	archiveSource,
@@ -68,6 +70,7 @@ import {
 	healthNote,
 	joinArgs,
 	memoryToMb,
+	phpValues,
 	startValues
 } from '#lib/apps.js';
 import { deployHookActions, hookView } from '#lib/server/apps/deploy-hook-actions.js';
@@ -157,6 +160,7 @@ export const load: PageServerLoad = async (event) => {
 			user: row.user,
 			dir: row.dir,
 			nodeVersion: row.nodeVersion,
+			phpVersion: phpVersionOf(row),
 			nodeEnv: row.nodeEnv,
 			execMode: row.execMode,
 			instances: row.instances,
@@ -183,6 +187,7 @@ export const load: PageServerLoad = async (event) => {
 			steps: tab === 'deploy' ? appRecipe(row) : [],
 			start: row.startAfterDeploy,
 			startedWith: tab === 'deploy' ? lastStartedWith(row.id) : null,
+			php: row.php !== null,
 			backupBefore: row.backupBeforeDeploy,
 			dbSteps:
 				tab === 'deploy' ? databaseSteps(appRecipe(row), scripts ?? [], startsWithNpm(row)) : [],
@@ -240,6 +245,7 @@ export const load: PageServerLoad = async (event) => {
 						script: row.script,
 						args: joinArgs(storedList(row.args, () => [])),
 						nodeVersion: row.nodeVersion ?? '',
+						...phpValues(phpOf(row)),
 						instances: String(row.instances),
 						execMode: row.execMode,
 						healthPath: row.healthPath ?? '',
@@ -252,6 +258,7 @@ export const load: PageServerLoad = async (event) => {
 				: null,
 		runtimes:
 			tab === 'settings' ? (await listRuntimes().catch(() => [])).map((r) => r.version) : [],
+		php: tab === 'settings' ? await phpVersions().catch(() => []) : [],
 		quota: tab === 'settings' ? await quotaStatus().catch(() => null) : null
 	};
 };

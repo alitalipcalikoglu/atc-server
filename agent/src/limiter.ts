@@ -57,6 +57,8 @@ export const LEFTOVER_CONFLICTS: ReadonlySet<OpName> = new Set<OpName>([
 	'job.runSteps',
 	'runtime.install',
 	'runtime.remove',
+	'php.install',
+	'php.remove',
 	'docker.compose',
 	'docker.container.create',
 	'docker.container.rename',

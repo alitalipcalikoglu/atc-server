@@ -125,4 +125,28 @@ describe('projects in folders', () => {
 			node: { range: '22' }
 		});
 	});
+
+	it('tells a PHP project, the folder visitors reach and the version it asks for', () => {
+		const composer = (o: object) => ({ 'composer.json': pkg(o) });
+		expect(
+			profileRepo(['public/index.php', 'index.php'], composer({ require: { php: '^8.2' } })).php
+		).toEqual({ range: '^8.2', dir: 'public', source: 'composer.json' });
+		const platform = { require: { php: '^8.1' }, config: { platform: { php: '8.3.1' } } };
+		expect(profileRepo(['web/index.php'], composer(platform)).php).toMatchObject({
+			range: '8.3.1',
+			dir: 'web'
+		});
+		expect(profileRepo(['index.php'], {}).php).toEqual({
+			range: '*',
+			dir: '',
+			source: 'index.php'
+		});
+		// a package.json that only builds the assets does not make it a Node project; a server does
+		const assets = { 'package.json': pkg({ scripts: { build: 'vite build' } }) };
+		expect(profileRepo(['public/index.php'], assets).php?.dir).toBe('public');
+		const server = { 'package.json': pkg({ scripts: { start: 'node .' } }) };
+		expect(profileRepo(['public/index.php'], server).php).toBeNull();
+		// a library has nothing to show
+		expect(profileRepo(['src/A.php'], composer({})).php).toBeNull();
+	});
 });

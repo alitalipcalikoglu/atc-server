@@ -5,6 +5,7 @@ import { storedList } from '#lib/server/platform/stored-list.js';
 import { dirname, posix } from 'node:path';
 import { z } from 'zod';
 import { RESERVED_ENV, type AppRow } from '#lib/server/apps/apps.js';
+import { planFromPhp } from '#lib/server/apps/start-php.js';
 import { nodeWords } from '#lib/server/apps/node-words.js';
 import { needsShell, splitArgs } from '#lib/server/platform/argv.js';
 
@@ -86,7 +87,7 @@ const durationMs = (text: string): number => {
 	return Number(m[1]) * { ms: 1, s: 1000, m: 60_000, h: 3_600_000 }[m[2] ?? 'ms']!;
 };
 export type StartPlan = {
-	kind: 'script' | 'command' | 'static' | 'ecosystem' | 'package' | 'build';
+	kind: 'php' | 'script' | 'command' | 'static' | 'ecosystem' | 'package' | 'build';
 	/** The file the entries came from, relative to the release directory. */
 	file: string | null;
 	entries: StartEntry[];
@@ -403,7 +404,7 @@ export type StartSettings = Pick<
 	AppRow,
 	'script' | 'args' | 'instances' | 'execMode' | 'maxMemory'
 > &
-	Partial<Pick<AppRow, 'startCommand' | 'staticDir'>>;
+	Partial<Pick<AppRow, 'startCommand' | 'staticDir' | 'php' | 'dir'>>;
 
 /** Resolves the plan for a release: the row's folder, command or script, else an ecosystem file, else `npm start`, else the build. */
 export async function resolveStartPlan(
@@ -413,6 +414,8 @@ export async function resolveStartPlan(
 	agent: PlanAgent,
 	staticServer: string
 ): Promise<StartPlan> {
+	const php = await planFromPhp(row, releaseDir, agent.exists);
+	if (php) return php;
 	if (row.staticDir) {
 		if (!(await agent.exists(`${releaseDir}/${row.staticDir}`)))
 			throw new StartPlanError(

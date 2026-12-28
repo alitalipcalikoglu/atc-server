@@ -10,6 +10,7 @@ import {
 	appSharedPaths,
 	getApp
 } from '#lib/server/apps/apps.js';
+import { phpOf } from '#lib/server/apps/php-settings.js';
 import { TaskError } from '#lib/server/host/tasks.js';
 import {
 	type Explain,
@@ -45,6 +46,12 @@ const fieldMessage: Record<string, () => string> = {
 	instances: m.apps_error_instances,
 	execMode: m.apps_error_invalid,
 	nodeVersion: m.apps_error_node_version,
+	phpVersion: m.apps_error_php_version,
+	phpDir: m.apps_error_folder,
+	phpMemory: m.apps_error_php_number,
+	phpUpload: m.apps_error_php_number,
+	phpSeconds: m.apps_error_php_number,
+	phpChildren: m.apps_error_php_number,
 	healthPath: m.apps_error_health_path,
 	healthTimeoutSec: m.apps_error_health_timeout,
 	healthStatuses: m.apps_error_health_statuses,
@@ -59,6 +66,7 @@ const fieldMessage: Record<string, () => string> = {
 function formField(path: readonly PropertyKey[]): string {
 	const [head, sub] = path;
 	if (head === 'source') return String(sub ?? 'url');
+	if (head === 'php') return `php${String(sub).replace(/^./, (c) => c.toUpperCase())}`;
 	if (head === 'healthTimeoutMs') return 'healthTimeoutSec';
 	if (head === 'maxMemory') return 'maxMemoryMb';
 	if (head === 'diskLimitMb') return 'diskLimit';
@@ -107,6 +115,7 @@ export function inputOf(row: AppRow): Omit<AppInput, 'source'> {
 		execMode: row.execMode,
 		instances: row.instances,
 		nodeVersion: row.nodeVersion,
+		php: phpOf(row),
 		nodeEnv: row.nodeEnv,
 		env: appEnv(row),
 		recipe: appRecipe(row),

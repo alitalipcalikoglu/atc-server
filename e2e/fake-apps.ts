@@ -1,4 +1,4 @@
-// TEST ONLY: the pm2 processes, the Node versions and the scheduled tasks of the stand-in for the
+// TEST ONLY: the pm2 processes, the Node and PHP versions and the scheduled tasks of the stand-in for the
 // agent (e2e/fake-agent.ts). They keep what they were given and refuse what the agent refuses, with
 // its codes: agent/src/ops/host-contract.test.ts sends the same steps to both.
 import { randomUUID } from 'node:crypto';
@@ -30,6 +30,9 @@ const runtimeOf = (version: string) => {
 	return { version, path, bin: `${path}/bin/node` };
 };
 const runtimes = new Map([['v26.15.0', runtimeOf('v26.15.0')]]);
+
+/** The PHP versions installed, by their release. */
+const phps = new Map<string, string>();
 
 // ---- processes ---------------------------------------------------------------------------------
 type Proc = OpResult<'pm2.list'>['processes'][number];
@@ -154,6 +157,17 @@ export function handleApps(op: string, p: Params, say: Say): Record<string, unkn
 		}
 		case 'runtime.remove':
 			runtimes.delete(str(p.version));
+			return { ok: true };
+		case 'php.list':
+			return { versions: [...phps].map(([version, release]) => ({ version, release })) };
+		case 'php.install': {
+			const release = `${str(p.version)}.7`;
+			say('log', { line: `Setting up php${str(p.version)}-fpm (${release})` });
+			phps.set(str(p.version), release);
+			return { ok: true, release };
+		}
+		case 'php.remove':
+			phps.delete(str(p.version));
 			return { ok: true };
 		case 'tasks.sync': {
 			const tasks = p.tasks as { id: string; script: string }[];

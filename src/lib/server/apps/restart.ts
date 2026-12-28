@@ -45,7 +45,7 @@ async function restartNow(row: AppRow, deps: RestartDeps): Promise<string[]> {
 		user: row.user,
 		dir: row.dir,
 		env: { NODE_ENV: row.nodeEnv, PORT: String(row.port) },
-		path: appPath(nodeBin),
+		path: appPath(nodeBin, row),
 		emit
 	});
 	// a program that reads `.env` itself got back a variable that was deleted since the deploy.

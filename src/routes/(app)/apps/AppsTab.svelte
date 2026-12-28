@@ -38,7 +38,11 @@
 		<Muted as="span">
 			<span data-testid="app-port">{m.apps_port({ port: a.port })}</span>
 			<span class="whitespace-nowrap" data-testid="app-node">
-				· {a.nodeVersion ? m.apps_node_version({ version: a.nodeVersion }) : m.apps_node_default()}
+				· {a.phpVersion
+					? m.apps_php_version({ version: a.phpVersion })
+					: a.nodeVersion
+						? m.apps_node_version({ version: a.nodeVersion })
+						: m.apps_node_default()}
 			</span>
 		</Muted>
 	</RowTitle>

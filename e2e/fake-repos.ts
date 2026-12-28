@@ -17,6 +17,13 @@ export function repositoryAnswers(
 	// `monorepo` in the address has its projects in folders
 	if (url.includes('monorepo') && !root)
 		return listed(['apps/api/package.json', 'apps/web/package.json']);
+	// `php-<version>` in the address is a project for that version of PHP
+	const php = /php-(\d\.\d)/.exec(url)?.[1];
+	if (php)
+		return [
+			...listed(['public/index.php']),
+			file('composer.json', JSON.stringify({ require: { php: `~${php}.0` } }))
+		];
 	return [
 		...listed(['package-lock.json', 'public/uploads/.gitkeep'].map((p) => root + p)),
 		file('package.json', '{"scripts":{"start":"node server.js"}}'),

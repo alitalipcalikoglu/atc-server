@@ -17,13 +17,22 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import type { PhpVersionView } from '#lib/server/apps/php-runtimes.js';
+	import PhpVersionsCard from './PhpVersionsCard.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 
 	type Runtime = { version: string; path: string; usedBy: number; newer: string | null };
 	type Found = { version: string; lts: string | null; installed: boolean };
 
-	let { runtimes, onjob }: { runtimes: readonly Runtime[]; onjob: (jobId: string) => void } =
-		$props();
+	let {
+		runtimes,
+		php,
+		onjob
+	}: {
+		runtimes: readonly Runtime[];
+		php: readonly PhpVersionView[];
+		onjob: (jobId: string) => void;
+	} = $props();
 
 	let query = $state(addressQuery());
 	let range = $state('');
@@ -142,6 +151,8 @@
 		{/snippet}
 	</RecordTable>
 </SectionCard>
+
+<PhpVersionsCard {php} {onjob} />
 
 {#if found}
 	{@const version = found.version}

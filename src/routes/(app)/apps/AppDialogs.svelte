@@ -8,6 +8,7 @@
 	import { emptyAppValues, type ActiveApp, type AppValues } from '#lib/apps.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { AccountOption } from '#lib/git-accounts.js';
+	import type { PhpVersionView } from '#lib/server/apps/php-runtimes.js';
 	import AppFields from './AppFields.svelte';
 	import { href } from '#lib/href.js';
 	import { dialogsOf } from '#lib/dialogs.js';
@@ -15,12 +16,14 @@
 	let {
 		active = $bindable(null),
 		runtimes,
+		php,
 		accounts,
 		quota = null
 	}: {
 		quota?: QuotaStatus | null;
 		active: ActiveApp;
 		runtimes: readonly string[];
+		php: readonly PhpVersionView[];
 		accounts: readonly AccountOption[];
 	} = $props();
 
@@ -64,6 +67,7 @@
 			<AppFields
 				bind:values
 				{runtimes}
+				{php}
 				{accounts}
 				{errors}
 				{quota}

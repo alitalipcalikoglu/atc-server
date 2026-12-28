@@ -28,7 +28,8 @@ export const PM_CACHES = [
 	'.cache/node/corepack',
 	'.local/share/pnpm/store',
 	'.bun/install/cache',
-	'.yarn/berry/cache'
+	'.yarn/berry/cache',
+	'.cache/composer'
 ] as const;
 
 type Target = Pick<AppRow, 'id' | 'dir' | 'user'>;

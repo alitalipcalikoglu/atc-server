@@ -1,5 +1,7 @@
 // apt and dpkg: the package manager of the Debian family.
-import { chmod, mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { PHP_VERSION_IDS } from '../../../src/lib/shared/php.ts';
 import { exec } from '../exec.ts';
 import { forget, followDetached, readState, startDetached } from '../detached.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -196,6 +198,12 @@ export const apt: PackageManager = {
 			{ timeoutMs: 1_800_000, env }
 		);
 	},
+	remove: async (names, step) => {
+		await step('apt-get', ['purge', '-y', '-qq', ...WAIT_FOR_LOCK, ...names], {
+			timeoutMs: 1_800_000,
+			env
+		});
+	},
 	upgrading: async () => (await readState(UPGRADE_UNIT)).state === 'running',
 	upgrade: async (names, { onLine, signal, attach }) => {
 		let upgraded = 0;
@@ -269,7 +277,9 @@ export const DEBIAN_PACKAGE_NAMES: Platform['packageNames'] = {
 	'dnsmasq-base': ['dnsmasq-base'],
 	quota: ['quota'],
 	'python3-systemd': ['python3-systemd'],
-	'git-lfs': ['git-lfs']
+	'git-lfs': ['git-lfs'],
+	php: PHP_VERSION_IDS.map((v) => `php${v}-fpm`),
+	nginx: ['nginx']
 };
 
 const KEYRING = '/etc/apt/keyrings/docker.asc';
@@ -288,6 +298,44 @@ export function primaryKeys(text: string): string[] {
 		}
 	}
 	return out;
+}
+/**
+ * Fetches the signing key of a package repository and keeps it only when it is the known one: what
+ * root installs from there is trusted for this key alone.
+ */
+export async function trustKey(
+	url: string,
+	file: string,
+	fingerprint: string,
+	whose: string,
+	step: Step
+): Promise<void> {
+	await mkdir(dirname(file), { recursive: true, mode: 0o755 });
+	const fresh = `${file}.new`;
+	try {
+		await step('curl', ['-fsSL', url, '-o', fresh], { timeoutMs: 120_000 });
+		const keys = primaryKeys(
+			(await exec('gpg', ['--batch', '--show-keys', '--with-colons', fresh])).stdout
+		);
+		if (keys.length !== 1 || keys[0] !== fingerprint)
+			throw new AgentError(
+				'exec_failed',
+				`the signing key of ${whose} repository is not the known one (${keys.join(', ') || 'none'}); nothing was installed`
+			);
+		await chmod(fresh, 0o644);
+		await rename(fresh, file);
+	} finally {
+		await rm(fresh, { force: true });
+	}
+}
+/** The release name and processor apt knows this system by. */
+export async function aptSystem(): Promise<{ codename: string; arch: string }> {
+	const release = osRelease();
+	const codename = release.UBUNTU_CODENAME || release.VERSION_CODENAME || '';
+	const arch = (await exec('dpkg', ['--print-architecture'])).stdout.trim();
+	if (!/^[a-z]+$/.test(codename) || !/^[a-z0-9]+$/.test(arch))
+		throw new AgentError('exec_failed', `unsupported platform ${codename}/${arch}`);
+	return { codename, arch };
 }
 const SOURCES = '/etc/apt/sources.list.d/docker.sources';
 /** The deb822 apt source for Docker's official repository. */
@@ -309,11 +357,7 @@ export async function installDockerFromApt(
 	step: Step,
 	log: (line: string) => void
 ): Promise<void> {
-	const release = osRelease();
-	const codename = release.UBUNTU_CODENAME || release.VERSION_CODENAME || '';
-	const arch = (await exec('dpkg', ['--print-architecture'])).stdout.trim();
-	if (!/^[a-z]+$/.test(codename) || !/^[a-z0-9]+$/.test(arch))
-		throw new AgentError('exec_failed', `unsupported platform ${codename}/${arch}`);
+	const { codename, arch } = await aptSystem();
 	// 1. the distribution's own packages conflict; apt refuses the whole command for one unknown name
 	const old = await apt.installed([
 		'docker.io',
@@ -327,22 +371,13 @@ export async function installDockerFromApt(
 	if (old.size > 0)
 		await step('apt-get', ['remove', '-y', '-qq', ...WAIT_FOR_LOCK, ...old.keys()], { env });
 	// 2. repository key and source
-	await mkdir('/etc/apt/keyrings', { recursive: true, mode: 0o755 });
-	await step('curl', ['-fsSL', `https://download.docker.com/linux/${distro}/gpg`, '-o', KEYRING], {
-		timeoutMs: 120_000
-	});
-	// what root installs from there is trusted for this key alone
-	const keys = primaryKeys(
-		(await exec('gpg', ['--batch', '--show-keys', '--with-colons', KEYRING])).stdout
+	await trustKey(
+		`https://download.docker.com/linux/${distro}/gpg`,
+		KEYRING,
+		DOCKER_KEY,
+		"Docker's",
+		step
 	);
-	if (keys.length !== 1 || keys[0] !== DOCKER_KEY) {
-		await rm(KEYRING, { force: true });
-		throw new AgentError(
-			'exec_failed',
-			`the signing key of Docker's repository is not the known one (${keys.join(', ') || 'none'}); nothing was installed`
-		);
-	}
-	await chmod(KEYRING, 0o644);
 	await writeFile(SOURCES, dockerSources(distro, codename, arch), { mode: 0o644 });
 	log(`wrote ${SOURCES}`);
 	// 3. the engine

@@ -37,7 +37,7 @@ export const DOC_TABS: Partial<Record<DocName, Record<string, string>>> = {
 		settings: '#ayarlar'
 	},
 	sites: { certificates: '#sertifikalar', panel: '#panel-adresi', proxy: '#ön-vekil' },
-	apps: { accounts: '#git-hesapları', runtimes: '#node-sürümleri' },
+	apps: { accounts: '#git-hesapları', runtimes: '#sürümler' },
 	docker: {
 		// GitHub lower-cases İ to an i with a dot of its own above it
 		images: '#i\u0307majlar',

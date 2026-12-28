@@ -20,6 +20,9 @@
 	import Muted from '#lib/components/app/Muted.svelte';
 	import QuotaDialog from '#lib/components/disk/QuotaDialog.svelte';
 	import type { QuotaStatus } from '#lib/server/host/disk-quota.js';
+	import type { PhpVersionView } from '#lib/server/apps/php-runtimes.js';
+	import PhpFields from './PhpFields.svelte';
+	import PhpLimits from './PhpLimits.svelte';
 	import RepoSuggestions from './RepoSuggestions.svelte';
 
 	const SYSTEM = 'system';
@@ -27,6 +30,7 @@
 	let {
 		values = $bindable(),
 		runtimes,
+		php,
 		accounts = [],
 		errors = {},
 		idPrefix,
@@ -40,6 +44,8 @@
 		values: AppValues;
 		/** Installed Node versions. */
 		runtimes: readonly string[];
+		/** Every PHP version there is to pick, installed or not. */
+		php: readonly PhpVersionView[];
 		/** Accounts a repository can be picked from (create mode). */
 		accounts?: readonly AccountOption[];
 		errors?: Record<string, string>;
@@ -78,6 +84,7 @@
 		static: m.apps_start_static_help
 	};
 	const execLabels = { fork: m.apps_exec_fork, cluster: m.apps_exec_cluster };
+	const onPhp = $derived(values.runtime === 'php');
 	const cluster = $derived(Number(values.instances) > 1);
 	// a card is half the width: its fields stack
 	const cols = $derived(mode === 'edit' && !cards ? 2 : 1);
@@ -94,6 +101,8 @@
 	let advanced = $state(false);
 	$effect(() => {
 		if (errors.script || errors.startCommand || errors.staticDir || errors.instances)
+			process = true;
+		if (errors.phpMemory || errors.phpUpload || errors.phpSeconds || errors.phpChildren)
 			process = true;
 		if (errors.healthPath || errors.diskLimit || errors.sharedPaths || errors.rootDir)
 			advanced = true;
@@ -119,34 +128,49 @@
 			bind:value={values.name}
 			required
 		/>
-		<div class="flex min-w-0 flex-col gap-1.5">
-			<Label for="{idPrefix}-node">{m.apps_field_node()}</Label>
-			<input type="hidden" name="nodeVersion" value={values.nodeVersion} />
-			{#if mode === 'edit'}
-				<input type="hidden" name="nodeVersionWas" value={nodeVersionWas} />
-			{/if}
-			<Select.Root
-				type="single"
-				bind:value={
-					() => values.nodeVersion || SYSTEM, (v) => (values.nodeVersion = v === SYSTEM ? '' : v)
-				}
-			>
-				<Select.Trigger id="{idPrefix}-node" class="tap w-full">
-					{values.nodeVersion || m.apps_node_system()}
-				</Select.Trigger>
-				<Select.Content>
-					<Select.Item value={SYSTEM} label={m.apps_node_system()} />
-					{#each versions as v (v)}
-						<Select.Item value={v} label={v} />
-					{/each}
-				</Select.Content>
-			</Select.Root>
-			{#if errors.nodeVersion}
-				<p class="text-sm text-destructive">{errors.nodeVersion}</p>
-			{:else}
-				<Muted>{m.apps_field_node_help()}</Muted>
-			{/if}
-		</div>
+		<SelectField
+			id="{idPrefix}-runtime"
+			name="runtime"
+			label={m.apps_field_runtime()}
+			help={m.apps_field_runtime_help()}
+			options={[
+				{ value: 'node', label: 'Node.js' },
+				{ value: 'php', label: 'PHP' }
+			]}
+			bind:value={values.runtime}
+		/>
+		{#if onPhp}
+			<PhpFields bind:values {php} {errors} {idPrefix} />
+		{:else}
+			<div class="flex min-w-0 flex-col gap-1.5">
+				<Label for="{idPrefix}-node">{m.apps_field_node()}</Label>
+				<input type="hidden" name="nodeVersion" value={values.nodeVersion} />
+				{#if mode === 'edit'}
+					<input type="hidden" name="nodeVersionWas" value={nodeVersionWas} />
+				{/if}
+				<Select.Root
+					type="single"
+					bind:value={
+						() => values.nodeVersion || SYSTEM, (v) => (values.nodeVersion = v === SYSTEM ? '' : v)
+					}
+				>
+					<Select.Trigger id="{idPrefix}-node" class="tap w-full">
+						{values.nodeVersion || m.apps_node_system()}
+					</Select.Trigger>
+					<Select.Content>
+						<Select.Item value={SYSTEM} label={m.apps_node_system()} />
+						{#each versions as v (v)}
+							<Select.Item value={v} label={v} />
+						{/each}
+					</Select.Content>
+				</Select.Root>
+				{#if errors.nodeVersion}
+					<p class="text-sm text-destructive">{errors.nodeVersion}</p>
+				{:else}
+					<Muted>{m.apps_field_node_help()}</Muted>
+				{/if}
+			</div>
+		{/if}
 		<div class={['flex min-w-0 flex-col gap-4', cols === 2 && 'sm:col-span-2']}>
 			{#if mode === 'create'}
 				<SourceFields bind:values {accounts} {errors} {idPrefix} archive submodules={false} />
@@ -166,86 +190,90 @@
 		{cols}
 		card={cards}
 	>
-		<SelectField
-			id="{idPrefix}-start-mode"
-			name="startMode"
-			label={m.apps_field_start_mode()}
-			help={startHelp[values.startMode]()}
-			options={startOptions}
-			bind:value={values.startMode}
-		/>
-		{#if values.startMode === 'script'}
-			<TextField
-				id="{idPrefix}-script"
-				name="script"
-				label={m.apps_field_script()}
-				help={m.apps_field_script_help()}
-				error={errors.script}
-				bind:value={values.script}
-				required
+		{#if onPhp}
+			<PhpLimits bind:values {errors} {idPrefix} />
+		{:else}
+			<SelectField
+				id="{idPrefix}-start-mode"
+				name="startMode"
+				label={m.apps_field_start_mode()}
+				help={startHelp[values.startMode]()}
+				options={startOptions}
+				bind:value={values.startMode}
 			/>
-			{#if mode === 'edit'}
+			{#if values.startMode === 'script'}
 				<TextField
-					id="{idPrefix}-args"
-					name="args"
-					label={m.apps_field_args()}
-					help={m.apps_field_args_help()}
-					error={errors.args}
-					bind:value={values.args}
+					id="{idPrefix}-script"
+					name="script"
+					label={m.apps_field_script()}
+					help={m.apps_field_script_help()}
+					error={errors.script}
+					bind:value={values.script}
+					required
+				/>
+				{#if mode === 'edit'}
+					<TextField
+						id="{idPrefix}-args"
+						name="args"
+						label={m.apps_field_args()}
+						help={m.apps_field_args_help()}
+						error={errors.args}
+						bind:value={values.args}
+					/>
+				{/if}
+			{:else if values.startMode === 'command'}
+				<TextField
+					id="{idPrefix}-start-command"
+					name="startCommand"
+					label={m.apps_field_start_command()}
+					help={m.apps_field_start_command_help()}
+					error={errors.startCommand}
+					bind:value={values.startCommand}
+					required
+				/>
+			{:else if values.startMode === 'static'}
+				<TextField
+					id="{idPrefix}-static-dir"
+					name="staticDir"
+					label={m.apps_field_static_dir()}
+					help={m.apps_field_static_dir_help()}
+					error={errors.staticDir}
+					bind:value={values.staticDir}
+					required
 				/>
 			{/if}
-		{:else if values.startMode === 'command'}
-			<TextField
-				id="{idPrefix}-start-command"
-				name="startCommand"
-				label={m.apps_field_start_command()}
-				help={m.apps_field_start_command_help()}
-				error={errors.startCommand}
-				bind:value={values.startCommand}
+			<NumberField
+				id="{idPrefix}-instances"
+				name="instances"
+				label={m.apps_field_instances()}
+				help={m.apps_field_instances_help()}
+				error={errors.instances}
+				min={1}
+				max={32}
+				bind:value={values.instances}
 				required
 			/>
-		{:else if values.startMode === 'static'}
-			<TextField
-				id="{idPrefix}-static-dir"
-				name="staticDir"
-				label={m.apps_field_static_dir()}
-				help={m.apps_field_static_dir_help()}
-				error={errors.staticDir}
-				bind:value={values.staticDir}
-				required
-			/>
+			<div class="flex min-w-0 flex-col gap-1.5">
+				<Label for="{idPrefix}-exec">{m.apps_field_exec()}</Label>
+				<input type="hidden" name="execMode" value={values.execMode} />
+				<Select.Root
+					type="single"
+					disabled={!cluster}
+					bind:value={() => values.execMode, (v) => (values.execMode = v)}
+				>
+					<Select.Trigger id="{idPrefix}-exec" class="tap w-full">
+						{execLabels[values.execMode]()}
+					</Select.Trigger>
+					<Select.Content>
+						<Select.Item value="fork" label={m.apps_exec_fork()} />
+						<Select.Item value="cluster" label={m.apps_exec_cluster()} />
+					</Select.Content>
+				</Select.Root>
+				<Muted>
+					{cluster ? m.apps_field_exec_help() : m.apps_field_exec_single()}
+				</Muted>
+			</div>
 		{/if}
-		<NumberField
-			id="{idPrefix}-instances"
-			name="instances"
-			label={m.apps_field_instances()}
-			help={m.apps_field_instances_help()}
-			error={errors.instances}
-			min={1}
-			max={32}
-			bind:value={values.instances}
-			required
-		/>
-		<div class="flex min-w-0 flex-col gap-1.5">
-			<Label for="{idPrefix}-exec">{m.apps_field_exec()}</Label>
-			<input type="hidden" name="execMode" value={values.execMode} />
-			<Select.Root
-				type="single"
-				disabled={!cluster}
-				bind:value={() => values.execMode, (v) => (values.execMode = v)}
-			>
-				<Select.Trigger id="{idPrefix}-exec" class="tap w-full">
-					{execLabels[values.execMode]()}
-				</Select.Trigger>
-				<Select.Content>
-					<Select.Item value="fork" label={m.apps_exec_fork()} />
-					<Select.Item value="cluster" label={m.apps_exec_cluster()} />
-				</Select.Content>
-			</Select.Root>
-			<Muted>
-				{cluster ? m.apps_field_exec_help() : m.apps_field_exec_single()}
-			</Muted>
-		</div>
 		{#if mode === 'edit'}
 			<NumberField
 				id="{idPrefix}-max-memory"

@@ -11,6 +11,7 @@
 	import { act } from '#lib/action-url.js';
 	import { emptyAppValues, type AppValues, type SourceValues } from '#lib/apps.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import type { PhpVersionView } from '#lib/server/apps/php-runtimes.js';
 	import AppFields from '../AppFields.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import VpnAccessCard from '#lib/components/vpn/VpnAccessCard.svelte';
@@ -21,6 +22,7 @@
 		app,
 		settings,
 		runtimes,
+		php,
 		diskUsedBytes = null,
 		quota = null,
 		vpn = null
@@ -30,6 +32,7 @@
 		app: { id: string; name: string; user: string; dir: string };
 		settings: Omit<AppValues, keyof SourceValues>;
 		runtimes: readonly string[];
+		php: readonly PhpVersionView[];
 		diskUsedBytes?: number | null;
 	} = $props();
 
@@ -69,6 +72,7 @@
 	<AppFields
 		bind:values
 		{runtimes}
+		{php}
 		errors={send.fieldErrors}
 		idPrefix="app-settings"
 		mode="edit"

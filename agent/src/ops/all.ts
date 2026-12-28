@@ -36,6 +36,7 @@ import './mail-reports.ts';
 import './mail-watch.ts';
 import './net-listener.ts';
 import './panel.ts';
+import './php.ts';
 import './pm2.ts';
 import './quota.ts';
 import './rclone.ts';

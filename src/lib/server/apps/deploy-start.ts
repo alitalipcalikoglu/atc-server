@@ -119,7 +119,7 @@ export function makeStarter({
 					PATH: [
 						// as in a package.json script: the project's own tools by their name
 						...(plan.kind === 'command' ? [`${cwd}/node_modules/.bin`] : []),
-						...appPath(nodeBin),
+						...appPath(nodeBin, row),
 						'/usr/local/bin:/usr/bin:/bin'
 					].join(':'),
 					...baseEnv,

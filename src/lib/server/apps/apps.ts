@@ -8,6 +8,8 @@ import { agent } from '#lib/server/agent/client.js';
 import { ownsProcess } from '#lib/server/apps/app-names.js';
 import { changeProcess, inAppTurn } from '#lib/server/apps/app-turn.js';
 import { generateDeployKey } from '#lib/server/apps/deploy-key.js';
+import { type PhpSettings, phpSettings } from '#lib/server/apps/php-settings.js';
+import { folder, sharedPath } from '#lib/server/apps/release-path.js';
 import { dropDeploys } from '#lib/server/apps/deploy-records.js';
 import { SHARED_RESERVED } from '#lib/server/apps/shared-paths.js';
 import { slugify } from '#lib/server/platform/slug.js';
@@ -52,18 +54,6 @@ export const recipeStep = z.object({
 	enabled: z.boolean().optional()
 });
 export type RecipeStep = z.infer<typeof recipeStep>;
-/** A release-relative path without `.`/`..` segments, made of [A-Za-z0-9_.-] segments only. */
-export const sharedPath = z
-	.string()
-	.trim()
-	.min(1)
-	.max(200)
-	.refine((p) => {
-		const segs = p.replace(/\/+$/, '').split('/');
-		return segs.every((s) => /^[\w.-]+$/.test(s) && s !== '.' && s !== '..');
-	}, 'path')
-	.transform((p) => p.replace(/\/+$/, ''));
-
 /** A path the app keeps across deploys (it lives under shared/). */
 export const keptPath = sharedPath.refine(
 	(p) => !SHARED_RESERVED.some((r) => p === r || p.startsWith(`${r}/`)),
@@ -96,14 +86,28 @@ export const sourceSchema = z.discriminatedUnion('kind', [
 ]);
 export type AppSource = z.infer<typeof sourceSchema>;
 
-/** A folder inside the repository; '' is its top. */
-const folder = z.union([z.literal(''), sharedPath]);
 export const DEFAULT_RECIPE: RecipeStep[] = [
 	// with dev packages: NODE_ENV=production would leave out the build tools; `prune` drops them again
 	{ name: 'install', command: 'npm ci --include=dev', timeoutMs: 600_000 },
 	{ name: 'build', command: 'npm run build --if-present', timeoutMs: 900_000 },
 	{ name: 'prune', command: 'npm prune --omit=dev', timeoutMs: 300_000 }
 ];
+
+/** The same behind Composer: a project may build its assets with npm. */
+export const PHP_RECIPE: RecipeStep[] = [
+	{
+		name: 'composer',
+		command: 'composer install --no-dev --no-interaction --optimize-autoloader',
+		timeoutMs: 900_000
+	},
+	...DEFAULT_RECIPE
+];
+/** The steps an app came with follow a change between Node and PHP; steps somebody wrote stay. */
+export function recipeFor(php: PhpSettings | null, recipe: RecipeStep[] | undefined): RecipeStep[] {
+	const is = (other: RecipeStep[]) => JSON.stringify(recipe) === JSON.stringify(other);
+	if (recipe && !is(DEFAULT_RECIPE) && !is(PHP_RECIPE)) return recipe;
+	return php ? PHP_RECIPE : DEFAULT_RECIPE;
+}
 
 /** Keys the panel sets itself; user env may not override them. */
 export const RESERVED_ENV = new Set([
@@ -147,6 +151,8 @@ export const appInput = z.object({
 		.default(''),
 	staticDir: z.union([folder, z.literal('.')]).default(''),
 	args: z.array(z.string().max(500)).max(50).default([]),
+	/** Set: the app runs on PHP and the ways of starting above are not used. */
+	php: phpSettings.nullable().default(null),
 	execMode: z.enum(['fork', 'cluster']).default('fork'),
 	instances: z.number().int().min(1).max(32).default(1),
 	nodeVersion: z
@@ -271,8 +277,8 @@ export function releaseRoot(
 }
 /** Nothing chosen: the package.json `start` script may be what runs. */
 export const startsWithNpm = (
-	row: Pick<AppRow, 'script' | 'startCommand' | 'staticDir'>
-): boolean => !row.script && !row.startCommand && !row.staticDir;
+	row: Pick<AppRow, 'script' | 'startCommand' | 'staticDir' | 'php'>
+): boolean => !row.php && !row.script && !row.startCommand && !row.staticDir;
 export const inRoot = (dir: string, root: string): string => (root ? `${dir}/${root}` : dir);
 /** Where the live release runs; null before the first deploy. */
 export const currentRoot = (row: AppRow, db?: Db): string | null =>
@@ -366,6 +372,7 @@ export function createApp(
 			startCommand: input.startCommand,
 			staticDir: input.staticDir,
 			args: JSON.stringify(input.args),
+			php: input.php && JSON.stringify(input.php),
 			execMode: input.execMode,
 			instances: input.instances,
 			port: allocatePort([...rows.map((r) => r.port), ...busy]),
@@ -402,6 +409,7 @@ export function updateApp(
 			startCommand: input.startCommand,
 			staticDir: input.staticDir,
 			args: JSON.stringify(input.args),
+			php: input.php && JSON.stringify(input.php),
 			execMode: input.execMode,
 			instances: input.instances,
 			envEnc: encryptSecret(JSON.stringify(input.env)),

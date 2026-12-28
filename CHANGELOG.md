@@ -2,6 +2,18 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.82.0] - 2026-12-28
+
+### Eklenenler
+
+- PHP uygulamaları: yeni uygulama formunda **Çalışma ortamı › PHP** seçilir. Git deposundan ya da arşivden dağıtım, Composer, push ile yayına alma, önceki sürüme dönme, kalıcı yollar, ortam değişkenleri, günlükler, yedek ve site bağlama Node uygulamalarındaki gibidir. "Depoyu incele" PHP projesini, istediği sürümü ve yayınlanacak klasörü kendisi bulur.
+- Her PHP uygulaması kendi sunucu hesabıyla ve kendi PHP-FPM ile nginx süreçleriyle çalışır; bir uygulama ötekinin dosyasını okuyamaz. İstek başına bellek, en büyük dosya, en uzun istek süresi ve aynı anda işlenen istek sayısı uygulamanın ayarlarındadır.
+- **Uygulamalar › Sürümler** sekmesinden PHP 7.4–8.6 kurulur ve kaldırılır; sürümler yan yana durur. Eksik sürümü ilk dağıtım kendisi kurar.
+
+### Değişenler
+
+- **Node sürümleri** sekmesinin adı **Sürümler** oldu.
+
 ## [1.81.0] - 2026-12-28
 
 ### Eklenenler

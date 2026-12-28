@@ -333,6 +333,7 @@ const HOLD_NOTHING: Record<string, string> = {
 	net: 'listener',
 	packages: 'updates upgrade upgrading',
 	panel: 'config.set release.remove releases restart update.start update.status',
+	php: 'install list remove',
 	pm2: 'describe env flush follow list logs save',
 	process: 'kill',
 	quota: 'enable set status usage',

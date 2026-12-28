@@ -7,6 +7,7 @@ Panel, işletim sistemine özgü her şeyi tek bir yerden sorar: `agent/src/os/`
 | `types.ts` | Sözleşme: bir işletim sisteminin yanıtlaması gereken her şey (`Platform`) |
 | `index.ts` | Desteklenen sistemlerin listesi (`PLATFORMS`) ve çalışan sistemin bulunması |
 | `ubuntu.ts`, `debian.ts` | Profiller |
+| `sury.ts` | PHP sürümlerinin deposu ve paketleri, Debian ailesinde ortak |
 | `sshd.ts` | SSH sunucusu: ayar okuma ve yeniden başlatma, her sistemde ortak |
 | `apt.ts`, `ufw.ts`, `unattended-upgrades.ts`, `locale-gen.ts`, `distro-info.ts` | Debian ailesinin sürücüleri |
 | `os.test.ts` | Her profilin geçmek zorunda olduğu ortak testler |

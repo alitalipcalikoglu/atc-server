@@ -1,0 +1,230 @@
+// Apps on PHP, with the real packages, pm2 and nginx: a version is installed from its repository and
+// leaves no service running, two apps answer beside each other and neither reads the other's
+// files, Composer and the settings of the app work, a release goes back, and a removed version takes
+// its packages along. Everything it makes is removed at the end, also on failure.
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { needs, type State } from './lib.js';
+
+const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
+vi.mock('#lib/server/config.js', async (importActual) => {
+	const { configOf } = await import('./lib.js');
+	return {
+		config: configOf((await importActual<typeof import('#lib/server/config.js')>()).config, state)
+	};
+});
+vi.mock('#lib/server/db/index.js', async (importActual) => ({
+	...(await importActual<typeof import('#lib/server/db/index.js')>()),
+	getDb: () => state.db
+}));
+vi.mock('#lib/server/agent/client.js', async (importActual) => {
+	const actual = await importActual<typeof import('#lib/server/agent/client.js')>();
+	const { checkoutAgent } = await import('./lib.js');
+	return { ...actual, agent: await checkoutAgent() };
+});
+
+import { agent } from '#lib/server/agent/client.js';
+import {
+	appInput,
+	createApp,
+	destroyApp,
+	getApp,
+	PHP_RECIPE,
+	provisionApp
+} from '#lib/server/apps/apps.js';
+import { runDeploy } from '#lib/server/apps/deploy.js';
+import type { DeployOptions, DeployOutcome } from '#lib/server/apps/deploy-context.js';
+import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { INSTALL_DIR } from '#lib/shared/paths.js';
+
+const ready = process.getuid?.() === 0 && existsSync(`${INSTALL_DIR}/php-server.sh`);
+needs(ready, 'php-app.real: skipped, it needs root and an installed panel');
+
+const VERSION = '8.4';
+const node =
+	['/opt/atc-server/runtime/node/bin/node', '/usr/local/bin/node'].find((f) => existsSync(f)) ?? '';
+const lines: string[] = [];
+const ids: string[] = [];
+let base = '';
+let before: string[] = [];
+
+const sh = (cmd: string): string =>
+	execFileSync('sh', ['-c', `${cmd} 2>&1 || true`], { encoding: 'utf8' }).trim();
+/** The packages of PHP and nginx on this machine. */
+const packages = (): string[] =>
+	sh("dpkg-query -W -f '${db:Status-Abbrev} ${Package}\\n' 'php*' 'nginx*'")
+		.split('\n')
+		.flatMap((line) => /^(?!un)\S+\s+((?:php|nginx)\S*)$/.exec(line)?.[1] ?? []);
+/** One app from the files of its folder; answers what the deploy came to. */
+function deploy(id: string, files: Record<string, string>): Promise<DeployOutcome> {
+	const from = mkdtempSync(join(base, 'files-'));
+	for (const [name, text] of Object.entries(files)) {
+		mkdirSync(dirname(join(from, name)), { recursive: true });
+		writeFileSync(join(from, name), text);
+	}
+	const archivePath = `${from}.tar.gz`;
+	execFileSync('tar', ['-czf', archivePath, '-C', from, '.']);
+	return run(id, { kind: 'archive', archivePath });
+}
+const run = (id: string, over: Pick<DeployOptions, 'kind' | 'archivePath' | 'releaseDir'>) =>
+	runDeploy(
+		getApp(id, state.db!)!,
+		{ actor: 'test', emit: (l) => lines.push(l), ...over },
+		// this checkout's Node may be in a home folder the app cannot enter
+		{ db: state.db!, nodeExec: node, settleMs: 1000, saveDatabases: never }
+	);
+const never = () => Promise.resolve({ dumps: [], files: [], folder: null });
+const get = (id: string, path: string, init?: RequestInit) =>
+	fetch(`http://127.0.0.1:${getApp(id, state.db!)!.port}${path}`, init);
+
+async function make(php: object): Promise<string> {
+	const row = createApp(
+		appInput.parse({
+			name: `atc real php ${randomBytes(3).toString('hex')}`,
+			source: { kind: 'archive' },
+			php: { version: VERSION, ...php },
+			env: { WORD: 'a$b "c"' },
+			recipe: PHP_RECIPE
+		}),
+		state.db!
+	);
+	ids.push(row.id);
+	await provisionApp(row);
+	return row.id;
+}
+const page = (version: string) => `<?php
+require __DIR__ . '/../vendor/autoload.php';
+session_start();
+$_SESSION['n'] = ($_SESSION['n'] ?? 0) + 1;
+header('content-type: application/json');
+echo json_encode([
+	'version' => '${version}', 'php' => PHP_VERSION, 'hello' => Demo\\Hello::word(),
+	'env' => getenv('WORD'), 'memory' => ini_get('memory_limit'), 'user' => posix_getpwuid(posix_geteuid())['name'],
+	'uri' => $_SERVER['REQUEST_URI'], 'n' => $_SESSION['n'], 'https' => $_SERVER['HTTPS'] ?? '',
+	'ip' => $_SERVER['REMOTE_ADDR'], 'size' => strlen(file_get_contents('php://input')),
+	'other' => isset($_GET['read']) ? @file_get_contents($_GET['read']) : null,
+]);`;
+const project = (version: string) => ({
+	'composer.json': JSON.stringify({
+		require: { php: '^8.2' },
+		autoload: { 'psr-4': { 'Demo\\': 'src/' } }
+	}),
+	'src/Hello.php': "<?php namespace Demo; class Hello { static function word() { return 'hi'; } }",
+	'public/index.php': page(version),
+	'public/a.css': 'p{}',
+	'public/dump.sql': 'CREATE TABLE x',
+	'secret.txt': 'only mine'
+});
+
+describe.skipIf(!ready)('apps on PHP, on a real server', () => {
+	beforeAll(() => {
+		before = packages();
+		base = mkdtempSync(join(tmpdir(), 'atc-real-php-'));
+		const db = createDb(`${base}/panel.db`);
+		runMigrations(db);
+		Object.assign(state, { dataDir: base, appKey: randomBytes(32).toString('base64'), db });
+	});
+	afterAll(async () => {
+		for (const id of ids) {
+			const row = getApp(id, state.db!);
+			if (row) await destroyApp(row, state.db!).catch((e: unknown) => console.warn(e));
+		}
+		await agent.call('php.remove', { version: VERSION }).catch((e: unknown) => console.warn(e));
+		rmSync(base, { recursive: true, force: true });
+	});
+
+	it('installs a version, and nothing of it runs as a service', async () => {
+		const said: string[] = [];
+		const { release } = await agent.call(
+			'php.install',
+			{ version: VERSION },
+			{ onEvent: (_e, d) => said.push(JSON.stringify(d)) }
+		);
+		expect(release, said.join('\n')).toMatch(/^8\.4\.\d+$/);
+		expect((await agent.call('php.list', {})).versions).toEqual([{ version: VERSION, release }]);
+		for (const unit of ['nginx', `php${VERSION}-fpm`])
+			expect(sh(`systemctl is-active ${unit}`), unit).toBe('inactive');
+		const extensions = sh(`php${VERSION} -m`).toLowerCase().split('\n');
+		for (const name of ['gd', 'intl', 'mbstring', 'pdo_mysql', 'pdo_pgsql', 'redis', 'zip'])
+			expect(extensions).toContain(name);
+	});
+
+	let shop = '';
+	let first: string | null = null;
+	it('deploys a Composer project and answers with its settings', async () => {
+		shop = await make({ dir: 'public', memory: 96, upload: 3 });
+		const out = await deploy(shop, project('one'));
+		expect(out.status, lines.join('\n')).toBe('ok');
+		first = out.releaseDir;
+		const got = (await (await get(shop, '/any/page?x=1')).json()) as Record<string, unknown>;
+		expect(got).toMatchObject({
+			version: 'one',
+			hello: 'hi',
+			env: 'a$b "c"',
+			memory: '96M',
+			user: getApp(shop, state.db!)!.user,
+			uri: '/any/page?x=1',
+			n: 1
+		});
+		const proxied = await get(shop, '/', {
+			headers: { 'x-forwarded-for': '203.0.113.9', 'x-forwarded-proto': 'https' }
+		});
+		expect(await proxied.json()).toMatchObject({ ip: '203.0.113.9', https: 'on' });
+		expect((await get(shop, '/a.css')).headers.get('content-type')).toBe('text/css');
+		expect((await get(shop, '/.env')).status).toBe(404);
+		// the file is kept back, an address of the app with the same ending is not
+		expect(await (await get(shop, '/dump.sql')).text()).not.toContain('CREATE');
+		expect(await (await get(shop, '/api/open.yaml')).json()).toMatchObject({ version: 'one' });
+		const send = (mb: number) =>
+			get(shop, '/', { method: 'POST', body: 'x'.repeat(mb * 1024 * 1024) });
+		expect(((await (await send(2)).json()) as { size: number }).size).toBe(2 * 1024 * 1024);
+		expect((await send(5)).status).toBe(413);
+	});
+
+	it('keeps two apps apart', async () => {
+		const blog = await make({ dir: 'public' });
+		expect((await deploy(blog, project('blog'))).status, lines.join('\n')).toBe('ok');
+		const secret = `${first}/secret.txt`;
+		const read = async (id: string) =>
+			(
+				(await (await get(id, `/?read=${encodeURIComponent(secret)}`)).json()) as {
+					other: unknown;
+				}
+			).other;
+		expect(await read(shop)).toBe('only mine');
+		expect(await read(blog)).toBe(false);
+		// a link inside its own folder does not lead there either
+		const { user, currentRelease } = getApp(blog, state.db!)!;
+		sh(`runuser -u ${user} -- ln -s ${secret} ${currentRelease}/public/link.txt`);
+		expect(await (await get(blog, '/link.txt')).text()).not.toContain('only mine');
+		const sockets = sh(`runuser -u ${user} -- ls ${getApp(shop, state.db!)!.dir}/.php`);
+		expect(sockets).toMatch(/Permission denied/);
+	});
+
+	it('keeps the sessions over a deploy and goes back to the release before', async () => {
+		const cookie = (await get(shop, '/')).headers.get('set-cookie')!.split(';')[0];
+		const seen = async () =>
+			(await (await get(shop, '/', { headers: { cookie } })).json()) as Record<string, unknown>;
+		expect((await deploy(shop, project('two'))).status, lines.join('\n')).toBe('ok');
+		expect(await seen()).toMatchObject({ version: 'two', n: 2 });
+		expect((await run(shop, { kind: 'rollback', releaseDir: first ?? undefined })).status).toBe(
+			'ok'
+		);
+		expect(await seen()).toMatchObject({ version: 'one', n: 3 });
+	});
+
+	it('takes the packages of a removed version along', async () => {
+		for (const id of ids.splice(0)) await destroyApp(getApp(id, state.db!)!, state.db!);
+		await agent.call('php.remove', { version: VERSION });
+		expect((await agent.call('php.list', {})).versions).toEqual([]);
+		expect(existsSync(`/usr/sbin/php-fpm${VERSION}`)).toBe(false);
+		expect(existsSync('/etc/apt/sources.list.d/atc-php.sources')).toBe(false);
+		// what the server had of its own is left
+		expect(packages().filter((name) => !before.includes(name))).toEqual([]);
+		expect(sh('pgrep -c php-fpm')).toBe('0');
+	});
+});

@@ -16,7 +16,7 @@ Belgeler panelin menüsüyle aynı sıradadır: her sayfanın bir belgesi, belge
 - [Öteki sunucular](sunucular.md): bağladığınız sunucuların durumu, uyarıları ve panellerine geçiş.
 - [Siteler](siteler.md): alan adları, derlenen siteler, önbellek, parola, sertifikalar, panelin adresi ve ön vekil.
 - [İzleme](izleme.md): sitelerin, uygulamaların ve adreslerin yanıt verip vermediği.
-- [Uygulamalar](uygulamalar.md): kaynak, başlatma, ortam değişkenleri, kalıcı yollar, dağıtım, Git hesapları ve Node sürümleri.
+- [Uygulamalar](uygulamalar.md): kaynak, başlatma, ortam değişkenleri, kalıcı yollar, dağıtım, PHP uygulamaları, Git hesapları, Node ve PHP sürümleri.
 - [Docker](docker.md): kapsayıcılar, imajlar, birimler, ağlar, yığınlar ve depo hesapları.
 - [Uygulama mağazası](magaza.md): hazır uygulamalar, güncellemeleri ve kendi şablonlarınız.
 - [Veritabanları](veritabanlari.md): kurulum, bağlantı, yedek ve sürüm değişikliği.

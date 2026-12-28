@@ -272,7 +272,7 @@ export async function keepShared(
 		user: row.user,
 		dir: row.dir,
 		env: baseEnv,
-		path: appPath(nodeBin),
+		path: appPath(nodeBin, row),
 		emit: (line) => {
 			const path = unmovedIn(line);
 			if (path !== null) unmoved.push(path);

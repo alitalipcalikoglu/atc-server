@@ -46,7 +46,7 @@
 		{:else if t === 'accounts'}
 			<AccountsTab accounts={data.accounts} onadd={() => (addingAccount = true)} />
 		{:else if t === 'runtimes'}
-			<RuntimesTab runtimes={data.runtimes} onjob={(id: string) => (jobId = id)} />
+			<RuntimesTab runtimes={data.runtimes} php={data.php} onjob={(id: string) => (jobId = id)} />
 		{/if}
 	{/snippet}
 </PageTabs>
@@ -54,6 +54,7 @@
 <AppDialogs
 	bind:active
 	runtimes={data.runtimes.map((r) => r.version)}
+	php={data.php}
 	accounts={data.accounts.filter((a) => a.status === 'ok')}
 	quota={data.quota}
 />

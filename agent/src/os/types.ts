@@ -5,6 +5,7 @@
 // Taken for granted everywhere, so not part of the contract: Linux with systemd (systemctl,
 // journalctl, timedatectl, hostnamectl, localectl), OpenSSH, shadow-utils and util-linux.
 import type { PackagedId } from '../../../src/lib/shared/deps.ts';
+import type { PhpVersion } from '../../../src/lib/shared/php.ts';
 import type { OsRelease } from './release.ts';
 import type { FirewallRule, OpParams, OpResult } from '../../../src/lib/shared/agent/ops.ts';
 
@@ -39,6 +40,8 @@ export interface PackageManager {
 	ownsFile(path: string): Promise<boolean>;
 	/** Never asks a question and keeps configuration files that were changed by hand. */
 	install(names: readonly string[], step: Step, opts?: { recommended?: boolean }): Promise<void>;
+	/** Takes the packages away with their settings. */
+	remove(names: readonly string[], step: Step): Promise<void>;
 	/**
 	 * Everything, or only `names`; resolves with the number of packages replaced and, for
 	 * everything, with the packages that were left as they are. The upgrade is a
@@ -133,6 +136,21 @@ export type SupportDates = Pick<
 	'supportEnd' | 'extendedSupportEnd' | 'extendedSupportName'
 >;
 
+/** PHP in several versions side by side, for hosted apps. */
+export interface PhpPackages {
+	/** The exact release of each of these versions that is installed. */
+	releases(versions: readonly PhpVersion[]): Promise<Map<PhpVersion, string>>;
+	/** With the web server that serves the files; no service of either is left running. */
+	install(
+		version: PhpVersion,
+		step: Step,
+		log: (line: string) => void
+	): Promise<{ /** The administrator had it already. */ foreign: boolean }>;
+	remove(version: PhpVersion, step: Step): Promise<void>;
+	/** The last version is gone: the system no longer asks where they came from. */
+	forget(step: Step): Promise<void>;
+}
+
 export interface Platform {
 	/** `ID` of /etc/os-release. */
 	readonly id: string;
@@ -150,6 +168,8 @@ export interface Platform {
 	readonly vpnPackages: readonly string[];
 	/** Adds Docker's own repository and installs the engine with buildx and compose. */
 	installDocker(step: Step, log: (line: string) => void): Promise<void>;
+	/** Null: apps cannot run on PHP here. */
+	readonly php: PhpPackages | null;
 	readonly firewall: Firewall;
 	/** Null: the system has none the panel can manage; the page says so. */
 	readonly autoUpdates: AutoUpdates | null;

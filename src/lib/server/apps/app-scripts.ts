@@ -99,7 +99,7 @@ async function recordCommit(releaseDir: string, run: StepRunner): Promise<void> 
 export const appShell = (row: AppRow): { env: Record<string, string>; path: string[] } => ({
 	env: { NODE_ENV: row.nodeEnv, PORT: String(row.port), ...appEnv(row) },
 	// `pm2` is the panel's own (install/script-bin/pm2): the real one is out of an app's reach
-	path: [...appPath(nodeBinFor(row)), `${INSTALL_DIR}/script-bin`]
+	path: [...appPath(nodeBinFor(row), row), `${INSTALL_DIR}/script-bin`]
 });
 
 /**

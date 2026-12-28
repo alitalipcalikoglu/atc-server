@@ -44,7 +44,9 @@ import {
 	workedIn
 } from '#lib/server/apps/deploy-release.js';
 import {
+	builtWith,
 	haveNode,
+	havePhp,
 	type ReleaseSettings,
 	rememberSettings,
 	saveSettings,
@@ -122,13 +124,11 @@ const heedStop = ({ opts }: Run): void => {
  * The app as it is saved now. The row a deploy was started with may be minutes old by the time
  * the kept paths are linked and the process is started (the queue, the build): what was saved
  * meanwhile was passed over, and the start at the end brought the old variables back.
- * Who, where and with which Node the release is built stays as it began.
+ * Who, where and with which Node or PHP the release is built stays as it began.
  */
 function saved({ row, d, settings }: Run): AppRow {
 	const now = getApp(row.id, d.db);
-	return now
-		? { ...now, user: row.user, dir: row.dir, nodeVersion: row.nodeVersion, ...settings }
-		: row;
+	return now ? { ...now, user: row.user, dir: row.dir, ...builtWith(row, now), ...settings } : row;
 }
 /** What was started works: it is what this release runs with from now on, and so does the app. */
 function keepSettings(r: Run, dir: string): void {
@@ -144,7 +144,7 @@ const runnerWith = (
 		user: row.user,
 		dir: row.dir,
 		env: baseEnv,
-		path: appPath(nodeBin),
+		path: appPath(nodeBin, row),
 		emit,
 		signal
 	});
@@ -268,6 +268,7 @@ async function prepare(r: Run): Promise<void> {
 	emit(`== deploy ${opts.kind} -> ${releaseDir}`);
 	// a version picked from the repository may not be on this server yet
 	await haveNode(row.nodeVersion, d, emit, opts.signal);
+	await havePhp(row, d, emit, opts.signal);
 	await fetchRelease(r, releaseDir, (c) => (r.commit = c));
 	if (root && !(await d.agent.call('fs.stat', { path: work }).catch(() => null)))
 		throw new Error(
@@ -407,14 +408,14 @@ async function bringBack(r: Run, previous: string, stopped: boolean): Promise<vo
 	r.ownWorks = false;
 	try {
 		// a rollback that failed had the settings of the release it went to
-		const { nodeVersion } = getApp(row.id, d.db) ?? row;
+		const { nodeVersion, php } = getApp(row.id, d.db) ?? row;
 		r.settings = await settingsToGoBackTo(
-			{ ...saved({ ...r, settings: null }), nodeVersion },
+			{ ...saved({ ...r, settings: null }), nodeVersion, php },
 			previous,
 			d,
 			emit
 		);
-		r.row = { ...r.row, nodeVersion, ...r.settings };
+		r.row = { ...r.row, nodeVersion, php, ...r.settings };
 		r.nodeBin = nodeBinFor(r.row, d.arch, d.nodeExec);
 		r.unbroken = runnerWith(r);
 		await switchTo(r, previous);

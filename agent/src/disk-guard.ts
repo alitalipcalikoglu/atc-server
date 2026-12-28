@@ -137,6 +137,7 @@ export const GROWING: Targets = {
 	'runtime.install': () => ({ paths: [`${PROGRAM}/runtimes`] }),
 	'packages.upgrade': system,
 	'docker.install': system,
+	'php.install': system,
 	// going back to a release that is there builds nothing. The update runs on after this operation:
 	// install/update.sh asks and watches all its disks itself
 	'panel.update.start': (p) =>

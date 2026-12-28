@@ -190,7 +190,7 @@ export const site = sqliteTable(
 	(t) => [index('site_app_idx').on(t.appId)]
 );
 
-/** A hosted Node application run by pm2 as its own unix user from /srv/apps/<id>. */
+/** A hosted Node or PHP application run by pm2 as its own unix user from /srv/apps/<id>. */
 export const app = sqliteTable('app', {
 	id: text('id').primaryKey(),
 	name: text('name').notNull(),
@@ -199,6 +199,8 @@ export const app = sqliteTable('app', {
 	dir: text('dir').notNull(),
 	/** Node version in use, e.g. v22.12.0; null = the panel's bundled runtime. */
 	nodeVersion: text('node_version'),
+	/** JSON `PhpSettings` of an app that runs on PHP (php-settings.ts); null = on Node. */
+	php: text('php'),
 	/** NODE_ENV of installs, builds and the running process; production unless overridden. */
 	nodeEnv: text('node_env').notNull().default('production'),
 	/** JSON { kind: 'git', url, branch } | { kind: 'archive' }. */

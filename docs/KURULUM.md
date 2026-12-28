@@ -352,4 +352,4 @@ sudo rm -rf /opt/atc-server /etc/atc-server /etc/atc-vpn-guards /var/lib/atc-ser
 sudo userdel atc-panel; sudo userdel atc-build
 ```
 
-Uygulamaların sunucu hesapları kalır; `getent passwd | grep /srv/apps` ile görüp `sudo userdel <ad>` ile silebilirsiniz. Caddy ve Docker paketlerini istemiyorsanız `sudo apt purge caddy docker-ce docker-ce-cli containerd.io` kaldırır. Uzaktaki yedek deposuna dokunulmaz.
+Uygulamaların sunucu hesapları kalır; `getent passwd | grep /srv/apps` ile görüp `sudo userdel <ad>` ile silebilirsiniz. PHP kurduysanız kaldırmadan önce **Uygulamalar › Sürümler** sekmesinden sürümleri kaldırın; paketleri, deposu ve nginx de gider. Caddy ve Docker paketlerini istemiyorsanız `sudo apt purge caddy docker-ce docker-ce-cli containerd.io` kaldırır. Uzaktaki yedek deposuna dokunulmaz.

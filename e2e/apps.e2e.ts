@@ -751,7 +751,7 @@ ownTest(
 		const major = project(t) === 'desktop' ? '22' : '23';
 		const version = `v${major}.11.0`;
 		await page.goto('/apps');
-		await page.getByRole('tab', { name: 'Node sürümleri' }).click();
+		await page.getByRole('tab', { name: 'Sürümler', exact: true }).click();
 		await expect(page).toHaveURL(/tab=runtimes/);
 		await expect(page.getByRole('button', { name: 'Yeni uygulama…' })).toHaveCount(0);
 		await expect(page.getByTestId('runtimes-table')).toContainText('v26.15.0');

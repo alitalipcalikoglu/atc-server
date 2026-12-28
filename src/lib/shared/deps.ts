@@ -46,7 +46,9 @@ export const ON_DEMAND_PACKAGE_IDS = [
 	'dnsmasq-base',
 	'quota',
 	'python3-systemd',
-	'git-lfs'
+	'git-lfs',
+	'php',
+	'nginx'
 ] as const;
 export type OnDemandPackageId = (typeof ON_DEMAND_PACKAGE_IDS)[number];
 export type SystemPackageId = (typeof SYSTEM_PACKAGE_IDS)[number] | OnDemandPackageId;

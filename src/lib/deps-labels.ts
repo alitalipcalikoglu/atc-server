@@ -49,6 +49,8 @@ export const dependencyRoles: Record<DependencyId, () => string> = {
 	quota: m.deps_role_quota,
 	'git-lfs': m.deps_role_git_lfs,
 	'python3-systemd': m.deps_role_python3_systemd,
+	php: m.deps_role_php,
+	nginx: m.deps_role_nginx,
 	'build-essential': m.deps_role_build_essential,
 	python3: m.deps_role_python3,
 	'openssh-client': m.deps_role_openssh_client,

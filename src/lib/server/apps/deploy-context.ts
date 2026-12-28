@@ -8,7 +8,8 @@ import type { Db } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import { INSTALL_DIR } from '#lib/shared/paths.js';
+import { phpOf } from '#lib/server/apps/php-settings.js';
+import { INSTALL_DIR, PROGRAM_DIR } from '#lib/shared/paths.js';
 import { eq } from 'drizzle-orm';
 
 /** How much of the log of a deploy its record keeps. */
@@ -84,7 +85,8 @@ export async function pinnedNode(
 	signal?: AbortSignal
 ): Promise<AppRow> {
 	const version = d.pinNode;
-	if (row.nodeVersion || !version || !/^v\d+\.\d+\.\d+$/.test(version)) return row;
+	// a PHP app has Node for its build steps only
+	if (row.php || row.nodeVersion || !version || !/^v\d+\.\d+\.\d+$/.test(version)) return row;
 	const pinned = { ...row, nodeVersion: version };
 	try {
 		const bin = nodeBinFor(pinned, d.arch, d.nodeExec);
@@ -154,8 +156,15 @@ export function nodeBinFor(
 		: fallback;
 }
 
-/** PATH additions for an app: its own Node first, then pnpm, yarn and bun (install/pm-bin). */
-export const appPath = (nodeBin: string): string[] => [dirname(nodeBin), `${INSTALL_DIR}/pm-bin`];
+/** PATH additions for an app: its own PHP and Node first, then pnpm, yarn and bun (install/pm-bin). */
+export const appPath = (nodeBin: string, row: { php?: string | null } = {}): string[] => {
+	const php = phpOf(row);
+	return [
+		...(php ? [`${PROGRAM_DIR}/php/${php.version}/bin`] : []),
+		dirname(nodeBin),
+		`${INSTALL_DIR}/pm-bin`
+	];
+};
 
 export type StepContext = {
 	row: AppRow;

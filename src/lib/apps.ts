@@ -1,5 +1,6 @@
 // Pure helpers for the apps UI: process status, form values, argument lists and recipe editing.
 import type { Tone } from '#lib/components/app/tone.js';
+import { PHP_DEFAULT } from '#lib/shared/php.js';
 
 export type ProcessSummary = {
 	status: string;
@@ -88,6 +89,8 @@ export type RecipeView = {
 	start: boolean;
 	/** What the last successful deploy started (`package.json`, `ecosystem.config.cjs (web)`…). */
 	startedWith: string | null;
+	/** It runs on PHP: what is started is always the same. */
+	php: boolean;
 	/** The app's databases are saved before the steps run. */
 	backupBefore: boolean;
 	/** Steps of the list that change a database. */
@@ -150,6 +153,8 @@ export type AppSummary = {
 	user: string;
 	dir: string;
 	nodeVersion: string | null;
+	/** "8.5" for an app that runs on PHP. */
+	phpVersion: string | null;
 	execMode: string;
 	instances: number;
 	/** Set while the app still counts an answer of 404 as healthy (the list shows it). */
@@ -165,6 +170,30 @@ export type ActiveApp =
 /** How an app is started: found by itself, a file, a command, or a folder served as it is. */
 export const START_MODES = ['auto', 'script', 'command', 'static'] as const;
 export type StartMode = (typeof START_MODES)[number];
+
+/** What a PHP app may be given: the number a new one starts with, and the bounds. */
+export const PHP_VALUES = {
+	memory: { value: 256, min: 32, max: 8192 },
+	upload: { value: 64, min: 1, max: 4096 },
+	seconds: { value: 60, min: 5, max: 3600 },
+	children: { value: 5, min: 1, max: 100 }
+} as const;
+/** The settings of a PHP app as the form shows them; the defaults for an app on Node. */
+export const phpValues = (
+	php: ({ version: string; dir: string } & Record<keyof typeof PHP_VALUES, number>) | null
+): PhpFormValues => ({
+	runtime: php ? 'php' : 'node',
+	phpVersion: php?.version ?? PHP_DEFAULT,
+	phpDir: php?.dir ?? '',
+	phpMemory: String(php?.memory ?? PHP_VALUES.memory.value),
+	phpUpload: String(php?.upload ?? PHP_VALUES.upload.value),
+	phpSeconds: String(php?.seconds ?? PHP_VALUES.seconds.value),
+	phpChildren: String(php?.children ?? PHP_VALUES.children.value)
+});
+type PhpFormValues = Pick<
+	AppValues,
+	'runtime' | 'phpVersion' | 'phpDir' | 'phpMemory' | 'phpUpload' | 'phpSeconds' | 'phpChildren'
+>;
 
 /** The saved settings as the form shows them. */
 export const startValues = (row: {
@@ -215,6 +244,14 @@ export const sourceValues = (source: DeploySource): SourceValues =>
 
 export type AppValues = SourceValues & {
 	name: string;
+	runtime: 'node' | 'php';
+	phpVersion: string;
+	/** The folder visitors reach; empty = the app's folder. */
+	phpDir: string;
+	phpMemory: string;
+	phpUpload: string;
+	phpSeconds: string;
+	phpChildren: string;
 	/** Folder of the repository the app lives in; empty = its top. */
 	rootDir: string;
 	startMode: StartMode;
@@ -241,6 +278,7 @@ export type AppValues = SourceValues & {
 export const emptyAppValues = (): AppValues => ({
 	name: '',
 	...emptySourceValues(),
+	...phpValues(null),
 	rootDir: '',
 	startMode: 'auto',
 	startCommand: '',

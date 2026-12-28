@@ -2,7 +2,8 @@
 // its repository inspection, and the source cards of an app and of a site.
 import { z } from 'zod';
 import type { DeploySource } from '#lib/apps.js';
-import { branchName, gitUrl, sharedPath, type AppSource } from '#lib/server/apps/apps.js';
+import { branchName, gitUrl, type AppSource } from '#lib/server/apps/apps.js';
+import { sharedPath } from '#lib/server/apps/release-path.js';
 import { getGitAccount, listGitAccounts, REPO_RE, repoUrl } from '#lib/server/git/git-accounts.js';
 import type { AccountOption } from '#lib/git-accounts.js';
 import * as m from '#lib/paraglide/messages.js';

@@ -8,6 +8,7 @@ import { isLoaderName, parseEnv } from '#lib/env-text.js';
 /** Read from the repository root when present (the probe sends at most these). */
 export const PROFILE_FILES = [
 	'package.json',
+	'composer.json',
 	'.nvmrc',
 	'.node-version',
 	'.tool-versions',
@@ -34,6 +35,8 @@ export type EnvSuggestion = Suggestion<{
 export type RepoProfile = {
 	/** What the repository asks for: a version range, not yet a release. */
 	node: Suggestion<{ range: string }> | null;
+	/** A PHP project: the versions it takes and the folder visitors reach; null for any other. */
+	php: Suggestion<{ range: string; dir: string }> | null;
 	packageManager: Suggestion<{ name: 'npm' | 'pnpm' | 'yarn' | 'bun' }>;
 	env: EnvSuggestion[];
 	sharedPaths: Suggestion<{ path: string }>[];
@@ -78,6 +81,29 @@ function nodeOf(files: Record<string, string>): RepoProfile['node'] {
 	return null;
 }
 
+/** Where projects keep the page that answers every request, the usual names first. */
+const PHP_ROOTS = ['public', 'web', 'webroot', 'public_html', 'htdocs', 'www', ''];
+/**
+ * A project with a server of its own in Node stays one, whatever PHP lies in it; a package.json
+ * that only builds the assets of a PHP project does not make it a Node project.
+ */
+function phpOf(paths: ReadonlySet<string>, files: Record<string, string>): RepoProfile['php'] {
+	const front = PHP_ROOTS.find((dir) => paths.has(dir ? `${dir}/index.php` : 'index.php'));
+	if (front === undefined || typeof packageJson(files)?.scripts?.start === 'string') return null;
+	const page = front ? `${front}/index.php` : 'index.php';
+	const text = files['composer.json'];
+	if (text === undefined) return { range: '*', dir: front, source: page };
+	const json = parsed(text) as Composer | null;
+	const asked = json?.config?.platform?.php ?? json?.require?.php;
+	return typeof asked === 'string' && asked.trim()
+		? { range: asked.trim(), dir: front, source: 'composer.json' }
+		: { range: '*', dir: front, source: page };
+}
+type Composer = {
+	require?: { php?: unknown };
+	config?: { platform?: { php?: unknown } };
+};
+
 type Pkg = {
 	scripts?: { start?: unknown };
 	workspaces?: unknown;
@@ -86,8 +112,12 @@ type Pkg = {
 	volta?: { node?: unknown };
 };
 function packageJson(files: Record<string, string>): Pkg | null {
+	return parsed(files['package.json'] ?? '');
+}
+/** What a JSON file holds when it is an object; null for anything else. */
+function parsed(text: string): object | null {
 	try {
-		const v: unknown = JSON.parse(files['package.json'] ?? '');
+		const v: unknown = JSON.parse(text);
 		return v && typeof v === 'object' ? v : null;
 	} catch {
 		return null;
@@ -222,6 +252,7 @@ export function profileRepo(
 	const env = envOf(files);
 	return {
 		node: nodeOf(files),
+		php: phpOf(paths, files),
 		packageManager: packageManagerOf(paths, files),
 		env,
 		sharedPaths: sharedOf(paths, files, env),

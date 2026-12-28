@@ -34,6 +34,7 @@ describe('an app', () => {
 	const input = (name: string) => ({
 		name,
 		nodeVersion: null,
+		php: null,
 		nodeEnv: 'production',
 		source: { kind: 'archive' as const },
 		rootDir: '',

@@ -1,4 +1,4 @@
-// The Node.js versions of the server: found, installed and removed.
+// The Node.js and PHP versions of the server: found, installed and removed.
 import * as m from '#lib/paraglide/messages.js';
 import { type AppOutcome, guarded, invalid } from '#lib/server/apps/action-outcome.js';
 import {
@@ -8,6 +8,7 @@ import {
 	resolveRuntime,
 	runningOn
 } from '#lib/server/apps/app-runtime.js';
+import { installPhp, phpVersionOf, removePhp } from '#lib/server/apps/php-runtimes.js';
 import { listApps } from '#lib/server/apps/apps.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
@@ -15,6 +16,7 @@ import { audit } from '#lib/server/platform/audit.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { JobConflictError } from '#lib/server/platform/jobs.js';
+import { PHP_VERSION_IDS } from '#lib/shared/php.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 
@@ -87,3 +89,38 @@ export async function removeRuntimeAction(event: RequestEvent): Promise<AppOutco
 		await removeRuntime(version);
 	});
 }
+
+const phpSchema = z.object({ version: z.enum(PHP_VERSION_IDS) }).strict();
+
+/** Both change the packages of the system: a job whose lines are followed. */
+async function phpAction(
+	event: RequestEvent,
+	kind: 'phpInstall' | 'phpRemove'
+): Promise<AppOutcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, phpSchema);
+	if (!parsed.data) return invalid(kind);
+	const { version } = parsed.data;
+	const install = kind === 'phpInstall';
+	if (!install) {
+		const count = listApps().filter((a) => phpVersionOf(a) === version).length;
+		if (count) return { kind, ok: false, error: m.apps_runtime_in_use({ count }) };
+	}
+	try {
+		const job = (install ? installPhp : removePhp)(version);
+		audit(
+			signedIn(event).username,
+			install ? 'apps.php.install' : 'apps.php.remove',
+			version,
+			{ job: job.id },
+			event.getClientAddress()
+		);
+		return { kind, ok: true, jobId: job.id };
+	} catch (err) {
+		if (err instanceof JobConflictError)
+			return { kind, ok: false, error: m.apps_php_running(), reason: 'conflict' };
+		return { kind, ok: false, error: errText(err) };
+	}
+}
+export const installPhpAction = (event: RequestEvent) => phpAction(event, 'phpInstall');
+export const removePhpAction = (event: RequestEvent) => phpAction(event, 'phpRemove');

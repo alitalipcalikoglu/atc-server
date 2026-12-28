@@ -78,7 +78,9 @@
 			value: currentRelease ? releaseLabel(currentRelease) : none(),
 			mono: true
 		},
-		{ label: m.apps_kv_node(), value: p?.interpreter ?? app.nodeVersion ?? none(), mono: true }
+		app.phpVersion
+			? { label: m.apps_kv_php(), value: app.phpVersion, mono: true }
+			: { label: m.apps_kv_node(), value: p?.interpreter ?? app.nodeVersion ?? none(), mono: true }
 	]);
 </script>
 

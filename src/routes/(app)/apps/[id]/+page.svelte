@@ -159,6 +159,7 @@
 					app={data.app}
 					settings={data.settings}
 					runtimes={data.runtimes}
+					php={data.php}
 					diskUsedBytes={data.disk?.usedBytes ?? null}
 					quota={data.quota}
 					vpn={data.vpn}
@@ -189,4 +190,4 @@
 	onjob={(id: string) => (jobId = id)}
 />
 <JobDialog bind:jobId title={jobTitle} />
-<AppDialogs bind:active runtimes={data.runtimes} accounts={[]} />
+<AppDialogs bind:active runtimes={data.runtimes} php={data.php} accounts={[]} />

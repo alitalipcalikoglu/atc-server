@@ -75,6 +75,8 @@ const FIXED: Record<string, () => string> = {
 	'fail2ban.install': m.jobkind_fail2ban_install,
 	'quota.enable': m.jobkind_quota_enable,
 	'runtime.install': m.jobkind_runtime_install,
+	'php.install': m.jobkind_php_install,
+	'php.remove': m.jobkind_php_remove,
 	'restic.install': m.jobkind_restic_install,
 	'rclone.install': m.jobkind_rclone_install,
 	'caddy.filter': m.jobkind_caddy_filter,

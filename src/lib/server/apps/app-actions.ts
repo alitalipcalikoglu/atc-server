@@ -1,6 +1,6 @@
 // Form-action bodies of /apps and /apps/[id]: parse, mutate the `app` row or its process, audit.
 // Pages re-export the ones they need; each returns an outcome the FormDialog/enhance wrappers show.
-import { diskLimitMb, HEALTH_STATUSES_DEFAULT } from '#lib/apps.js';
+import { HEALTH_STATUSES_DEFAULT } from '#lib/apps.js';
 import { parseEnv } from '#lib/env-text.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -18,10 +18,11 @@ import {
 	listRuntimes,
 	resolveRuntime
 } from '#lib/server/apps/app-runtime.js';
+import { listPhp } from '#lib/server/apps/php-runtimes.js';
 import { appWorkRunning } from '#lib/server/apps/app-scripts.js';
+import { overlay, readRaw } from '#lib/server/apps/app-form.js';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
 import {
-	type AppInput,
 	appInput,
 	appSharedPaths,
 	appSource,
@@ -32,8 +33,8 @@ import {
 	envSchema,
 	keptPath,
 	nodeEnvValue,
-	parseSharedPaths,
 	provisionApp,
+	recipeFor,
 	recipeStep,
 	RESERVED_ENV,
 	setAppSource,
@@ -51,11 +52,9 @@ import { persistWrite, unmovedPaths } from '#lib/server/apps/release-writes.js';
 import { probeRepo } from '#lib/server/apps/repo-probe.js';
 import { restartCurrent } from '#lib/server/apps/restart.js';
 import {
-	cleanFolder,
 	folderField,
 	readSource,
 	replaceSource,
-	SOURCE_FIELDS,
 	sourceForm
 } from '#lib/server/apps/source-input.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -65,82 +64,14 @@ import { accountAccess, dropDeployKey, removeMirror } from '#lib/server/git/git-
 import { appPorts, busyPorts } from '#lib/server/host/host-ports.js';
 import { syncAppTasks, syncTasks } from '#lib/server/host/tasks.js';
 import { refusedAs } from '#lib/server/platform/action-kit.js';
-import { splitArgs } from '#lib/server/platform/argv.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { handOver, runningJob, startJob } from '#lib/server/platform/jobs.js';
 import { because } from '#lib/server/platform/retry.js';
 import { listSites } from '#lib/server/sites/site-rows.js';
+import { pickPhp } from '#lib/shared/php.js';
 import { satisfies } from '#lib/shared/node-range.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
-
-const num = (s: string | undefined): number | undefined =>
-	s === undefined || s.trim() === '' ? undefined : Number(s);
-
-const FORM_FIELDS = new Set<string>([
-	'sharedPaths',
-	'name',
-	...SOURCE_FIELDS,
-	'rootDir',
-	'startMode',
-	'startCommand',
-	'staticDir',
-	'script',
-	'args',
-	'nodeVersion',
-	'nodeVersionWas',
-	'instances',
-	'execMode',
-	'healthPath',
-	'healthTimeoutSec',
-	'healthStatuses',
-	'maxMemoryMb',
-	'diskLimit',
-	'diskLimitUnit',
-	'env',
-	'id'
-]);
-
-async function readRaw(event: RequestEvent): Promise<Record<string, string> | null> {
-	const parsed = await parseForm(event.request, z.record(z.string(), z.string().max(65_536)));
-	if (!parsed.data || Object.keys(parsed.data).some((k) => !FORM_FIELDS.has(k))) return null;
-	return parsed.data;
-}
-
-function overlay(raw: Record<string, string>, base: Partial<AppInput>): unknown {
-	const instances = num(raw.instances) ?? base.instances ?? 1;
-	const input: Record<string, unknown> = { ...base };
-	if (raw.name !== undefined) input.name = raw.name;
-	if (raw.rootDir !== undefined) input.rootDir = cleanFolder(raw.rootDir);
-	// one way of starting at a time: what belongs to the others is emptied
-	if (raw.startMode !== undefined) {
-		input.script = raw.startMode === 'script' ? (raw.script ?? '') : '';
-		input.startCommand = raw.startMode === 'command' ? (raw.startCommand ?? '') : '';
-		input.staticDir = raw.startMode === 'static' ? cleanFolder(raw.staticDir ?? '') || '.' : '';
-	}
-	if (raw.args !== undefined) input.args = splitArgs(raw.args);
-	if (raw.instances !== undefined) input.instances = instances;
-	if (raw.execMode !== undefined || raw.instances !== undefined)
-		input.execMode = instances > 1 && raw.execMode === 'cluster' ? 'cluster' : 'fork';
-	// not touched in the form: the first deploy may have pinned one since the page was opened
-	if (raw.nodeVersion !== undefined && raw.nodeVersion !== raw.nodeVersionWas)
-		input.nodeVersion = raw.nodeVersion || null;
-	if (raw.sharedPaths !== undefined) input.sharedPaths = parseSharedPaths(raw.sharedPaths);
-	if (raw.env !== undefined) input.env = parseEnv(raw.env).env;
-	if (raw.healthPath !== undefined) input.healthPath = raw.healthPath.trim() || null;
-	if (raw.healthStatuses !== undefined) input.healthStatuses = raw.healthStatuses;
-	if (raw.healthTimeoutSec !== undefined) {
-		const s = num(raw.healthTimeoutSec);
-		input.healthTimeoutMs = s === undefined ? undefined : s * 1000;
-	}
-	if (raw.maxMemoryMb !== undefined) {
-		const mb = num(raw.maxMemoryMb);
-		input.maxMemory = mb === undefined ? null : `${mb}M`;
-	}
-	if (raw.diskLimit !== undefined)
-		input.diskLimitMb = diskLimitMb(raw.diskLimit, raw.diskLimitUnit ?? 'GB');
-	return input;
-}
 
 export async function createAppAction(event: RequestEvent): Promise<AppOutcome> {
 	requireSudo(event);
@@ -159,7 +90,7 @@ export async function createAppAction(event: RequestEvent): Promise<AppOutcome> 
 			...(result.success ? {} : issueErrors(result.error)),
 			...(read.ok ? {} : read.fieldErrors)
 		});
-	const input = result.data;
+	const input = { ...result.data, recipe: recipeFor(result.data.php, undefined) };
 	const diskProblem = await diskLimitProblem(input.diskLimitMb, null);
 	if (diskProblem) return invalid('create', { diskLimit: diskProblem });
 	let id = '';
@@ -211,7 +142,8 @@ export async function updateAppAction(event: RequestEvent): Promise<AppOutcome> 
 		// read again: the looks above take seconds, and what another tab saved meanwhile (variables,
 		// steps) was written over with what was there before
 		const late = appInput.omit({ source: true }).safeParse(overlay(raw, inputOf(ownApp(row.id))));
-		updateApp(row.id, late.success ? late.data : result.data);
+		const input = late.success ? late.data : result.data;
+		updateApp(row.id, { ...input, recipe: recipeFor(input.php, input.recipe) });
 		await syncAppTasks(row.id);
 	});
 }
@@ -473,7 +405,14 @@ export async function inspectAction(event: RequestEvent): Promise<AppOutcome> {
 		accountAccess(source)
 	);
 	if (!probed.ok)
-		return { kind: 'inspect', ok: true, reason: probed.reason, profile: null, node: null };
+		return {
+			kind: 'inspect',
+			ok: true,
+			reason: probed.reason,
+			profile: null,
+			node: null,
+			php: null
+		};
 	const { profile } = probed;
 	let node = null;
 	if (profile.node) {
@@ -495,5 +434,11 @@ export async function inspectAction(event: RequestEvent): Promise<AppOutcome> {
 			lts: pick ? pick.lts !== null : version !== null && Number(major(version).slice(1)) % 2 === 0
 		};
 	}
-	return { kind: 'inspect', ok: true, reason: null, profile, node };
+	let php = null;
+	if (profile.php) {
+		const version = pickPhp(profile.php.range);
+		const here = version && (await listPhp().catch(() => [])).some((v) => v.version === version);
+		php = { ...profile.php, version, installed: here === true };
+	}
+	return { kind: 'inspect', ok: true, reason: null, profile, node, php };
 }

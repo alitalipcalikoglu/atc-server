@@ -152,7 +152,7 @@
 						{#if recipe.startedWith}
 							<Muted>{m.apps_recipe_start_with({ what: recipe.startedWith })}</Muted>
 						{/if}
-						<Muted>{m.apps_recipe_start_rule()}</Muted>
+						<Muted>{recipe.php ? m.apps_recipe_start_php() : m.apps_recipe_start_rule()}</Muted>
 					{:else}
 						<Muted>{m.apps_recipe_start_off()}</Muted>
 					{/if}

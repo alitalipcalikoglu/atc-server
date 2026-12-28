@@ -82,6 +82,10 @@ const NPM_SCRIPTS: Record<string, string> = {
 	)
 };
 
+/** Written for every PHP app: one without a composer.json has nothing for Composer to do. */
+const COMPOSER_INSTALL =
+	'[ -f composer.json ] || { echo "no composer.json in this folder: skipped"; exit 0; }\nexec composer "$@"';
+
 export const stepRuns = (r: RecipeStep): boolean => r.enabled !== false;
 
 export function recipeToSteps(recipe: RecipeStep[], cwd: string): JobStep[] {
@@ -101,6 +105,8 @@ export function recipeToSteps(recipe: RecipeStep[], cwd: string): JobStep[] {
 		const script = cmd === 'npm' ? NPM_SCRIPTS[args[0]] : undefined;
 		if (script)
 			return { ...step, cmd: 'bash', args: ['-c', script, `npm-${args[0]}`, ...args.slice(1)] };
+		if (cmd === 'composer' && args[0] === 'install')
+			return { ...step, cmd: 'bash', args: ['-c', COMPOSER_INSTALL, 'composer', ...args] };
 		return { ...step, cmd, args };
 	});
 }

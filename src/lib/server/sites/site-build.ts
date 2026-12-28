@@ -6,7 +6,8 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
-import { envSchema, sharedPath, type RecipeStep } from '#lib/server/apps/apps.js';
+import { envSchema, type RecipeStep } from '#lib/server/apps/apps.js';
+import { sharedPath } from '#lib/server/apps/release-path.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { site } from '#lib/server/db/schema.js';

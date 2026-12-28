@@ -3,6 +3,7 @@
 // does not have.
 import type { AppRow } from '#lib/server/apps/apps.js';
 import { type DeployDeps, nodeBinFor } from '#lib/server/apps/deploy-context.js';
+import { phpOf } from '#lib/server/apps/php-settings.js';
 import type { Db } from '#lib/server/db/index.js';
 import { app, deploy } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
@@ -16,7 +17,9 @@ const schema = z.object({
 	startCommand: z.string(),
 	staticDir: z.string(),
 	/** JSON, as in the row of the app. */
-	args: z.string()
+	args: z.string(),
+	/** JSON too; releases of before apps could run on PHP have none. */
+	php: z.string().nullable().default(null)
 });
 export type ReleaseSettings = z.infer<typeof schema>;
 
@@ -25,7 +28,8 @@ const settingsOf = (row: AppRow): ReleaseSettings => ({
 	script: row.script,
 	startCommand: row.startCommand,
 	staticDir: row.staticDir,
-	args: row.args
+	args: row.args,
+	php: row.php
 });
 
 const made = (appId: string, releaseDir: string) =>
@@ -83,6 +87,33 @@ export async function haveNode(
 	emit(`-- Node ${version} installed`);
 }
 
+/** The Node and PHP versions stay those a build began with; the limits of PHP follow what is saved. */
+export const builtWith = (row: AppRow, now: AppRow): Pick<AppRow, 'nodeVersion' | 'php'> => ({
+	nodeVersion: row.nodeVersion,
+	php: phpOf(now)?.version === phpOf(row)?.version ? now.php : row.php
+});
+
+/** Installs the PHP version of the app when this server does not have it. */
+export async function havePhp(
+	row: { php: string | null },
+	d: Pick<DeployDeps, 'agent'>,
+	emit: (line: string) => void,
+	signal?: AbortSignal
+): Promise<void> {
+	const php = phpOf(row);
+	if (!php) return;
+	const { version } = php;
+	const { versions } = await d.agent.call('php.list', {}, { timeoutMs: 30_000 });
+	if (versions.some((v) => v.version === version)) return;
+	emit(`-- PHP ${version} is not installed: installing it`);
+	const { release } = await d.agent.call(
+		'php.install',
+		{ version },
+		{ timeoutMs: 30 * 60_000, signal }
+	);
+	emit(`-- PHP ${release} installed`);
+}
+
 /**
  * What to start a release that is gone back to with, where that is not what the app has now. Its
  * Node version may be gone and not to be had: it is started with the one there is.
@@ -100,6 +131,12 @@ export async function settingsToGoBackTo(
 		await haveNode(was.nodeVersion, d, emit).catch((e: unknown) => {
 			emit(`-- Node ${was.nodeVersion} could not be installed (${errMessage(e)})`);
 			was.nodeVersion = now.nodeVersion;
+		});
+	if (was.php !== now.php)
+		await havePhp(was, d, emit).catch((e: unknown) => {
+			emit(`-- the PHP version of this release could not be installed (${errMessage(e)})`);
+			if (now.php) was.php = now.php;
+			else throw e;
 		});
 	const keys = Object.keys(now) as (keyof ReleaseSettings)[];
 	const changed = keys.filter((k) => was[k] !== now[k]);

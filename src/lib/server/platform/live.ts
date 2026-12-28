@@ -201,7 +201,8 @@ const JOB_AREAS: Record<string, string> = {
 	fail2ban: 'security',
 	rclone: 'server',
 	quota: 'apps',
-	runtime: 'apps'
+	runtime: 'apps',
+	php: 'apps'
 };
 
 /** The scopes a finished job (`backup.run`, `docker.stack:shop`…) changed. */

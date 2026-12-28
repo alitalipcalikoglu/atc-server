@@ -1,6 +1,6 @@
 # Uygulamalar
 
-**Uygulamalar** sayfası kendi kodunuzu çalıştırır: Node ile yazılmış uygulamalar, kendi komutuyla başlayan programlar ve derlenen siteler. WordPress ya da n8n gibi hazır uygulamalar için [Uygulama mağazası](magaza.md), kapsayıcılar ve Dockerfile'ı olan depolar için [Docker](docker.md) sayfasına bakın.
+**Uygulamalar** sayfası kendi kodunuzu çalıştırır: Node ya da PHP ile yazılmış uygulamalar, kendi komutuyla başlayan programlar ve derlenen siteler. WordPress ya da n8n gibi hazır uygulamalar için [Uygulama mağazası](magaza.md), kapsayıcılar ve Dockerfile'ı olan depolar için [Docker](docker.md) sayfasına bakın.
 
 ## Uygulamalar
 
@@ -33,6 +33,17 @@ Bir adım tek komuttur ve doğrudan çalıştırılır. İçinde `&&`, `|`, `>`,
 | Bir dosya | Yazdığınız JavaScript dosyasını Node ile başlatır |
 | Bir komut | Komutu kabukta, uygulamanın hesabıyla çalıştırır (ör. `python3 app.py`); uygulama `PORT` değişkenindeki bağlantı noktasını dinlemelidir |
 | Bir klasörü yayınla | Derleme çıktısını küçük bir dosya sunucusuyla yayınlar |
+
+### PHP uygulamaları
+
+"Çalışma ortamı" alanında **PHP** seçin. "Depoyu incele" düğmesi `composer.json` ya da `index.php` bulursa bunu, PHP sürümünü ve yayınlanacak klasörü kendisi doldurur.
+
+- **Yayınlanacak klasör** `index.php` dosyasının bulunduğu klasördür: Laravel ve Symfony için `public`, WordPress için boş. Yalnız bu klasör dışarıdan görünür.
+- **Dağıtım** `composer install` ile başlar; `composer.json` yoksa bu adım atlanır. `package.json` varsa npm adımları da çalışır, derlenen CSS ve JavaScript dosyaları böyle oluşur.
+- **Yalıtım:** Her uygulama kendi sunucu hesabıyla ve kendi PHP-FPM ile nginx süreçleriyle çalışır. Bir uygulama ötekinin dosyasını, oturumunu ve önbelleğini okuyamaz. İkisi de sunucuda ayrı bir hizmet olarak açılmaz; siteyi yine Caddy yayınlar.
+- **Bellek:** Boşta duran uygulamada istek işleyen PHP süreci kalmaz, ilk istekte açılır. "İstek başına bellek" ile "Aynı anda işlenen istek" sayısının çarpımı, uygulamanın en çok ne kadar bellek isteyebileceğini gösterir.
+- **Ortam değişkenleri** PHP koduna `getenv()` ve `$_SERVER` ile ulaşır. PHP hataları uygulamanın Günlükler sekmesine düşer, ziyaretçiye gösterilmez.
+- **Adresler:** Klasörde karşılığı olmayan adres `index.php` dosyasına gider. Nokta ile başlayan dosyalar, `composer.json`, veritabanı dökümleri (`.sql`), günlükler ve yapılandırma dosyaları (`.yml`, `.ini`) dışarıya verilmez. `.htaccess` dosyaları okunmaz: oradaki yönlendirmeleri sitenin [yönlendirme ayarlarına](siteler.md) yazın.
 
 ### Ortam değişkenleri
 
@@ -239,9 +250,13 @@ Uygulamalar › Git hesapları sekmesinden bir erişim anahtarıyla eklenir. Ana
 
 Kendi sunucunuzdaki GitLab ya da Gitea için sunucu adresini `https://` ile yazın. Sertifikası sunucunun tanıdığı bir kurumdan olmalıdır.
 
-## Node sürümleri
+## Sürümler
 
-Uygulamaların seçebildiği Node sürümleri bu sekmede kurulur ve kaldırılır. Üretim için uzun süreli destek (LTS) sürümlerini tercih edin. Kurulum çalışan uygulamaları etkilemez; sürüm, uygulamanın ayarlarından seçilir.
+Uygulamaların seçebildiği Node ve PHP sürümleri bu sekmede kurulur ve kaldırılır.
+
+### Node sürümleri
+
+Üretim için uzun süreli destek (LTS) sürümlerini tercih edin. Kurulum çalışan uygulamaları etkilemez; sürüm, uygulamanın ayarlarından seçilir.
 
 - Sürüm seçilmemiş uygulama ilk dağıtımında panelin o andaki Node sürümüne **sabitlenir** ve `/opt/atc-server/runtimes` altındaki kendi kopyasıyla çalışır. Panel güncellemeleri bu sürümü değiştirmez; değiştirmek için Ayarlar'dan başka bir sürüm seçin.
 - Sürüm indirilemezse (dışarıya çıkışı olmayan sunucu) hiçbir şey yazılmaz; dağıtım panelin kendi Node'uyla sürer ve günlük bunu söyler.
@@ -254,3 +269,13 @@ Bir uygulama için seçilen Node sürümü nodejs.org'dan indirilir. Panel önce
 
 - Anahtar listesi panelin her sürümüyle birlikte gelir. Node ekibine yeni katılan birinin imzaladığı sürüm, o anahtarı tanımayan eski bir panelde kurulmaz; iş günlüğü anahtarı yazar. Paneli güncelleyin ya da başka bir Node sürümü seçin.
 - Süresi sonradan dolmuş bir anahtarla imzalanmış eski sürümler kurulur. İptal edilmiş bir anahtarla imzalanmış sürümler kurulmaz.
+
+### PHP sürümleri
+
+Birden çok PHP sürümü yan yana kurulur; her uygulama ayarlarında seçtiği sürümle çalışır. Uygulamanın sürümü kurulu değilse ilk dağıtım onu kurar.
+
+- Paketler, sistemin kendi deposunda bütün sürümler bulunmadığı için packages.sury.org deposundan gelir. Deponun imza anahtarı panelin içinde yazılı parmak iziyle karşılaştırılır; tutmazsa hiçbir şey kurulmaz. Bu depo sunucudaki başka paketlerin yerine geçmez: yalnız PHP ve onun gerektirdiği birkaç kitaplık oradan alınır.
+- Sürümle birlikte yaygın eklentiler (`gd`, `intl`, `mbstring`, `mysql`, `pgsql`, `redis`, `zip`…) ve [Composer](https://getcomposer.org) kurulur. Başka bir eklentiyi `sudo apt install php8.4-imagick` gibi bir komutla ekleyip uygulamayı yeniden başlatın.
+- Yamalar **Sunucu › Servisler › Paket güncellemeleri** sekmesinde görünür. Güncellenen sürüm, uygulama yeniden başlatılınca kullanılır.
+- "Desteği bitti" yazan sürüme güvenlik yaması çıkmaz. Yalnız eski bir proje için kurun ve projeyi yenisine geçirmeyi planlayın.
+- Bir uygulamanın kullandığı sürüm kaldırılamaz. Son sürüm kaldırılınca depo kaydı ve nginx paketi de kaldırılır. PHP'yi ya da nginx'i sunucuya siz kurduysanız onlara dokunulmaz.
