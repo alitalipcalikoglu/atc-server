@@ -35,6 +35,15 @@ it('leaves out why something failed, wherever it stands in the data', async () =
 	expect(JSON.stringify(shown)).not.toContain('token');
 });
 
+// regression: the list of processes gave such an account the password a database was started with
+it('leaves out what programs were started with', () => {
+	const args = '--requirepass hunter2';
+	const processes = [{ pid: 7, command: 'valkey-server', args }];
+	expect(forReader(as('viewer'), { processes })).toEqual({
+		processes: [{ pid: 7, command: 'valkey-server', args: m.reader_hidden() }]
+	});
+});
+
 it('is asked by every page that is open to such an account', () => {
 	for (const [route, rule] of Object.entries(ACCESS)) {
 		if (!route.startsWith('/(app)') || typeof rule !== 'object') continue;

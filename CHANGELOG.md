@@ -7,6 +7,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Güvenlik
 
 - 1.84.1'deki koruma bileşeni kurulduktan sonra, Caddy yeniden başlatılana kadar sitenin güvenlik duvarı takılan isteğin içeriğini günlüğüne yazmayı sürdürüyordu. Güncelleyin; bu arada yazılanlar da silinir.
+- Salt okunur hesaplar, **Sunucu › Servisler** sekmesindeki süreç listesinde programların komut satırını görüyordu; orada bir veritabanı parolası da durabilir. Artık yalnız programın adını görürler. Güncelleyin; salt okunur hesap verdiyseniz Redis ve Valkey veritabanlarının parolasını yenileyin.
+
+### Düzeltilenler
+
+- Yeni sürümü ilk açılışta birkaç kez kapanıp sonra çalışan mağaza uygulaması güncellenemiyordu: panel her seferinde eski sürüme dönüyordu. Jellyfin 10.10'dan 10.11'e böyle geçemiyordu. Artık servisin 10 saniye kesintisiz ayakta kalması beklenir; 45 saniyede bunu başaramazsa eski sürüme dönülür.
 
 ## [1.84.1] - 2026-12-28
 

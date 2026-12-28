@@ -484,17 +484,18 @@ async function runStack(
 	return { ok: true };
 }
 
-/** How long the services are watched after a start, and how long a health check may take to settle. */
-export const stackWatch = { ms: 10_000, healthMs: 120_000, everyMs: 1000 };
+/**
+ * How long the services must stay up after a start, how long one that ends and is started again may
+ * take to get there, and how long a health check may take to settle.
+ */
+export const stackWatch = { ms: 10_000, againMs: 45_000, healthMs: 120_000, everyMs: 1000 };
 
 type ServiceState = NonNullable<
 	Awaited<ReturnType<typeof agent.call<'docker.compose'>>>['services']
 >[number];
-/** Why a container of a stack did not come up; null: it runs, or has done its work. */
-export function serviceFailure(now: ServiceState, restartsAtFirst: number): string | null {
+/** Why a container of a stack did not come up; null: it runs, is started again, or has done its work. */
+export function serviceFailure(now: ServiceState): string | null {
 	const { service } = now;
-	if (now.state === 'restarting' || now.restarts > restartsAtFirst)
-		return m.stacks_error_service_restarts({ service });
 	if ((now.state === 'exited' || now.state === 'dead') && now.exitCode !== 0)
 		return m.stacks_error_service_exit({ service, code: now.exitCode });
 	if (now.health === 'unhealthy') return m.stacks_error_service_unhealthy({ service });
@@ -504,16 +505,21 @@ export function serviceFailure(now: ServiceState, restartsAtFirst: number): stri
 /**
  * `up -d` ends when the containers are started, not when their programs run: a new version that
  * ends a moment later left the job "done", the update recorded and the way back unused.
- * The services are watched for a while: one that is started over and over, ends with
- * an error or is found unhealthy fails the job. One that ends with success has done its work.
+ * The services are watched for a while: one that ends with an error, is found unhealthy or does not
+ * stay up fails the job. One that ends with success has done its work. Ending a few times is no
+ * failure yet: some programs do after each step of changing their data for a new version, or while
+ * their database is not up, and run from then on.
  */
 async function watchServices(
 	row: StackRow,
 	emit: (line: string) => void,
 	via: AgentLike
 ): Promise<void> {
-	const first = new Map<string, number>();
+	const restarts = new Map<string, number>();
 	const began = Date.now();
+	/** Since when every service is up without a new start, and when one was first started again. */
+	let steady = began;
+	let again: number | null = null;
 	for (;;) {
 		const services = await via
 			.call(
@@ -530,9 +536,22 @@ async function watchServices(
 			);
 		// nothing to watch: no container, or nothing known about them
 		if (services === null || services.length === 0) return;
+		const now = Date.now();
 		for (const s of services) {
-			if (!first.has(s.name)) first.set(s.name, s.restarts);
-			const why = serviceFailure(s, first.get(s.name) ?? s.restarts);
+			const restarted =
+				s.state === 'restarting' || s.restarts > (restarts.get(s.name) ?? s.restarts);
+			restarts.set(s.name, s.restarts);
+			if (restarted) {
+				if (again === null)
+					emit(`-- ${s.service}: it ended and is started again; watched until it stays up`);
+				again ??= now;
+				steady = now;
+			}
+			const why =
+				serviceFailure(s) ??
+				(restarted && again !== null && now - again >= stackWatch.againMs
+					? m.stacks_error_service_restarts({ service: s.service })
+					: null);
 			if (!why) continue;
 			const { lines } = await via
 				.call('docker.logs', { id: s.name, tail: 20 }, { timeoutMs: 20_000 })
@@ -540,9 +559,11 @@ async function watchServices(
 			for (const l of lines) emit(l.line);
 			throw new Error(why);
 		}
-		const waited = Date.now() - began;
 		const settling = services.filter((s) => s.state === 'running' && s.health === 'starting');
-		if (waited >= stackWatch.ms && (settling.length === 0 || waited >= stackWatch.healthMs)) {
+		if (
+			now - steady >= stackWatch.ms &&
+			(settling.length === 0 || now - began >= stackWatch.healthMs)
+		) {
 			for (const s of settling)
 				emit(`-- ${s.service}: its health check has not said yet whether it is well`);
 			return;

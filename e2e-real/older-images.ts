@@ -64,6 +64,11 @@ async function tagsOf(host: string, repo: string): Promise<string[]> {
 			authorization = `Bearer ${answer.token ?? answer.access_token}`;
 			res = await ask();
 		}
+		// many are asked at once from one address: told to wait, it is asked again
+		for (let wait = 15_000; res.status === 429 && wait <= 240_000; wait *= 2) {
+			await new Promise((done) => setTimeout(done, wait));
+			res = await ask();
+		}
 		if (!res.ok) throw new Error(`${host}/${repo}: ${res.status}`);
 		tags.push(...(((await res.json()) as { tags: string[] | null }).tags ?? []));
 		const next = /<([^>]+)>;\s*rel="?next/.exec(res.headers.get('link') ?? '')?.[1];

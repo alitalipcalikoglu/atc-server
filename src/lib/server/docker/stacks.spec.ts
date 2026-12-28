@@ -410,7 +410,7 @@ describe('the services of a stack after a start', () => {
 		const done = follow(stackJob(row, 'up', false, via), (l) => lines.push(l));
 		return { done, lines, logs, looks: () => n };
 	};
-	const fast = () => Object.assign(stackWatch, { ms: 40, healthMs: 200, everyMs: 10 });
+	const fast = () => Object.assign(stackWatch, { ms: 40, againMs: 80, healthMs: 200, everyMs: 10 });
 
 	it('passes when they stay up, and when one has done its work and ended', async () => {
 		fast();
@@ -428,12 +428,14 @@ describe('the services of a stack after a start', () => {
 	it.each([
 		[
 			'is started over and over',
-			[{ web: { state: 'running' } }, { web: { state: 'restarting' } }],
+			Array.from({ length: 60 }, (_, n) => ({
+				web: { state: n % 2 ? 'restarting' : 'running', restarts: Math.floor(n / 2) }
+			})),
 			'web'
 		],
 		[
-			'was started again between two looks',
-			[{ web: { state: 'running', restarts: 0 } }, { web: { state: 'running', restarts: 2 } }],
+			'does not come back',
+			[{ web: { state: 'running' } }, { web: { state: 'restarting' } }],
 			'web'
 		],
 		[
@@ -457,13 +459,28 @@ describe('the services of a stack after a start', () => {
 		expect(r.lines).toContain('Error: no such table');
 	});
 
+	// regression: a program that ends after each step of changing its data for the new version, four
+	// times within seconds, and runs from then on: each update put the version before back
+	it('passes when one ended a few times and then stays up', async () => {
+		fast();
+		const r = start([
+			{ web: { state: 'running' } },
+			{ web: { state: 'restarting', restarts: 1 } },
+			{ web: { state: 'running', restarts: 3 } },
+			{ web: { state: 'running', restarts: 4 } }
+		]);
+		await r.done;
+		expect(r.looks()).toBeGreaterThan(5);
+		expect(r.lines.join('\n')).toContain('web: it ended and is started again');
+	});
+
 	it('waits for a health check to settle, but not for ever', async () => {
 		fast();
 		const r = start([{ db: { state: 'running', health: 'starting' } }]);
 		await r.done;
 		expect(r.lines.join('\n')).toContain('db: its health check has not said yet');
 		// a container that was started again long ago is not one that fails now
-		expect(serviceFailure(sv('web', { state: 'running', restarts: 7 }), 7)).toBeNull();
-		expect(serviceFailure(sv('web', { state: 'exited', exitCode: 0 }), 0)).toBeNull();
+		expect(serviceFailure(sv('web', { state: 'running', restarts: 7 }))).toBeNull();
+		expect(serviceFailure(sv('web', { state: 'exited', exitCode: 0 }))).toBeNull();
 	});
 });

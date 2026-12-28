@@ -1,12 +1,13 @@
 // What a page tells an account that may only look about something that failed. The words of a program
 // that failed may hold a password, a path or an address with a key in it: such an account learns that
-// it failed, and the administrators why.
+// it failed, and the administrators why. The arguments of a process are left out as well: programs
+// take passwords there.
 import type { RequestEvent } from '@sveltejs/kit';
 import { mayChange } from '#lib/server/auth/access.js';
 import * as m from '#lib/paraglide/messages.js';
 
 /** The fields of the page data that hold such words, by name (reader.spec.ts asks every open page). */
-const RAW = /^(?:error|problem|unread)$|Error$/;
+const RAW = /^(?:args|error|problem|unread)$|Error$/;
 
 function without(value: unknown): unknown {
 	if (Array.isArray(value)) return value.map(without);

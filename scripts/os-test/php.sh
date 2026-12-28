@@ -11,7 +11,8 @@ base=${1:?a system, e.g. debian:13}; shift
 [ $# -eq 0 ] || versions=("$@")
 [ -z "${SPECS:-}" ] || versions=(-)
 name="atc-php-test-$(tr ':.' '--' <<<"$base")"; bad=0
-inside() { $docker exec -e ATC_REAL_REQUIRED=1 -e ATC_THROWAWAY=1 "${@:2}" "$name" bash -c "export PATH=/opt/atc-server/runtime/node/bin:\$PATH; cd /src && $1"; }
+# (the installed agent sweeps the notes of unfinished uploads: the agent of the tests has its own)
+inside() { $docker exec -e ATC_UPLOAD_NOTES=/var/cache/atc-test-uploads -e ATC_REAL_REQUIRED=1 -e ATC_THROWAWAY=1 "${@:2}" "$name" bash -c "export PATH=/opt/atc-server/runtime/node/bin:\$PATH; cd /src && $1"; }
 
 echo "== $base"
 start_system "$base" "$name" "$name" || exit 1
