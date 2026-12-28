@@ -202,7 +202,7 @@ describe('the rehearsal of a restore', () => {
 		expect(r.left).toEqual([
 			expect.stringMatching(/shop \(b1.*redis/),
 			expect.stringMatching(/gone\.dump \(b2.*no record/),
-			expect.stringMatching(/x\.sql \(b3.*service of a stack/)
+			expect.stringMatching(/x\/db \(b3.*service of a stack/)
 		]);
 		expect(lines.join('\n')).toContain(r.left[0]);
 	});

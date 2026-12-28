@@ -189,15 +189,18 @@ async function rehearseDump({
 			const row = id ? getDatabase(id, db) : undefined;
 			if (row && canTry(row)) return [{ s, row }];
 			// a dump of a service in a stack: its server is not the panel's to make again
-			const service = s.tags.includes('docker') && s.tags.some((t) => t.startsWith(serviceTag('')));
+			const service = s.tags.find((t) => t.startsWith(serviceTag('')));
 			const why = row
 				? `a dump of ${row.engine} cannot be loaded into a server made for it`
 				: id
 					? 'the panel has no record of its database any more'
 					: 'its database is a service of a stack, which the panel does not run by itself';
+			// every one of a stack is called db.sql: the stack and the service tell them apart
+			const stack = s.tags.find((t) => /^(stack|container):/.test(t))?.replace(/^\w+:/, '');
+			const named = service && stack ? `${stack}/${service.slice(serviceTag('').length)}` : null;
 			if (id || service)
 				left.push(
-					`the dump of ${row?.name ?? s.paths.join(', ')} (${short(s.id)}) was not loaded: ${why}`
+					`the dump of ${row?.name ?? named ?? s.paths.join(', ')} (${short(s.id)}) was not loaded: ${why}`
 				);
 			return [];
 		})
