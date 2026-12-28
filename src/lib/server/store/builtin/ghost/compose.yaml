@@ -14,10 +14,16 @@ services:
     expose:
       - '2368'
     depends_on:
-      - db
+      db:
+        condition: service_healthy
   db:
     image: mysql:8.4
     restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1']
+      interval: 10s
+      timeout: 5s
+      retries: 12
     environment:
       MYSQL_DATABASE: ghost
       MYSQL_USER: ghost

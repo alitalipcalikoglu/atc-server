@@ -17,6 +17,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Düzeltilenler
 
 - Sertifikasını sistemin tanıdığı özel bir kurumun verdiği yedek sunucusuna bağlanılamıyordu (`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`); ajan da artık sistemin güvendiği kurumlara güvenir.
+- Mağazadan kurulan Ghost, listmonk ve Umami, veritabanı hazır olmadan başladığı için yavaş bir sunucuda kurulum hatayla bitebiliyordu. Veritabanı kullanan on uygulama artık veritabanı yanıt verince başlar; kurulu olanlara güncelleme olarak sunulur.
 - Telefonda mağazanın **Kurulu** listesinde uygulama adları harf harf bölünüyordu.
 - "Depoyu incele" artık `Thumbs.db` dosyasını ve Laravel'in `public/storage` bağlantısını kalıcı yol olarak önermez; ikincisi `php artisan storage:link` komutunu durduruyordu.
 

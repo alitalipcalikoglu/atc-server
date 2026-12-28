@@ -12,10 +12,16 @@ services:
     volumes:
       - wordpress:/var/www/html
     depends_on:
-      - db
+      db:
+        condition: service_healthy
   db:
     image: mariadb:11
     restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'mariadb-admin', 'ping', '-h', '127.0.0.1']
+      interval: 10s
+      timeout: 5s
+      retries: 12
     environment:
       MARIADB_DATABASE: wordpress
       MARIADB_USER: wordpress

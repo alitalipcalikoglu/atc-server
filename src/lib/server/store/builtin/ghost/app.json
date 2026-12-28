@@ -6,7 +6,7 @@
 		"tr": "Blog ve bülten yayın platformu; üyelik ve ücretli abonelikle."
 	},
 	"category": "cms",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#15171a",
 	"website": "https://ghost.org",
 	"fields": [

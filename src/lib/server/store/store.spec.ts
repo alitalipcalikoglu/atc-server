@@ -560,7 +560,7 @@ describe('image updates', () => {
 			};
 			const bad = steps(kept, ['no start']);
 			await expect(end(updateInstall(saved(), false, db, bad.s))).rejects.toThrow(
-				m.store_update_undone({ version: '1.0.0', why: '' }).slice(0, 40)
+				m.store_update_undone({ version, why: '' }).slice(0, 40)
 			);
 			expect(disk.compose).toBe(NOW.replace('ghost:5', `ghost@${D}`));
 			expect(saved().imageUpdate).toBe(true);
@@ -614,7 +614,7 @@ describe('image updates', () => {
 			install({ version, fileHash: 'of-the-template' });
 			const { s } = steps({}, ['no start']);
 			await expect(end(updateInstall(saved(), false, db, s))).rejects.toThrow(
-				m.store_update_undone({ version: '1.0.0', why: '' }).slice(0, 40)
+				m.store_update_undone({ version, why: '' }).slice(0, 40)
 			);
 			expect(saved().fileHash).toBe('of-the-template');
 			expect(saved().pinned).not.toBeNull();

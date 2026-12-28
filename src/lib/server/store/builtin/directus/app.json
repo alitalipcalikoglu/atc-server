@@ -6,7 +6,7 @@
 		"tr": "PostgreSQL üzerinde başsız CMS ve hazır REST/GraphQL API; yönetim uygulamasıyla."
 	},
 	"category": "development",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#6644ff",
 	"website": "https://directus.io",
 	"fields": [

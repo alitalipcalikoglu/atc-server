@@ -6,7 +6,7 @@
 		"tr": "Görsel ve Markdown düzenleyicili, aramalı ve sayfa izinli wiki."
 	},
 	"category": "productivity",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#1976d2",
 	"website": "https://js.wiki",
 	"fields": [

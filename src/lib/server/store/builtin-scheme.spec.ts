@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { parse } from 'yaml';
 
 const dir = join(import.meta.dirname, 'builtin');
 
@@ -37,3 +38,29 @@ it('names a version for every image, none that moves on by itself', () => {
 		}
 	expect(loose).toEqual([]);
 });
+
+// regression: Ghost, listmonk and Umami started before their database could answer, fell over a few
+// times and were reported as an installation that failed
+it('starts an app only when its database answers', () => {
+	const early: string[] = [];
+	for (const a of readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory())) {
+		const file = readFileSync(join(dir, a.name, 'compose.yaml'), 'utf8');
+		const { services } = parse(file) as { services: Record<string, Service> };
+		const slow = Object.keys(services).filter((name) =>
+			/(^|\/)(postgres|postgis|pgvector|mysql|mariadb|mongo)\b/.test(services[name].image ?? '')
+		);
+		for (const name of slow) if (!services[name].healthcheck) early.push(`${a.name}: ${name}`);
+		for (const [name, s] of Object.entries(services))
+			for (const db of slow) {
+				const on = Array.isArray(s.depends_on) ? {} : (s.depends_on ?? {});
+				const named = Array.isArray(s.depends_on) ? s.depends_on.includes(db) : db in on;
+				if (named && on[db]?.condition !== 'service_healthy') early.push(`${a.name}: ${name}`);
+			}
+	}
+	expect(early).toEqual([]);
+});
+type Service = {
+	image?: string;
+	healthcheck?: object;
+	depends_on?: string[] | Record<string, { condition?: string }>;
+};

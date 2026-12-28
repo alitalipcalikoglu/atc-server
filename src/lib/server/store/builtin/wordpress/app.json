@@ -6,7 +6,7 @@
 		"tr": "Blog ve web sitesi aracı; kendi MariaDB veritabanıyla."
 	},
 	"category": "cms",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#21759b",
 	"website": "https://wordpress.org",
 	"fields": [

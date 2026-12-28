@@ -6,7 +6,7 @@
 		"tr": "Belgelerinizi tarar, metnini okur (OCR) ve aranabilir biçimde arşivler."
 	},
 	"category": "files",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#17541f",
 	"website": "https://docs.paperless-ngx.com",
 	"fields": [

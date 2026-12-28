@@ -6,7 +6,7 @@
 		"tr": "Verileri kendi sunucunuzda tutan kapsamlı web analitiği."
 	},
 	"category": "analytics",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#3152a0",
 	"website": "https://matomo.org",
 	"fields": [

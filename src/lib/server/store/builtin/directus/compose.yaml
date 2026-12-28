@@ -19,10 +19,16 @@ services:
     expose:
       - '8055'
     depends_on:
-      - db
+      db:
+        condition: service_healthy
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'directus']
+      interval: 10s
+      timeout: 5s
+      retries: 12
     environment:
       POSTGRES_DB: directus
       POSTGRES_USER: directus

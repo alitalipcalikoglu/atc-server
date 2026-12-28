@@ -74,6 +74,11 @@ const of = (stack: string, kind: 'container' | 'volume' | 'network'): string[] =
 		.split('\n')
 		.filter(Boolean);
 
+/** What a required question without a default is answered with. */
+const SAMPLES: Partial<Record<string, string>> = {
+	email: 'a@example.com',
+	domain: 'mail.example.com'
+};
 /** Whether a volume holds the files of PostgreSQL or MariaDB (PostgreSQL 18 puts them deeper). */
 const isDatabase = (dir: string): boolean =>
 	readdirSync(dir, { recursive: true }).some((f) => /(^|\/)(PG_VERSION|ibdata1)$/.test(String(f)));
@@ -165,10 +170,7 @@ describe.skipIf(!ready)('the apps of the store', () => {
 		const stack = `${TAG}-${t.id}`;
 		// as the form sends them: every question, the ones left alone with what they came with
 		const answers = Object.fromEntries(
-			t.fields.map((f) => [
-				f.key,
-				f.default ?? (!f.required ? '' : f.type === 'email' ? 'a@example.com' : 'Deneme')
-			])
+			t.fields.map((f) => [f.key, f.default ?? (f.required ? (SAMPLES[f.type] ?? 'Deneme') : '')])
 		);
 		const installed = await installTemplate(
 			{ ref: `builtin/${t.id}`, stack, domain: `${t.id}.example.com`, https: true, answers },

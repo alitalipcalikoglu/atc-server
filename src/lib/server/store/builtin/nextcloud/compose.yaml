@@ -17,11 +17,18 @@ services:
     volumes:
       - nextcloud:/var/www/html
     depends_on:
-      - db
-      - redis
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
   db:
     image: postgres:17
     restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'nextcloud']
+      interval: 10s
+      timeout: 5s
+      retries: 12
     environment:
       POSTGRES_DB: nextcloud
       POSTGRES_USER: nextcloud

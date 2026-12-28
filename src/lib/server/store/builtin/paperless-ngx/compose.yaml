@@ -22,8 +22,10 @@ services:
     expose:
       - '8000'
     depends_on:
-      - db
-      - broker
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_started
   broker:
     image: redis:8-alpine
     restart: unless-stopped
@@ -32,6 +34,11 @@ services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'paperless']
+      interval: 10s
+      timeout: 5s
+      retries: 12
     environment:
       POSTGRES_DB: paperless
       POSTGRES_USER: paperless

@@ -6,7 +6,7 @@
 		"tr": "Çerezsiz, sade web sitesi analitiği."
 	},
 	"category": "analytics",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#111827",
 	"website": "https://umami.is",
 	"fields": [
