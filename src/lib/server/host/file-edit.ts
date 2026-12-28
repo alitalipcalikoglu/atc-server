@@ -15,7 +15,7 @@ import { AgentError } from '#lib/shared/agent/protocol.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { RequestEvent } from '@sveltejs/kit';
 
-export type EditState = 'text' | 'binary' | 'image' | 'too_large';
+export type EditState = 'text' | 'binary' | 'image' | 'too_large' | 'encoding';
 
 export type EditFile = {
 	path: string;
@@ -52,6 +52,7 @@ export async function readForEdit(path: string | null): Promise<EditFile> {
 		if (r.binary && isImageName(parsed.data)) base.state = 'image';
 		else if (r.truncated) base.state = 'too_large';
 		else if (r.binary) base.state = 'binary';
+		else if (r.lossy) base.state = 'encoding';
 		else base.content = r.content;
 	} catch (err) {
 		if (err instanceof AgentError) base.loadError = err.message;

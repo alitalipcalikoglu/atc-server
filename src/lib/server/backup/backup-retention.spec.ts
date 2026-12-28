@@ -44,27 +44,26 @@ describe('the policy over a series', () => {
 		const kept = keptByPolicy(items, { ...none, keepWeekly: 2 });
 		expect(items.filter((i) => kept.has(i))).toEqual([items[0], items[2]]);
 	});
-	// regression: a backup with warnings stood for its day, and the whole one of that day went
-	it('keeps a whole backup of a period before a newer one with warnings', () => {
+	// regression: a backup with warnings stood for its day, and the whole one of that day went; then
+	// the other way round, the new one went as soon as it was made
+	it('keeps the whole backup of a period and the newer one with warnings', () => {
 		const items = [
 			{ ...at('2026-12-21T10:00'), rank: 2 },
 			{ ...at('2026-12-21T03:00'), rank: 0 },
 			{ ...at('2026-12-20T10:00'), rank: 2 }
 		];
-		const kept = keptByPolicy(items, { ...none, keepDaily: 2 });
-		// the 21st: the whole one; the 20th has only the one with warnings, so it stands for its day
-		expect(items.filter((i) => kept.has(i))).toEqual([items[1], items[2]]);
-		const last = keptByPolicy(items, { ...none, keepLast: 1 });
-		expect([...last]).toEqual([items[1]]);
+		expect(keptBackups(items, { ...none, keepDaily: 2 })).toEqual(new Set(items));
+		const last = keptBackups(items, { ...none, keepLast: 1 });
+		expect(last).toEqual(new Set([items[0], items[1]]));
 	});
 	// regression: a backup whose outcome was not known (read from another server's list) counted as
 	// whole, and could push out an older one known to be whole
-	it('keeps a backup known to be whole before one whose outcome is not known', () => {
+	it('keeps a backup known to be whole beside one whose outcome is not known', () => {
 		const items = [
 			{ ...at('2026-12-21T10:00'), rank: 1 },
 			{ ...at('2026-12-21T03:00'), rank: 0 }
 		];
-		expect([...keptByPolicy(items, { ...none, keepDaily: 1 })]).toEqual([items[1]]);
+		expect(keptBackups(items, { ...none, keepDaily: 1 })).toEqual(new Set(items));
 	});
 	it('keeps everything under a policy that keeps nothing', () => {
 		const items = [at('2026-12-21T10:00'), at('2026-12-20T10:00')];
@@ -94,6 +93,23 @@ describe('retention where no backup is whole any more', () => {
 		expect(list.slice(33).every((x) => kept.has(x))).toBe(true);
 		expect(list.slice(0, 3).some((x) => kept.has(x))).toBe(false);
 		expect(list.slice(10, 33).some((x) => kept.has(x))).toBe(false);
+	});
+
+	// regression: with "the last three" every backup after the tenth night was let go at once
+	it.each([
+		{ ...none, keepLast: 3 },
+		{ ...none, keepLast: 7, keepWeekly: 4, keepMonthly: 6 },
+		{ ...none, keepWeekly: 2 }
+	])('keeps the new backup of every night, whatever it ended with', (rule) => {
+		let there: ReturnType<typeof day>[] = [];
+		for (let n = 0; n < 40; n++) {
+			const made = day(n, n < 10 ? 0 : 2);
+			const kept = keptBackups([...there, made], rule);
+			expect(kept.has(made)).toBe(true);
+			there = [...there, made].filter((x) => kept.has(x));
+		}
+		const last = day(39 - rule.keepLast + 1, 2).time;
+		if (rule.keepLast) expect(there.filter((x) => x.time >= last)).toHaveLength(rule.keepLast);
 	});
 
 	it('is the policy as it was where every backup is whole', () => {

@@ -75,7 +75,9 @@ export const filesOps = {
 			content: z.string(),
 			encoding: z.enum(['utf8', 'base64']),
 			truncated: z.boolean(),
-			binary: z.boolean()
+			binary: z.boolean(),
+			/** Text in another encoding: `content` lost letters and must not be written back. */
+			lossy: z.boolean().optional()
 		})
 	},
 	'fs.write': {

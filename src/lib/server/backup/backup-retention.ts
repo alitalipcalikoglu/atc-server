@@ -38,50 +38,39 @@ const BUCKETS: readonly [keyof ResticPolicy, (d: Date) => number][] = [
 /**
  * What the policy keeps of `items`, as restic decides it for one group: newest first, the last
  * `keepLast`, then for each period the newest of each of the last `keep…` periods that have one.
- * A policy that keeps nothing keeps everything (restic refuses it). Unlike restic, the better
- * backup stands for a period, or among the last ones: `rank` 0 a whole one, 1 one whose outcome is
- * not known (another server's list from before 1.48.0), 2 one with warnings or missing parts. An
- * older whole backup is never let go for a newer, worse one.
+ * A policy that keeps nothing keeps everything (restic refuses it).
  */
-export function keptByPolicy<T extends { time: string; rank?: number }>(
+export function keptByPolicy<T extends { time: string }>(
 	items: readonly T[],
 	policy: ResticPolicy
 ): Set<T> {
 	if (Object.values(policy).every((n) => n <= 0)) return new Set(items);
 	const newest = [...items].sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
-	const rank = (x: T) => x.rank ?? 0;
-	// the best first, the newest first among equals (the sort is stable)
-	const best = (list: readonly T[]) => [...list].sort((a, b) => rank(a) - rank(b));
 	const keep = new Set<T>();
-	if (policy.keepLast > 0) for (const x of best(newest).slice(0, policy.keepLast)) keep.add(x);
+	if (policy.keepLast > 0) for (const x of newest.slice(0, policy.keepLast)) keep.add(x);
 	for (const [key, bucket] of BUCKETS) {
 		let count = policy[key];
 		if (count <= 0) continue;
-		// the periods newest first, each with the backups in it (the times are sorted, so a period's
-		// backups follow each other)
-		const periods: T[][] = [];
 		let last: number | null = null;
 		for (const x of newest) {
 			const value = bucket(new Date(x.time));
-			if (value !== last) periods.push([]);
-			periods[periods.length - 1].push(x);
-			last = value;
-		}
-		for (const period of periods) {
+			if (value === last) continue;
 			if (count-- <= 0) break;
-			keep.add(best(period)[0]);
+			keep.add(x);
+			last = value;
 		}
 	}
 	return keep;
 }
 
 /**
- * What the policy keeps of whole backups (the sets of one series): what it keeps of all of them,
- * and what it would keep if only those known to be whole were there. On a server where every
- * night ends with a warning (a database that can only be copied while it runs, a file that cannot
- * be read) no backup is whole any more: without the second half the last whole ones would leave
- * the window, and without retention at all, as it was, nothing was ever let go and the repository
- * grew until the disk was full. At most twice what the policy names stays.
+ * What the policy keeps of the backups of one series: what it keeps of all of them by their time
+ * alone, and what it would keep if only those known to be whole were there (`rank` 0; 1 is one
+ * whose outcome is not known, 2 one with warnings or missing parts). The first half holds the new
+ * ones whatever they ended with: whole ones used to go before newer ones with a warning, and where
+ * every night has a warning each new backup was let go as soon as it was made. The second half
+ * keeps the last whole ones from leaving the window there. At most twice what the policy names
+ * stays.
  */
 export function keptBackups<T extends { time: string; rank?: number }>(
 	items: readonly T[],
@@ -159,12 +148,13 @@ export function retentionForget(
 	for (const e of sets.values()) series.set(e.series, [...(series.get(e.series) ?? []), e]);
 	for (const list of series.values()) {
 		// A backup that did not end makes room as soon as a later one that did is there: it is not
-		// weighed against the others, where it would take the place of a day, week or month.
+		// weighed against the others, where it would take the place of a day, week or month; those
+		// after the last one that ended are counted among themselves.
 		const ended = list.filter((e) => !e.failed);
 		const newest = ended.reduce((t, e) => (e.time > t ? e.time : t), '');
-		const cut = list.filter((e) => e.failed && e.time < newest);
-		const weighed = list.filter((e) => !cut.includes(e));
-		const kept = keptBackups(weighed, policy);
+		const kept = keptBackups(ended, policy);
+		const cutLately = list.filter((e) => e.failed && e.time >= newest);
+		for (const e of keptByPolicy(cutLately, policy)) kept.add(e);
 		for (const e of list) if (!kept.has(e)) forget.push(...e.ids);
 	}
 	for (const list of loose.values()) {

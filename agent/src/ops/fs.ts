@@ -169,6 +169,16 @@ export function looksBinary(buf: Buffer): boolean {
 	return false;
 }
 
+/** Whether bytes read as UTF-8 come back the same when they are written; `cut`: the file goes on. */
+export function isUtf8(buf: Buffer, cut = false): boolean {
+	try {
+		new TextDecoder('utf-8', { fatal: true }).decode(buf, { stream: cut });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 defineOp('fs.read', async ({ path, maxBytes }) => {
 	const st = await stat(path, { bigint: true }).catch((e) => {
 		throw fsError(e, path);
@@ -189,7 +199,8 @@ defineOp('fs.read', async ({ path, maxBytes }) => {
 			content: binary ? buf.toString('base64') : buf.toString('utf8'),
 			encoding: binary ? ('base64' as const) : ('utf8' as const),
 			truncated: size > len,
-			binary
+			binary,
+			lossy: !binary && !isUtf8(buf, size > len)
 		};
 	} finally {
 		await fh.close();

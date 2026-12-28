@@ -125,6 +125,11 @@
 				<FormError title={m.files_load_failed()} message={file.loadError} />
 			{:else if file.state === 'binary'}
 				<EmptyState title={m.files_edit_binary_title()} description={m.files_edit_binary_desc()} />
+			{:else if file.state === 'encoding'}
+				<EmptyState
+					title={m.files_edit_encoding_title()}
+					description={m.files_edit_encoding_desc()}
+				/>
 			{:else if file.state === 'too_large'}
 				<EmptyState
 					title={m.files_edit_toolarge_title()}

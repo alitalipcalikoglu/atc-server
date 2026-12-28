@@ -2,6 +2,15 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.79.4] - 2026-12-28
+
+### Düzeltilenler
+
+- **Uyarıyla biten yeni yedekler alındığı anda silinebiliyordu.** Saklama kuralı eski ama uyarısız yedekleri yenilerin önüne koyuyordu. Kural artık önce yalnız tarihe bakar; uyarısız yedekler ayrıca saklanır. Yedekleriniz uyarılı bitiyorsa güncelleyin.
+- MongoDB kurulu bir sunucuda her yedek uyarılı bitiyordu: dökümün olağan ilerleme satırları uyarı sayılıyordu.
+- Bir yığındaki PostgreSQL geri yüklenirken, veritabanı UTF-8 değilse aksanlı ya da Türkçe harf içeren satırlar kayboluyordu.
+- Dosya düzenleyicisi UTF-8 olmayan bir dosyayı kaydederken Türkçe harflerini geri dönüşsüz bozuyordu. Böyle bir dosya artık düzenlemeye açılmaz; pencere nedenini ve ne yapılacağını yazar.
+
 ## [1.79.3] - 2026-12-28
 
 ### Düzeltilenler

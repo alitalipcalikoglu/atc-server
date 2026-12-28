@@ -23,11 +23,19 @@ export const mongoCommand = (
 	env: [`PASSWORD=${password}`, ...env]
 });
 
-/** Argument: the user. The database tools take a password from a file only. */
+/**
+ * Argument: the user. The database tools take a password from a file only. mongodump tells every
+ * collection it writes on the error output, where a backup looks for warnings: only what is not
+ * routine is passed on. `--quiet` would hide the reason of a failure as well.
+ */
 export const MONGO_DUMP = [
-	'exec mongodump --archive --username="$1" --authenticationDatabase=admin --config=/dev/fd/3 3<<EOF',
+	'said=$(mktemp) || exit 1; trap \'rm -f "$said"\' EXIT',
+	'mongodump --archive --username="$1" --authenticationDatabase=admin --config=/dev/fd/3 3<<EOF 2>"$said"',
 	'password: "$PASSWORD"',
-	'EOF'
+	'EOF',
+	'ended=$?',
+	'grep -vE \'^[^[:space:]]+[[:space:]]+(writing |done dumping |[[][#.]*[]] )\' "$said" >&2',
+	'exit $ended'
 ].join('\n');
 
 /**

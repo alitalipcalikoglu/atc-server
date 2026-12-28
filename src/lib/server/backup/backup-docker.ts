@@ -172,10 +172,11 @@ export const DUMP_SCRIPT: Record<DockerEngine, string> = {
 
 /** The other way round; `file` is fed to its standard input. A single error fails the whole load. */
 export const LOAD_SCRIPT: Record<DockerEngine, string> = {
-	// the role that loads the dump cannot drop or create itself
+	// the role that loads the dump cannot drop or create itself; byte by byte, as text: GNU grep
+	// ends at the first letter that is no UTF-8 and leaves the rest of the rows out
 	postgres: [
 		'u="${POSTGRES_USER:-postgres}"',
-		'grep -vxE "(DROP ROLE IF EXISTS|CREATE ROLE) \\"?$u\\"?;" |',
+		'LC_ALL=C grep -avxE "(DROP ROLE IF EXISTS|CREATE ROLE) \\"?$u\\"?;" |',
 		'psql -q -v ON_ERROR_STOP=1 -U "$u" -d postgres >/dev/null'
 	].join('\n'),
 	mysql: [

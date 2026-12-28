@@ -61,3 +61,25 @@ describe('fs.write with the version that was read', () => {
 		expect(readFileSync(path, 'utf8')).toBe('new');
 	});
 });
+
+// regression: the editor read a file in Windows-1254 as UTF-8, and a save lost its letters for good
+describe('fs.read of text in another encoding', () => {
+	const lossy = async (name: string, bytes: Buffer, maxBytes?: number) => {
+		const path = join(dir, name);
+		writeFileSync(path, bytes);
+		const r = (await call('fs.read', { path, ...(maxBytes ? { maxBytes } : {}) })) as {
+			lossy?: boolean;
+			binary?: boolean;
+		};
+		return [r.binary, r.lossy];
+	};
+	it('says that the letters would be lost', async () => {
+		expect(await lossy('old.php', Buffer.from('6261fe6cfd6b0a', 'hex'))).toEqual([false, true]);
+		expect(await lossy('new.php', Buffer.from('başlık\n'))).toEqual([false, false]);
+		expect(await lossy('empty.txt', Buffer.alloc(0))).toEqual([false, false]);
+		expect(await lossy('image.bin', Buffer.from([0xff, 0, 0xfe]))).toEqual([true, false]);
+	});
+	it('takes a letter cut in two by the limit for no other encoding', async () => {
+		expect(await lossy('cut.txt', Buffer.from('aş'), 2)).toEqual([false, false]);
+	});
+});

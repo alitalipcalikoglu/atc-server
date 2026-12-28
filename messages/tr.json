@@ -1013,6 +1013,8 @@
 	"files_edit_force_confirm": "Yine de kaydet",
 	"files_edit_binary_title": "İkili dosya",
 	"files_edit_binary_desc": "Bu dosya metin değil; düzenleyicide açılamaz. İndirerek kullanabilirsiniz.",
+	"files_edit_encoding_title": "UTF-8 olmayan metin",
+	"files_edit_encoding_desc": "Bu dosya başka bir karakter kodlamasıyla kaydedilmiş (örneğin Windows-1254). Burada kaydedilseydi Türkçe harfleri bozulurdu. İndirin, UTF-8 olarak kaydedin ve yeniden yükleyin.",
 	"files_edit_toolarge_title": "Dosya çok büyük",
 	"files_edit_toolarge_desc": "Düzenleyici en çok {limit} boyutundaki dosyaları açar; bu dosya {size}. İndirin veya yeniden yükleyerek değiştirin.",
 	"files_edit_image_alt": "{name} önizlemesi",

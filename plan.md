@@ -497,3 +497,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 153 | Güvenlik duvarında denetlenmeyen yollar | WordPress düzenleyicisi **Engelle** açıkken yazı kaydeder; yolun dışındaki saldırı 403 almayı sürdürür. |
 | 154 | Koruma, geri yükleme, push ve uzak kurulumda kalan açıklar | Bileşen yokken korumalı site 503 verir; eksik yedekten sonra geri yükleme başlamaz; iptal edilen kurulum anahtar bırakmaz. |
 | 155 | Canlı denemede bulunanlar | Güncellemeden önce açılmış yedek okunur; adı değişen bileşen siteleri kapatmaz. |
+| 156 | Yedek ve veri kaybı düzeltmeleri | Kırk gecelik dizide her yeni yedek kalır; MongoDB yedeği uyarısız biter; UTF-8 olmayan satır ve dosya bozulmaz. |

@@ -1,6 +1,6 @@
 import { outsideVolumes } from '#lib/server/backup/restore-docker.js';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -9,6 +9,7 @@ import type { DockerContainer, OpResult } from '#lib/shared/agent/ops.js';
 type Detail = OpResult<'docker.container.inspect'>;
 import {
 	DUMP_SCRIPT,
+	LOAD_SCRIPT,
 	OTHER_SCHEMAS_SCRIPT,
 	otherSchemas,
 	dockerSources,
@@ -369,5 +370,34 @@ describe('parseDockerSources', () => {
 		const good = { kind: 'stack', name: 'shop', volumes: [], databases: [], later: 'field' };
 		expect(parseDockerSources(JSON.stringify([good, { kind: 'stack' }, null]))).toEqual([good]);
 		expect(() => parseDockerSources('{}')).toThrow();
+	});
+});
+
+// regression: grep ended at the first letter that is no UTF-8; every row of a LATIN1 database from
+// there on was missing after a restore that called itself done
+describe('loading a PostgreSQL dump', () => {
+	it('hands over every byte but the lines of its own role', () => {
+		const bin = mkdtempSync(join(tmpdir(), 'atc-load-'));
+		try {
+			writeFileSync(join(bin, 'psql'), `#!/bin/sh\ncat > "${bin}/got"\n`);
+			chmodSync(join(bin, 'psql'), 0o755);
+			const rows = Buffer.concat([
+				Buffer.from('1\tJos'),
+				Buffer.from([0xe9]),
+				Buffer.from('\n2\tM'),
+				Buffer.from([0xfc]),
+				Buffer.from('ller\n3\tplain\n')
+			]);
+			const r = spawnSync('sh', ['-c', LOAD_SCRIPT.postgres], {
+				input: Buffer.concat([Buffer.from('CREATE ROLE postgres;\nCREATE ROLE shop;\n'), rows]),
+				env: { PATH: `${bin}:${process.env.PATH}`, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' }
+			});
+			expect([r.status, String(r.stderr)]).toEqual([0, '']);
+			expect(readFileSync(join(bin, 'got'))).toEqual(
+				Buffer.concat([Buffer.from('CREATE ROLE shop;\n'), rows])
+			);
+		} finally {
+			rmSync(bin, { recursive: true, force: true });
+		}
 	});
 });

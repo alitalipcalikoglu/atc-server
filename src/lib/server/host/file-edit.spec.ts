@@ -88,6 +88,13 @@ describe('reading a file for the editor', () => {
 		expect([large.state, large.content]).toEqual(['too_large', '']);
 	});
 
+	// regression: a file in Windows-1254 was shown and saved as UTF-8, every Turkish letter lost
+	it('does not open text in another encoding for editing', async () => {
+		state.answer = { result: file({ lossy: true, content: 'ba\ufffdl\ufffdk' }) };
+		const other = await readForEdit('/srv/old/config.php');
+		expect([other.state, other.content]).toEqual(['encoding', '']);
+	});
+
 	it('asks nothing for a path that is none, says what the agent refused, and marks an agent that is away', async () => {
 		expect(await readForEdit('etc/passwd')).toMatchObject({
 			path: '/',

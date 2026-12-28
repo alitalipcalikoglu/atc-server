@@ -1361,6 +1361,8 @@
 	"files_edit_force_confirm": "Save anyway",
 	"files_edit_binary_title": "Binary file",
 	"files_edit_binary_desc": "This file is not text and cannot be opened in the editor. You can download it.",
+	"files_edit_encoding_title": "Text that is not UTF-8",
+	"files_edit_encoding_desc": "This file is saved in another character encoding (Windows-1252, for example). Saving it here would destroy its accented letters. Download it, save it as UTF-8 and upload it again.",
 	"files_edit_toolarge_title": "File too large",
 	"files_edit_toolarge_desc": "The editor opens files up to {limit}; this file is {size}. Download it or replace it by uploading.",
 	"files_edit_image_alt": "Preview of {name}",
