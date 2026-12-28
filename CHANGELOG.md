@@ -11,6 +11,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Başkasının şablonu, başka bir uygulamanın birimini ya da ağını adını yazarak isteyebiliyor, kurulum öncesi inceleme bunu göstermiyordu. Artık gösterir. Güncelleyin.
 - Salt okunur hesaplar, olaylarda yöneticilerin adresini ve cihazını görüyordu. Güncelleyin.
 - Davet formu, giriş formunun boyut ve süre sınırının dışındaydı. Güncelleyin.
+- Sertifika işlerinde kullanılan `node-forge` paketi, bilinen bir açığı kapatan 1.5.0 sürümüne yükseltildi. Güncelleyin.
 - Sürüm paketi artık ikinci bir onaydan sonra imzalanır: depoya yazabilen çalınmış bir anahtar tek başına imzalı sürüm çıkaramaz. Güncelleyin.
 
 ### Eklenenler
