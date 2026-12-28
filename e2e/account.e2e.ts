@@ -38,7 +38,7 @@ ownTest('changing the password validates and applies without a second code', asy
 	const fill = async (current: string, password: string, confirm: string) => {
 		await page.getByLabel('Mevcut parola').fill(current);
 		await page.getByLabel('Yeni parola', { exact: true }).fill(password);
-		await page.getByLabel('Parolayı doğrula').fill(confirm);
+		await page.getByLabel('Yeni parola (tekrar)').fill(confirm);
 		await page.getByRole('button', { name: 'Parolayı değiştir' }).click();
 	};
 

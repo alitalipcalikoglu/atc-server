@@ -327,6 +327,8 @@ export function imageInUse(
 export type PruneImpact = {
 	images: { count: number; bytes: number };
 	unusedImages: { count: number; bytes: number };
+	/** Those no container uses once the stopped ones are gone: what cleaning up everything takes. */
+	allImages: { count: number; bytes: number };
 	/** What builds left behind and none is using now. */
 	buildCache: { count: number; bytes: number };
 	containers: { count: number };

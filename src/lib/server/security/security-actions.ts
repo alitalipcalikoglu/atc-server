@@ -353,7 +353,7 @@ export const passwordAction = readingFirst(
 				.strict()
 				.refine((v) => v.password === v.confirm, {
 					path: ['confirm'],
-					message: m.security_error_password_mismatch()
+					message: m.account_password_mismatch()
 				})
 		);
 		if (!parsed.data) return invalid('password', m.security_error_invalid(), parsed.fieldErrors);
@@ -613,7 +613,7 @@ const userForm = () =>
 		.strict()
 		.refine((v) => v.password === v.confirm, {
 			path: ['confirm'],
-			message: m.security_error_password_mismatch()
+			message: m.account_password_mismatch()
 		});
 
 export const addUserAction = readingFirst(

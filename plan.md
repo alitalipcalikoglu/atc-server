@@ -530,3 +530,5 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 188 | İş türlerinin tek tanımı | Bir işin adı, yenilediği sayfa ve ağırlığı tek tablodadır. |
 | 189 | Arayüzde görünmeyenler | Ana düğme hep görünür, ana sayfa barındırılanları özetler, unutulan parola ve kurulum anahtarı için komut yazar, eşzamanlı kayıt korunur. |
 | 190 | Bakım ve hız | Geri yükleme konuların kendi klasöründe, Docker listesi paylaşılır, boşta daha az yazılır. |
+| 191 | Parola tekrarı ve parolayı gösterme | Her parola iki kez sorulur, yazılırken gösterilebilir. |
+| 192 | Docker temizliğinde Tümü | Docker temizliğinde Tümü, tekil seçeneklerin hepsini kapsar. |

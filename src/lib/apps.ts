@@ -196,7 +196,8 @@ export const phpValues = (
 	wpDatabase: NEW_DATABASE,
 	wpUser: 'admin',
 	wpEmail: '',
-	wpPassword: ''
+	wpPassword: '',
+	wpConfirm: ''
 });
 type PhpFormValues = Pick<
 	AppValues,
@@ -211,6 +212,7 @@ type PhpFormValues = Pick<
 	| 'wpUser'
 	| 'wpEmail'
 	| 'wpPassword'
+	| 'wpConfirm'
 >;
 
 /** The saved settings as the form shows them. */
@@ -275,6 +277,7 @@ export type AppValues = SourceValues & {
 	wpUser: string;
 	wpEmail: string;
 	wpPassword: string;
+	wpConfirm: string;
 	/** Folder of the repository the app lives in; empty = its top. */
 	rootDir: string;
 	startMode: StartMode;

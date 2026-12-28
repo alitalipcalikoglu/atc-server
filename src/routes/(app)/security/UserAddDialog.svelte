@@ -42,7 +42,6 @@
 		<NewPasswordFields
 			idPrefix="new-user-"
 			label={m.security_field_password()}
-			confirmLabel={m.security_field_password_confirm()}
 			help={m.security_field_password_help({ min: MIN_PASSWORD_LENGTH })}
 			{errors}
 			bind:password={newPassword}

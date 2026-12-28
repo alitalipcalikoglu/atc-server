@@ -1,6 +1,6 @@
 // Apps on PHP: the versions of the server, an app made from a PHP repository, and its settings.
 import type { Page } from '@playwright/test';
-import { expect, expectNoOverflow, ownTest, plainGit, project } from './fixtures';
+import { fillTwice, expect, expectNoOverflow, ownTest, plainGit, project } from './fixtures';
 
 /** The two projects share one server, so each has a version of its own. */
 const versionOf = (t: Parameters<typeof project>[0]) => (project(t) === 'desktop' ? '8.4' : '8.3');
@@ -114,7 +114,20 @@ ownTest(
 		);
 		await dialog.getByLabel('Ad', { exact: true }).fill('Günlük');
 		await dialog.getByLabel('Yönetici e-postası').fill('biri@ornek.test');
-		await dialog.getByLabel('Yönetici parolası').fill('kisa');
+		// user request (2026-12-28): what is typed can be looked at, and is asked for twice
+		const password = dialog.getByLabel('Yönetici parolası', { exact: true });
+		const again = dialog.getByLabel('Yönetici parolası (tekrar)');
+		await password.fill('uzunca-bir-parola');
+		await again.fill('uzunca-bir-parole');
+		await expect(password).toHaveAttribute('type', 'password');
+		await dialog.getByRole('button', { name: 'Yazılanı göster' }).first().click();
+		await expect(password).toHaveAttribute('type', 'text');
+		await expect(again).toHaveAttribute('type', 'text');
+		await dialog.getByRole('button', { name: 'Yazılanı gizle' }).first().click();
+		await expect(password).toHaveAttribute('type', 'password');
+		await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
+		await expect(dialog.getByText('Parolalar eşleşmiyor.')).toBeVisible();
+		await fillTwice(dialog, 'Yönetici parolası', 'kisa');
 		await expectNoOverflow(page);
 		await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
 		await expect(dialog.getByText('En az 12, en çok 200 karakter girin.')).toBeVisible();

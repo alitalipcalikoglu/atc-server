@@ -15,6 +15,7 @@ export const SOURCE_CHECKS = [
 	code.checkLostDocs,
 	component.checkDangerDirect,
 	component.checkUnnamedField,
+	component.checkNewPassword,
 	component.checkRemoveCheckbox,
 	component.checkPaletteTone,
 	component.checkSolidDanger,
@@ -108,5 +109,6 @@ export const RULES = new Set([
 	'ui-literal',
 	'undeclared-package',
 	'unnamed-field',
+	'new-password',
 	'unused'
 ]);

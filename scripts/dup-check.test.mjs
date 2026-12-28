@@ -40,6 +40,7 @@ import {
 	checkRecordKey,
 	checkDangerDirect,
 	checkUnnamedField,
+	checkNewPassword,
 	checkRemoveCheckbox,
 	checkPaletteTone,
 	checkSolidDanger,
@@ -544,6 +545,21 @@ describe('checkSource() unit cases', () => {
 		);
 		assert.deepEqual(
 			checkUnnamedField('src/lib/components/ui/input/input.svelte', '<Input />'),
+			[]
+		);
+	});
+
+	// user request (2026-12-28): a form asked once for a password it made, and showed no way to read it
+	test('keeps a new password in the one component that asks for it twice', () => {
+		const rules = (/** @type {string} */ body, at = 'src/routes/a/Form.svelte') =>
+			checkNewPassword(at, body).map((f) => f.rule);
+		assert.deepEqual(rules('<TextField type="password" autocomplete="new-password" />'), [
+			'new-password'
+		]);
+		assert.deepEqual(rules('<Input id="a" type="password" />'), ['new-password']);
+		assert.deepEqual(rules('<TextField type="password" autocomplete="current-password" />'), []);
+		assert.deepEqual(
+			rules('autocomplete="new-password"', 'src/lib/components/app/NewPasswordFields.svelte'),
 			[]
 		);
 	});

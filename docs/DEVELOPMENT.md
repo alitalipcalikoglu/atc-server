@@ -287,4 +287,5 @@ Caddy derlemesini yükseltmek için: `caddy/` içinde `go get` ile modülleri y�
 | `ui-literal` | Bileşende çevrilmemiş metin bulunmaz. |
 | `undeclared-package` | Kullanılan paket `package.json` içinde yazılıdır. |
 | `unnamed-field` | Her alanın görünen bir etiketi vardır. |
+| `new-password` | Yeni parola `NewPasswordFields` ile iki kez sorulur; her parola yazılırken gösterilebilir. |
 | `unused` | Kullanılmayan işlev, bileşen ve metin silinir. |

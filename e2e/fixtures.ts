@@ -194,6 +194,12 @@ export async function plainGit(dialog: Locator): Promise<void> {
 	if ((await plain.count()) > 0) await plain.check();
 }
 
+/** Types a new password and its repetition. */
+export async function fillTwice(scope: Page | Locator, label: string, text: string): Promise<void> {
+	await scope.getByLabel(label, { exact: true }).fill(text);
+	await scope.getByLabel(`${label} (tekrar)`).fill(text);
+}
+
 /** Closes the messages in the corner, as a user does when one lies over what is wanted next. */
 export async function closeToasts(page: Page): Promise<void> {
 	const toasts = page.locator('[data-sonner-toast]');

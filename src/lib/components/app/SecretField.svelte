@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Input } from '#lib/components/ui/input/index.js';
+	import PasswordInput from '#lib/components/app/PasswordInput.svelte';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -38,16 +38,14 @@
 			</Muted>
 		{/if}
 	</div>
-	<Input
+	<PasswordInput
 		{id}
 		{name}
-		type="password"
 		autocomplete="new-password"
 		required={required && !isSet}
 		bind:value
 		aria-invalid={error ? true : undefined}
 		aria-describedby={error ? `${id}-error` : help ? `${id}-help` : undefined}
-		class="tap"
 	/>
 	{#if error}
 		<p id="{id}-error" class="text-sm text-destructive">{error}</p>

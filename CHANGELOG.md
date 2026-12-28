@@ -2,6 +2,20 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.86.0] - 2026-12-28
+
+### Eklenenler
+
+- Parola yazılan her alanda, yazılanı gösterip gizleyen bir düğme var.
+
+### Değişenler
+
+- Yeni parola belirleyen her form parolayı iki kez ister. WordPress yöneticisi, mağaza uygulamaları, site parolası ve yedek deposu bir kez soruyordu. Mağazada boş bırakılan parola yine kendiliğinden üretilir.
+
+### Düzeltilenler
+
+- Docker temizliğindeki **Tümü**, etiketi olan kullanılmayan imajları bırakıyordu. Artık durmuş kapsayıcıları, kullanılmayan bütün imajları, derleme önbelleğini ve kullanılmayan birimleri birlikte siler; pencere silinecek sayıyı buna göre yazar. Panelin derlediği uygulama sürümlerinin imajları korunur.
+
 ## [1.85.0] - 2026-12-28
 
 ### Güvenlik

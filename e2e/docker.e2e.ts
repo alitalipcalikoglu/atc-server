@@ -378,7 +378,7 @@ ownTest(
 		await expect(confirm).toContainText('Etiketsiz 1 imaj silinir');
 		await confirm.getByRole('combobox').click();
 		await page.getByRole('option', { name: 'Tümü' }).click();
-		await expect(confirm).toContainText('Durmuş 1 kapsayıcı, etiketsiz 1 imaj');
+		await expect(confirm).toContainText(/Durmuş 1 kapsayıcı, kullanılmayan [2-9] imaj/);
 		// regression: a count did not tell whose data goes
 		await expect(confirm.getByTestId('prune-volumes')).toContainText('orphan');
 		await expect(confirm).toContainText('derleme önbelleği (yaklaşık 401 MB)');

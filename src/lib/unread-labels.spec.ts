@@ -21,6 +21,7 @@ describe('the effect of a Docker clean-up', () => {
 	const impact = {
 		images: { count: 3, bytes: 2048 },
 		unusedImages: { count: 5, bytes: 4096 },
+		allImages: { count: 7, bytes: 8192 },
 		buildCache: { count: 1, bytes: 1024 },
 		containers: { count: 2 },
 		volumes: { names: ['a', 'b', 'c', 'd'], owned: 1 }
@@ -32,5 +33,6 @@ describe('the effect of a Docker clean-up', () => {
 	it('names what goes', () => {
 		expect(pruneImpactText('volumes', impact)).toContain('4');
 		expect(pruneImpactText('images', impact)).toContain('3');
+		expect(pruneImpactText('all', impact)).toContain('7');
 	});
 });

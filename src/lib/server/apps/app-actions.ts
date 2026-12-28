@@ -1,6 +1,6 @@
 // Form-action bodies of /apps and /apps/[id]: parse, mutate the `app` row or its process, audit.
 // Pages re-export the ones they need; each returns an outcome the FormDialog/enhance wrappers show.
-import { HEALTH_STATUSES_DEFAULT, NEW_DATABASE } from '#lib/apps.js';
+import { HEALTH_STATUSES_DEFAULT, NEW_DATABASE, NODE_ENV_PRESETS } from '#lib/apps.js';
 import { parseEnv } from '#lib/env-text.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -52,7 +52,6 @@ import {
 	setZeroDowntime,
 	updateApp
 } from '#lib/server/apps/apps.js';
-import { NODE_ENV_PRESETS } from '#lib/apps.js';
 import { dropHook, leaveRepository } from '#lib/server/apps/deploy-hooks.js';
 import { deleteJobKind, deployRunning } from '#lib/server/apps/deploy-jobs.js';
 import { applyDiskLimit, diskLimitProblem } from '#lib/server/apps/disk-limit.js';
@@ -154,6 +153,8 @@ async function createWordpress(
 				})
 			)
 		);
+	if (raw.wpPassword !== raw.wpConfirm)
+		return invalid('create', { wpConfirm: m.account_password_mismatch() });
 	const { databaseId, name } = parsed.data;
 	if (databaseId && !wordpressDatabases().some((d) => d.id === databaseId))
 		return invalid('create', { wpDatabase: m.apps_wp_error_database() });

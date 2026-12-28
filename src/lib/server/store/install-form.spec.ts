@@ -1,3 +1,4 @@
+import * as m from '#lib/paraglide/messages.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 
@@ -57,6 +58,21 @@ beforeEach(() => {
 
 // regression: the form was read field by field; one nobody knows was passed over in silence
 describe('the form of a store installation', () => {
+	// a password typed wrong once was the password of the app, and nobody knew it
+	it('takes a password only when its repetition is the same', async () => {
+		const form = { ref: 'builtin:demo', stack: 'demo', field_ADMIN_MAIL: 'a@example.test' };
+		const typed = { ...form, field_ADMIN_PASS: 'uzunca-bir-parola' };
+		for (const again of ['', 'uzunca-bir-parole'])
+			expect(await post({ ...typed, confirm_ADMIN_PASS: again })).toMatchObject({
+				ok: false,
+				fieldErrors: { confirm_ADMIN_PASS: m.account_password_mismatch() }
+			});
+		expect(state.installed).toEqual([]);
+		expect(await post({ ...typed, confirm_ADMIN_PASS: 'uzunca-bir-parola' })).toMatchObject({
+			ok: true
+		});
+	});
+
 	it('takes the fixed fields and the questions of its template', async () => {
 		const out = await post({
 			ref: 'builtin:demo',

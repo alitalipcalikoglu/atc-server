@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The questions of a store template, as the install form asks them; the template editor shows
 	// the same fields as its preview.
+	import NewPasswordFields from '#lib/components/app/NewPasswordFields.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -40,6 +41,22 @@
 			}))}
 			value={f.default ?? f.options?.[0]?.value ?? ''}
 		/>
+	{:else if f.type === 'password'}
+		<!-- up to four of them in one form: side by side where there is room -->
+		<div class="grid min-w-0 items-start gap-4 sm:grid-cols-2">
+			<NewPasswordFields
+				idPrefix="{idPrefix}-"
+				name="field_{f.key}"
+				confirmName="confirm_{f.key}"
+				label={localText(f.label, locale)}
+				help={helpOf(f)}
+				{errors}
+				maxlength={500}
+				password={f.default ?? ''}
+				confirm={f.default ?? ''}
+				required={f.required && !f.generate}
+			/>
+		</div>
 	{:else}
 		<TextField
 			{id}
@@ -47,10 +64,9 @@
 			label={localText(f.label, locale)}
 			help={helpOf(f)}
 			error={errors[`field_${f.key}`]}
-			type={f.type === 'password' ? 'password' : 'text'}
 			inputmode={f.type === 'port' ? 'numeric' : f.type === 'email' ? 'email' : undefined}
-			autocomplete={f.type === 'password' ? 'new-password' : 'off'}
-			required={f.required && !(f.type === 'password' && f.generate)}
+			autocomplete="off"
+			required={f.required}
 			maxlength={500}
 			value={f.default ?? ''}
 		/>

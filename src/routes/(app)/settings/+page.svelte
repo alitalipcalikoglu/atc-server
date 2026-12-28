@@ -298,7 +298,6 @@
 						/>
 						<NewPasswordFields
 							label={m.account_new_password_label()}
-							confirmLabel={m.account_confirm_password_label()}
 							help={m.account_password_help()}
 							errors={passwordForm?.fieldErrors}
 						/>

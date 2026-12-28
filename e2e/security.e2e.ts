@@ -450,7 +450,7 @@ ownTest('changes a password and a sudo right with confirms', async ({ own }, t) 
 	await dialog.getByLabel('Yeni parola', { exact: true }).fill('a-long-password-1');
 	await dialog.getByLabel('Yeni parola (tekrar)').fill('a-long-password-2');
 	await dialog.getByRole('button', { name: 'Parolayı değiştir' }).click();
-	await expect(dialog.getByText('Parolalar aynı değil.')).toBeVisible();
+	await expect(dialog.getByText('Parolalar eşleşmiyor.')).toBeVisible();
 	await dialog.getByLabel('Yeni parola (tekrar)').fill('a-long-password-1');
 	await dialog.getByRole('button', { name: 'Parolayı değiştir' }).click();
 	await expect(page.getByText('deploy parolası değiştirildi')).toBeVisible();

@@ -163,6 +163,39 @@ describe('docker actions', () => {
 		expect(fakeDocker().buildCache.count).toBe(0);
 	});
 
+	// regression: "Everything" left the images nobody uses because they had a tag
+	it('takes with everything all that each single choice takes, and what it promised', async () => {
+		const image = (id: string, tags: string[]) => ({
+			id,
+			tags,
+			digests: [],
+			size: 1000,
+			created: new Date().toISOString(),
+			dangling: tags.length === 0
+		});
+		const kept = image('aaaaaaaaaaa3', ['localhost/atc-build/blog:20261228-101500']);
+		fakeDocker().images.push(
+			image('aaaaaaaaaaa1', ['old/app:1']),
+			image('aaaaaaaaaaa2', []),
+			kept
+		);
+		const impact = await pruneImpact();
+		expect(impact.allImages.count).toBeGreaterThan(impact.images.count);
+		const before = fakeDocker().images.length;
+		await pruneAction(event({ what: 'all' }));
+		expect(before - fakeDocker().images.length).toBe(impact.allImages.count);
+		// what an app of the panel goes back to
+		expect(fakeDocker().images).toContainEqual(kept);
+		expect(await pruneImpact()).toMatchObject({
+			images: { count: 0 },
+			unusedImages: { count: 0 },
+			allImages: { count: 0 },
+			buildCache: { count: 0 },
+			containers: { count: 0 },
+			volumes: { names: [] }
+		});
+	});
+
 	it('hides the engine for the E2E cookie and clears it on install', async () => {
 		fakeDocker().installed = true;
 		expect((await statusFor(event())).installed).toBe(true);

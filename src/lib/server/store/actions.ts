@@ -57,7 +57,7 @@ const answerProblemText = (code: 'required' | 'invalid' | 'quote'): string =>
  * The form of one template: the fixed fields and one for each of its questions, nothing else. What
  * a value may be is said below, in the words of its field; here only what the form may hold.
  */
-const installForm = (fields: readonly { key: string }[]) =>
+const installForm = (fields: readonly { key: string; type: string }[]) =>
 	z
 		.object({
 			ref: z.string().max(200),
@@ -65,7 +65,14 @@ const installForm = (fields: readonly { key: string }[]) =>
 			domain: z.string().max(300).default(''),
 			https: z.literal('on').optional(),
 			dns: z.enum(['0', '1']).optional(),
-			...Object.fromEntries(fields.map((f) => [`field_${f.key}`, z.string().max(2000).default('')]))
+			...Object.fromEntries(
+				fields
+					.flatMap((f) => [
+						`field_${f.key}`,
+						...(f.type === 'password' ? [`confirm_${f.key}`] : [])
+					])
+					.map((name) => [name, z.string().max(2000).default('')])
+			)
 		})
 		.strict();
 
@@ -96,6 +103,9 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 	);
 	for (const [k, code] of Object.entries(answerProblems(found.template, answers)))
 		fieldErrors[`field_${k}`] = answerProblemText(code);
+	for (const f of found.template.fields)
+		if (f.type === 'password' && get(`field_${f.key}`) !== get(`confirm_${f.key}`))
+			fieldErrors[`confirm_${f.key}`] = m.account_password_mismatch();
 	if (Object.keys(fieldErrors).length)
 		return invalid('storeInstall', m.error_form_invalid(), fieldErrors);
 	// said before anything is made: without Docker the first question to it was an error page, which

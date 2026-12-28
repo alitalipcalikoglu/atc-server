@@ -253,9 +253,10 @@ export async function prune(
 	volumes: string[] = []
 ): Promise<{ reclaimedBytes: number; deleted: number; kept: number }> {
 	if (what === 'all') {
-		// stopped containers first so their images and volumes count as unused
+		// stopped containers first, so that their images count as unused; the images with a tag no
+		// container uses go as well, then the untagged ones that are left
 		const parts = [];
-		for (const w of ['containers', 'images', 'buildCache', 'volumes'] as const)
+		for (const w of ['containers', 'unusedImages', 'images', 'buildCache', 'volumes'] as const)
 			parts.push(await prune(w, volumes));
 		return {
 			reclaimedBytes: parts.reduce((n, p) => n + p.reclaimedBytes, 0),

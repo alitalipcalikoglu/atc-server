@@ -70,17 +70,17 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 	await expect(page).toHaveURL(/step=2/);
 	await noOverflow();
 	await page.getByLabel('Kullanıcı adı').fill(USERNAME);
-	await page.getByLabel('Yeni parola').fill('short');
-	await page.getByLabel('Parolayı doğrula').fill('short');
+	await page.getByLabel('Yeni parola', { exact: true }).fill('short');
+	await page.getByLabel('Yeni parola (tekrar)').fill('short');
 	await page.getByRole('button', { name: 'Kurulumu tamamla' }).click();
 	await expect(page.getByText('Parola en az 12 karakter olmalı.')).toBeVisible();
 	await expect(page.getByLabel('Kullanıcı adı')).toHaveValue(USERNAME);
-	await page.getByLabel('Yeni parola').fill(PASSWORD);
-	await page.getByLabel('Parolayı doğrula').fill(`${PASSWORD}x`);
+	await page.getByLabel('Yeni parola', { exact: true }).fill(PASSWORD);
+	await page.getByLabel('Yeni parola (tekrar)').fill(`${PASSWORD}x`);
 	await page.getByRole('button', { name: 'Kurulumu tamamla' }).click();
 	await expect(page.getByText('Parolalar eşleşmiyor.')).toBeVisible();
-	await page.getByLabel('Yeni parola').fill(PASSWORD);
-	await page.getByLabel('Parolayı doğrula').fill(PASSWORD);
+	await page.getByLabel('Yeni parola', { exact: true }).fill(PASSWORD);
+	await page.getByLabel('Yeni parola (tekrar)').fill(PASSWORD);
 	await page.getByRole('button', { name: 'Kurulumu tamamla' }).click();
 
 	// The wizard ends with the account: two-step verification is optional and set up later.

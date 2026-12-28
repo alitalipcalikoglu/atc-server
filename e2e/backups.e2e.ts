@@ -1,7 +1,15 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { auditActions, withDb } from './auth';
-import { expect, ownTest, whenStill, expectNoOverflow, isPhone, project } from './fixtures';
+import {
+	fillTwice,
+	expect,
+	ownTest,
+	whenStill,
+	expectNoOverflow,
+	isPhone,
+	project
+} from './fixtures';
 
 // The Backups page runs on the in-process fake restic (ATC_E2E_FAKE_STATS=1) that every test file and
 // both Playwright projects share: not installed at first, a repository that remembers its password,
@@ -38,7 +46,7 @@ async function connectLocal(page: Page, password: string): Promise<void> {
 	await page.getByRole('button', { name: 'Depo ekle…' }).click();
 	const dialog = page.getByRole('dialog');
 	await pickFolder(page, 'srv');
-	await dialog.getByLabel('Depo parolası', { exact: true }).fill(password);
+	await fillTwice(dialog, 'Depo parolası', password);
 	await dialog.getByRole('button', { name: 'Depoyu ekle' }).click();
 }
 
@@ -113,14 +121,14 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 		dialog.getByRole('button', { name: 'Depo parolası değerini kopyala' })
 	).toBeVisible();
 
-	await dialog.getByLabel('Depo parolası', { exact: true }).fill('short');
+	await fillTwice(dialog, 'Depo parolası', 'short');
 	await dialog.getByRole('button', { name: 'Depoyu ekle' }).click();
 	await expect(
 		dialog.getByText('Parolayı boş bırakın ya da en az 8 karakter girin.')
 	).toBeVisible();
 	await expect(dialog.getByLabel('Disk ve klasör')).toHaveValue('/srv');
 
-	await dialog.getByLabel('Depo parolası', { exact: true }).fill(PASSWORD);
+	await fillTwice(dialog, 'Depo parolası', PASSWORD);
 	await dialog.getByRole('button', { name: 'Depoyu ekle' }).click();
 	await expect(page.getByText('Yeni depo oluşturuldu')).toBeVisible();
 	const card = page.locator('[data-testid="repo-row"][data-name="srv"]');
@@ -170,7 +178,7 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	await expect(wrong.getByLabel('Depo parolası', { exact: true })).toHaveValue(
 		'another-password-2'
 	);
-	await wrong.getByLabel('Depo parolası', { exact: true }).fill(PASSWORD);
+	await fillTwice(wrong, 'Depo parolası', PASSWORD);
 	await wrong.getByRole('button', { name: 'Depoyu ekle' }).click();
 	await expect(page.getByText('Var olan depo açıldı')).toBeVisible();
 	await expect(card).toContainText('/srv');
@@ -203,7 +211,7 @@ ownTest('backs up to a server that refuses to delete', async ({ own }, t) => {
 	await dialog.getByLabel('Kullanıcı adı').fill('web1');
 	await dialog.getByLabel('Kullanıcı parolası').fill('gizli-parola');
 	await dialog.getByLabel('Depo adı').fill(name);
-	await dialog.getByLabel('Depo parolası', { exact: true }).fill(PASSWORD);
+	await fillTwice(dialog, 'Depo parolası', PASSWORD);
 	await expectNoOverflow(page);
 	await dialog.getByRole('button', { name: 'Depoyu ekle' }).click();
 	await expect(dialog.getByText('https:// ile başlayan bir adres girin')).toBeVisible();

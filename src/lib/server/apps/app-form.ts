@@ -30,6 +30,7 @@ const FORM_FIELDS = new Set<string>([
 	'wpUser',
 	'wpEmail',
 	'wpPassword',
+	'wpConfirm',
 	'instances',
 	'execMode',
 	'healthPath',

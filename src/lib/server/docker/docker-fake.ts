@@ -15,6 +15,7 @@ import type {
 } from '#lib/server/docker/docker.js';
 import { COMPOSE_LABEL, imageInUse } from '#lib/docker.js';
 import type { DockerContainer, OpParams, OpResult } from '#lib/shared/agent/ops.js';
+import { BUILT_PREFIX } from '#lib/shared/built-image.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { shortName } from '#lib/shared/image-ref.js';
 
@@ -478,7 +479,10 @@ function prune({ what, names = [] }: OpParams<'docker.prune'>): OpResult<'docker
 		return gone(was.count, was.bytes);
 	}
 	if (what === 'images' || what === 'unusedImages') {
-		const goes = (i: DockerImage) => (what === 'images' ? i.dangling : !imageInUse(i, all));
+		const goes = (i: DockerImage) =>
+			what === 'images'
+				? i.dangling
+				: !imageInUse(i, all) && !i.tags.some((tag) => tag.startsWith(BUILT_PREFIX));
 		const list = fakeState.images.filter(goes);
 		fakeState.images = fakeState.images.filter((i) => !goes(i));
 		return gone(

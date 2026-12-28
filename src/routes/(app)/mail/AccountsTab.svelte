@@ -171,7 +171,6 @@
 	<NewPasswordFields
 		idPrefix="mail-"
 		label={m.mail_password()}
-		confirmLabel={m.mail_password_confirm()}
 		help={m.mail_password_help({ min: MAIL_PASSWORD_MIN })}
 		{errors}
 	/>

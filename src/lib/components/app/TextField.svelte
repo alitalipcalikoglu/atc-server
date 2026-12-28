@@ -3,6 +3,7 @@
 	import type { HTMLInputAttributes } from 'svelte/elements';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
+	import PasswordInput from '#lib/components/app/PasswordInput.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
@@ -12,6 +13,7 @@
 		error,
 		name,
 		value = $bindable(''),
+		shown = $bindable(false),
 		required,
 		autocomplete,
 		type = 'text',
@@ -39,6 +41,8 @@
 		id: string;
 		name: string;
 		value?: string;
+		/** Of a password: whether what is typed can be read. */
+		shown?: boolean;
 		required?: boolean;
 		autocomplete?: HTMLInputAttributes['autocomplete'];
 		label: string;
@@ -50,30 +54,47 @@
 <div class="flex min-w-0 flex-col gap-1.5">
 	<Label for={id}>{label}</Label>
 	<div class="flex min-w-0 gap-2">
-		<Input
-			{id}
-			bind:value
-			aria-invalid={error ? true : undefined}
-			aria-describedby={error ? `${id}-error` : help ? `${id}-help` : undefined}
-			{name}
-			{required}
-			{autocomplete}
-			{type}
-			{inputmode}
-			{maxlength}
-			{readonly}
-			{autofocus}
-			{placeholder}
-			aria-haspopup={onopen ? 'dialog' : undefined}
-			onclick={onopen}
-			onkeydown={(e: KeyboardEvent) => {
-				onkeydown?.(e);
-				if (!onopen || (e.key !== 'Enter' && e.key !== ' ')) return;
-				e.preventDefault();
-				onopen();
-			}}
-			class={['tap min-w-0 flex-1', readonly && 'bg-muted/50', onopen && 'cursor-pointer']}
-		/>
+		{#if type === 'password'}
+			<PasswordInput
+				{id}
+				bind:value
+				bind:shown
+				aria-invalid={error ? true : undefined}
+				aria-describedby={error ? `${id}-error` : help ? `${id}-help` : undefined}
+				{name}
+				{required}
+				{autocomplete}
+				{maxlength}
+				{autofocus}
+				{placeholder}
+				{onkeydown}
+			/>
+		{:else}
+			<Input
+				{id}
+				bind:value
+				aria-invalid={error ? true : undefined}
+				aria-describedby={error ? `${id}-error` : help ? `${id}-help` : undefined}
+				{name}
+				{required}
+				{autocomplete}
+				{type}
+				{inputmode}
+				{maxlength}
+				{readonly}
+				{autofocus}
+				{placeholder}
+				aria-haspopup={onopen ? 'dialog' : undefined}
+				onclick={onopen}
+				onkeydown={(e: KeyboardEvent) => {
+					onkeydown?.(e);
+					if (!onopen || (e.key !== 'Enter' && e.key !== ' ')) return;
+					e.preventDefault();
+					onopen();
+				}}
+				class={['tap min-w-0 flex-1', readonly && 'bg-muted/50', onopen && 'cursor-pointer']}
+			/>
+		{/if}
 		{#if action}{@render action()}{/if}
 	</div>
 	{#if error}

@@ -74,7 +74,8 @@ const settle = () =>
 const local = (password = 'correct-horse-battery') => ({
 	where: 'folder',
 	path: '/srv/backups/restic',
-	password
+	password,
+	confirm: password
 });
 const planFields = {
 	cron: '0 3 * * *',
@@ -125,6 +126,13 @@ describe('backup actions', () => {
 		expect(listRepos(state.db!)).toEqual([]);
 	});
 
+	// a repository opened with a password nobody can repeat is a repository nobody can open again
+	it('takes a repository password only when its repetition is the same', async () => {
+		const r = await connectAction(event({ ...local(), confirm: 'correct-horse-batterx' }));
+		expect((r as { fieldErrors: object }).fieldErrors).toHaveProperty('confirm');
+		expect(listRepos(state.db!)).toEqual([]);
+	});
+
 	it('takes only folders on the disks of this server', async () => {
 		// remote disks are added on the Server page, never with a second set of credentials here
 		const fields = { ...local(), kind: 's3', endpoint: 'https://s3.example.com', bucket: 'b' };
@@ -146,9 +154,12 @@ describe('backup actions', () => {
 			url: 'https://depo.example.com/',
 			user: 'web1',
 			secret: 'depot-secret',
-			password: 'correct-horse-battery'
+			password: 'correct-horse-battery',
+			confirm: 'correct-horse-battery'
 		};
-		const bad = await connectAction(event({ ...server, url: 'ftp://x', secret: '', password: '' }));
+		const bad = await connectAction(
+			event({ ...server, url: 'ftp://x', secret: '', password: '', confirm: '' })
+		);
 		expect(Object.keys((bad as { fieldErrors: object }).fieldErrors).sort()).toEqual([
 			'password',
 			'secret',

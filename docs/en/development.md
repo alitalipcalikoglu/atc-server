@@ -287,4 +287,5 @@ To upgrade the Caddy build: in `caddy/`, upgrade the modules with `go get` and r
 | `ui-literal` | There is no untranslated text in a component. |
 | `undeclared-package` | The package that is used is written in `package.json`. |
 | `unnamed-field` | Every field has a visible label. |
+| `new-password` | A new password is asked for twice, through `NewPasswordFields`. Every password can be shown while it is typed. |
 | `unused` | An unused function, component and text is deleted. |

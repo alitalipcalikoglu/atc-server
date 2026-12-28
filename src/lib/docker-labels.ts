@@ -62,8 +62,8 @@ export function pruneImpactText(what: PruneKind, impact: PruneImpact | null): st
 		case 'all':
 			return m.docker_prune_all_impact({
 				containers: impact.containers.count,
-				images: impact.images.count,
-				bytes: formatBytes(impact.images.bytes),
+				images: impact.allImages.count,
+				bytes: formatBytes(impact.allImages.bytes),
 				cache: formatBytes(impact.buildCache.bytes),
 				volumes: impact.volumes.names.length
 			});

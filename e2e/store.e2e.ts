@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { auditActions, noHorizontalOverflow, withDb } from './auth';
-import { expect, ownTest, rowMenu, isPhone } from './fixtures';
+import { fillTwice, expect, ownTest, rowMenu, isPhone } from './fixtures';
 
 // The app store on the fake engine (ATC_E2E_FAKE_STATS=1). Installs share the fake engine, so the
 // flows run on the desktop project; the phone project checks the layout.
@@ -92,7 +92,7 @@ ownTest(
 		await expect(dialog.getByLabel('Yığın adı')).toHaveValue('grafana');
 		await dialog.getByLabel('Yığın adı').fill('E2E');
 		await dialog.getByLabel('Alan adı').fill('not a domain');
-		await dialog.getByLabel('Yönetici parolası').fill("it's");
+		await fillTwice(dialog, 'Yönetici parolası', "it's");
 		await dialog.getByRole('button', { name: 'Kur', exact: true }).click();
 		await expect(
 			dialog.getByText('Geçerli bir alan adı girin (ör. app.example.com)')
@@ -104,7 +104,7 @@ ownTest(
 		const https = dialog.getByRole('checkbox', { name: 'HTTPS' });
 		await expect(https).not.toBeChecked();
 		await https.check();
-		await dialog.getByLabel('Yönetici parolası').fill('');
+		await fillTwice(dialog, 'Yönetici parolası', '');
 		// regression: a domain of another site gave "Site açılamadı"; it is named before anything is made
 		const now = new Date().toISOString();
 		withDb((d) =>

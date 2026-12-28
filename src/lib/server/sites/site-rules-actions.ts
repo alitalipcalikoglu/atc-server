@@ -256,13 +256,17 @@ export function siteRulesActions() {
 		},
 
 		rulesAuth: async (event: RequestEvent): Promise<Outcome> => {
-			const parsed = await parseForm(event.request, basicAuthInput.strict());
+			const parsed = await parseForm(
+				event.request,
+				basicAuthInput.extend({ confirm: z.string().max(200) }).strict()
+			);
 			if (!parsed.data)
 				return fail('auth', {
 					...(parsed.fieldErrors.user ? { user: m.siterules_auth_user_error() } : {}),
 					...(parsed.fieldErrors.password ? { password: m.siterules_auth_password_error() } : {})
 				});
-			const { user, password } = parsed.data;
+			const { user, password, confirm } = parsed.data;
+			if (password !== confirm) return fail('auth', { confirm: m.account_password_mismatch() });
 			const hash = await hashSitePassword(password);
 			return apply(event, 'auth', (r) => ({ ...r, auth: { user, hash } }), { user });
 		},

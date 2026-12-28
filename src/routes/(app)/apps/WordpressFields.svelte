@@ -1,6 +1,6 @@
 <script lang="ts">
 	// What a new WordPress asks: where it keeps its content and who runs it.
-	import SecretField from '#lib/components/app/SecretField.svelte';
+	import NewPasswordFields from '#lib/components/app/NewPasswordFields.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { NEW_DATABASE, type AppValues } from '#lib/apps.js';
@@ -53,12 +53,13 @@
 	bind:value={values.wpEmail}
 	required
 />
-<SecretField
-	id="{idPrefix}-wp-password"
+<NewPasswordFields
+	idPrefix="{idPrefix}-"
 	name="wpPassword"
+	confirmName="wpConfirm"
 	label={m.apps_wp_password()}
 	help={m.apps_wp_password_help()}
-	error={errors.wpPassword}
-	bind:value={values.wpPassword}
-	required
+	{errors}
+	bind:password={values.wpPassword}
+	bind:confirm={values.wpConfirm}
 />

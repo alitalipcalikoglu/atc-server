@@ -219,7 +219,6 @@
 	"account_username_help": "3-32 characters: lowercase letters, digits, dot, dash and underscore.",
 	"account_username_invalid": "The username must be 3-32 characters of lowercase letters, digits, dot, dash or underscore.",
 	"account_new_password_label": "New password",
-	"account_confirm_password_label": "Confirm password",
 	"account_current_password_label": "Current password",
 	"account_current_password_wrong": "The current password is wrong.",
 	"account_password_help": "At least 12 characters.",
@@ -2626,10 +2625,10 @@
 			],
 			"selectors": ["containersPlural", "volumesPlural"],
 			"match": {
-				"containersPlural=one, volumesPlural=one": "{containers} stopped container, {images} dangling images (about {bytes}), the build cache (about {cache}) and {volumes} unused volume are removed. Data in those volumes is gone for good; running containers and tagged images are kept.",
-				"containersPlural=one, volumesPlural=*": "{containers} stopped container, {images} dangling images (about {bytes}), the build cache (about {cache}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and tagged images are kept.",
-				"containersPlural=*, volumesPlural=one": "{containers} stopped containers, {images} dangling images (about {bytes}), the build cache (about {cache}) and {volumes} unused volume are removed. Data in those volumes is gone for good; running containers and tagged images are kept.",
-				"containersPlural=*, volumesPlural=*": "{containers} stopped containers, {images} dangling images (about {bytes}), the build cache (about {cache}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and tagged images are kept."
+				"containersPlural=one, volumesPlural=one": "{containers} stopped container, {images} unused images, tagged ones included (about {bytes}), the build cache (about {cache}) and {volumes} unused volume are removed. Data in those volumes is gone for good; running containers and their images are kept. The image of a stopped app is pulled again when you start it.",
+				"containersPlural=one, volumesPlural=*": "{containers} stopped container, {images} unused images, tagged ones included (about {bytes}), the build cache (about {cache}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and their images are kept. The image of a stopped app is pulled again when you start it.",
+				"containersPlural=*, volumesPlural=one": "{containers} stopped containers, {images} unused images, tagged ones included (about {bytes}), the build cache (about {cache}) and {volumes} unused volume are removed. Data in those volumes is gone for good; running containers and their images are kept. The image of a stopped app is pulled again when you start it.",
+				"containersPlural=*, volumesPlural=*": "{containers} stopped containers, {images} unused images, tagged ones included (about {bytes}), the build cache (about {cache}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and their images are kept. The image of a stopped app is pulled again when you start it."
 			}
 		}
 	],
@@ -3254,7 +3253,6 @@
 			}
 		}
 	],
-	"security_field_password_confirm": "New password (again)",
 	"security_sudo_grant_title": "Give {name} sudo rights?",
 	"security_sudo_grant_desc": "{name} can run commands as root and change anything on the server. Only grant this to accounts you trust.",
 	"security_sudo_grant_submit": "Grant sudo",
@@ -3410,7 +3408,6 @@
 			}
 		}
 	],
-	"security_error_password_mismatch": "The passwords do not match.",
 	"security_error_user_gone": "This user no longer exists.",
 	"security_error_last_sudo": "Cannot remove sudo from {name}: root and the last sudo user keep it.",
 	"security_error_lockout": "Refused for {name}: without this user no administrator could sign in over SSH and access to the server would be lost.",
@@ -7923,7 +7920,6 @@
 	"reader_hidden": "Only administrators see the details.",
 	"event_memory_app_limit": "{name} ran into its own memory limit",
 	"event_memory_app_limit_body": "The app can use at most {used}. It went past that, so one of its processes was ended, and it is being started again. The server itself had enough memory. If the app really needs more, raise the memory limit in its settings. If it does not, check it for a memory leak.",
-	"mail_password_confirm": "Password (again)",
 	"mail_busy_local": "The server's own mail program ({name}) is running, and these ports are taken: {ports}. Switch it off to set up the mail server.",
 	"mail_free_ports": "Switch off {name}…",
 	"mail_free_ports_title": "Switch off {name}?",
@@ -8142,5 +8138,8 @@
 	"home_hosted_open_uptime": "Open monitoring",
 	"home_hosted_backup": "Last backup",
 	"home_hosted_backup_none": "No backup has been taken yet.",
-	"home_hosted_open_backups": "Open backups"
+	"home_hosted_open_backups": "Open backups",
+	"password_again": "{label} (again)",
+	"secret_show_typed": "Show what is typed",
+	"secret_hide_typed": "Hide what is typed"
 }

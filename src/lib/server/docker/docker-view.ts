@@ -9,6 +9,7 @@ import {
 	listImages,
 	buildCacheUsage,
 	listVolumes,
+	type DockerImage,
 	type DockerStatus,
 	type DockerVolume
 } from '#lib/server/docker/docker.js';
@@ -36,6 +37,7 @@ import {
 	type VolumeSummary
 } from '#lib/docker.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
+import { BUILT_PREFIX } from '#lib/shared/built-image.js';
 import { isPanelVolume } from '#lib/shared/compose-risk.js';
 import { getDb } from '#lib/server/db/index.js';
 import { storeKept } from '#lib/server/db/schema.js';
@@ -212,14 +214,24 @@ export async function pruneImpact(): Promise<PruneImpact> {
 		// an engine too old to tell, or one that takes long: the cleanup is still offered
 		buildCacheUsage().catch(() => ({ count: 0, bytes: 0 }))
 	]);
-	const dangling = images.filter((i) => i.dangling);
-	const unused = images.filter((i) => !imageInUse(i, containers));
-	const stopped = containers.filter((c) => c.state !== 'running' && c.state !== 'restarting');
+	const stopped = containers.filter(
+		(c) => c.state !== 'running' && c.state !== 'restarting' && !c.labels['atc.database']
+	);
+	const sum = (list: DockerImage[]) => ({
+		count: list.length,
+		bytes: list.reduce((n, i) => n + i.size, 0)
+	});
+	// the releases of an app built here stay: going back to one needs its image
+	const unusedBy = (users: DockerContainer[]) =>
+		images.filter(
+			(i) => !imageInUse(i, users) && !i.tags.some((tag) => tag.startsWith(BUILT_PREFIX))
+		);
 	return {
-		images: { count: dangling.length, bytes: dangling.reduce((n, i) => n + i.size, 0) },
-		unusedImages: { count: unused.length, bytes: unused.reduce((n, i) => n + i.size, 0) },
+		images: sum(images.filter((i) => i.dangling)),
+		unusedImages: sum(unusedBy(containers)),
+		allImages: sum(unusedBy(containers.filter((c) => !stopped.includes(c)))),
 		buildCache,
-		containers: { count: stopped.filter((c) => !c.labels['atc.database']).length },
+		containers: { count: stopped.length },
 		volumes: await cleanableVolumes(volumes)
 	};
 }

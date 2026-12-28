@@ -112,6 +112,24 @@ export function checkUnnamedField(path, text) {
 	return out;
 }
 
+// new-password: a password that is being chosen is asked for twice, and every password can be looked
+// at while it is typed. Both live in one place each; a field of its own has neither.
+const PASSWORD_PARTS =
+	/\/components\/app\/(?:PasswordInput|NewPasswordFields|SecretField)\.svelte$/;
+export function checkNewPassword(path, text) {
+	const p = norm(path);
+	if (!p.endsWith('.svelte') || p.includes('/components/ui/') || PASSWORD_PARTS.test(p)) return [];
+	return [
+		...text.matchAll(/autocomplete="new-password"|<(?:Input|input)\s[^>]*type="password"/g)
+	].map((m) => ({
+		path,
+		line: text.slice(0, m.index).split('\n').length,
+		rule: 'new-password',
+		message:
+			'a new password goes through NewPasswordFields (typed twice, can be shown), one that exists through TextField type="password" or SecretField'
+	}));
+}
+
 // remove-checkbox: removing or resetting something is an action of its own (a danger-outline button
 // with a confirm), never a checkbox ticked beside Save. Inside a window that itself asks about a
 // removal (`danger`), a checkbox is a choice of that removal ("the home folder too").

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import argon2 from 'argon2';
 import {
+	fillTwice,
 	expect,
 	hydrated,
 	ownTest,
@@ -1128,10 +1129,10 @@ ownTest(
 		await page.getByRole('button', { name: 'Parola koy…' }).click();
 		dialog = page.getByRole('dialog');
 		await dialog.getByRole('textbox', { name: 'Kullanıcı adı' }).fill('bob');
-		await dialog.getByLabel('Parola', { exact: true }).fill('short');
+		await fillTwice(dialog, 'Parola', 'short');
 		await dialog.getByRole('button', { name: 'Parolayı kaydet' }).click();
 		await expect(dialog).toContainText('8-128 karakter');
-		await dialog.getByLabel('Parola', { exact: true }).fill('a long password');
+		await fillTwice(dialog, 'Parola', 'a long password');
 		await dialog.getByRole('button', { name: 'Parolayı kaydet' }).click();
 		await expect(dialog).toBeHidden();
 		await expect(page.getByTestId('site-auth')).toContainText('Açık: bob');

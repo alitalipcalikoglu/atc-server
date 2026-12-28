@@ -78,7 +78,8 @@ const repoForm = z.discriminatedUnion('where', [
 			where: z.literal('folder'),
 			name: repoName.default(''),
 			path: z.string().max(500),
-			password: z.string().max(512)
+			password: z.string().max(512),
+			confirm: z.string().max(512)
 		})
 		.strict(),
 	z
@@ -88,7 +89,8 @@ const repoForm = z.discriminatedUnion('where', [
 			url: z.string().trim().max(500),
 			user: z.string().trim().max(64),
 			secret: z.string().max(512),
-			password: z.string().max(512)
+			password: z.string().max(512),
+			confirm: z.string().max(512)
 		})
 		.strict()
 ]);
@@ -138,6 +140,10 @@ export async function connectAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const parsed = await parseForm(event.request, repoForm);
 	if (!parsed.data) return invalid('connect', m.backup_error_invalid(), parsed.fieldErrors);
+	if (parsed.data.password !== parsed.data.confirm)
+		return invalid('connect', m.backup_error_invalid(), {
+			confirm: m.account_password_mismatch()
+		});
 	const candidate = resticRepo.safeParse(repoOf(parsed.data));
 	if (!candidate.success) {
 		const fieldErrors: Record<string, string> = {};

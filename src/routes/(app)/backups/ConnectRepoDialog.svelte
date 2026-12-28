@@ -6,6 +6,7 @@
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
+	import NewPasswordFields from '#lib/components/app/NewPasswordFields.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
@@ -29,6 +30,7 @@
 	let repoName = $state('');
 	let path = $state('');
 	let password = $state('');
+	let confirm = $state('');
 	let diskOpen = $state(false);
 	let diskKey = $state(0);
 	let diskJob = $state<string | null>(null);
@@ -116,7 +118,7 @@
 				name="secret"
 				type="password"
 				label={m.backup_depot_secret()}
-				autocomplete="new-password"
+				autocomplete="off"
 				error={errors.secret}
 				required
 				bind:value={secret}
@@ -131,22 +133,21 @@
 			error={errors.name}
 			bind:value={repoName}
 		/>
-		<TextField
-			id="repo-password"
-			name="password"
+		<NewPasswordFields
+			idPrefix="repo-"
 			label={m.backup_field_password()}
 			help={where === 'server' ? m.backup_depot_password_help() : m.backup_field_password_help()}
 			required={where === 'server'}
-			autocomplete="off"
-			error={errors.password}
-			bind:value={password}
+			{errors}
+			bind:password
+			bind:confirm
 		/>
 		<div class="flex flex-wrap items-center gap-2">
 			<Button
 				type="button"
 				variant="secondary"
 				class="tap"
-				onclick={() => (password = generatePassword())}
+				onclick={() => (password = confirm = generatePassword())}
 			>
 				{m.backup_password_generate()}
 			</Button>

@@ -16,6 +16,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
+	import NewPasswordFields from '#lib/components/app/NewPasswordFields.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { act } from '#lib/action-url.js';
 	import { canonicalLabels } from '#lib/sites-labels.js';
@@ -339,15 +340,11 @@
 			required
 			error={errors.user}
 		/>
-		<TextField
-			id="rules-auth-password"
-			name="password"
-			type="password"
+		<NewPasswordFields
+			idPrefix="rules-auth-"
 			label={m.siterules_auth_password()}
 			help={m.siterules_auth_password_help()}
-			autocomplete="new-password"
-			required
-			error={errors.password}
+			{errors}
 		/>
 	{/snippet}
 </FormDialog>

@@ -62,6 +62,15 @@ beforeEach(() => {
 
 // regression: a rule saved for a site whose rules could not be read began from "no rules" and
 // wrote over what was stored: the password and the address list were gone for good
+it('takes the password of a site only when its repetition is the same', async () => {
+	const answer = await actions.rulesAuth(
+		post({ user: 'bob', password: 'a long password', confirm: 'a long passwort' })
+	);
+	expect(answer).toMatchObject({ ok: false });
+	expect((answer as { fieldErrors: object }).fieldErrors).toHaveProperty('confirm');
+	expect(state.applied).toBe(0);
+});
+
 describe('the rules of a site that cannot be read', () => {
 	it('are never written over by a rule that is saved', async () => {
 		for (const save of [

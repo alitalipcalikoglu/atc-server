@@ -200,3 +200,5 @@
 | 188 | İş türlerinin tek tanımı | bitti (2026-12-28, 1.85.0) |
 | 189 | Arayüzde görünmeyenler | bitti (2026-12-28, 1.85.0) |
 | 190 | Bakım ve hız | bitti (2026-12-28, 1.85.0) |
+| 191 | Parola tekrarı ve parolayı gösterme | bitti (2026-12-28, 1.86.0; kullanıcı isteği) |
+| 192 | Docker temizliğinde Tümü | bitti (2026-12-28, 1.86.0; kullanıcı isteği) |

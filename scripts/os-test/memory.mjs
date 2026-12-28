@@ -101,9 +101,11 @@ require('http').createServer((q, r) => r.end('hosted ' + require('crypto').creat
 		for (let i = 1; i < REPOS; i++) sh(`cp -a ${first} /srv/os-memory-repo-${i}`);
 		for (let i = 0; i < REPOS; i++)
 			await action('/backups?/connect', {
+				where: 'folder',
 				path: `/srv/os-memory-repo-${i}`,
 				name: `repo${i}`,
-				password: PASSWORD
+				password: PASSWORD,
+				confirm: PASSWORD
 			});
 		// data of the application, so that a backup has something to read
 		mkdirSync(`${HOSTED}/shared`, { recursive: true });
