@@ -1,0 +1,14 @@
+services:
+  app:
+    image: sissbruecker/linkding:1.47.0
+    restart: unless-stopped
+    environment:
+      LD_SUPERUSER_NAME: ${ADMIN_USER}
+      LD_SUPERUSER_PASSWORD: ${ADMIN_PASSWORD}
+      LD_CSRF_TRUSTED_ORIGINS: ${ATC_URL}
+    volumes:
+      - data:/etc/linkding/data
+    expose:
+      - '9090'
+volumes:
+  data:

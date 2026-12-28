@@ -1,0 +1,43 @@
+services:
+  app:
+    image: nodered/node-red:5.0.12
+    restart: unless-stopped
+    command: ['--settings', '/etc/node-red-panel.js']
+    # the check of the image reads another settings file
+    healthcheck:
+      test: ['CMD', 'node', '-e', 'fetch("http://127.0.0.1:1880").catch(() => process.exit(1))']
+      interval: 60s
+      timeout: 10s
+    configs:
+      - source: panel
+        target: /etc/node-red-panel.js
+    environment:
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      NODE_RED_CREDENTIAL_SECRET: ${SECRET_KEY}
+      TZ: ${TIMEZONE}
+    volumes:
+      - data:/data
+    expose:
+      - '1880'
+volumes:
+  data:
+configs:
+  panel:
+    content: |
+      // the editor runs code on this server: never open without a password
+      const { createHash, timingSafeEqual } = require('node:crypto');
+      const { ADMIN_USER: name, ADMIN_PASSWORD: password } = process.env;
+      const hash = (text) => createHash('sha256').update(String(text)).digest();
+      const user = { username: name, permissions: '*' };
+      module.exports = {
+        flowFile: 'flows.json',
+        credentialSecret: process.env.NODE_RED_CREDENTIAL_SECRET,
+        uiPort: 1880,
+        adminAuth: {
+          type: 'credentials',
+          users: async (given) => (given === name ? user : null),
+          authenticate: async (given, secret) =>
+            given === name && timingSafeEqual(hash(secret), hash(password)) ? user : null
+        }
+      };

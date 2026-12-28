@@ -1,0 +1,38 @@
+services:
+  app:
+    image: kimai/kimai2:apache-2.57.0
+    restart: unless-stopped
+    environment:
+      ADMINMAIL: ${ADMIN_EMAIL}
+      ADMINPASS: ${ADMIN_PASSWORD}
+      APP_SECRET: ${SECRET_KEY}
+      DATABASE_URL: mysql://kimai:${DB_PASSWORD}@db/kimai?charset=utf8mb4&serverVersion=11.8.10-MariaDB
+      TRUSTED_PROXIES: private_ranges
+      TZ: ${TIMEZONE}
+    volumes:
+      - data:/opt/kimai/var/data
+      - plugins:/opt/kimai/var/plugins
+    expose:
+      - '8001'
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: mariadb:11.8.10
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    environment:
+      MARIADB_DATABASE: kimai
+      MARIADB_USER: kimai
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: 'yes'
+    volumes:
+      - db:/var/lib/mysql
+volumes:
+  data:
+  plugins:
+  db:

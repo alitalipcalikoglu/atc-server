@@ -1,0 +1,12 @@
+services:
+  app:
+    image: neosmemo/memos:26.11.3
+    restart: unless-stopped
+    environment:
+      TZ: ${TIMEZONE}
+    volumes:
+      - data:/var/opt/memos
+    expose:
+      - '5230'
+volumes:
+  data:

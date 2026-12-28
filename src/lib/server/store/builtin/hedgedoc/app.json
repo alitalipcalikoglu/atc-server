@@ -1,0 +1,49 @@
+{
+	"id": "hedgedoc",
+	"name": "HedgeDoc",
+	"description": {
+		"en": "Markdown notes several people write together.",
+		"tr": "Birkaç kişinin birlikte yazdığı Markdown notları."
+	},
+	"category": "productivity",
+	"version": "1.0.0",
+	"color": "#b51f08",
+	"website": "https://hedgedoc.org",
+	"fields": [
+		{
+			"key": "SECRET_KEY",
+			"label": {
+				"en": "Secret key",
+				"tr": "Gizli anahtar"
+			},
+			"help": {
+				"en": "Left empty, one is made. Changing it later makes stored secrets unreadable.",
+				"tr": "Boş bırakılırsa üretilir. Sonradan değiştirilirse saklanan gizli bilgiler okunamaz."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "DB_PASSWORD",
+			"label": {
+				"en": "Database password",
+				"tr": "Veritabanı parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made. Your own may hold letters, digits, - and _ only.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir. Kendiniz yazarsanız yalnız harf, rakam, - ve _ kullanın."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": {
+		"service": "app",
+		"port": 3000,
+		"domain": "required"
+	},
+	"notes": {
+		"en": "Open the site and register with an email address and a password. Only signed-in people can write.",
+		"tr": "Siteyi açıp e-posta ve parolayla kayıt olun. Yalnız giriş yapanlar yazabilir."
+	}
+}

@@ -1,0 +1,21 @@
+{
+	"id": "drawio",
+	"name": "draw.io",
+	"description": {
+		"en": "Diagrams and flow charts in the browser; nothing is stored on the server.",
+		"tr": "Tarayıcıda çizim ve akış şeması; sunucuda hiçbir şey saklanmaz."
+	},
+	"category": "productivity",
+	"version": "1.0.0",
+	"color": "#f08705",
+	"website": "https://www.drawio.com",
+	"fields": [],
+	"web": {
+		"service": "app",
+		"port": 8080
+	},
+	"notes": {
+		"en": "Open the site and start drawing; files are saved on your own computer.",
+		"tr": "Siteyi açıp çizmeye başlayın; dosyalar kendi bilgisayarınıza kaydedilir."
+	}
+}

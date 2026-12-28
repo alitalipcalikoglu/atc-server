@@ -1,0 +1,18 @@
+services:
+  app:
+    image: advplyr/audiobookshelf:3.0.1
+    restart: unless-stopped
+    environment:
+      TZ: ${TIMEZONE}
+    volumes:
+      - config:/config
+      - metadata:/metadata
+      - audiobooks:/audiobooks
+      - podcasts:/podcasts
+    expose:
+      - '80'
+volumes:
+  config:
+  metadata:
+  audiobooks:
+  podcasts:

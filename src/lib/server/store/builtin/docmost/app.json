@@ -1,0 +1,49 @@
+{
+	"id": "docmost",
+	"name": "Docmost",
+	"description": {
+		"en": "Team wiki with live editing, comments and diagrams.",
+		"tr": "Birlikte düzenlenen, yorumlu ve çizimli ekip vikisi."
+	},
+	"category": "productivity",
+	"version": "1.0.0",
+	"color": "#111827",
+	"website": "https://docmost.com",
+	"fields": [
+		{
+			"key": "SECRET_KEY",
+			"label": {
+				"en": "Secret key",
+				"tr": "Gizli anahtar"
+			},
+			"help": {
+				"en": "Left empty, one is made. Changing it later makes stored secrets unreadable.",
+				"tr": "Boş bırakılırsa üretilir. Sonradan değiştirilirse saklanan gizli bilgiler okunamaz."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "DB_PASSWORD",
+			"label": {
+				"en": "Database password",
+				"tr": "Veritabanı parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made. Your own may hold letters, digits, - and _ only.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir. Kendiniz yazarsanız yalnız harf, rakam, - ve _ kullanın."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": {
+		"service": "app",
+		"port": 3000,
+		"domain": "required"
+	},
+	"notes": {
+		"en": "Open the site right away and create your account: the first one is the administrator.",
+		"tr": "Siteyi hemen açıp hesabınızı oluşturun: ilk hesap yönetici olur."
+	}
+}

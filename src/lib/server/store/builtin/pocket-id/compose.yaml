@@ -1,0 +1,14 @@
+services:
+  app:
+    image: ghcr.io/pocket-id/pocket-id:v3.5.0
+    restart: unless-stopped
+    environment:
+      APP_URL: ${ATC_URL}
+      TRUST_PROXY: 'true'
+      ENCRYPTION_KEY: ${SECRET_KEY}
+    volumes:
+      - data:/app/data
+    expose:
+      - '1411'
+volumes:
+  data:

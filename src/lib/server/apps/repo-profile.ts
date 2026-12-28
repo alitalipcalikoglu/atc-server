@@ -55,6 +55,8 @@ const PLACEHOLDER =
 /** Folder names that hold what users upload or what the app stores. */
 const DATA_DIRS = /^(uploads?|storage|data|db|database|var|files|media|attachments|userdata)$/i;
 const DB_FILE = /\.(db|sqlite3?)$/i;
+/** Written by a desktop system into every folder it shows; listed in many `.gitignore` files. */
+const THUMBNAILS = /(^|\/)(eh)?thumbs(_vista)?\.db$/i;
 
 /** `20`, `v20.11.1`, `lts/iron`, `>=18 <21` → a semver range, or null when it names none. */
 export function nodeRange(spec: string): string | null {
@@ -232,6 +234,9 @@ function sharedOf(
 		if (!line || line.startsWith('#') || line.startsWith('!') || /[*?[\]]/.test(line)) continue;
 		const segs = line.split('/');
 		if (segs.some((s) => s === '..' || s === '.')) continue;
+		if (THUMBNAILS.test(line)) continue;
+		// a link `artisan storage:link` makes to a folder kept already; a folder in its place stops it
+		if (line === 'public/storage' && paths.has('artisan')) continue;
 		if (DB_FILE.test(line)) add(keepFor(line), '.gitignore');
 		else if (DATA_DIRS.test(segs[segs.length - 1])) add(line, '.gitignore');
 	}

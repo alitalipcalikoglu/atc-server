@@ -1,0 +1,41 @@
+services:
+  app:
+    image: docmost/docmost:0.98.2
+    restart: unless-stopped
+    environment:
+      APP_URL: ${ATC_URL}
+      APP_SECRET: ${SECRET_KEY}
+      DATABASE_URL: postgresql://docmost:${DB_PASSWORD}@db:5432/docmost
+      REDIS_URL: redis://cache:6379
+    volumes:
+      - files:/app/data/storage
+    expose:
+      - '3000'
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+  db:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'docmost']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    environment:
+      POSTGRES_DB: docmost
+      POSTGRES_USER: docmost
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+  cache:
+    image: valkey/valkey:9.2.2-alpine
+    restart: unless-stopped
+    volumes:
+      - cache:/data
+volumes:
+  files:
+  db:
+  cache:

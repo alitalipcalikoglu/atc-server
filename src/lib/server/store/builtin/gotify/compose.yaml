@@ -1,0 +1,14 @@
+services:
+  app:
+    image: gotify/server:3.2.0
+    restart: unless-stopped
+    environment:
+      GOTIFY_DEFAULTUSER_NAME: ${ADMIN_USER}
+      GOTIFY_DEFAULTUSER_PASS: ${ADMIN_PASSWORD}
+      TZ: ${TIMEZONE}
+    volumes:
+      - data:/app/data
+    expose:
+      - '80'
+volumes:
+  data:

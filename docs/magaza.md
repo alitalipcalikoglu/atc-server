@@ -6,7 +6,7 @@
 
 ### Yerleşik şablonlar
 
-Panelle birlikte 24 şablon gelir: code-server, Directus, FreshRSS, Ghost, Gitea, Grafana, Jellyfin, listmonk, Matomo, Mealie, Metabase, n8n, Nextcloud, NocoDB, ntfy, Paperless-ngx, Restic Server, Roundcube, Stirling PDF, Umami, Uptime Kuma, Vaultwarden, Wiki.js ve WordPress. Kategoriye göre süzülür, adla aranır.
+Panelle birlikte 51 şablon gelir: Actual Budget, Audiobookshelf, Beszel, BookStack, changedetection.io, code-server, Directus, Docmost, draw.io, Etherpad, Firefly III, Forgejo, FreshRSS, Ghost, Gitea, GlitchTip, Gotify, Grafana, HedgeDoc, Immich, Jellyfin, Joomla, Kavita, Keycloak, Kimai, linkding, Linkwarden, listmonk, Matomo, Mealie, Memos, Metabase, Miniflux, n8n, Navidrome, Nextcloud, NocoDB, Node-RED, ntfy, Paperless-ngx, PLANKA, Pocket ID, Restic Server, Roundcube, Stirling-PDF, Umami, Uptime Kuma, Vaultwarden, Vikunja, Wiki.js ve WordPress. Kategoriye göre süzülür, adla aranır.
 
 ### Kurulum
 

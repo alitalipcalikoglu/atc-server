@@ -1,0 +1,48 @@
+{
+	"id": "forgejo",
+	"name": "Forgejo",
+	"description": {
+		"en": "Community-run Git hosting with issues, reviews and packages.",
+		"tr": "Topluluğun yönettiği; kayıt, inceleme ve paketli Git barındırma."
+	},
+	"category": "development",
+	"version": "1.0.0",
+	"color": "#d4450c",
+	"website": "https://forgejo.org",
+	"fields": [
+		{
+			"key": "REGISTRATION",
+			"label": {
+				"en": "Sign-up",
+				"tr": "Kayıt olma"
+			},
+			"type": "select",
+			"required": true,
+			"default": "true",
+			"options": [
+				{
+					"value": "true",
+					"label": {
+						"en": "Only the administrator adds users",
+						"tr": "Kullanıcıları yalnız yönetici ekler"
+					}
+				},
+				{
+					"value": "false",
+					"label": {
+						"en": "Anyone can sign up",
+						"tr": "Herkes kayıt olabilir"
+					}
+				}
+			]
+		}
+	],
+	"web": {
+		"service": "app",
+		"port": 3000
+	},
+	"notes": {
+		"en": "Open the site; the first page sets up Forgejo and its first administrator. Git over SSH is off, HTTPS is used.",
+		"tr": "Siteyi açın; ilk sayfa Forgejo'yu ve ilk yöneticiyi kurar. SSH ile Git kapalıdır, HTTPS kullanılır."
+	}
+}

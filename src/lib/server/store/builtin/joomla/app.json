@@ -1,0 +1,77 @@
+{
+	"id": "joomla",
+	"name": "Joomla",
+	"description": {
+		"en": "Content management for websites, with thousands of extensions.",
+		"tr": "Binlerce eklentili web sitesi içerik yönetimi."
+	},
+	"category": "cms",
+	"version": "1.0.0",
+	"color": "#1a3867",
+	"website": "https://www.joomla.org",
+	"fields": [
+		{
+			"key": "SITE_NAME",
+			"label": {
+				"en": "Site name",
+				"tr": "Site adı"
+			},
+			"type": "text",
+			"required": true,
+			"default": "Joomla"
+		},
+		{
+			"key": "ADMIN_USER",
+			"label": {
+				"en": "Administrator user name",
+				"tr": "Yönetici kullanıcı adı"
+			},
+			"type": "text",
+			"required": true,
+			"default": "admin"
+		},
+		{
+			"key": "ADMIN_EMAIL",
+			"label": {
+				"en": "Administrator email",
+				"tr": "Yönetici e-postası"
+			},
+			"type": "email",
+			"required": true
+		},
+		{
+			"key": "ADMIN_PASSWORD",
+			"label": {
+				"en": "Administrator password",
+				"tr": "Yönetici parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made and shown after the install.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir ve kurulumdan sonra gösterilir."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "DB_PASSWORD",
+			"label": {
+				"en": "Database password",
+				"tr": "Veritabanı parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made. Your own may hold letters, digits, - and _ only.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir. Kendiniz yazarsanız yalnız harf, rakam, - ve _ kullanın."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": {
+		"service": "app",
+		"port": 80
+	},
+	"notes": {
+		"en": "The administration page is /administrator; sign in as ${ADMIN_USER}.",
+		"tr": "Yönetim sayfası /administrator adresindedir; ${ADMIN_USER} olarak giriş yapın."
+	}
+}

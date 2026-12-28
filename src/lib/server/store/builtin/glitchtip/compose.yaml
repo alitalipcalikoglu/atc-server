@@ -1,0 +1,43 @@
+services:
+  app:
+    image: glitchtip/glitchtip:7.0.3
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://glitchtip:${DB_PASSWORD}@db:5432/glitchtip
+      SECRET_KEY: ${SECRET_KEY}
+      VALKEY_URL: redis://cache:6379
+      GLITCHTIP_DOMAIN: ${ATC_URL}
+      PORT: '8000'
+      SERVER_ROLE: all_in_one
+    volumes:
+      - uploads:/code/uploads
+    expose:
+      - '8000'
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+  db:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'glitchtip']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    environment:
+      POSTGRES_DB: glitchtip
+      POSTGRES_USER: glitchtip
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+  cache:
+    image: valkey/valkey:9.2.2-alpine
+    restart: unless-stopped
+    volumes:
+      - cache:/data
+volumes:
+  uploads:
+  db:
+  cache:

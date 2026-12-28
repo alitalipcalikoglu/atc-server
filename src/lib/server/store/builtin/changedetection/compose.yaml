@@ -1,0 +1,14 @@
+services:
+  app:
+    image: dgtlmoon/changedetection.io:0.71.5
+    restart: unless-stopped
+    environment:
+      BASE_URL: ${ATC_URL}
+      USE_X_SETTINGS: '1'
+      TZ: ${TIMEZONE}
+    volumes:
+      - data:/datastore
+    expose:
+      - '5000'
+volumes:
+  data:

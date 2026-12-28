@@ -1,0 +1,49 @@
+{
+	"id": "navidrome",
+	"name": "Navidrome",
+	"description": {
+		"en": "Streams your own music collection; works with Subsonic apps.",
+		"tr": "Kendi müzik arşivinizi yayınlar; Subsonic uygulamalarıyla çalışır."
+	},
+	"category": "media",
+	"version": "1.0.0",
+	"color": "#0f6fc5",
+	"website": "https://www.navidrome.org",
+	"fields": [
+		{
+			"key": "ADMIN_PASSWORD",
+			"label": {
+				"en": "Administrator password",
+				"tr": "Yönetici parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made and shown after the install.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir ve kurulumdan sonra gösterilir."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "TIMEZONE",
+			"label": {
+				"en": "Time zone",
+				"tr": "Saat dilimi"
+			},
+			"help": {
+				"en": "E.g. Europe/Istanbul.",
+				"tr": "Ör. Europe/Istanbul."
+			},
+			"type": "text",
+			"required": true,
+			"default": "Europe/Istanbul"
+		}
+	],
+	"web": {
+		"service": "app",
+		"port": 4533
+	},
+	"notes": {
+		"en": "Sign in as admin. Put your music into the music volume; it is read from there.",
+		"tr": "admin olarak giriş yapın. Müziklerinizi music birimine koyun; oradan okunur."
+	}
+}

@@ -1,0 +1,39 @@
+services:
+  app:
+    image: vikunja/vikunja:2.9.1
+    restart: unless-stopped
+    # its own user cannot write into a new volume
+    user: '0:0'
+    environment:
+      VIKUNJA_SERVICE_PUBLICURL: ${ATC_URL}
+      VIKUNJA_SERVICE_SECRET: ${SECRET_KEY}
+      VIKUNJA_SERVICE_TIMEZONE: ${TIMEZONE}
+      VIKUNJA_DATABASE_TYPE: postgres
+      VIKUNJA_DATABASE_HOST: db
+      VIKUNJA_DATABASE_USER: vikunja
+      VIKUNJA_DATABASE_PASSWORD: ${DB_PASSWORD}
+      VIKUNJA_DATABASE_DATABASE: vikunja
+    volumes:
+      - files:/app/vikunja/files
+    expose:
+      - '3456'
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'vikunja']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    environment:
+      POSTGRES_DB: vikunja
+      POSTGRES_USER: vikunja
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+volumes:
+  files:
+  db:

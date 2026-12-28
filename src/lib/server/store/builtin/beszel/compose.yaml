@@ -1,0 +1,14 @@
+services:
+  app:
+    image: henrygd/beszel:0.21.2
+    restart: unless-stopped
+    environment:
+      APP_URL: ${ATC_URL}
+      USER_EMAIL: ${ADMIN_EMAIL}
+      USER_PASSWORD: ${ADMIN_PASSWORD}
+    volumes:
+      - data:/beszel_data
+    expose:
+      - '8090'
+volumes:
+  data:

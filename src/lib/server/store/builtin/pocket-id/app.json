@@ -1,0 +1,37 @@
+{
+	"id": "pocket-id",
+	"name": "Pocket ID",
+	"description": {
+		"en": "Signs people in to your apps with passkeys instead of passwords.",
+		"tr": "Uygulamalarınıza parola yerine geçiş anahtarıyla giriş sağlar."
+	},
+	"category": "security",
+	"version": "1.0.0",
+	"color": "#0f172a",
+	"website": "https://pocket-id.org",
+	"fields": [
+		{
+			"key": "SECRET_KEY",
+			"label": {
+				"en": "Secret key",
+				"tr": "Gizli anahtar"
+			},
+			"help": {
+				"en": "Left empty, one is made. Changing it later makes stored secrets unreadable.",
+				"tr": "Boş bırakılırsa üretilir. Sonradan değiştirilirse saklanan gizli bilgiler okunamaz."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": {
+		"service": "app",
+		"port": 1411,
+		"domain": "required",
+		"https": "required"
+	},
+	"notes": {
+		"en": "Open /setup on the site right away and create the administrator.",
+		"tr": "Sitede hemen /setup adresini açıp yöneticiyi oluşturun."
+	}
+}

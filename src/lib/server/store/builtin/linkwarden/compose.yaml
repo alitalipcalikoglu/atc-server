@@ -1,0 +1,32 @@
+services:
+  app:
+    image: ghcr.io/linkwarden/linkwarden:v2.18.0
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://linkwarden:${DB_PASSWORD}@db:5432/linkwarden
+      NEXTAUTH_SECRET: ${SECRET_KEY}
+      NEXTAUTH_URL: ${ATC_URL}/api/v1/auth
+    volumes:
+      - data:/data/data
+    expose:
+      - '3000'
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'linkwarden']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    environment:
+      POSTGRES_DB: linkwarden
+      POSTGRES_USER: linkwarden
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+volumes:
+  data:
+  db:

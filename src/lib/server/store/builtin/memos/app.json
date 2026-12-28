@@ -1,0 +1,36 @@
+{
+	"id": "memos",
+	"name": "Memos",
+	"description": {
+		"en": "Quick notes on a timeline, written in Markdown.",
+		"tr": "Zaman akışında, Markdown ile hızlı notlar."
+	},
+	"category": "productivity",
+	"version": "1.0.0",
+	"color": "#1f7a6d",
+	"website": "https://usememos.com",
+	"fields": [
+		{
+			"key": "TIMEZONE",
+			"label": {
+				"en": "Time zone",
+				"tr": "Saat dilimi"
+			},
+			"help": {
+				"en": "E.g. Europe/Istanbul.",
+				"tr": "Ör. Europe/Istanbul."
+			},
+			"type": "text",
+			"required": true,
+			"default": "Europe/Istanbul"
+		}
+	],
+	"web": {
+		"service": "app",
+		"port": 5230
+	},
+	"notes": {
+		"en": "Open the site right away and create your account: the first one is the administrator.",
+		"tr": "Siteyi hemen açıp hesabınızı oluşturun: ilk hesap yönetici olur."
+	}
+}

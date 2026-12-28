@@ -1,0 +1,15 @@
+services:
+  app:
+    image: deluan/navidrome:0.66.0
+    restart: unless-stopped
+    environment:
+      ND_DEVAUTOCREATEADMINPASSWORD: ${ADMIN_PASSWORD}
+      TZ: ${TIMEZONE}
+    volumes:
+      - data:/data
+      - music:/music
+    expose:
+      - '4533'
+volumes:
+  data:
+  music:

@@ -1,0 +1,40 @@
+services:
+  app:
+    image: lscr.io/linuxserver/bookstack:26.12.20261215
+    restart: unless-stopped
+    environment:
+      APP_URL: ${ATC_URL}
+      APP_KEY: ${SECRET_KEY}
+      DB_HOST: db
+      DB_PORT: '3306'
+      DB_USERNAME: bookstack
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_DATABASE: bookstack
+      PUID: '1000'
+      PGID: '1000'
+      TZ: ${TIMEZONE}
+    volumes:
+      - config:/config
+    expose:
+      - '80'
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: mariadb:11.8.10
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    environment:
+      MARIADB_DATABASE: bookstack
+      MARIADB_USER: bookstack
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: 'yes'
+    volumes:
+      - db:/var/lib/mysql
+volumes:
+  config:
+  db:

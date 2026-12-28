@@ -1,0 +1,73 @@
+{
+	"id": "miniflux",
+	"name": "Miniflux",
+	"description": {
+		"en": "Fast, plain feed reader.",
+		"tr": "Hızlı ve sade haber akışı okuyucusu."
+	},
+	"category": "productivity",
+	"version": "1.0.0",
+	"color": "#2f855a",
+	"website": "https://miniflux.app",
+	"fields": [
+		{
+			"key": "ADMIN_USER",
+			"label": {
+				"en": "Administrator user name",
+				"tr": "Yönetici kullanıcı adı"
+			},
+			"type": "text",
+			"required": true,
+			"default": "admin"
+		},
+		{
+			"key": "ADMIN_PASSWORD",
+			"label": {
+				"en": "Administrator password",
+				"tr": "Yönetici parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made and shown after the install.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir ve kurulumdan sonra gösterilir."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "DB_PASSWORD",
+			"label": {
+				"en": "Database password",
+				"tr": "Veritabanı parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made. Your own may hold letters, digits, - and _ only.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir. Kendiniz yazarsanız yalnız harf, rakam, - ve _ kullanın."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "TIMEZONE",
+			"label": {
+				"en": "Time zone",
+				"tr": "Saat dilimi"
+			},
+			"help": {
+				"en": "E.g. Europe/Istanbul.",
+				"tr": "Ör. Europe/Istanbul."
+			},
+			"type": "text",
+			"required": true,
+			"default": "Europe/Istanbul"
+		}
+	],
+	"web": {
+		"service": "app",
+		"port": 8080,
+		"domain": "required"
+	},
+	"notes": {
+		"en": "Sign in as ${ADMIN_USER}.",
+		"tr": "${ADMIN_USER} olarak giriş yapın."
+	}
+}

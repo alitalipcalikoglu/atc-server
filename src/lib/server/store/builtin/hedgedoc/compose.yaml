@@ -1,0 +1,35 @@
+services:
+  app:
+    image: quay.io/hedgedoc/hedgedoc:1.12.3-alpine
+    restart: unless-stopped
+    environment:
+      CMD_DB_URL: postgres://hedgedoc:${DB_PASSWORD}@db:5432/hedgedoc
+      CMD_DOMAIN: ${ATC_DOMAIN}
+      CMD_PROTOCOL_USESSL: ${ATC_HTTPS}
+      CMD_URL_ADDPORT: 'false'
+      CMD_SESSION_SECRET: ${SECRET_KEY}
+      CMD_ALLOW_ANONYMOUS: 'false'
+    volumes:
+      - uploads:/hedgedoc/public/uploads
+    expose:
+      - '3000'
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'hedgedoc']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    environment:
+      POSTGRES_DB: hedgedoc
+      POSTGRES_USER: hedgedoc
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+volumes:
+  uploads:
+  db:

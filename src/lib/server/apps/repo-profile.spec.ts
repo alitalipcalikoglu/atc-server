@@ -153,7 +153,9 @@ describe('projects in folders', () => {
 	it('knows what a Laravel project needs: a key of its own form, no error pages, its storage', () => {
 		const files = {
 			'composer.json': pkg({ require: { php: '^8.3' } }),
-			'.env.example': 'APP_ENV=local\nAPP_KEY=\nAPP_DEBUG=true\nDB_CONNECTION=sqlite\n'
+			'.env.example': 'APP_ENV=local\nAPP_KEY=\nAPP_DEBUG=true\nDB_CONNECTION=sqlite\n',
+			// the link of `storage:link` and what a desktop leaves behind are nothing to keep
+			'.gitignore': '/public/storage\nThumbs.db\n'
 		};
 		const found = profileRepo(['artisan', 'public/index.php'], files);
 		const of = (key: string) => found.env.find((e) => e.key === key);
@@ -164,5 +166,6 @@ describe('projects in folders', () => {
 		// the same names in another project are left as they are
 		const other = profileRepo(['public/index.php'], files);
 		expect(other.env.find((e) => e.key === 'APP_ENV')?.example).toBe('local');
+		expect(other.sharedPaths.map((p) => p.path)).toEqual(['public/storage']);
 	});
 });

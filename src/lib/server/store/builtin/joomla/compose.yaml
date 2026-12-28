@@ -1,0 +1,39 @@
+services:
+  app:
+    image: joomla:6.2.2-apache
+    restart: unless-stopped
+    environment:
+      JOOMLA_DB_HOST: db
+      JOOMLA_DB_USER: joomla
+      JOOMLA_DB_PASSWORD: ${DB_PASSWORD}
+      JOOMLA_DB_NAME: joomla
+      JOOMLA_SITE_NAME: ${SITE_NAME}
+      JOOMLA_ADMIN_USER: ${ADMIN_USER}
+      JOOMLA_ADMIN_USERNAME: ${ADMIN_USER}
+      JOOMLA_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      JOOMLA_ADMIN_EMAIL: ${ADMIN_EMAIL}
+    volumes:
+      - data:/var/www/html
+    expose:
+      - '80'
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: mariadb:11.8.10
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    environment:
+      MARIADB_DATABASE: joomla
+      MARIADB_USER: joomla
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: 'yes'
+    volumes:
+      - db:/var/lib/mysql
+volumes:
+  data:
+  db:

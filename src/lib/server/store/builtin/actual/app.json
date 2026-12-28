@@ -1,0 +1,22 @@
+{
+	"id": "actual",
+	"name": "Actual Budget",
+	"description": {
+		"en": "Personal budget by the envelope method; the data stays on your server.",
+		"tr": "Zarf yöntemiyle kişisel bütçe; veriler sunucunuzda kalır."
+	},
+	"category": "productivity",
+	"version": "1.0.0",
+	"color": "#6b46c1",
+	"website": "https://actualbudget.org",
+	"fields": [],
+	"web": {
+		"service": "app",
+		"port": 5006,
+		"https": "required"
+	},
+	"notes": {
+		"en": "Open the site right away and set the server password.",
+		"tr": "Siteyi hemen açıp sunucu parolasını belirleyin."
+	}
+}

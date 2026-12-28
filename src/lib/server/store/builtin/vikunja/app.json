@@ -1,0 +1,63 @@
+{
+	"id": "vikunja",
+	"name": "Vikunja",
+	"description": {
+		"en": "Tasks and projects as lists, boards and calendars.",
+		"tr": "Liste, pano ve takvimle görev ve proje takibi."
+	},
+	"category": "productivity",
+	"version": "1.0.0",
+	"color": "#1973ff",
+	"website": "https://vikunja.io",
+	"fields": [
+		{
+			"key": "SECRET_KEY",
+			"label": {
+				"en": "Secret key",
+				"tr": "Gizli anahtar"
+			},
+			"help": {
+				"en": "Left empty, one is made. Changing it later makes stored secrets unreadable.",
+				"tr": "Boş bırakılırsa üretilir. Sonradan değiştirilirse saklanan gizli bilgiler okunamaz."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "DB_PASSWORD",
+			"label": {
+				"en": "Database password",
+				"tr": "Veritabanı parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made. Your own may hold letters, digits, - and _ only.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir. Kendiniz yazarsanız yalnız harf, rakam, - ve _ kullanın."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "TIMEZONE",
+			"label": {
+				"en": "Time zone",
+				"tr": "Saat dilimi"
+			},
+			"help": {
+				"en": "E.g. Europe/Istanbul.",
+				"tr": "Ör. Europe/Istanbul."
+			},
+			"type": "text",
+			"required": true,
+			"default": "Europe/Istanbul"
+		}
+	],
+	"web": {
+		"service": "app",
+		"port": 3456,
+		"domain": "required"
+	},
+	"notes": {
+		"en": "Open the site and create your account. Afterwards sign-up can be closed with VIKUNJA_SERVICE_ENABLEREGISTRATION.",
+		"tr": "Siteyi açıp hesabınızı oluşturun. Sonra kayıt olmayı VIKUNJA_SERVICE_ENABLEREGISTRATION ile kapatabilirsiniz."
+	}
+}

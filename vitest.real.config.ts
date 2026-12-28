@@ -12,7 +12,10 @@ export default defineConfig({
 	test: {
 		name: 'real',
 		environment: 'node',
-		include: ['e2e-real/**/*.real.spec.ts'],
+		// the apps of the store are tried only when they are named: gigabytes of images each
+		include: [
+			process.env.ATC_STORE_APPS ? 'e2e-real/**/*.store.spec.ts' : 'e2e-real/**/*.real.spec.ts'
+		],
 		expect: { requireAssertions: true },
 		// one server, one Docker: nothing runs side by side
 		fileParallelism: false,

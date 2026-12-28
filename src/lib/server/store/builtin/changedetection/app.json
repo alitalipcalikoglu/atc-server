@@ -1,0 +1,36 @@
+{
+	"id": "changedetection",
+	"name": "changedetection.io",
+	"description": {
+		"en": "Watches web pages and tells you what changed.",
+		"tr": "Web sayfalarını izler, neyin değiştiğini bildirir."
+	},
+	"category": "monitoring",
+	"version": "1.0.0",
+	"color": "#0a6ebd",
+	"website": "https://changedetection.io",
+	"fields": [
+		{
+			"key": "TIMEZONE",
+			"label": {
+				"en": "Time zone",
+				"tr": "Saat dilimi"
+			},
+			"help": {
+				"en": "E.g. Europe/Istanbul.",
+				"tr": "Ör. Europe/Istanbul."
+			},
+			"type": "text",
+			"required": true,
+			"default": "Europe/Istanbul"
+		}
+	],
+	"web": {
+		"service": "app",
+		"port": 5000
+	},
+	"notes": {
+		"en": "It has no password at first: open the site right away and set one under Settings.",
+		"tr": "Başta parolası yoktur: siteyi hemen açıp Settings bölümünden parola belirleyin."
+	}
+}

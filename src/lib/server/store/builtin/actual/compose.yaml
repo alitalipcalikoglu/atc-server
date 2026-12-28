@@ -1,0 +1,10 @@
+services:
+  app:
+    image: actualbudget/actual-server:26.12.0
+    restart: unless-stopped
+    volumes:
+      - data:/data
+    expose:
+      - '5006'
+volumes:
+  data:
