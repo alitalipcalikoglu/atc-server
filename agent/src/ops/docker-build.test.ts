@@ -134,16 +134,33 @@ describe('docker.image.load', () => {
 		mkdirSync(at);
 		writeFileSync(
 			join(at, 'manifest.json'),
-			JSON.stringify(tags.map((RepoTags) => ({ RepoTags })))
+			JSON.stringify(tags.map((RepoTags) => ({ Config: 'c', RepoTags, Layers: [] })))
 		);
 		const manifests = names.map((name) => ({
+			mediaType: 'm',
+			digest: 'sha256:0',
+			size: 1,
 			annotations: {
 				...(name && { 'io.containerd.image.name': name }),
 				'org.opencontainers.image.ref.name': (name ?? tag).split(':').at(-1)
 			}
 		}));
-		writeFileSync(join(at, 'index.json'), JSON.stringify({ manifests }));
+		writeFileSync(join(at, 'index.json'), JSON.stringify({ schemaVersion: 2, manifests }));
 		execFileSync('tar', ['-cf', file, '-C', at, 'manifest.json', 'index.json', ...extra]);
+	};
+	/** The same file with a link in it, or with another list. */
+	const again = (...names: string[]) =>
+		execFileSync('tar', ['-cf', file, '-C', join(root, 'saved'), ...names]);
+	const linked = (name: string) => {
+		saved([[tag]], [tag]);
+		rmSync(join(root, 'saved', name), { force: true });
+		symlinkSync('index.json', join(root, 'saved', name));
+		again(...new Set(['manifest.json', 'index.json', name]));
+	};
+	const listed = (text: string) => {
+		saved([[tag]], [tag]);
+		writeFileSync(join(root, 'saved', 'manifest.json'), text);
+		again('manifest.json', 'index.json');
 	};
 
 	it('brings an image out of a file, and says so when it is not one for this server', async () => {
@@ -166,7 +183,17 @@ describe('docker.image.load', () => {
 		['another name in the index', () => saved([[tag]], [tag, 'docker.io/library/postgres:17'])],
 		['no name of its own', () => saved([[]], [tag])],
 		['its list twice', () => saved([[tag]], [tag], ['manifest.json'])],
-		['its list under another spelling', () => saved([[tag]], [tag], ['./manifest.json'])]
+		['its list under another spelling', () => saved([[tag]], [tag], ['./manifest.json'])],
+		['a folder that is a link', () => linked('blobs')],
+		['a list that is a link', () => linked('manifest.json')],
+		[
+			'a key the engine reads as another',
+			() => listed(`[{"Config":"c","RepoTags":["${tag}"],"repotags":["postgres:17"]}]`)
+		],
+		[
+			'a key written twice',
+			() => listed(`[{"Config":"c","RepoTags":["postgres:17"],"RepoTags":["${tag}"]}]`)
+		]
 	])('loads nothing from a file with %s', async (_what, make) => {
 		make();
 		await expect(load()).rejects.toMatchObject({ code: 'bad_request' });
