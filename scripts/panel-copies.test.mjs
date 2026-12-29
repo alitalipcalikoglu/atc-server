@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -15,6 +16,7 @@ import {
 	NEWER_RELEASE,
 	OTHER_KEY,
 	newestMigration,
+	ownServers,
 	pickSnapshot,
 	problemOf,
 	unpackCopy
@@ -183,6 +185,41 @@ test('takes the newest snapshot of this server out of a repository several serve
 		() => pickSnapshot(all, { host: 'new' }),
 		/--snapshot bbbb1111[^]*--snapshot aaaa1111/
 	);
+});
+
+// regression: two servers of one name in one repository: the newest was taken, of whichever
+test('tells two servers of one name apart by their identity', () => {
+	const all = [
+		{ id: 'bbbb1111', at: '2026-12-26T03:00:00Z', host: 'web', server: 'b'.repeat(16) },
+		{ id: 'aaaa1111', at: '2026-12-25T03:00:00Z', host: 'web', server: 'a'.repeat(16) },
+		{ id: 'aaaa2222', at: '2026-12-24T03:00:00Z', host: 'web', server: null }
+	];
+	const pick = (list, servers) => pickSnapshot(list, { host: 'web', servers })?.id ?? null;
+	assert.equal(pick(all, ['a'.repeat(16)]), 'aaaa1111');
+	assert.throws(() => pick(all, []), /bbbbbbbb.*bbbb1111[^]*aaaaaaaa.*aaaa1111/);
+	// one server alone, with backups from before it had an identity
+	assert.equal(pick(all.slice(1), []), 'aaaa1111');
+	assert.equal(pick([all[2]], ['a'.repeat(16)]), 'aaaa2222');
+});
+
+test('knows this server by the record of its panel, on the machine it was made on', () => {
+	const root = mkdtempSync(join(tmpdir(), 'atc-own-'));
+	try {
+		const file = join(root, 'panel.db');
+		const machine = createHash('sha256').update('atc-server:here').digest('hex').slice(0, 16);
+		const db = new Database(file);
+		db.exec('create table setting (key text primary key, value text)');
+		db.prepare('insert into setting values (?, ?)').run(
+			'server_identity',
+			JSON.stringify({ id: 'a1', machine, former: ['b2'] })
+		);
+		db.close();
+		assert.deepEqual(ownServers(Database, file, 'here'), ['a1', 'b2']);
+		assert.deepEqual(ownServers(Database, file, 'a copy of it'), []);
+		assert.deepEqual(ownServers(Database, join(root, 'none.db'), 'here'), []);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 // regression: 0, nothing or a word deleted every archive, the new one too

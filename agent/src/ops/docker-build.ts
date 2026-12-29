@@ -5,7 +5,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exec } from '../exec.ts';
-import { savesOnly } from '../saved-image.ts';
+import { savedName } from '../saved-image.ts';
 import { composeEnv } from '../registry-accounts.ts';
 import { WORKER_SLICE } from '../worker.ts';
 import { DOCKER_BIN } from './docker-engine.ts';
@@ -107,8 +107,10 @@ defineOp('docker.image.build', async ({ context, dockerfile, tag, pull, bases },
 });
 
 /** Out of a backup: the very image that ran, not one made again from the same files. */
+defineOp('docker.image.saved', async ({ path }) => ({ tag: await savedName(path) }));
+
 defineOp('docker.image.load', async ({ path, tag }, ctx) => {
-	if (!(await savesOnly(path, tag)))
+	if ((await savedName(path)) !== tag)
 		throw new AgentError('bad_request', `${path} is not a file with the image ${tag} alone`);
 	const code = await stream(DOCKER_BIN, ['load', '--input', path], ctx, LOAD_LIMIT_MS);
 	if (code !== 0) throw new AgentError('exec_failed', `docker load exited with ${code}`, { code });

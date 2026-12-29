@@ -61,9 +61,26 @@ describe('check and repair', () => {
 		expect(calls.filter((c) => c.op.startsWith('restic.')).map((c) => [c.op, c.params])).toEqual([
 			['restic.repair', { repo: saved.spec, what: 'index' }],
 			['restic.forget-snapshots', { repo: saved.spec, snapshots: [], prune: true }],
+			// regression: without the index first, whole files were left out of the backups
+			['restic.repair', { repo: saved.spec, what: 'index' }],
 			['restic.repair', { repo: saved.spec, what: 'snapshots' }],
 			['restic.snapshot-list', { repo: saved.spec, tags: [] }]
 		]);
+	});
+
+	it('writes no backup again when the index could not be built', async () => {
+		const asked: string[] = [];
+		const inner = fakeAgent([]);
+		const agent: AgentLike = {
+			call: (op, params, options) => {
+				if (op !== 'restic.repair') return inner.call(op, params, options);
+				asked.push((params as { what: string }).what);
+				return Promise.reject(new Error('repair index failed'));
+			}
+		};
+		const { repo: saved } = await connectRepo(repo, '', { db, agent });
+		expect((await done(repairRepo(saved, 'snapshots', { db, agent }))).status).toBe('failed');
+		expect(asked).toEqual(['index']);
 	});
 
 	// regression: the repaired snapshots have new ids; the backup fell to pieces
@@ -74,6 +91,8 @@ describe('check and repair', () => {
 		const agent: AgentLike = {
 			call: (op, params, options) => {
 				if (op !== 'restic.repair') return inner.call(op, params, options);
+				if ((params as { what: string }).what !== 'snapshots')
+					return Promise.resolve({ ok: true } as never);
 				made.set(
 					calls,
 					made

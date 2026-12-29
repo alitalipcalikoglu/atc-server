@@ -186,6 +186,22 @@ describe('whole backups', () => {
 			retentionForget([older, ...cut, newer], hostname(), of(new Set(['c', 'd'])), policy)
 		).toEqual([]);
 	});
+	// regression: a clock that had been ahead: its backups counted as the newest, and every true
+	// one after them was let go of in the run that made it
+	it('counts no backup from the future, and lets none of those go either', () => {
+		const now = Date.parse('2026-12-29T03:10:00Z');
+		const at = (id: string, time: string) => snap(id, time, ['files']);
+		const ahead = [at('f1', '2027-06-01T03:00:00Z'), at('f2', '2027-06-02T03:00:00Z')];
+		const old = at('a1', '2026-12-27T03:00:00Z');
+		const last = at('a2', '2026-12-28T03:00:00Z');
+		const today = at('a3', '2026-12-29T03:09:00Z');
+		const list = [...ahead, old, last, today];
+		const policy = { ...none, keepLast: 2 };
+		const each: SetOf = (s) => ({ set: s.id, series: 'files', time: s.time, rank: 0 });
+		for (const of of [each, () => null])
+			expect(retentionForget(list, hostname(), of, policy, new Set(), now)).toEqual([old.id]);
+	});
+
 	it('groups what no backup names by its tags, and leaves other servers alone', () => {
 		const other = { ...snap('c1', '2026-12-19T03:00', ['files']), hostname: 'elsewhere' };
 		const loose = [

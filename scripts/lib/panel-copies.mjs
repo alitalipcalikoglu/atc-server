@@ -2,6 +2,7 @@
 // more: the archives of `npm run backup`, the copies taken before updates, the one every backup run
 // leaves in the data folder, and the snapshots in a backup repository.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
 	copyFileSync,
 	cpSync,
@@ -135,36 +136,86 @@ function restic(repo, args, password) {
 	);
 }
 
+const SERVER_TAG = 'server:';
 /** The snapshots of a repository that hold the panel's records, newest first. */
 export function repoSnapshots(repo, password = '') {
 	return JSON.parse(
 		restic(repo, ['snapshots', '--json', '--no-lock', '--tag', 'files'], password) || '[]'
 	)
-		.map((s) => ({ id: s.short_id ?? s.id.slice(0, 8), at: s.time, host: s.hostname }))
+		.map((s) => ({
+			id: s.short_id ?? s.id.slice(0, 8),
+			at: s.time,
+			host: s.hostname,
+			// the identity of the server that made it; none before 1.69.0
+			server: s.tags?.find((t) => t.startsWith(SERVER_TAG))?.slice(SERVER_TAG.length) ?? null
+		}))
 		.sort((a, b) => (a.at < b.at ? 1 : -1));
 }
 
 /**
- * The snapshot to restore: the one named, else the newest of this server. Servers may share a
- * repository: the newest of all gave one the records and the key of another. With
- * none of its own (a new server) the newest is taken only when all are of one server.
+ * The identities of this server as the panel in place knows them (src/lib/server/backup/backup-owner.ts);
+ * none when its database is gone, cannot be read, or came here from another machine.
  */
-export function pickSnapshot(all, { id, host }) {
+export function ownServers(Database, file, machineId = readMachineId()) {
+	let db;
+	try {
+		db = new Database(file, { readonly: true, fileMustExist: true });
+		const text = db
+			.prepare("select value from setting where key = 'server_identity'")
+			.pluck()
+			.get();
+		const me = JSON.parse(text);
+		const here = createHash('sha256').update(`atc-server:${machineId}`).digest('hex').slice(0, 16);
+		return me.machine === here ? [me.id, ...me.former] : [];
+	} catch {
+		return [];
+	} finally {
+		db?.close();
+	}
+}
+function readMachineId() {
+	try {
+		return readFileSync('/etc/machine-id', 'utf8').trim();
+	} catch {
+		return '';
+	}
+}
+
+/**
+ * The snapshot to restore: the one named, else the newest of this server. Servers may share a
+ * repository, and even a name: the newest of all gave one the records and the key of another. What
+ * this server is known by (`servers`) says it for sure; without that the name does, as long as one
+ * server alone carries it. With none of its own (a new server) the newest is taken only when all
+ * are of one server.
+ */
+export function pickSnapshot(all, { id, host, servers = [] }) {
 	if (id) return all.find((s) => s.id === id.slice(0, 8)) ?? null;
-	const own = all.find((s) => s.host === host);
+	const own = all.find((s) => s.server && servers.includes(s.server));
 	if (own) return own;
-	const hosts = [...new Set(all.map((s) => s.host))];
-	if (hosts.length > 1)
+	const named = all.filter((s) => s.host === host);
+	const among = named.length ? named : all;
+	const newestOf = new Map();
+	for (const s of among) {
+		const who = named.length ? (s.server ?? '') : `${s.host} ${s.server ?? ''}`;
+		if (!newestOf.has(who)) newestOf.set(who, s);
+	}
+	// those without an identity are from before there was one: of the server that has one now
+	const others = [...newestOf.values()].filter(
+		(s) => s.server || ![...newestOf.values()].some((o) => o.server && o.host === s.host)
+	);
+	if (others.length > 1)
 		throw new Error(
 			`${say(
-				`depoda bu sunucunun (${host}) yedeği yok, birden çok sunucununki var. Birini --snapshot ile seçin:`,
-				`the repository has no backup of this server (${host}) but those of several others. Pick one with --snapshot:`
-			)}\n${hosts
-				.map((h) => all.find((s) => s.host === h))
-				.map((s) => `  ${s.host}: --snapshot ${s.id} (${s.at.slice(0, 16)})`)
+				`depoda birden çok sunucunun yedeği var ve hangisinin bu sunucunun (${host}) olduğu bilinmiyor. Birini --snapshot ile seçin:`,
+				`the repository has backups of several servers, and which of them is this one (${host}) is not known. Pick one with --snapshot:`
+			)}\n${others
+				.map(
+					(s) =>
+						`  ${s.host}${s.server ? ` (${s.server.slice(0, 8)})` : ''}: --snapshot ${s.id} (${s.at.slice(0, 16)})`
+				)
 				.join('\n')}`
 		);
-	return all[0] ?? null;
+	return among[0] ?? null;
 }
 
 /** Takes the panel's database and configuration out of one snapshot into `work`. */

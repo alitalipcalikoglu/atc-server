@@ -225,7 +225,7 @@ Korumanın sınırları:
 
 Depo doğrulaması (varsayılan: haftada bir) deponun yapısını ve veri paketlerinin on ikide birini okur; on iki haftada bütün paketler okunmuş olur. Uzak depoda okunan bölüm indirilir: indirme ücreti alan bir depolamada her doğrulama deponun on ikide biri kadar indirme demektir, böyle bir depoda aylık doğrulamayı seçin.
 
-Doğrulama, paketlerin sağlam olduğunu söyler; yedeğin geri yüklenebildiğini söylemez. Bu yüzden her doğrulamanın sonunda bir **prova** yapılır: bu sunucunun en yeni yedeği bir geri yüklemenin alacağı gibi alınır, parçalarının depoda durduğuna bakılır, panel veritabanının kopyası yedekten okunup açılır ve boş kalmış veritabanı dökümü aranır. Ardından dökümlerden biri (her hafta sıradaki) yalnız bu iş için açılan, dışarıya kapalı bir veritabanı sunucusuna gerçekten yüklenir ve sunucu silinir; çalışan veritabanlarına dokunulmaz. Redis ile Valkey dosyaları, yığınların içindeki veritabanları ve panelde artık kaydı olmayan veritabanları yüklenemez; hangi dökümün neden yüklenmediği doğrulamanın kaydına tek tek yazılır. Döküm 2 GB'tan büyükse, disk ya da bellek yetmiyorsa ya da yedeğin parça listesi bu sunucuda yoksa deneme yapılamaz; doğrulama o zaman **Başarılı** değil **Eksik** kapanır ve nedenini yazar: depo sağlamdır, geri yüklemenin tamamı denenmemiştir. Prova bir şey bulursa doğrulama **Başarısız** kapanır, neyin geri gelmeyeceğini yazar ve bildirim gider.
+Doğrulama, paketlerin sağlam olduğunu söyler; yedeğin geri yüklenebildiğini söylemez. Bu yüzden her doğrulamanın sonunda bir **prova** yapılır: bu sunucunun en yeni yedeği bir geri yüklemenin alacağı gibi alınır, parçalarının depoda durduğuna bakılır, panel veritabanının kopyası yedekten okunup açılır ve boş kalmış veritabanı dökümü aranır. Ardından dökümlerden biri (her hafta sıradaki) yalnız bu iş için açılan, dışarıya kapalı bir veritabanı sunucusuna gerçekten yüklenir ve sunucu silinir; çalışan veritabanlarına dokunulmaz. Redis ile Valkey dosyaları, yığınların içindeki veritabanları ve panelde artık kaydı olmayan veritabanları yüklenemez; hangi dökümün neden yüklenmediği doğrulamanın kaydına tek tek yazılır. Döküm 2 GB'tan büyükse, disk ya da bellek yetmiyorsa ya da yedeğin parça listesi bu sunucuda yoksa deneme yapılamaz; doğrulama o zaman **Başarılı** değil **Eksik** kapanır ve nedenini yazar: depo sağlamdır, geri yüklemenin tamamı denenmemiştir. Prova bir şey bulursa doğrulama **Başarısız** kapanır, neyin geri gelmeyeceğini yazar ve bildirim gider. **İmajı da yedeğe koy** açık olan uygulamalardan birinin (her hafta sıradaki) imaj dosyası da depodan okunup sağlamlığına bakılır; imaj yüklenmez.
 
 #### Doğrulama hata verirse
 
@@ -235,7 +235,7 @@ Doğrulamanın günlüğü ne yapılacağını söyler. İşlemlerin hepsi Yedek
 | --- | --- |
 | Dizin onarımı öneriyor | **Dizini yeniden oluştur**. Yedekleriniz değişmez. |
 | Temizlik (budama) öneriyor | **Kullanılmayan veriyi temizle**. Yedekleriniz değişmez. |
-| Hata bulundu | Önce **Dizini yeniden oluştur**, sonra **Bozuk anlık görüntüleri onar**: okunamayan dosyalar o yedeklerden çıkarılır, geri kalanı kullanılabilir kalır. Onarılan yedek “eksik” sayılır. Veri yitirmiş bir veritabanı dökümü geri yüklenmez: ortasında boşluk olan döküm hata vermeden yüklenebilir. Ardından depoyu yeniden doğrulayın. |
+| Hata bulundu | **Bozuk anlık görüntüleri onar**: önce dizin yeniden oluşturulur, sonra okunamayan dosyalar o yedeklerden çıkarılır, geri kalanı kullanılabilir kalır. Onarılan yedek “eksik” sayılır. Veri yitirmiş bir veritabanı dökümü geri yüklenmez: ortasında boşluk olan döküm hata vermeden yüklenebilir. Ardından depoyu yeniden doğrulayın. |
 | Hata sürüyor | Başka bir depo bağlayın ve hemen yeni bir yedek alın; bozuk depoyu yeni yedekler birikene kadar silmeyin. |
 
 ### Depo diski dolduğunda
@@ -266,7 +266,7 @@ Komutlar root olarak çalışır (`sudo atc restore …`); panelin açılıyor o
 | `atc restore --latest` | En yeni sağlam kopyayı bulur ve geri yükler. |
 | `atc restore <yedek.tar.gz>` | Belirli bir arşivi veritabanı ve ayarlarıyla geri yükler. |
 | `atc restore <kopya.db>` | Yalnızca veritabanını geri yükler; ayarlar yerinde kalır. |
-| `atc restore --repo <adres> [--snapshot <kimlik>]` | Başka bir yedek deposundan (restic adresi) panelin kayıtlarını alır. Depoyu birkaç sunucu paylaşıyorsa bu sunucunun en yeni yedeği alınır; bu sunucunun yedeği yoksa komut durur ve seçmeniz için sunucuları listeler. Parola sorulur; S3 gibi depoların anahtarları ortam değişkenlerinden okunur. |
+| `atc restore --repo <adres> [--snapshot <kimlik>]` | Başka bir yedek deposundan (restic adresi) panelin kayıtlarını alır. Depoyu birkaç sunucu paylaşıyorsa bu sunucunun en yeni yedeği alınır; sunucular aynı adı taşısa da her yedeğin kimliğinden ayırt edilir. Hangisinin bu sunucunun olduğu anlaşılamıyorsa komut durur ve seçmeniz için sunucuları listeler. Parola sorulur; S3 gibi depoların anahtarları ortam değişkenlerinden okunur. |
 | `atc restore --undo` | Yarım kalan geri yüklemeyi geri alır. Geri dönülecek kopya artık yerinde değilse hiçbir şeye dokunmadan durur. |
 | `--verify` (bir kopyayla birlikte) | Kopyayı yalnızca denetler, hiçbir şeyi değiştirmez. |
 | `--ignore-key` (bir kopyayla birlikte) | Gizli değerleri eldeki anahtarla açılmayan bir kopyayı yine de geri yükler. |

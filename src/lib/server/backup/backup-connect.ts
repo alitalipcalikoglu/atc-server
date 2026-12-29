@@ -153,6 +153,12 @@ export function repairRepo(repo: BackupRepo, what: Repair, deps: Deps = {}): Job
 						opts
 					);
 				} else {
+					// restic leaves out of a backup every file the index does not know, also one that is whole
+					// in the repository: the index is built anew first, and a failure of it ends the job
+					if (what === 'snapshots') {
+						emit('restic repair index');
+						await a.call('restic.repair', { repo: repo.spec, what: 'index' }, opts);
+					}
 					emit(`restic repair ${what}`);
 					await a.call('restic.repair', { repo: repo.spec, what }, opts);
 					if (what === 'snapshots') {

@@ -608,6 +608,7 @@ const handlers: Handlers = {
 		await sleep(1);
 		return { ...OK, image: tag, bases: {} };
 	},
+	'docker.image.saved': () => ({ tag: null }),
 	'docker.image.load': ({ tag }) => {
 		keepImage(tag);
 		return OK;

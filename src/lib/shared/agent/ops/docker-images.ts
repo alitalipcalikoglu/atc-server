@@ -32,6 +32,12 @@ export const dockerImageOps = {
 		/** `bases`: the images it began with; missing where the builder does not tell. */
 		result: z.object({ ok: z.literal(true), image: z.string(), bases: baseImages.optional() })
 	},
+	'docker.image.saved': {
+		// The image a file of `docker save` holds, read as a load would and without loading it; null
+		// for a file that would not be loaded.
+		params: z.object({ path: absPath }).strict(),
+		result: z.object({ tag: z.string().nullable() })
+	},
 	'docker.image.load': {
 		// Job: an image out of a file of `docker save`, under the name it was saved with.
 		params: z.object({ path: absPath, tag: z.string().regex(BUILT_IMAGE) }).strict(),

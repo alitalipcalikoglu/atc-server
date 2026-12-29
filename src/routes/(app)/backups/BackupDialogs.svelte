@@ -129,7 +129,9 @@
 		bind:open={dialogs.deleteAllSnapshots.open}
 		danger
 		title={m.backup_snapshots_delete_all_title()}
-		description={m.backup_snapshots_delete_all_desc({ count: a.count })}
+		description={a.others > 0
+			? `${m.backup_snapshots_delete_all_desc({ count: a.count })} ${m.backup_snapshots_delete_all_others({ count: a.others })}`
+			: m.backup_snapshots_delete_all_desc({ count: a.count })}
 		action={act('deleteAllSnapshots')}
 		fields={{ repo: a.repo, filter: a.filter }}
 		submitLabel={m.backup_snapshots_delete_all_submit()}

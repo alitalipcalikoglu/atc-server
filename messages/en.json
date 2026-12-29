@@ -3712,8 +3712,8 @@
 	"backup_snapshot_delete_desc": "{label} ({time}) is removed from the repository for good and the repository is pruned to drop the data only this snapshot used; data shared with other snapshots is kept. This cannot be undone.",
 	"backup_snapshot_delete_submit": "Delete snapshot",
 	"backup_snapshots_delete_all": "Delete all…",
-	"backup_snapshots_delete_all_title": "Delete all snapshots?",
-	"backup_snapshots_delete_all_desc": "The {count} listed snapshots are removed from the repository for good and the repository is pruned; nothing is left to roll back to. Restored directories and the databases’ dump lists are untouched. This cannot be undone.",
+	"backup_snapshots_delete_all_title": "Delete this server's snapshots?",
+	"backup_snapshots_delete_all_desc": "What this server has in the list is removed from the repository for good (snapshots: {count}) and the repository is pruned; nothing is left to roll back to. Restored directories and the databases’ dump lists are untouched. This cannot be undone.",
 	"backup_snapshots_delete_all_submit": "Delete all",
 	"backup_job_forget": "Snapshot deletion",
 	"backup_runs_clear": "Clear history…",
@@ -3970,7 +3970,7 @@
 	"backup_repair_title": "Repair {name}?",
 	"backup_repair_desc": "Use this when a repository check reports errors or a suggestion. No backup is taken to this repository while the job runs. Check the repository again when it is done.",
 	"backup_repair_what_label": "What to do",
-	"backup_repair_what_help": "Rebuilding the index and cleaning up do not change your backups. Repairing damaged snapshots takes the files that cannot be read out of those backups; the rest stays usable.",
+	"backup_repair_what_help": "Rebuilding the index and cleaning up do not change your backups. Repairing damaged snapshots rebuilds the index first, then takes the files that cannot be read out of those backups; the rest stays usable.",
 	"backup_repair_index": "Rebuild the index",
 	"backup_repair_prune": "Clean up unused data",
 	"backup_repair_snapshots": "Repair damaged snapshots",
@@ -8192,5 +8192,7 @@
 	"images_field_save_image_help": "A restore then uses the very image that ran that day, even if the repository, the packages or the base images have changed. Each new version can take as much room in the backup as the image is large. When this is off, the image is built again from the recorded commit. In force from the next backup on.",
 	"backup_tag_image": "Image",
 	"vpn_foreign_title": "The server has a WireGuard tunnel the panel did not set up",
-	"vpn_error_foreign": "The server has a wg0 connection the panel did not write. The panel leaves it alone and cannot set up a second VPN under the same name. To use the panel's VPN, move that connection to another name or remove it (/etc/wireguard/wg0.conf), then try again."
+	"vpn_error_foreign": "The server has a wg0 connection the panel did not write. The panel leaves it alone and cannot set up a second VPN under the same name. To use the panel's VPN, move that connection to another name or remove it (/etc/wireguard/wg0.conf), then try again.",
+	"backup_snapshots_delete_all_others": "What other servers have in the repository stays (snapshots: {count}).",
+	"backup_error_none_own": "None of the listed snapshots belongs to this server; nothing was deleted."
 }

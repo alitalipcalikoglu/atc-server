@@ -6,6 +6,7 @@ import { PartsLost, partsOfBackup, sameBackup } from '#lib/server/backup/backup-
 import { type BackupRepo, keepsItself } from '#lib/server/backup/backup-repos.js';
 import {
 	manifestOf,
+	isAhead,
 	retentionForget,
 	seriesOf,
 	type SetOf
@@ -227,6 +228,11 @@ async function keepWhole(
 	// there is of a backup that did not end (before: only the success path took it away).
 	const warm = mine.filter((s) => s.tags.includes(WARM_TAG) && !keep.has(s.id));
 	const rest = mine.filter((s) => !warm.includes(s));
+	const ahead = rest.filter((s) => isAhead(s.time)).length;
+	if (ahead)
+		emit(
+			`retention: ${ahead} snapshots are dated in the future (the clock of this server was ahead); they are kept and not counted`
+		);
 	const forget = [
 		...warm.map((s) => s.id),
 		...retentionForget(rest, hostname(), setOf, policy, keep)

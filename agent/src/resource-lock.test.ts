@@ -320,7 +320,7 @@ const HOLD_NOTHING: Record<string, string> = {
 	deps: 'status',
 	disk: 'parts',
 	docker:
-		'buildCache compose.review container.inspect container.stopAsked containers dataKinds events.follow image.config image.search image.tags image.updates images install logs logs.follow networks registries.set registry.check stats status volumeData volumes',
+		'buildCache compose.review container.inspect container.stopAsked containers dataKinds events.follow image.config image.saved image.search image.tags image.updates images install logs logs.follow networks registries.set registry.check stats status volumeData volumes',
 	events: 'follow',
 	fail2ban: 'ban config.set install set status',
 	firewall: 'rule.add rule.delete set status',

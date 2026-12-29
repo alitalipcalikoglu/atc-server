@@ -335,6 +335,8 @@ ownTest('changes the database settings and rebuilds the container', async ({ own
 	// nothing changed: no job, a quiet toast
 	await form.getByRole('button', { name: 'Ayarları kaydet' }).click();
 	await expect(page.getByText('Değişiklik yok')).toBeVisible();
+	// the toast comes to rest over the save button: a click while it slides in went to the toast
+	await expect(page.getByText('Değişiklik yok')).toBeHidden();
 	// a bad identifier is refused inline
 	await form.getByLabel('Veritabanı adı').fill('Bad Name');
 	await form.getByRole('button', { name: 'Ayarları kaydet' }).click();

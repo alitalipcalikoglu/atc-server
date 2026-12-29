@@ -2968,8 +2968,8 @@
 	"backup_snapshot_delete_desc": "{label} ({time}) depodan kalıcı olarak silinir ve yalnızca bu görüntüye ait veri bloklarını kaldırmak için depo budanır; başka görüntülerin paylaştığı veri korunur. Bu işlem geri alınamaz.",
 	"backup_snapshot_delete_submit": "Anlık görüntüyü sil",
 	"backup_snapshots_delete_all": "Tümünü sil…",
-	"backup_snapshots_delete_all_title": "Tüm anlık görüntüler silinsin mi?",
-	"backup_snapshots_delete_all_desc": "Listedeki {count} anlık görüntü depodan kalıcı olarak silinir ve depo budanır; geriye dönülecek yedek kalmaz. Geri yüklenmiş dizinlere ve veritabanlarının kendi sayfalarındaki yedeklere dokunulmaz. Bu işlem geri alınamaz.",
+	"backup_snapshots_delete_all_title": "Bu sunucunun anlık görüntüleri silinsin mi?",
+	"backup_snapshots_delete_all_desc": "Bu sunucunun listedeki {count} anlık görüntüsü depodan kalıcı olarak silinir ve depo budanır; geriye dönülecek yedek kalmaz. Geri yüklenmiş dizinlere ve veritabanlarının kendi sayfalarındaki yedeklere dokunulmaz. Bu işlem geri alınamaz.",
 	"backup_snapshots_delete_all_submit": "Tümünü sil",
 	"backup_job_forget": "Anlık görüntü silme",
 	"backup_runs_clear": "Geçmişi temizle…",
@@ -3199,7 +3199,7 @@
 	"backup_repair_title": "{name} onarılsın mı?",
 	"backup_repair_desc": "Depo doğrulaması hata ya da öneri verdiğinde kullanılır. İş sürerken bu depoya yedek alınmaz. Bittiğinde depoyu yeniden doğrulayın.",
 	"backup_repair_what_label": "Yapılacak işlem",
-	"backup_repair_what_help": "Dizin onarımı ve temizlik yedeklerinizi değiştirmez. Bozuk anlık görüntülerin onarımı, okunamayan dosyaları o yedeklerden çıkarır; geri kalanı kullanılabilir kalır.",
+	"backup_repair_what_help": "Dizin onarımı ve temizlik yedeklerinizi değiştirmez. Bozuk anlık görüntülerin onarımı önce dizini yeniden oluşturur, sonra okunamayan dosyaları o yedeklerden çıkarır; geri kalanı kullanılabilir kalır.",
 	"backup_repair_index": "Dizini yeniden oluştur",
 	"backup_repair_prune": "Kullanılmayan veriyi temizle",
 	"backup_repair_snapshots": "Bozuk anlık görüntüleri onar",
@@ -6591,5 +6591,7 @@
 	"images_field_save_image_help": "Geri yükleme o gün çalışan imajın aynısını kullanır; depo, paketler ya da taban imajlar değişse bile. Her yeni sürüm yedekte imajın boyutu kadar yer tutabilir. Kapalıyken imaj, kaydedilen commit'ten yeniden derlenir. Sonraki yedekten başlayarak geçerli olur.",
 	"backup_tag_image": "İmaj",
 	"vpn_foreign_title": "Sunucuda panelin kurmadığı bir WireGuard var",
-	"vpn_error_foreign": "Sunucuda panelin yazmadığı bir wg0 bağlantısı var. Panel ona dokunmaz ve aynı adla ikinci bir VPN kuramaz. Panelin VPN'ini kullanmak için o bağlantıyı başka bir ada taşıyın ya da kaldırın (/etc/wireguard/wg0.conf), sonra yeniden deneyin."
+	"vpn_error_foreign": "Sunucuda panelin yazmadığı bir wg0 bağlantısı var. Panel ona dokunmaz ve aynı adla ikinci bir VPN kuramaz. Panelin VPN'ini kullanmak için o bağlantıyı başka bir ada taşıyın ya da kaldırın (/etc/wireguard/wg0.conf), sonra yeniden deneyin.",
+	"backup_snapshots_delete_all_others": "Depodaki başka sunuculara ait {count} anlık görüntü kalır.",
+	"backup_error_none_own": "Listedeki anlık görüntülerin hiçbiri bu sunucunun değil; hiçbir şey silinmedi."
 }

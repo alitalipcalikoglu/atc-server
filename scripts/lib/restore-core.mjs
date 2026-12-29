@@ -25,6 +25,7 @@ import {
 	writeFileSync
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { dropUnfinishedWork } from './unfinished-work.mjs';
 
 export const MARKER = 'restore-pending.json';
 const KEEP_COPIES = 3;
@@ -184,7 +185,7 @@ function putDatabase(src, db, owner) {
 const at = (deps, step) => deps.fault?.(step);
 
 /**
- * Restores `archiveDir` (`panel.db` and, when it is there, `etc/`). deps: `db`, `confDir`, `backupDir`, `Database`
+ * Restores `archiveDir`, an unpacked copy of its own that is changed on the way (`panel.db` and, when it is there, `etc/`). deps: `db`, `confDir`, `backupDir`, `Database`
  * (better-sqlite3), `stop()`, `start()`, `healthy()` (resolves true when the panel answers),
  * `owner(path)` (gives the database to the panel user), `now()`, `note(line)`;
  * `fault(step)` for tests.
@@ -195,6 +196,9 @@ export async function restorePanel(archiveDir, deps) {
 		throw new Error(
 			`an earlier restore did not finish (${marker}); run the restore with --undo first`
 		);
+	const over = dropUnfinishedWork(deps.Database, join(archiveDir, 'panel.db'));
+	if (over.length)
+		deps.note?.(`work the copy was made in the middle of is left out: ${over.join(', ')}`);
 	const stamp = (deps.now?.() ?? new Date()).toISOString().replace(/[-:.]/g, '').slice(0, 15);
 	const before = join(deps.backupDir, `before-restore-${stamp}`);
 	mkdirDurable(before, 0o700);

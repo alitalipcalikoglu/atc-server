@@ -26,7 +26,7 @@ import { liveCopied, pauseChoices } from '#lib/server/backup/backup-pause.js';
 import { pageOf, pauseChosen, type PauseChosen } from '#lib/backups.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
 import { readGaps } from '#lib/server/backup/backup-gaps.js';
-import { otherServers, type OtherServer } from '#lib/server/backup/backup-owner.js';
+import { otherServers, ownedBy, type OtherServer } from '#lib/server/backup/backup-owner.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import {
 	describeRepo,
@@ -168,8 +168,8 @@ export type BackupData = {
 	repoId: string | null;
 	/** Snapshots: one page of the list, newest first. */
 	snapshots: SnapshotView[] | null;
-	/** Snapshots: where the page sits; `total` counts the whole list under the filter. */
-	snapshotPages: { page: number; pages: number; total: number };
+	/** Snapshots: where the page sits; `total` counts the whole list under the filter, `own` this server's. */
+	snapshotPages: { page: number; pages: number; total: number; own: number };
 	/** Snapshots: backups in the repository under names that are not this server's. */
 	otherHosts: OtherServer[];
 	/** Coverage tab: what of this server is in no backup; null when it could not be read. */
@@ -343,6 +343,10 @@ function openedCopies(): (s: { id: string; tags: string[] }) => OpenedCopy | nul
 	};
 }
 
+/** How many of the listed snapshots are this server's: what "delete all" takes. */
+const ownCount = (listed: ResticSnapshot[] | null): number =>
+	listed ? listed.filter(ownedBy()).length : 0;
+
 /** Loads only what the tab shows. */
 export async function loadBackups(
 	tab: BackupTab,
@@ -496,7 +500,7 @@ export async function loadBackups(
 		allHere: tab === 'overview' && allBackupsHere(),
 		awayStale: tab === 'overview' ? staleAway() : [],
 		snapshotFilter: filter,
-		snapshotPages: { page, pages, total },
+		snapshotPages: { page, pages, total, own: ownCount(listed) },
 		otherHosts: all?.value ? otherServers(all.value) : [],
 		pendingRestore: tab === 'overview' ? pendingRestore() : null,
 		snapshotsError,

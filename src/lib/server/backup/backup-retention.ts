@@ -76,6 +76,11 @@ export function keptBackups<T extends { time: string; rank?: number }>(
 	return kept;
 }
 
+/** Clocks differ by moments; a date further ahead than this is a clock that was wrong. */
+const AHEAD_MS = 10 * 60_000;
+export const isAhead = (time: string, now = Date.now()): boolean =>
+	Date.parse(time) > now + AHEAD_MS;
+
 /** The backup a snapshot belongs to; null for one no backup is known to have. */
 export type SetOf = (snapshot: ResticSnapshot) => {
 	set: string;
@@ -114,7 +119,8 @@ export function retentionForget(
 	setOf: SetOf,
 	policy: ResticPolicy,
 	/** Snapshots never let go here (a backup whose parts are not known for sure). */
-	keep: ReadonlySet<string> = new Set()
+	keep: ReadonlySet<string> = new Set(),
+	now = Date.now()
 ): string[] {
 	type Entry = {
 		series: string;
@@ -137,6 +143,9 @@ export function retentionForget(
 			loose.set(key, [...(loose.get(key) ?? []), s]);
 		}
 	}
+	// Made while the clock was ahead: as the newest of all they took every place the policy has, and
+	// each true backup after them went as soon as it was made. They wait until their day has come.
+	for (const [set, e] of sets) if (isAhead(e.time, now)) sets.delete(set);
 	const forget: ResticSnapshot[] = [];
 	const series = new Map<string, Entry[]>();
 	for (const e of sets.values()) series.set(e.series, [...(series.get(e.series) ?? []), e]);
@@ -151,7 +160,8 @@ export function retentionForget(
 		for (const e of keptByPolicy(cutLately, policy)) kept.add(e);
 		for (const e of list) if (!kept.has(e)) forget.push(...e.ids);
 	}
-	for (const list of loose.values()) {
+	for (const all of loose.values()) {
+		const list = all.filter((s) => !isAhead(s.time, now));
 		const kept = keptByPolicy(list, policy);
 		for (const s of list) if (!kept.has(s)) forget.push(s);
 	}

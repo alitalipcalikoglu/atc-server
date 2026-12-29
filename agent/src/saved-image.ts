@@ -81,24 +81,25 @@ async function entriesOf(path: string): Promise<Map<string, string> | null> {
 	return null;
 }
 
-/** Whether the file holds one image, under the name `tag` and no other. */
-export async function savesOnly(path: string, tag: string): Promise<boolean> {
+/** The one image the file holds, by its only name; null for a file with anything else in it. */
+export async function savedName(path: string): Promise<string | null> {
 	const entries = await entriesOf(path);
 	const list = savedList.safeParse(plainJson(entries?.get('manifest.json') ?? ''));
-	if (!entries || !list.success) return false;
-	const tags = list.data[0]?.RepoTags ?? [];
-	if (tags.length !== 1 || tags[0] !== tag) return false;
+	if (!entries || !list.success) return null;
+	const [tag, ...more] = list.data[0]?.RepoTags ?? [];
+	if (tag === undefined || more.length > 0) return null;
 	// what an engine with a containerd store reads
 	const index = entries.get('index.json');
-	if (index === undefined) return true;
+	if (index === undefined) return tag;
 	const read = savedIndex.safeParse(plainJson(index));
-	if (!read.success) return false;
+	if (!read.success) return null;
 	const short = tag.slice(tag.lastIndexOf(':') + 1);
-	return read.data.manifests.every(({ annotations: a = {} }) => {
+	const same = read.data.manifests.every(({ annotations: a = {} }) => {
 		const name = a['io.containerd.image.name'];
 		const ref = a['org.opencontainers.image.ref.name'];
 		return (
 			(name === undefined || name === tag) && (ref === undefined || ref === tag || ref === short)
 		);
 	});
+	return same ? tag : null;
 }

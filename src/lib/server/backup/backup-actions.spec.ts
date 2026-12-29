@@ -285,6 +285,26 @@ describe('backup actions', () => {
 		});
 	});
 
+	// regression: "delete all" took the backups of every server that shares the repository
+	it('deletes what this server wrote, and leaves other servers theirs', async () => {
+		await connectAction(event(local()));
+		const repo = repoId();
+		await runAction(event({ repos: repo }));
+		await settle();
+		const store = Object.values(fakeRestic().repos)[0];
+		const mine = store.snapshots.length;
+		const theirs = { ...store.snapshots[0], id: 'f'.repeat(64), tags: ['files', 'server:other'] };
+		store.snapshots.push(theirs);
+		expect(await deleteAllSnapshotsAction(event({ repo }))).toMatchObject({ ok: true });
+		await settle();
+		expect(mine).toBeGreaterThan(0);
+		expect(snapshots().filter((s) => s.tags.includes('files'))).toEqual([theirs]);
+		expect(await deleteAllSnapshotsAction(event({ repo }))).toMatchObject({
+			ok: false,
+			error: m.backup_error_none_own()
+		});
+	});
+
 	it('runs a backup and a check as jobs, then restores a file snapshot', async () => {
 		expect(await runAction(event({ repos: '' }))).toMatchObject({ ok: false });
 		await connectAction(event(local()));

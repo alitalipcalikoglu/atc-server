@@ -176,14 +176,15 @@
 >
 	{#snippet tools()}
 		<RefreshButton scope="backups" />
-		{#if deletable && data.snapshots && data.snapshots.length > 0}
+		{#if deletable && data.snapshotPages.own > 0}
 			<DangerIconButton
 				label={m.backup_snapshots_delete_all()}
 				onclick={() =>
 					(active = {
 						kind: 'deleteAllSnapshots',
 						repo,
-						count: data.snapshotPages.total,
+						count: data.snapshotPages.own,
+						others: data.snapshotPages.total - data.snapshotPages.own,
 						filter: data.snapshotFilter
 					})}
 			/>

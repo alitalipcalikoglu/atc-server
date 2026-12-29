@@ -23,6 +23,7 @@ import {
 	needsConfig,
 	newestMigration,
 	problemOf,
+	ownServers,
 	pickSnapshot,
 	repoSnapshots,
 	unpackCopy,
@@ -247,7 +248,11 @@ try {
 					? ''
 					: (await askSecret(say('Depo parolası: ', 'Repository password: ')))[0]);
 			const all = repoSnapshots(repo, password);
-			const s = pickSnapshot(all, { id: snapshot, host: hostname() });
+			const s = pickSnapshot(all, {
+				id: snapshot,
+				host: hostname(),
+				servers: ownServers(Database, deps.db)
+			});
 			if (!s)
 				throw new Error(
 					say(

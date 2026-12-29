@@ -207,6 +207,39 @@ describe('the rehearsal of a restore', () => {
 		expect(lines.join('\n')).toContain(r.left[0]);
 	});
 
+	// regression: the saved image of an app was in no rehearsal, and no record said so
+	it('reads the saved image of an app, without loading it', async () => {
+		const list = [
+			snap('b1', 3, ['docker', 'stack:x', 'service::image'], { paths: ['/docker/image.tar'] }),
+			snap('aa', 2, ['files'])
+		];
+		recordSet(repo.id, id('aa'), [id('b1')], 'ok', db);
+		const holding = (tag: string | null): AgentLike => {
+			const inner = agent();
+			return {
+				call: (op: string, ...rest: [never]) =>
+					op === 'docker.image.saved'
+						? Promise.resolve({ tag })
+						: (inner.call as (...a: unknown[]) => unknown)(op, ...rest)
+			} as unknown as AgentLike;
+		};
+		const good = await run(list, holding('localhost/atc-build/x:20261228-030000'));
+		expect(good).toMatchObject({ problems: [], untried: [], left: [] });
+		expect(good.checked).toContain('image of x read');
+		expect(calls.map(([op]) => op)).not.toContain('docker.image.load');
+		expect(calls.at(-1)?.[0]).toBe('fs.delete');
+		for (const [tag, why] of [
+			[null, 'not a whole image'],
+			['postgres:17', 'postgres:17']
+		] as const)
+			expect((await run(list, holding(tag))).problems).toEqual([
+				`the saved image of x would not be loaded: ${why}`
+			]);
+		const large = { totalBytesProcessed: 3 * 1024 ** 3, totalFilesProcessed: 1, dataAdded: 0 };
+		const big = await run([{ ...list[0], summary: large }, list[1]], holding(null));
+		expect(big.untried).toEqual([expect.stringMatching(/image of x was not read: 3\.0 GB/)]);
+	});
+
 	it('finds a database dump that lost data in a repair', async () => {
 		record();
 		const r = await run(

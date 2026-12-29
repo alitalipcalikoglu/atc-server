@@ -1,7 +1,7 @@
 // Form-action bodies of /backups: parse, check the preconditions, run through the backup service,
 // audit. Every mutation needs sudo mode; secrets never reach the audit log.
 import { acceptGap, closeGap, readGaps } from '#lib/server/backup/backup-gaps.js';
-import { adoptServer } from '#lib/server/backup/backup-owner.js';
+import { adoptServer, ownedBy } from '#lib/server/backup/backup-owner.js';
 import { dropPendingRestore, pendingRestore } from '#lib/server/backup/restore-journal.js';
 import { releaseList } from '#lib/server/backup/snapshot-list.js';
 import { errText } from '#lib/server/platform/error-text.js';
@@ -647,10 +647,16 @@ export const deleteAllSnapshotsAction = (event: RequestEvent): Promise<Outcome> 
 				// before: a repository that did not answer was called an empty one
 				return invalid('deleteAllSnapshots', errText(e));
 			}
-			const all = listed.filter((s) => !s.tags.includes(MANIFEST_TAG));
+			// servers may share a repository: what the others wrote is theirs to delete
+			const own = ownedBy();
+			const shown = listed.filter((s) => !s.tags.includes(MANIFEST_TAG));
+			const all = shown.filter(own);
 			if (all.length === 0) {
 				releaseList(listed);
-				return invalid('deleteAllSnapshots', m.backup_error_snapshot_gone());
+				return invalid(
+					'deleteAllSnapshots',
+					shown.length > 0 ? m.backup_error_none_own() : m.backup_error_snapshot_gone()
+				);
 			}
 			const outcome = startAudited(
 				event,
@@ -666,7 +672,7 @@ export const deleteAllSnapshotsAction = (event: RequestEvent): Promise<Outcome> 
 						() => releaseList(listed)
 					),
 				m.backup_error_job_running(),
-				{ count: all.length, filter }
+				{ count: all.length, filter, left: shown.length - all.length }
 			);
 			if (!outcome.ok) releaseList(listed);
 			return outcome;

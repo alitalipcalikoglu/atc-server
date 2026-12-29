@@ -122,6 +122,36 @@ test('restores the backup and keeps the state before it aside', async () => {
 	}
 });
 
+// regression: a copy made in the middle of a restore brought its journal along, and the panel took
+// that restore back at its start: with the container and the volume it had made
+test('work the copy was made in the middle of does not come back with it', async () => {
+	const m = machine();
+	try {
+		const b = new Database(join(m.archive, 'panel.db'));
+		b.pragma('journal_mode = WAL');
+		b.exec(
+			`insert into setting values ('restore_journal', '{}'), ('backup_started', '[]');
+			create table job_queue (id text); insert into job_queue values ('q');
+			create table deploy (id text, status text);
+			insert into deploy values ('d', 'running'), ('e', 'ok');
+			create table db_dump (path text, status text);
+			insert into db_dump values ('/a', 'running'), ('/b', 'ok')`
+		);
+		b.close();
+		const said = [];
+		await restorePanel(m.archive, { ...m.deps, note: (line) => said.push(line) });
+		assert.deepEqual(m.state().db, { state: 'restored' });
+		const d = new Database(m.deps.db, { readonly: true });
+		assert.equal(d.prepare('select count(*) from job_queue').pluck().get(), 0);
+		assert.deepEqual(d.prepare('select status from deploy').pluck().all(), ['failed', 'ok']);
+		assert.deepEqual(d.prepare('select path from db_dump').pluck().all(), ['/b']);
+		d.close();
+		assert.match(said[0], /restore_journal, backup_started, job_queue, deploy, db_dump/);
+	} finally {
+		rmSync(m.root, { recursive: true, force: true });
+	}
+});
+
 // the old restore deleted the database first: a copy that failed left the panel with nothing
 test('the disk filling up while the database is written leaves the old state', async () => {
 	const m = machine();

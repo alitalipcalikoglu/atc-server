@@ -301,7 +301,14 @@ export type ActiveBackup =
 			label: string;
 			time: string;
 	  }
-	| { kind: 'deleteAllSnapshots'; repo: string; count: number; filter: SnapshotFilter }
+	| {
+			kind: 'deleteAllSnapshots';
+			repo: string;
+			count: number;
+			/** Backups of other servers under the same filter: they stay. */
+			others: number;
+			filter: SnapshotFilter;
+	  }
 	| { kind: 'adoptHost'; host: string; server: string | null; count: number }
 	| { kind: 'dropRestore'; steps: string[] };
 
