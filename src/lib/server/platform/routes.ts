@@ -7,6 +7,7 @@ const HOOKS_PREFIX = '/hooks/';
 const PUBLIC_EXACT = new Set([
 	'/login',
 	'/login/totp',
+	'/login/passkey',
 	'/setup',
 	'/invite',
 	'/theme',

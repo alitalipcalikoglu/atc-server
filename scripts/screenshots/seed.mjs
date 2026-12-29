@@ -19,6 +19,25 @@ const DATABASES = [
 	['Randevular', 'mariadb'],
 	['Oturumlar', 'redis']
 ];
+/** Something to look at on the Data pages: two tables, one of them leading to the other. */
+const TABLES = `
+	create table customers (
+		id serial primary key, name text not null, email text not null unique,
+		city text, created_at timestamptz not null default now()
+	);
+	create table orders (
+		id serial primary key, customer_id integer not null references customers(id),
+		total numeric(10,2) not null, status text not null, created_at timestamptz not null default now()
+	);
+	insert into customers (name, email, city, created_at)
+		select 'Örnek Müşteri ' || n, 'musteri' || n || '@example.com',
+			(array['İstanbul','Ankara','İzmir','Bursa','Antalya'])[1 + n % 5], now() - n * interval '7 hours'
+		from generate_series(1, 240) n;
+	insert into orders (customer_id, total, status, created_at)
+		select 1 + n % 240, 40 + (n * 37) % 900, (array['yeni','hazırlanıyor','gönderildi'])[1 + n % 3],
+			now() - n * interval '3 hours'
+		from generate_series(1, 900) n;
+	analyze;`;
 const STACK = `services:
   web:
     image: nginx:alpine
@@ -130,6 +149,15 @@ await run({
 			async () => {
 				const { id, jobId } = await action('/databases?/create', { name, engine });
 				await job(jobId);
+				if (engine === 'postgres')
+					execFileSync(
+						'docker',
+						[
+							...['exec', '-i', sh(`docker ps -q --filter name=${id}`), 'sh', '-c'],
+							'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+						],
+						{ input: TABLES }
+					);
 				await job((await action(`/databases/${id}?/dump`, { id })).jobId);
 			}
 		])

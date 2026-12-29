@@ -156,8 +156,8 @@ try {
 			);
 		await setPassword(db, user, one);
 		said = say(
-			`${user.username} kullanıcısının parolası değişti; açık oturumları kapandı.`,
-			`The password of ${user.username} was changed; open sessions were ended.`
+			`${user.username} kullanıcısının parolası değişti; açık oturumları kapandı, geçiş anahtarları silindi.`,
+			`The password of ${user.username} was changed; open sessions were ended and the passkeys removed.`
 		);
 	} else if (command === 'disable-2fa') {
 		const user = findUser(db, name);

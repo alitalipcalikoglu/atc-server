@@ -37,7 +37,13 @@ export type PasswordResult =
  */
 export const NOT_AN_ACCOUNT = '?';
 
-function record(database: Db, ip: string, account: string | null, ok: boolean, now: number): void {
+export function recordAttempt(
+	database: Db,
+	ip: string,
+	account: string | null,
+	ok: boolean,
+	now: number
+): void {
 	database
 		.insert(loginAttempt)
 		.values({ at: new Date(now).toISOString(), ip, username: account ?? NOT_AN_ACCOUNT, ok })
@@ -99,7 +105,7 @@ export async function attemptPassword(
 		// the account as it is now: the password may have been changed while the hash was in line
 		const current = row && getUserByUsername(username, database);
 		if (current?.id !== row?.id || current?.authVersion !== row?.authVersion) ok = false;
-		record(database, ip, row?.username ?? null, ok, now);
+		recordAttempt(database, ip, row?.username ?? null, ok, now);
 		if (!ok || !row || !current) {
 			loginByIp.fail(networkOf(ip), now);
 			loginByUsername.fail(username, now);

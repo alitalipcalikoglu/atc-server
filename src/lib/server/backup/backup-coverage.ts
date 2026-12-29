@@ -52,6 +52,7 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	api_key: whole,
 	remote_server: whole,
 	user: whole,
+	passkey: whole,
 	deploy: local,
 	deploy_recovery: local,
 	audit_log: local,

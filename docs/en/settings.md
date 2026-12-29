@@ -19,6 +19,15 @@ If you forgot the password, it is reset on the server with root rights: [Install
 
 Two-step verification is optional. In the **Settings › Sign-in security** tab, you turn on the authenticator app (TOTP). When you turn it on, 10 recovery codes are shown. Each code is used once and is not shown again. When you renew the codes, the remaining ones become invalid. If 5 wrong codes are entered at the second step within 5 minutes, there is a wait for some time. If 20 wrong codes are entered in one day, code entry is locked for 12 hours. The lock continues even if the panel restarts. When the password or two-step verification changes, sign-ins that were left half done become invalid. When you turn on verification, all the sessions other than this one are closed.
 
+### Passkeys
+
+With a passkey you sign in to the panel without a password, with the lock of your device (fingerprint, face or PIN). In the **Settings › Sign-in security** tab press **Add a passkey** and confirm what your device asks. At the next sign-in there is a **Sign in with a passkey** button.
+
+- The panel must be open by a domain name and over HTTPS. Browsers give no passkey at an IP address. A passkey works only at the domain name it was added at: if you change the address of the panel, add a new one.
+- The device checks who you are, so the two-step code is not asked for as well.
+- Signing in with the password stays possible. Changing the password here does not remove passkeys; `sudo atc recover password` removes all of the account.
+- An account can have 20 passkeys at most. A [notification](notifications.md#rules) goes out when one is added.
+
 ### Sessions
 
 In the **Settings › Sign-in security** tab, the active sessions are listed with the device, address and last activity. You end them one by one, or all together (except this session). A [notification](notifications.md#rules) goes out when the account is signed in to from an address it has never been signed in to before, when the password changes, when two-step verification is turned off and when an API key is created.

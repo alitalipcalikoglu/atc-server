@@ -29,7 +29,7 @@ In 1.31.0 and before, STARTTLS was not required on port 25. If you use a port 25
 
 The **Thresholds** card sets the fullness, load and time values at which an alert opens. The switches set which events are notified: crashes, deploy and backup results, security updates. When the value falls a little below the threshold, the alert closes by itself. A value that goes back and forth around the threshold does not produce notification after notification. **Notification language** is the language of the texts that go to the channels.
 
-Two events about the accounts have no switch. They are always recorded: **Sign-in from a new place** (the account was signed in to from that address for the first time) and **Account security change** (the password changed, two-step verification was turned off, an API key was created, or an account was invited, given another role or deleted). If you do not want one to go to a channel, take it out of that channel's event choice.
+Two events about the accounts have no switch. They are always recorded: **Sign-in from a new place** (the account was signed in to from that address for the first time) and **Account security change** (the password changed, two-step verification was turned off, a passkey was added, an API key was created, or an account was invited, given another role or deleted). If you do not want one to go to a channel, take it out of that channel's event choice.
 
 ### When it is sent
 

@@ -86,6 +86,28 @@ export const session = sqliteTable(
 	(t) => [index('session_user_idx').on(t.userId, t.createdAt)]
 );
 
+/** Passkeys of the accounts (auth/passkeys.ts): the public half only, the other never leaves the device. */
+export const passkey = sqliteTable(
+	'passkey',
+	{
+		/** The device's id of it, base64url. */
+		id: text('id').primaryKey(),
+		userId: integer('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		/** The host name it was made at; it signs in only there. */
+		rpId: text('rp_id').notNull(),
+		publicKey: text('public_key').notNull(),
+		counter: integer('counter').notNull().default(0),
+		/** How the browser reaches it (usb, internal…), with blanks between. */
+		transports: text('transports').notNull().default(''),
+		createdAt: text('created_at').notNull(),
+		lastUsedAt: text('last_used_at')
+	},
+	(t) => [index('passkey_user_idx').on(t.userId, t.createdAt), index('passkey_rp_idx').on(t.rpId)]
+);
+
 /** Open invitations to the panel (auth/accounts.ts); the link's token only as its sha256. */
 export const userInvite = sqliteTable('user_invite', {
 	id: text('id').primaryKey(),

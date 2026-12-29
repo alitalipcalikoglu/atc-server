@@ -278,7 +278,7 @@ sudo atc recover password
 
 | Komut | Ne yapar |
 | --- | --- |
-| `password [kullanıcı]` | Yeni parolayı sorar ve kaydeder. Yazılan parola ekranda görünmez; kullanıcının açık oturumları kapanır. |
+| `password [kullanıcı]` | Yeni parolayı sorar ve kaydeder. Yazılan parola ekranda görünmez; kullanıcının açık oturumları kapanır, geçiş anahtarları silinir. |
 | `disable-2fa [kullanıcı]` | İki adımlı girişi kapatır. Girdikten sonra **Ayarlar → Giriş güvenliği**'ten yeniden kurun. |
 | `unlock` | Yanlış parola ve doğrulama kodu denemelerinden sonra oluşan kilitleri kaldırır. |
 | `open-access` | Panel ve SSH için "Yalnız VPN" kuralını kaldırır. Öteki VPN kuralları kalır. |

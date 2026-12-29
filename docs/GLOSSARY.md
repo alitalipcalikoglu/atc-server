@@ -45,6 +45,7 @@ Panelin arayüzünde ve belgelerinde aynı kavram için hep aynı Türkçe terim
 | salt okunur | Her şeyi değil, durumları gören ve hiçbir şeyi değiştiremeyen hesap rolü. | izleyici, görüntüleyici |
 | oturum | Panele ya da terminale açılmış giriş. | session |
 | iki adımlı doğrulama | Parolaya ek, kimlik doğrulayıcı uygulamadaki kod. | iki aşamalı doğrulama, 2FA |
+| geçiş anahtarı | Parola yerine cihazın kilidiyle girmeyi sağlayan, cihazda duran anahtar (WebAuthn). | passkey, geçiş kodu |
 | kurtarma kodu | İki adımlı doğrulama için tek kullanımlık yedek kod. | yedek kod |
 | parola | Hesabın giriş parolası. | şifre |
 | anahtar | SSH, API, dağıtım ya da WireGuard anahtarı; önüne türünü yaz. | key (kendi başına) |

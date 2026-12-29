@@ -52,6 +52,7 @@ const TEXTS = {
 	account_admin: m.event_account_admin,
 	account_viewer: m.event_account_viewer,
 	account_deleted: m.event_account_deleted,
+	account_passkey: m.event_account_passkey,
 	account_two_step_off: m.event_account_two_step_off,
 	account_api_key: m.event_account_api_key,
 	account_changed_body: m.event_account_changed_body,

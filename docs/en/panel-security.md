@@ -45,6 +45,7 @@ An API key is not a panel session: it cannot reach the terminal, the files or th
 ## Sign-in
 
 - You sign in with a user name and password. The password must be at least 12 characters, must not contain the user name and must not be a very common password. Passwords are hashed with argon2id and stored.
+- An account can also sign in with a [passkey](settings.md#passkeys). The panel stores only the public half of the key, and the lock of the device must be opened at every sign-in. The key belongs to the domain name of the panel, so it is of no use on a forged sign-in page.
 - The session cookie is `HttpOnly` and `SameSite=Lax`. With HTTPS it carries the `Secure` flag and its name has the `__Host-` prefix: the browser sends it only to the panel's own address and only over HTTPS, and another subdomain or a plain http page cannot write it. Sessions opened before this feature are accepted once with the old name and moved to the new name.
 - Pages that you see after signing in are not stored in the browser or in the proxies in between (`Cache-Control: no-store`). The panel is closed to search engines (`robots.txt` and `X-Robots-Tag: noindex`).
 - In sign-in attempts with a user name that has no account, the name that was typed is not stored (so that a password typed into the wrong field does not stay in the record). A fixed mark is written in its place.

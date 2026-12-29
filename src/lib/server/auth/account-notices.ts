@@ -71,6 +71,7 @@ export function tellSignIn(
 const CHANGES = {
 	password: (user: string) => say('account_password', { user }),
 	twoStepOff: (user: string) => say('account_two_step_off', { user }),
+	passkey: (user: string, name: string) => say('account_passkey', { user, name }),
 	invited: (user: string, name: string) => say('account_invited', { user, name }),
 	admin: (user: string, name: string) => say('account_admin', { user, name }),
 	viewer: (user: string, name: string) => say('account_viewer', { user, name }),

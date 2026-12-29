@@ -1,6 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { attemptPassword, completeLogin, setPendingLogin } from '#lib/server/auth/login.js';
+import { passkeyHost, passkeysAt } from '#lib/server/auth/passkeys.js';
 import { getUserByUsername, isSetupDone } from '#lib/server/auth/users.js';
 import { auditGuest, countGuest } from '#lib/server/platform/audit-guest.js';
 import { isBusy } from '#lib/server/platform/busy.js';
@@ -11,10 +12,11 @@ import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = async ({ url, request }) => {
 	if (!isSetupDone()) redirect(303, localizeHref('/setup'));
 	return {
 		next: await nextPage(url.searchParams.get('next')),
+		passkey: passkeysAt(passkeyHost(request)),
 		// sent here although signed in: the session was opened at another address (hooks.server.ts)
 		moved: url.searchParams.get('moved') === '1' && !config.SESSION_SECURE
 	};

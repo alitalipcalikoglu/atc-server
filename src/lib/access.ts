@@ -30,6 +30,8 @@ export const OWN_ACCOUNT_ACTIONS = [
 	'totpEnable',
 	'totpDisable',
 	'regenerateCodes',
+	'passkeyAdd',
+	'passkeyRemove',
 	'revokeSession',
 	'revokeOthers'
 ] as const;
@@ -62,6 +64,7 @@ export const ACCESS: Readonly<Record<string, Rule>> = {
 
 	'/(auth)/login': 'open',
 	'/(auth)/login/totp': 'open',
+	'/(auth)/login/passkey': 'open',
 	'/(auth)/logout': 'open',
 	'/(auth)/setup': 'open',
 	'/(auth)/invite': 'open',
@@ -72,6 +75,7 @@ export const ACCESS: Readonly<Record<string, Rule>> = {
 	'/api/health': 'open',
 	'/api/v1/[...path]': 'open',
 
+	'/api/account/passkey': {},
 	'/api/apps/[id]/usage': {},
 	'/api/caddy/root-cert': {},
 	'/api/disk-use': {},

@@ -18,7 +18,7 @@ import {
 import { getUserByUsername } from '#lib/server/auth/users.js';
 import { createSession } from '#lib/server/auth/sessions.js';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
-import { auditLog, session, user } from '#lib/server/db/schema.js';
+import { auditLog, passkey, session, user } from '#lib/server/db/schema.js';
 import {
 	PASSWORD_MAX,
 	PASSWORD_MIN,
@@ -67,6 +67,11 @@ describe('the way back into the panel', () => {
 	it('sets a password the panel takes and ends the sessions', async () => {
 		const row = add('admin');
 		createSession(row.id, {}, db);
+		// one that somebody else left in the account would open the panel without the new password
+		const key = { id: 'k', userId: row.id, name: 'x', rpId: 'panel.example.test', publicKey: 'x' };
+		db.insert(passkey)
+			.values({ ...key, createdAt: now })
+			.run();
 		await expect(setPassword(raw, findUser(raw), 'short')).rejects.toThrow(String(PASSWORD_MIN));
 		// regression: the command line took what the panel's own form refuses
 		await expect(setPassword(raw, findUser(raw), 'x'.repeat(PASSWORD_MAX + 1))).rejects.toThrow(
@@ -78,6 +83,7 @@ describe('the way back into the panel', () => {
 		);
 		expect(db.select().from(session).all()).toHaveLength(1);
 		await setPassword(raw, findUser(raw), 'correct horse battery');
+		expect(db.select().from(passkey).all()).toEqual([]);
 		const after = getUserByUsername('admin', db)!;
 		expect(await verifyHash(after.passwordHash, 'correct horse battery')).toBe(true);
 		expect(needsRehash(after.passwordHash)).toBe(false);
@@ -117,6 +123,7 @@ describe('the way back into the panel', () => {
 		disableTwoFactor(raw, findUser(raw));
 		expect(version()).toBe(1);
 		await setPassword(raw, findUser(raw), 'correct horse battery');
+		expect(db.select().from(passkey).all()).toEqual([]);
 		expect(version()).toBe(2);
 	});
 

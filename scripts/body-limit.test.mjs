@@ -91,6 +91,7 @@ test('a form read before the sign-in is small', async () => {
 			'/login',
 			'/login?/default',
 			'/login/totp',
+			'/login/passkey',
 			'/setup?/account',
 			'/theme',
 			'/invite',

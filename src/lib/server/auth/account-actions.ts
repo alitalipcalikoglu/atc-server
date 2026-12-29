@@ -12,10 +12,17 @@ import {
 	renameUser,
 	type PasswordChange
 } from '#lib/server/auth/account.js';
+import { PASSKEYS_MAX } from '#lib/passkeys.js';
 import { tellAccountChange } from '#lib/server/auth/account-notices.js';
+import { addPasskey, passkeyPlace, removePasskey } from '#lib/server/auth/passkeys.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { nameProblemMessage, passwordProblemMessage } from '#lib/server/auth/messages.js';
-import { revokeOtherSessions, revokeSession, setSessionDays } from '#lib/server/auth/sessions.js';
+import {
+	describeUserAgent,
+	revokeOtherSessions,
+	revokeSession,
+	setSessionDays
+} from '#lib/server/auth/sessions.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { getUserById, type UserRow } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/platform/audit.js';
@@ -37,6 +44,9 @@ const emptySchema = z.object({}).strict();
 const totpEnableSchema = z
 	.object({ secret: z.string().regex(/^[A-Z2-7]{32}$/), code: z.string().trim().min(1).max(16) })
 	.strict();
+
+const passkeyAddSchema = z.object({ credential: z.string().max(24_000) }).strict();
+const passkeyRemoveSchema = z.object({ id: z.string().max(1400) }).strict();
 
 const totpSetup = async (username: string, secret: string) => ({
 	kind: 'totp' as const,
@@ -171,6 +181,40 @@ export const accountActions = {
 			event.getClientAddress()
 		);
 		return { kind: 'codes' as const, codes, ok: true as const };
+	},
+
+	passkeyAdd: async (event: RequestEvent) => {
+		requireSudo(event);
+		const parsed = await parseForm(event.request, passkeyAddSchema);
+		const rpId = passkeyPlace(event.request, event.url);
+		if (!parsed.data || !rpId) return { kind: 'passkeys' as const, error: m.passkey_failed() };
+		const { id, username } = signedIn(event);
+		const name = describeUserAgent(event.request.headers.get('user-agent')) ?? rpId;
+		const { credential } = parsed.data;
+		const { cookies } = event;
+		const done = await addPasskey(id, { credential, name }, { cookies, rpId });
+		if (!done.ok) {
+			const why = {
+				refused: m.passkey_failed,
+				known: m.passkey_known,
+				many: () => m.passkeys_many({ max: PASSKEYS_MAX })
+			}[done.why];
+			return { kind: 'passkeys' as const, error: why() };
+		}
+		audit(username, 'account.passkey.add', name, undefined, event.getClientAddress());
+		tellAccountChange('passkey', username, event.getClientAddress(), name);
+		return { kind: 'passkeys' as const, ok: true as const };
+	},
+
+	passkeyRemove: async (event: RequestEvent) => {
+		requireSudo(event);
+		const parsed = await parseForm(event.request, passkeyRemoveSchema);
+		if (!parsed.data) return { kind: 'passkeys' as const, error: m.error_form_invalid() };
+		const { id, username } = signedIn(event);
+		const name = removePasskey(id, parsed.data.id);
+		if (name !== null)
+			audit(username, 'account.passkey.remove', name, undefined, event.getClientAddress());
+		return { kind: 'passkeys' as const, ok: true as const };
 	},
 
 	sessionDays: async (event: RequestEvent) => {

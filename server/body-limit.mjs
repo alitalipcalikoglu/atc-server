@@ -19,7 +19,7 @@ export const GUEST_BODY_MAX = 64 * 1024;
 
 const pathOf = (url) => (url ?? '/').split('?')[0];
 /** With or without the language in front (`/en/login`). */
-const GUEST_FORM = /^(?:\/[a-z]{2})?\/(?:login(?:\/totp)?|setup|theme|invite)\/?$/;
+const GUEST_FORM = /^(?:\/[a-z]{2})?\/(?:login(?:\/totp|\/passkey)?|setup|theme|invite)\/?$/;
 export const isGuestForm = (url) => GUEST_FORM.test(pathOf(url));
 /** Calls from push services: the route reads up to its own cap, after the lock and the id. */
 const HOOK = /^\/hooks\/deploy\/[^/]+$/;

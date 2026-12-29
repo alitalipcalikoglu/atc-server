@@ -29,7 +29,7 @@ Bildirimin gideceği yer bir kanaldır; **Kanal ekle…** ile kurulur. Kaydettik
 
 **Eşikler** kartı hangi doluluk, yük ve süre değerlerinde uyarı açılacağını, anahtarlar hangi olayların bildirileceğini belirler: çökmeler, dağıtım ve yedek sonuçları, güvenlik güncellemeleri. Değer eşiğin biraz altına inince uyarı kendiliğinden kapanır; eşik çevresinde gidip gelen bir değer art arda bildirim üretmez. **Bildirim dili** kanallara giden metinlerin dilidir.
 
-Hesaplarla ilgili iki olayın anahtarı yoktur, her zaman kaydedilir: **Yeni bir yerden giriş** (hesaba o adresten ilk kez girildi) ve **Hesap güvenliği değişikliği** (parola değişti, iki adımlı doğrulama kapatıldı, API anahtarı oluşturuldu, bir hesap davet edildi, rolü değişti ya da silindi). Bir kanala gitmesini istemiyorsanız o kanalın olay seçiminden çıkarın.
+Hesaplarla ilgili iki olayın anahtarı yoktur, her zaman kaydedilir: **Yeni bir yerden giriş** (hesaba o adresten ilk kez girildi) ve **Hesap güvenliği değişikliği** (parola değişti, iki adımlı doğrulama kapatıldı, geçiş anahtarı eklendi, API anahtarı oluşturuldu, bir hesap davet edildi, rolü değişti ya da silindi). Bir kanala gitmesini istemiyorsanız o kanalın olay seçiminden çıkarın.
 
 ### Ne zaman gönderilir
 

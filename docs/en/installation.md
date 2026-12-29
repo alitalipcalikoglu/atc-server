@@ -278,7 +278,7 @@ sudo atc recover password
 
 | Command | What it does |
 | --- | --- |
-| `password [user]` | Asks for the new password and saves it. The password you type is not shown on the screen. The user's open sessions are closed. |
+| `password [user]` | Asks for the new password and saves it. The password you type is not shown on the screen. The user's open sessions are closed and the passkeys are removed. |
 | `disable-2fa [user]` | Turns off two-step sign-in. After you sign in, set it up again in **Settings → Sign-in security**. |
 | `unlock` | Removes the locks that came from wrong password and verification code attempts. |
 | `open-access` | Removes the "VPN only" rule for the panel and SSH. The other VPN rules stay. |

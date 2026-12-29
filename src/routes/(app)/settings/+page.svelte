@@ -5,6 +5,7 @@
 	import ApiTab from './ApiTab.svelte';
 	import UsersTab from './UsersTab.svelte';
 	import { mayChange } from '#lib/may-change.js';
+	import PasskeysCard from '#lib/components/account/PasskeysCard.svelte';
 	import TwoFactorCards from '#lib/components/account/TwoFactorCards.svelte';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
@@ -408,6 +409,7 @@
 					</RecordTable>
 				</SectionCard>
 				<TwoFactorCards security={data.security} />
+				<PasskeysCard passkeys={data.passkeys} host={data.passkeyHost} />
 			</CardGrid>
 		{:else if t === 'users'}
 			{#if data.users}

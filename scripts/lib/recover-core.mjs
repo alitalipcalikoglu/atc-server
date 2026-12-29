@@ -127,7 +127,20 @@ function newAuthVersion(db, user) {
 }
 
 /**
- * A new password; every session of the account ends.
+ * Whoever got into the account may have left a passkey of their own, which no password ends. A
+ * database the new panel has not opened yet lacks the table.
+ * @param {Db} db
+ * @param {User} user
+ */
+function dropPasskeys(db, user) {
+	const there = db
+		.prepare(`select 1 from sqlite_master where type = 'table' and name = 'passkey'`)
+		.get();
+	if (there) db.prepare('delete from passkey where user_id = ?').run(user.id);
+}
+
+/**
+ * A new password; every session of the account ends and its passkeys go.
  * @param {Db} db
  * @param {User} user
  * @param {string} password
@@ -147,6 +160,7 @@ export async function setPassword(db, user, password) {
 			user.id
 		);
 		db.prepare('delete from session where user_id = ?').run(user.id);
+		dropPasskeys(db, user);
 		newAuthVersion(db, user);
 		clearLocks(db);
 		note(db, 'account.recover.password', user.username);

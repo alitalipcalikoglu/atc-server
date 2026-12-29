@@ -21,6 +21,7 @@ export { AUDIT_ROWS_MAX };
 export const GUEST_ACTIONS = [
 	'auth.login.fail',
 	'auth.totp.fail',
+	'auth.passkey.fail',
 	'setup.token.fail',
 	'sites.password.fail'
 ] as const;

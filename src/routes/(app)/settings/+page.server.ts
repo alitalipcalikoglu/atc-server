@@ -53,6 +53,8 @@ import { REFRESH } from '#lib/refresh.js';
 
 const NAME_MAX = 40;
 
+import { listPasskeys, passkeyPlace } from '#lib/server/auth/passkeys.js';
+
 export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.settings);
 	const { locals } = event;
@@ -123,6 +125,8 @@ export const load: PageServerLoad = async (event) => {
 			: null,
 		account: { username: current.username },
 		security: twoFactorSummary(row),
+		passkeys: tab === 'security' ? listPasskeys(current.id) : [],
+		passkeyHost: passkeyPlace(event.request, event.url),
 		currentSessionId: locals.session!.id,
 		dateTime: loadDateTimePrefs(),
 		zones: tab === 'general' ? zoneOptions() : [],

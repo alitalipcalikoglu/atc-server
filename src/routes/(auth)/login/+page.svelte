@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import AuthCard from '#lib/components/app/AuthCard.svelte';
+	import PasskeyLogin from '#lib/components/account/PasskeyLogin.svelte';
 	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
 	import Disclosure from '#lib/components/app/Disclosure.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -51,6 +52,9 @@
 			</LoadingButton>
 		</div>
 	</form>
+	{#if data.passkey}
+		<PasskeyLogin next={data.next} />
+	{/if}
 	<Disclosure label={m.auth_login_forgot()} testid="login-forgot">
 		<Muted>{m.auth_login_forgot_desc()}</Muted>
 		<CommandBlock command="sudo atc recover password" label={m.command_copy()} />

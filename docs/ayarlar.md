@@ -19,6 +19,15 @@ Parolayı unuttuysanız sunucuda root yetkisiyle sıfırlanır: [Kurulum, Panele
 
 İki adımlı doğrulama isteğe bağlıdır: **Ayarlar › Giriş güvenliği** sekmesinde kimlik doğrulayıcı uygulamayı (TOTP) etkinleştirirsiniz. Etkinleştirince 10 kurtarma kodu gösterilir; her kod bir kez kullanılır ve bir daha gösterilmez. Kodları yenileyince kalanlar geçersiz olur. İkinci adımda 5 dakika içinde 5 hatalı kod girilirse bir süre beklenir. Bir günde 20 hatalı kod girilirse kod girişi 12 saat kilitlenir; panel yeniden başlasa da kilit sürer. Parola ya da iki adımlı doğrulama değişince yarım kalmış girişler geçersiz olur. Doğrulamayı etkinleştirince bu oturum dışındaki bütün oturumlar kapanır.
 
+### Geçiş anahtarları
+
+Geçiş anahtarıyla panele parola yazmadan, cihazınızın kilidiyle (parmak izi, yüz ya da PIN) girersiniz. **Ayarlar › Giriş güvenliği** sekmesinde **Geçiş anahtarı ekle** düğmesine basın ve cihazınızın sorusunu onaylayın. Sonraki girişte **Geçiş anahtarıyla gir** düğmesi çıkar.
+
+- Panel bir alan adıyla ve HTTPS üzerinden açılmış olmalıdır; IP adresinde tarayıcılar geçiş anahtarı vermez. Anahtar yalnız eklendiği alan adında çalışır: panelin adresini değiştirirseniz yenisini ekleyin.
+- Cihaz sizi kendisi doğruladığı için iki adımlı doğrulama kodu ayrıca sorulmaz.
+- Parolayla giriş açık kalır. Parolayı buradan değiştirmek geçiş anahtarlarını silmez; `sudo atc recover password` hesabın hepsini siler.
+- Bir hesapta en çok 20 geçiş anahtarı olur. Eklenince [bildirim](bildirimler.md#kurallar) gider.
+
 ### Oturumlar
 
 **Ayarlar › Giriş güvenliği** sekmesinde açık oturumlar cihaz, adres ve son etkinlikle listelenir; tek tek ya da hepsi (bu oturum hariç) sonlandırılır. Hesaba daha önce hiç girilmemiş bir adresten girilince, parola değişince, iki adımlı doğrulama kapatılınca ve API anahtarı oluşturulunca [bildirim](bildirimler.md#kurallar) gider.

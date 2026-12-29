@@ -45,6 +45,7 @@ API anahtarı panelin oturumu değildir: terminale, dosyalara ve güvenlik ayarl
 ## Giriş
 
 - Giriş kullanıcı adı ve parolayla yapılır. Parola en az 12 karakter olmalı, kullanıcı adını içermemeli ve çok yaygın bir parola olmamalı. Parolalar argon2id ile özetlenip saklanır.
+- İsteyen hesap [geçiş anahtarıyla](ayarlar.md#geçiş-anahtarları) da girer. Panel anahtarın yalnız herkese açık yarısını saklar; cihazın kilidinin açılması her girişte şarttır. Anahtar panelin alan adına bağlıdır, bu yüzden sahte bir giriş sayfasında işe yaramaz.
 - Oturum çerezi `HttpOnly` ve `SameSite=Lax`'tır. HTTPS'te `Secure` bayrağı taşır ve adı `__Host-` önekiyle verilir: tarayıcı onu yalnız panelin kendi adresine ve yalnız HTTPS üzerinden gönderir; başka bir alt alan adı ya da düz http sayfası onu yazamaz. Bu özellik gelmeden önce açılmış oturumlar eski adla bir kez kabul edilir ve yeni ada taşınır.
 - Oturum açılarak görülen sayfalar tarayıcıda ve aradaki vekillerde saklanmaz (`Cache-Control: no-store`). Panel arama motorlarına kapalıdır (`robots.txt` ve `X-Robots-Tag: noindex`).
 - Hesabı olmayan bir kullanıcı adıyla yapılan giriş denemelerinde yazılan ad saklanmaz (yanlış alana yazılmış bir parola kayıtta kalmasın diye); yerine sabit bir işaret yazılır.
