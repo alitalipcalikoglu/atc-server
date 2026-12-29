@@ -41,7 +41,7 @@ import { setJobStore, untilDone } from '#lib/server/platform/jobs.js';
 import { dbJobStore, interruptOnBoot } from '#lib/server/platform/job-store.js';
 import { endInterruptedPause, endInterruptedStarts } from '#lib/server/backup/backup-pause.js';
 import { endInterruptedRestoreOnBoot } from '#lib/server/backup/restore-journal.js';
-import { recoverSwaps } from '#lib/server/docker/container-swap.js';
+import { tendSwaps } from '#lib/server/docker/container-swap.js';
 import { sweepChallenges } from '#lib/server/dns/acme.js';
 import { currentProvider } from '#lib/server/dns/provider.js';
 import { finishUpgrade } from '#lib/server/databases/database-upgrade.js';
@@ -173,7 +173,7 @@ export const LEFTOVERS: readonly Step[] = [
 ];
 
 async function swapsAndDatabases(): Promise<number> {
-	await recoverSwaps(undefined, {
+	await tendSwaps({
 		finishUpgrade,
 		answers: (name) => answers({ containerName: name }),
 		// the record still names the old volume and image: the version change never finished
@@ -182,9 +182,7 @@ async function swapsAndDatabases(): Promise<number> {
 			if (!row) throw new Error(`database ${u.database} has no record`);
 			await untilDone(() => rebuildDatabase(row));
 		}
-	}).catch((err: unknown) =>
-		log.warn({ err }, 'docker: interrupted container replacements not checked')
-	);
+	});
 	// once the containers are the ones that stay: a change of names or of the password that the
 	// panel's end cut gets the record the database itself takes
 	return settlePendingDatabases();

@@ -22,6 +22,7 @@ import {
 	setSwappiness,
 	setTimezone
 } from '#lib/server/host/system-settings.js';
+import { runningWork } from '#lib/server/panel/update-wait.js';
 import { reboot } from '#lib/server/host/system.js';
 import { enableQuota } from '#lib/server/host/disk-quota.js';
 import { lookupPublicIp, saveServerNote } from '#lib/server/host/server-identity.js';
@@ -209,15 +210,29 @@ export async function swapAction(event: RequestEvent): Promise<Outcome> {
 
 export const autoUpdatesAction = switchAction('autoUpdates', setAutoUpdates);
 
-export function rebootAction(event: RequestEvent): Promise<Outcome> {
+const force = z.enum(['true']).optional();
+/** What a restart or a power-off would cut now; null: nothing, or it is to be cut. */
+function wouldCut(kind: string, forced: boolean): Outcome | null {
+	const running = forced ? '' : runningWork().join(', ');
+	if (!running) return null;
+	const error = m.server_power_cuts({ jobs: running });
+	return { kind, ok: false, error, fieldErrors: { force: error }, running };
+}
+
+/** Nothing is cut unasked: a backup, a package upgrade or a restore stopped in the middle. */
+export async function rebootAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ force }).strict());
+	if (!parsed.data) return invalid('reboot', m.server_settings_error_invalid());
+	const refused = wouldCut('reboot', parsed.data.force !== undefined);
+	if (refused) return refused;
 	return guarded(event, AREA, 'reboot', 'server', async () => {
 		await reboot();
 		return {};
 	});
 }
 
-const powerOffForm = z.object({ password: z.string().max(1024) }).strict();
+const powerOffForm = z.object({ password: z.string().max(1024), force }).strict();
 
 /**
  * Powering the server off needs the account password again (a live session is not enough: the
@@ -251,6 +266,8 @@ export async function powerOffAction(event: RequestEvent): Promise<Outcome> {
 		});
 	}
 	loginByUsername.reset(user.username);
+	const refused = wouldCut('poweroff', parsed.data.force !== undefined);
+	if (refused) return refused;
 	return guarded(event, AREA, 'poweroff', 'server', async () => {
 		await powerOff();
 		return {};

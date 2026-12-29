@@ -6745,9 +6745,9 @@
 	"notif_event_restore_interrupted": "Interrupted restore",
 	"notif_event_docker_swap": "Container replacement cut short",
 	"event_docker_swap_stuck": "The replacement of the container {name} was cut short and could not be finished",
-	"event_docker_swap_stuck_body": "The temporary containers ({names}) could not be stopped. The old container was not started, so that two processes do not use the same data files. The panel tries again at every start; look at these containers in Docker.",
+	"event_docker_swap_stuck_body": "The temporary containers ({names}) could not be stopped. The old container was not started, so that two processes do not use the same data files. The panel tries again at growing intervals; look at these containers in Docker.",
 	"event_docker_swap_lost": "The version change of the database {name} was cut short and its container could not be made again",
-	"event_docker_swap_lost_body": "Neither the old nor the new container runs. The old data is in the volume {volume}; nothing was deleted. Error while making it again: {error}. The panel tries again at every start; you can also make it again from the Databases page.",
+	"event_docker_swap_lost_body": "Neither the old nor the new container runs. The old data is in the volume {volume}; nothing was deleted. Error while making it again: {error}. The panel tries again at growing intervals; you can also make it again from the Databases page.",
 	"event_docker_swap_unhealthy": "{name} did not answer on the new version and is back on the old one",
 	"event_docker_swap_unhealthy_body": "The panel ended during the version change. At the start the new version did not answer; the old version runs again with its old data.",
 	"event_restore_cut": "The restore of {item} was cut short when the panel ended and has been taken back",
@@ -8194,5 +8194,11 @@
 	"vpn_foreign_title": "The server has a WireGuard tunnel the panel did not set up",
 	"vpn_error_foreign": "The server has a wg0 connection the panel did not write. The panel leaves it alone and cannot set up a second VPN under the same name. To use the panel's VPN, move that connection to another name or remove it (/etc/wireguard/wg0.conf), then try again.",
 	"backup_snapshots_delete_all_others": "What other servers have in the repository stays (snapshots: {count}).",
-	"backup_error_none_own": "None of the listed snapshots belongs to this server; nothing was deleted."
+	"backup_error_none_own": "None of the listed snapshots belongs to this server; nothing was deleted.",
+	"event_docker_swap_waiting": "The replacement of the container {name} is unfinished",
+	"event_docker_swap_waiting_body": "The previous container could not be brought back yet: {error}. The panel tries again at growing intervals.",
+	"event_docker_swap_ended": "The unfinished replacement of the container {name} was put right",
+	"server_power_cuts": "Work is going on right now: {jobs}. It is cut in the middle if you go on.",
+	"server_power_reboot_anyway": "Cut the work and restart",
+	"server_power_force": "Cut the running work"
 }

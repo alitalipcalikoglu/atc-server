@@ -145,7 +145,9 @@ export async function arm(
 		throw new AgentError('busy', `the earlier ${area} settings are being put back`, {
 			reason: 'undoing'
 		});
-	const had = await read<Waiting>(file(area, 'waiting'));
+	// an undo that was cut left the settings half of each: the state it was putting back stays the
+	// one to go back to, and its record must not come over this change later
+	const had = (await read<Waiting>(file(area, 'waiting'))) ?? (await cutShort(area));
 	const now = Date.now();
 	const record: Waiting = {
 		area,
@@ -154,6 +156,7 @@ export async function arm(
 		restore: had ? had.restore : restore
 	};
 	await write(file(area, 'waiting'), record);
+	await rm(file(area, 'undoing'), { force: true });
 	// a new trial: how the last one ended is history
 	await rm(file(area, 'done'), { force: true });
 	await setTimers(record);
@@ -216,9 +219,26 @@ export async function undo(area: UndoArea, due: boolean): Promise<'undone' | 'fa
 	// asked for by the administrator: the timer has nothing left to do
 	if (!due) await timers.stop(area);
 	const done = await putBack(area, record.restore);
-	await write(file(area, 'done'), done);
-	await rm(file(area, 'undoing'), { force: true });
+	// a full disk refuses the note of how it ended, not the end itself: the record that stayed was
+	// taken for unfinished work at the next start, and put back over settings made since
+	await write(file(area, 'done'), done).catch((err: unknown) =>
+		log.error({ err, area }, 'how the undo ended could not be written down')
+	);
+	await rm(file(area, 'undoing'), { force: true }).catch((err: unknown) =>
+		log.error({ err, area }, 'the record of an undo that ended could not be removed')
+	);
 	return done.ok ? 'undone' : 'failed';
+}
+
+/** The record of an undo that never came to its end; null when there is none or it did end. */
+async function cutShort(area: UndoArea): Promise<Waiting | null> {
+	const taken = await stat(file(area, 'undoing')).catch(() => null);
+	if (!taken) return null;
+	const done = await read<Done>(file(area, 'done'));
+	// (a trial begins without the note of the one before it: a note there is about this record)
+	return done && Date.parse(done.at) >= taken.mtimeMs - 1
+		? null
+		: read<Waiting>(file(area, 'undoing'));
 }
 
 /** The earlier state through the area's `onUndo`, a second time when the first fails. */
@@ -300,8 +320,10 @@ export async function resumeUndo(): Promise<void> {
 	}
 }
 async function resumeArea(area: UndoArea): Promise<void> {
-	if (await stat(file(area, 'undoing')).catch(() => null))
+	// one that waits is newer than one that was taken
+	if ((await cutShort(area)) && !(await read<Waiting>(file(area, 'waiting'))))
 		await rename(file(area, 'undoing'), file(area, 'waiting')).catch(() => undefined);
+	else await rm(file(area, 'undoing'), { force: true }).catch(() => undefined);
 	const record = await read<Waiting>(file(area, 'waiting'));
 	if (!record) return;
 	if (Date.parse(record.deadline) <= Date.now()) await undo(area, false);

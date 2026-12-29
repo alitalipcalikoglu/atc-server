@@ -62,6 +62,8 @@ export function enqueue(key: string, handler: string, payload: unknown, db: Db =
 			.onConflictDoNothing()
 			.run().changes > 0;
 	if (added) return true;
+	// (without the mark the same work asked for now would be merged into what already runs)
+	if (startedUnmarked.has(key)) markRunning(key, db);
 	return (
 		db
 			.update(jobQueue)
@@ -76,10 +78,22 @@ export function enqueue(key: string, handler: string, payload: unknown, db: Db =
  * was waiting for this job to end; then it starts now. Returns true when it started again.
  */
 export function finishQueued(key: string, db: Db = getDb(), now = new Date()): boolean {
+	try {
+		const again = finish(key, db, now);
+		endedUnmarked.delete(key);
+		return again;
+	} catch (err) {
+		endedUnmarked.add(key);
+		log.warn({ err, key }, 'the end of queued work not written down; the minute task does it');
+		return false;
+	}
+}
+function finish(key: string, db: Db, now: Date): boolean {
 	const row = db.select().from(jobQueue).where(eq(jobQueue.key, key)).get();
 	if (!row) return false;
-	if (row.status === 'running') {
+	if (row.status === 'running' || startedUnmarked.has(key)) {
 		drop(key, db);
+		startedUnmarked.delete(key);
 		return false;
 	}
 	if (row.status === 'starting') return false;
@@ -132,6 +146,14 @@ export const dropQueued = (key: string, db: Db = getDb()): void => void drop(key
 
 export const isQueued = (key: string, db: Db = getDb()): boolean =>
 	db.select({ key: jobQueue.key }).from(jobQueue).where(eq(jobQueue.key, key)).get() !== undefined;
+
+/**
+ * Entries whose work was started and could not be marked so: the database refused the write. Their
+ * row says `starting`, where nothing found it again before the next start of the panel.
+ */
+const startedUnmarked = new Set<string>();
+/** Entries whose job ended while the database refused to write that down. */
+const endedUnmarked = new Set<string>();
 
 const drop = (key: string, db: Db) => db.delete(jobQueue).where(eq(jobQueue.key, key)).run();
 
@@ -187,8 +209,36 @@ export function startQueued(key: string, db: Db = getDb(), now = new Date()): bo
 		return false;
 	}
 	// kept until the job ends (`finishQueued`): a stop of the panel meanwhile does not lose it
-	db.update(jobQueue).set({ status: 'running', nextAt: null }).where(eq(jobQueue.key, key)).run();
+	try {
+		markRunning(key, db);
+	} catch (err) {
+		startedUnmarked.add(key);
+		log.warn({ err, key }, 'queued work started, but not marked so; the minute task does it');
+	}
 	return true;
+}
+function markRunning(key: string, db: Db): void {
+	db.update(jobQueue).set({ status: 'running', nextAt: null }).where(eq(jobQueue.key, key)).run();
+	startedUnmarked.delete(key);
+}
+
+/**
+ * Puts right what a refused write left. A start takes no time of its own (it is not waited for), so
+ * whoever looks here and finds `starting` finds a row that nobody is at work on.
+ */
+function settleUnmarked(db: Db, now: Date): number {
+	for (const key of [...endedUnmarked]) finishQueued(key, db, now);
+	const stuck = db
+		.select({ key: jobQueue.key })
+		.from(jobQueue)
+		.where(eq(jobQueue.status, 'starting'))
+		.all()
+		.map((r) => r.key);
+	let started = 0;
+	for (const key of stuck)
+		if (startedUnmarked.has(key)) markRunning(key, db);
+		else if (startQueued(key, db, now)) started++;
+	return started;
 }
 
 /** The minute task: tries again the entries whose failed start waited long enough. */
@@ -209,7 +259,7 @@ export function retryQueued(db: Db = getDb(), now = new Date()): number {
 		.orderBy(jobQueue.createdAt)
 		.all()
 		.map((r) => r.key);
-	let started = 0;
+	let started = settleUnmarked(db, now);
 	for (const key of keys) if (startQueued(key, db, now)) started++;
 	return started;
 }

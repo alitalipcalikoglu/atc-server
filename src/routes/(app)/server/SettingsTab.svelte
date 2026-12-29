@@ -2,6 +2,8 @@
 	import { everyVisible } from '#lib/visible.js';
 	import type { SystemUpdatesView } from '#lib/server/host/system-updates-view.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import RebootButton from '#lib/components/system/RebootButton.svelte';
+	import CheckboxField from '#lib/components/app/CheckboxField.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -66,7 +68,6 @@
 		verbs.run('swap', { sizeGb: '0' }, (data) => {
 			if (typeof data.jobId === 'string') swapJobId = data.jobId;
 		});
-	const power = (kind: 'reboot' | 'poweroff') => verbs.run(kind, {}, () => void (powering = kind));
 </script>
 
 <PageTabs
@@ -261,12 +262,12 @@
 					</Notice>
 				{/if}
 				<div class="flex flex-wrap gap-2">
-					<ConfirmButton
+					<RebootButton
 						label={m.server_settings_reboot()}
 						title={m.server_settings_reboot_title()}
 						description={m.server_settings_reboot_desc()}
 						confirmLabel={m.server_settings_reboot_confirm()}
-						onconfirm={() => power('reboot')}
+						done={() => void (powering = 'reboot')}
 					/>
 					<!-- danger-outline like ConfirmButton; the confirm itself is the password dialog below -->
 					<Button
@@ -302,6 +303,9 @@
 			error={errors.password}
 			required
 		/>
+		{#if errors.force}
+			<CheckboxField id="poweroff-force" name="force" value="true" label={m.server_power_force()} />
+		{/if}
 	{/snippet}
 </FormDialog>
 

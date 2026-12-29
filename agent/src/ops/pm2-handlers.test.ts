@@ -1,9 +1,14 @@
 // regression: twelve operations of pm2 and three tests, all of helpers. Here the operations
 // are called as the panel calls them, against a pm2 that keeps its processes in a list and a
 // systemctl that only answers.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, rmSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Proc = { name: string; pm_id: number; pid: number; pm2_env: Record<string, unknown> };
+const home = vi.hoisted(() => {
+	process.env.PM2_HOME = `${process.env.TMPDIR ?? '/tmp'}/atc-pm2-handlers-${process.pid}`;
+	return process.env.PM2_HOME;
+});
 const pm2 = vi.hoisted(() => ({
 	list: [] as Proc[],
 	calls: [] as string[],
@@ -36,7 +41,7 @@ vi.mock('node:module', async (actual) => {
 		delete: step('delete', (name: string) => {
 			pm2.list = pm2.list.filter((p) => p.name !== name);
 		}),
-		dump: step('dump'),
+		Client: { executeRemote: step('dump', () => pm2.list) },
 		flush: step('flush')
 	};
 	return {
@@ -68,6 +73,8 @@ const proc = (name: string, status = 'online', id = 0): Proc => ({
 });
 const asked = (what: string) => pm2.calls.filter((c) => c.startsWith(what));
 
+beforeAll(() => mkdirSync(home, { recursive: true }));
+afterAll(() => rmSync(home, { recursive: true, force: true }));
 beforeEach(() => {
 	resetConnection();
 	pm2.list = [proc('shop', 'online', 0), proc('blog', 'stopped', 1)];
@@ -113,7 +120,7 @@ describe('actions on an app', () => {
 		expect(r.processes).toMatchObject([{ name: 'shop', status: 'stopped', pid: null }]);
 		expect(pm2.calls.filter((c) => !c.startsWith('systemctl') && c !== 'connect')).toEqual([
 			'stop shop',
-			'dump',
+			'dump getMonitorData',
 			'describe shop'
 		]);
 	});

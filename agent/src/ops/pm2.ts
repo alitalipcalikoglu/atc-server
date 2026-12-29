@@ -13,6 +13,8 @@ import { resolveGroup, resolveUser } from '../account-ids.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams, OpResult, Pm2Process } from '../../../src/lib/shared/agent/ops.ts';
 import { withoutPm2Names } from '../../../src/lib/shared/pm2-env.ts';
+import { oneAtATime } from '../one-at-a-time.ts';
+import { saveList, savedCount, type Monitored } from '../pm2-saved.ts';
 import { appDirOf, secureAppDir } from '../app-dir.ts';
 import {
 	descendantsOf,
@@ -65,8 +67,14 @@ type Api = {
 	restart: (name: string, opts: { updateEnv: boolean }, cb: (err: Error | null) => void) => void;
 	reload: (name: string, opts: { updateEnv: boolean }, cb: (err: Error | null) => void) => void;
 	delete: (name: string, cb: (err: Error | null) => void) => void;
-	dump: (force: boolean, cb: (err: Error | null) => void) => void;
 	flush: (name: string, cb: (err: Error | null) => void) => void;
+	Client: {
+		executeRemote: (
+			method: 'getMonitorData',
+			params: Record<string, never>,
+			cb: (err: Error | null, list: Monitored[]) => void
+		) => void;
+	};
 	launchBus: (cb: (err: Error | null, bus: Bus) => void) => void;
 };
 
@@ -127,16 +135,6 @@ export type RestDeps = {
 	stop: () => Promise<void>;
 	start: () => Promise<void>;
 };
-/** How many processes the list pm2 saved for its next start names; 0 for no list or one unread. */
-export function savedCount(dump: string): number {
-	try {
-		const list: unknown = JSON.parse(dump);
-		return Array.isArray(list) ? list.length : 0;
-	} catch {
-		return 0;
-	}
-}
-
 /** Stops pm2 when it holds nothing. Whether it was stopped. */
 export async function restIfEmpty(d: RestDeps): Promise<boolean> {
 	if (!(await d.active()) || (await d.count()) > 0) return false;
@@ -176,7 +174,7 @@ const restDeps: RestDeps = {
 	count: async () =>
 		Math.max(
 			(await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)))).length,
-			savedCount(await readFile(`${PM2_HOME}/dump.pm2`, 'utf8').catch(() => ''))
+			await savedCount(PM2_HOME)
 		),
 	mark: () => writeFile(PM2_REST_MARK, '', { mode: 0o644 }),
 	unmark: () => rm(PM2_REST_MARK, { force: true }),
@@ -297,6 +295,17 @@ async function call<T>(what: string, fn: (a: Api) => Promise<T>, ms = 30_000): P
 	}
 }
 
+/** Asked for and written one after the other: an older list must not come over a newer one. */
+const savePm2List = (): Promise<void> =>
+	oneAtATime('pm2:list', () =>
+		call('list to save', async (a) =>
+			saveList(
+				PM2_HOME,
+				await cb2<Monitored[]>((cb) => a.Client.executeRemote('getMonitorData', {}, cb))
+			)
+		)
+	);
+
 /** With what the instances of an app use counted in. */
 const measured = (list: Description[]) => withInstances(list.map(toProcess));
 /** At rest and not being woken: there is no process to ask about. */
@@ -410,7 +419,7 @@ async function startApp(p: OpParams<'pm2.start'>): Promise<OpResult<'pm2.start'>
 	// `start` resolves with the raw child process, not a description: re-describe for the normalized shape.
 	await call('start', (a) => cb2<Description[]>((cb) => a.start(opts, cb)), 60_000);
 	const procs = await call('describe', (a) => cb2<Description[]>((cb) => a.describe(p.name, cb)));
-	await call('dump', (a) => cb1((cb) => a.dump(true, cb)));
+	await savePm2List();
 	if (p.maxMemoryRestart) watchLimits();
 	// or at the next look (app-groups.ts)
 	void placeApps()
@@ -541,7 +550,7 @@ defineOp('pm2.action', async ({ name, action }) => {
 			},
 			120_000
 		);
-	await call('dump', (a) => cb1((cb) => a.dump(true, cb)));
+	await savePm2List();
 	// a name that is gone needs no place in its log any more
 	if (action === 'delete') {
 		errLogStart.delete(name);
@@ -573,7 +582,7 @@ defineOp('pm2.renew', async () => {
 	if (await unitActive()) {
 		before = await list();
 		// what the new daemon brings back: the list as it is now, stopped apps stay stopped
-		await call('dump', (a) => cb1((cb) => a.dump(true, cb)));
+		await savePm2List();
 	}
 	resetConnection();
 	renewing = true;
@@ -598,7 +607,7 @@ defineOp('pm2.renew', async () => {
 
 defineOp('pm2.save', async () => {
 	if (await resting()) return { ok: true as const };
-	await call('dump', (a) => cb1((cb) => a.dump(true, cb)));
+	await savePm2List();
 	return { ok: true as const };
 });
 defineOp('pm2.flush', async ({ name }) => {

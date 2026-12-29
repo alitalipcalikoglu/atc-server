@@ -318,6 +318,11 @@ defineOp('fs.uploadChunk', ({ uploadId, data }) =>
 	})
 );
 
+/** Some network disks know no such request: they write when the file is closed. */
+const unlessNoSync = (e: NodeJS.ErrnoException): void => {
+	if (!['EINVAL', 'ENOTSUP', 'ENOSYS', 'EBADF'].includes(e.code ?? '')) throw e;
+};
+
 defineOp('fs.uploadEnd', ({ uploadId, abort }) =>
 	inTurn(uploadId, async (u) => {
 		if (abort || u.received !== u.size) {
@@ -327,6 +332,8 @@ defineOp('fs.uploadEnd', ({ uploadId, abort }) =>
 		}
 		try {
 			if (u.overwrite) await likeReplaced(u);
+			// "done" is said of a file that a power cut a moment later does not take away again
+			await u.file.sync().catch(unlessNoSync);
 			// closed first: a network disk says only then that the file did not get there
 			await u.file.close();
 			await sameAsBegun(u);
@@ -334,6 +341,7 @@ defineOp('fs.uploadEnd', ({ uploadId, abort }) =>
 			// asked again now, not when the upload began: the name may have been taken meanwhile
 			if (u.overwrite) await rename(from, to);
 			else await placeNew(from, to, u.path);
+			await u.folder.sync().catch(unlessNoSync);
 		} catch (e) {
 			await letGo(u);
 			throw e instanceof AgentError ? e : fsError(e, u.path);

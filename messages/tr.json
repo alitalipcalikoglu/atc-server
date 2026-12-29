@@ -5324,9 +5324,9 @@
 	"notif_event_restore_interrupted": "Yarım kalan geri yükleme",
 	"notif_event_docker_swap": "Yarım kalan kapsayıcı değişimi",
 	"event_docker_swap_stuck": "{name} kapsayıcısının değişimi yarım kaldı ve bitirilemedi",
-	"event_docker_swap_stuck_body": "Geçici kapsayıcılar ({names}) durdurulamadı. Aynı veri dosyalarını iki süreç kullanmasın diye eski kapsayıcı başlatılmadı. Panel her açılışta yeniden dener; Docker'da bu kapsayıcılara bakın.",
+	"event_docker_swap_stuck_body": "Geçici kapsayıcılar ({names}) durdurulamadı. Aynı veri dosyalarını iki süreç kullanmasın diye eski kapsayıcı başlatılmadı. Panel artan aralıklarla yeniden dener; Docker'da bu kapsayıcılara bakın.",
 	"event_docker_swap_lost": "{name} veritabanının sürüm değişimi yarım kaldı ve kapsayıcısı yeniden kurulamadı",
-	"event_docker_swap_lost_body": "Eski ve yeni kapsayıcı çalışmıyor. Eski veriler {volume} biriminde duruyor, hiçbir şey silinmedi. Yeniden kurma hatası: {error}. Panel her açılışta yeniden dener; Veritabanları sayfasından da yeniden oluşturabilirsiniz.",
+	"event_docker_swap_lost_body": "Eski ve yeni kapsayıcı çalışmıyor. Eski veriler {volume} biriminde duruyor, hiçbir şey silinmedi. Yeniden kurma hatası: {error}. Panel artan aralıklarla yeniden dener; Veritabanları sayfasından da yeniden oluşturabilirsiniz.",
 	"event_docker_swap_unhealthy": "{name} yeni sürümde cevap vermediği için eski sürüme döndürüldü",
 	"event_docker_swap_unhealthy_body": "Panel sürüm değişimi sırasında kapanmıştı. Açılışta yeni sürüm cevap vermedi; eski sürüm eski verisiyle yeniden çalışıyor.",
 	"event_restore_cut": "{item} geri yüklemesi panel kapanınca yarım kalmıştı, geri alındı",
@@ -6593,5 +6593,11 @@
 	"vpn_foreign_title": "Sunucuda panelin kurmadığı bir WireGuard var",
 	"vpn_error_foreign": "Sunucuda panelin yazmadığı bir wg0 bağlantısı var. Panel ona dokunmaz ve aynı adla ikinci bir VPN kuramaz. Panelin VPN'ini kullanmak için o bağlantıyı başka bir ada taşıyın ya da kaldırın (/etc/wireguard/wg0.conf), sonra yeniden deneyin.",
 	"backup_snapshots_delete_all_others": "Depodaki başka sunuculara ait {count} anlık görüntü kalır.",
-	"backup_error_none_own": "Listedeki anlık görüntülerin hiçbiri bu sunucunun değil; hiçbir şey silinmedi."
+	"backup_error_none_own": "Listedeki anlık görüntülerin hiçbiri bu sunucunun değil; hiçbir şey silinmedi.",
+	"event_docker_swap_waiting": "{name} kapsayıcısının değişimi yarım kaldı",
+	"event_docker_swap_waiting_body": "Eski kapsayıcı henüz geri getirilemedi: {error}. Panel artan aralıklarla yeniden dener.",
+	"event_docker_swap_ended": "{name} kapsayıcısının yarım kalan değişimi düzeltildi",
+	"server_power_cuts": "Şu anda süren işler var: {jobs}. Devam ederseniz yarıda kesilir.",
+	"server_power_reboot_anyway": "İşleri kesip yeniden başlat",
+	"server_power_force": "Süren işleri yarıda kes"
 }

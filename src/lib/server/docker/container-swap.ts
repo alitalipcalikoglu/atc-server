@@ -9,7 +9,7 @@ import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { onDisk } from '#lib/server/db/durable.js';
 import { log } from '#lib/server/log.js';
-import { notify } from '#lib/server/notify/events.js';
+import { fire, notify, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
@@ -34,8 +34,20 @@ async function leaveForLater(name: string, db: Db): Promise<void> {
 	await onDisk(db);
 }
 
+/** Replacements this process is in the middle of: their entries are not to be put right. */
+const underWay = new Set<string>();
+/** Told of already: the tries after the first say nothing new. */
+const told = new Set<string>();
+const tellOnce = (key: string, tell: () => void): void => {
+	if (!told.has(key)) tell();
+	told.add(key);
+};
+/** Entries that are being put right at this moment. */
+const recovering = new Set<string>();
 /** The replacement of `name` is over: done, undone, or (a version change) its row saved. */
 export async function endSwap(name: string, db: Db = getDb()): Promise<void> {
+	underWay.delete(name);
+	for (const k of ['stuck', 'lost']) told.delete(`${k}:${name}`);
 	await writeSwaps(
 		db,
 		swaps(db).filter((e) => e.name !== name)
@@ -80,13 +92,21 @@ export async function swapContainer(
 	emit: (line: string) => void,
 	{ db = getDb(), upgrade }: { db?: Db; upgrade?: Upgrade } = {}
 ): Promise<{ id: string }> {
+	// the cut replacement before this one is put right first
+	if (recovering.has(name)) await tending;
 	const aside = `${name}-atc-old-${Date.now()}`;
 	const start = state === 'running' || state === 'restarting';
-	// on the disk before anything changes: the next start of the panel knows what to put right
-	await writeSwaps(db, [
-		...swaps(db).filter((e) => e.name !== name),
-		{ name, aside, start, ...(upgrade ? { upgrade } : {}) }
-	]);
+	underWay.add(name);
+	try {
+		// on the disk before anything changes: whoever comes after knows what to put right
+		await writeSwaps(db, [
+			...swaps(db).filter((e) => e.name !== name),
+			{ name, aside, start, ...(upgrade ? { upgrade } : {}) }
+		]);
+	} catch (e) {
+		underWay.delete(name);
+		throw e;
+	}
 	try {
 		await a.call('docker.container.rename', { id: name, name: aside }, SLOW);
 	} catch (e) {
@@ -117,8 +137,16 @@ export async function swapContainer(
 		await a
 			.call('docker.container.action', { id: name, action: 'remove', timeoutSec: 10 }, SLOW)
 			.catch(() => undefined);
-		await putBack(a, { aside, name, start });
-		await endSwap(name, db);
+		try {
+			await putBack(a, { aside, name, start });
+			await endSwap(name, db);
+		} catch (err) {
+			// an engine that stopped answering in the middle: before, the old one came back only with
+			// the next start of the panel
+			log.error({ err, name }, 'the previous container is not back yet');
+			underWay.delete(name);
+			tendLater(a, db);
+		}
 		throw e;
 	}
 }
@@ -200,16 +228,18 @@ async function copiesGone(a: Agent, e: SwapEntry, all: Copies, db: Db): Promise<
 		)
 			stuck.push(c.name);
 	if (!stuck.length) return true;
-	notify(
-		'docker.swap',
-		{
-			key: e.name,
-			severity: 'critical',
-			title: say('docker_swap_stuck', { name: e.name }),
-			body: say('docker_swap_stuck_body', { names: stuck.join(', ') }),
-			data: { name: e.name, stuck }
-		},
-		{ db }
+	tellOnce(`stuck:${e.name}`, () =>
+		notify(
+			'docker.swap',
+			{
+				key: e.name,
+				severity: 'critical',
+				title: say('docker_swap_stuck', { name: e.name }),
+				body: say('docker_swap_stuck_body', { names: stuck.join(', ') }),
+				data: { name: e.name, stuck }
+			},
+			{ db }
+		)
 	);
 	return false;
 }
@@ -219,6 +249,8 @@ async function copiesGone(a: Agent, e: SwapEntry, all: Copies, db: Db): Promise<
  * again on it. Until that works nothing of the new one goes; false: it did not.
  */
 async function madeAgain(e: SwapEntry, u: Upgrade, { db, rebuild }: Ctx): Promise<boolean> {
+	// the rebuild replaces the container by the same road
+	recovering.delete(e.name);
 	const error = rebuild
 		? await rebuild(u).then(
 				() => null,
@@ -227,16 +259,18 @@ async function madeAgain(e: SwapEntry, u: Upgrade, { db, rebuild }: Ctx): Promis
 		: 'no way to make it again';
 	if (error === null) return true;
 	log.warn({ err: error, name: e.name }, 'database container not made again');
-	notify(
-		'docker.swap',
-		{
-			key: e.name,
-			severity: 'critical',
-			title: say('docker_swap_lost', { name: e.name }),
-			body: say('docker_swap_lost_body', { volume: u.oldVolume, error }),
-			data: { name: e.name, volume: u.oldVolume }
-		},
-		{ db }
+	tellOnce(`lost:${e.name}`, () =>
+		notify(
+			'docker.swap',
+			{
+				key: e.name,
+				severity: 'critical',
+				title: say('docker_swap_lost', { name: e.name }),
+				body: say('docker_swap_lost_body', { volume: u.oldVolume, error }),
+				data: { name: e.name, volume: u.oldVolume }
+			},
+			{ db }
+		)
 	);
 	return false;
 }
@@ -301,24 +335,105 @@ async function recoverSwap(a: Agent, e: SwapEntry, now: Found, db: Db): Promise<
  * Panel start: each replacement written down and not ended is finished when its new container runs
  * (a version change: on the new volume and answering, and `finishUpgrade` saves the row), otherwise
  * undone. Other containers, whatever their names, are left alone. An entry whose containers cannot
- * be taken away stays for the next start; one the engine does not answer for, too.
+ * be taken away stays for the next try (`tendSwaps`); one the engine does not answer for, too.
  */
 export async function recoverSwaps(
 	a: Agent = agent,
 	{ db = getDb(), ...ways }: Recovery = {}
 ): Promise<number> {
 	await removeLeftovers(a, db);
-	const list = swaps(db);
+	const list = swaps(db).filter((e) => !underWay.has(e.name));
 	if (!list.length) return 0;
 	const all = (await a.call('docker.containers', { all: true, managed: false }, SLOW)).containers;
 	// a version change first: the copies it made of the database go before it starts again
 	const ordered = [...list.filter((e) => e.upgrade), ...list.filter((e) => !e.upgrade)];
+	const failed: unknown[] = [];
 	for (const e of ordered) {
-		const now = await exists(a, e.name);
-		const ended = e.upgrade
-			? await recoverUpgrade(a, e, e.upgrade, { now, all }, { db, ...ways })
-			: await recoverSwap(a, e, now, db);
-		if (ended) await endSwap(e.name, db);
+		recovering.add(e.name);
+		try {
+			const now = await exists(a, e.name);
+			const ended = e.upgrade
+				? await recoverUpgrade(a, e, e.upgrade, { now, all }, { db, ...ways })
+				: await recoverSwap(a, e, now, db);
+			if (ended) await endSwap(e.name, db);
+		} catch (err) {
+			// the others are put right all the same
+			log.warn({ err, name: e.name }, 'container replacement not put right');
+			failed.push(err);
+		} finally {
+			recovering.delete(e.name);
+		}
 	}
+	if (failed.length) throw failed[0];
 	return ordered.length;
+}
+
+/** Waits before the next try; the last one goes on. */
+const TEND_WAITS_MS = [1, 2, 5, 15, 30].map((min) => min * 60_000);
+let ways: Recovery = {};
+let tries = 0;
+let next: NodeJS.Timeout | null = null;
+let tending: Promise<void> = Promise.resolve();
+function tendLater(a: Agent, db: Db): void {
+	if (next) return;
+	const wait = TEND_WAITS_MS[Math.min(tries, TEND_WAITS_MS.length - 1)];
+	next = setTimeout(() => {
+		next = null;
+		tries++;
+		void tendSwaps(undefined, a, db);
+	}, wait).unref();
+}
+const alertKey = (name: string) => `waiting:${name}`;
+
+/**
+ * Puts cut replacements right, again and again until none is left: at the panel's start, and when
+ * one could not be taken back while the panel runs. A container that is still missing at the second
+ * try is told of, and so is its return.
+ */
+export function tendSwaps(
+	given?: Recovery,
+	a: Agent = agent,
+	db: Db = given?.db ?? getDb()
+): Promise<void> {
+	if (given) ways = given;
+	tending = tending.then(async () => {
+		const before = swaps(db).map((e) => e.name);
+		const error = await recoverSwaps(a, { ...ways, db }).then(
+			() => null,
+			(err: unknown) => err
+		);
+		const left = swaps(db).filter((e) => !underWay.has(e.name));
+		for (const name of before)
+			if (!left.some((e) => e.name === name))
+				resolve(
+					'docker.swap',
+					alertKey(name),
+					{ title: say('docker_swap_ended', { name }) },
+					{ db }
+				);
+		if (left.length) {
+			log.warn({ err: error, names: left.map((e) => e.name) }, 'docker: replacements still open');
+			if (tries > 0)
+				for (const { name } of left)
+					fire(
+						'docker.swap',
+						alertKey(name),
+						{
+							severity: 'critical',
+							title: say('docker_swap_waiting', { name }),
+							body: say('docker_swap_waiting_body', { error: error ? errMessage(error) : '-' }),
+							data: { name }
+						},
+						{ db }
+					);
+			tendLater(a, db);
+			return;
+		}
+		if (error) log.warn({ err: error }, 'docker: old containers not looked at');
+		tries = 0;
+	});
+	tending = tending.catch((err: unknown) =>
+		log.warn({ err }, 'docker: interrupted container replacements not checked')
+	);
+	return tending;
 }

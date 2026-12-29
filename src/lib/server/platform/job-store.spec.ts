@@ -149,6 +149,44 @@ describe('queued work', () => {
 		expect(isQueued('deploy:app:shop')).toBe(false);
 	});
 
+	// regression: a write the database refused right after the start left the entry at `starting`,
+	// where neither the end of its job nor the same work asked for again found it until a restart
+	it('finds an entry again whose start or end could not be written down', () => {
+		const started: string[] = [];
+		registerQueueHandler('refused', z.object({ id: z.string() }), ({ id }) => {
+			started.push(id);
+		});
+		const refuse = (when: string) =>
+			state.db!.$client.exec(
+				`create trigger refuse before ${when} begin select raise(abort, 'disk I/O error'); end`
+			);
+		const allow = () => state.db!.$client.exec('drop trigger refuse');
+		const key = 'deploy:app:shop';
+		const row = () => state.db!.select().from(jobQueue).get();
+		enqueue(key, 'refused', { id: 'shop' });
+		refuse("update on job_queue when new.status = 'running'");
+		expect(startQueued(key)).toBe(true);
+		expect(row()).toMatchObject({ status: 'starting' });
+		allow();
+		// asked for meanwhile: it runs once more after this one
+		expect(enqueue(key, 'refused', { id: 'shop' })).toBe(true);
+		refuse('delete on job_queue');
+		expect(finishQueued(key)).toBe(true);
+		expect(started).toEqual(['shop', 'shop']);
+		// the end is refused: the minute task writes it down, and does not start it a third time
+		expect(finishQueued(key)).toBe(false);
+		expect(row()).toMatchObject({ status: 'running' });
+		allow();
+		expect(retryQueued()).toBe(0);
+		expect(row()).toBeUndefined();
+		expect(started).toHaveLength(2);
+		// one left at `starting` with nobody at work on it is started
+		enqueue(key, 'refused', { id: 'shop' });
+		state.db!.update(jobQueue).set({ status: 'starting' }).run();
+		expect(retryQueued()).toBe(1);
+		expect(row()).toMatchObject({ status: 'running' });
+	});
+
 	// regression: the entry left the table before its handler ran, so a start that
 	// failed (or a crash in between) lost the queued work
 	it('keeps an entry whose start failed and tries it again later, up to a limit', () => {

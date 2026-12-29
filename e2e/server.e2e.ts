@@ -319,6 +319,10 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 	const power = page.getByRole('alertdialog');
 	await expect(power).toContainText('1–2 dakika erişilemez');
 	await power.getByRole('button', { name: 'Yeniden başlat', exact: true }).click();
+	// work of another test may run beside this one: the dialog names it and asks again
+	const anyway = power.getByRole('button', { name: 'İşleri kesip yeniden başlat' });
+	await expect(anyway.or(page.getByTestId('powering'))).toBeVisible();
+	if (await anyway.isVisible()) await anyway.click();
 	await expect(page.getByTestId('powering')).toContainText('Sunucu yeniden başlıyor');
 	expect(auditActions()).toEqual(
 		expect.arrayContaining(['server.swap', 'server.autoUpdates', 'server.reboot'])
@@ -336,6 +340,12 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 	await expect(off.locator('#poweroff-password-error')).toHaveText('Parola hatalı.');
 	await pw.fill(readAdmin().password);
 	await off.getByRole('button', { name: 'Kapat', exact: true }).click();
+	const cut = off.getByRole('checkbox', { name: 'Süren işleri yarıda kes' });
+	await expect(cut.or(page.getByText('Sunucu kapanıyor'))).toBeVisible();
+	if (await cut.isVisible()) {
+		await cut.click();
+		await off.getByRole('button', { name: 'Kapat', exact: true }).click();
+	}
 	await expect(page.getByTestId('powering')).toContainText('Sunucu kapanıyor');
 	expect(auditActions()).toEqual(
 		expect.arrayContaining(['server.poweroff.denied', 'server.poweroff'])

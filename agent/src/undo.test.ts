@@ -1,6 +1,6 @@
 // regression: a change to SSH or the firewall that shut the administrator out stayed for good;
 // nothing put the earlier state back when nobody confirmed the change.
-import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -265,6 +265,41 @@ describe('an agent that starts while a change is on trial', () => {
 		expect((await undoState('firewall')).undo).toBeDefined();
 	});
 
+	// regression: on a full disk the note of how the undo ended was refused and its record stayed;
+	// the next start put the old settings over those made since
+	it('ends an undo whose outcome could not be written down', async () => {
+		await arm('ssh', { port: 22 });
+		await due('ssh');
+		await mkdir(join(dir, 'ssh.done.json'));
+		expect(await undo('ssh', true)).toBe('undone');
+		expect(await readdir(dir)).toEqual(['ssh.done.json']);
+		await resumeUndo();
+		expect(restored).toEqual([{ port: 22 }]);
+	});
+
+	it('does not put a record of before over a change that waits', async () => {
+		const taken = join(dir, 'ssh.undoing.json');
+		const old = new Date(Date.now() - 10 * 60_000);
+		const cut = { area: 'ssh', armedAt: old, deadline: old, restore: { port: 22 } };
+		await writeFile(taken, JSON.stringify(cut));
+		await utimes(taken, old, old);
+		// that undo was cut, so what was in force before it is still what this trial goes back to
+		await arm('ssh', { port: 9 });
+		expect((await record('ssh')).restore).toEqual({ port: 22 });
+		expect(await readdir(dir)).toEqual(['ssh.waiting.json']);
+		// one that ended and only left its record says nothing any more
+		await keep('ssh');
+		await writeFile(taken, JSON.stringify(cut));
+		await utimes(taken, old, old);
+		await writeFile(
+			join(dir, 'ssh.done.json'),
+			JSON.stringify({ at: new Date().toISOString(), ok: true })
+		);
+		await resumeUndo();
+		expect(restored).toEqual([]);
+		expect(await readdir(dir)).toEqual(['ssh.done.json']);
+	});
+
 	it('takes up what another started and did not finish', async () => {
 		const taken = join(dir, 'ssh.undoing.json');
 		const waiting = {
@@ -308,6 +343,8 @@ describe('an agent that starts while a change is on trial', () => {
 			deadline: long.toISOString(),
 			restore: { port: 2222 }
 		};
+		// (a trial begins without the note of the one before it)
+		await rm(join(dir, 'ssh.done.json'), { force: true });
 		await writeFile(taken, JSON.stringify(waiting));
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		try {

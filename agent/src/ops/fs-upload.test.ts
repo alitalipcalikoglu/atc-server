@@ -11,6 +11,7 @@ import {
 	symlinkSync,
 	writeFileSync
 } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
@@ -316,4 +317,26 @@ it('takes a name as long as the disk allows', async () => {
 	await call('Chunk', { uploadId, data: data(3) });
 	await call('End', { uploadId, abort: false });
 	expect(readdirSync(dir)).toEqual([name]);
+});
+
+// regression: "done" was said of a file that was in the memory of the server only
+it('puts the file on the disk before it takes its name, and the name before the answer', async () => {
+	const handle = await open(dir, 'r');
+	const proto = Object.getPrototypeOf(handle) as { sync: () => Promise<void> };
+	await handle.close();
+	const seen: boolean[] = [];
+	const sync = vi.spyOn(proto, 'sync').mockImplementation(() => {
+		seen.push(existsSync(join(dir, 'kept')));
+		// a disk that knows no such request is no reason to refuse the file
+		return Promise.reject(Object.assign(new Error('invalid argument'), { code: 'EINVAL' }));
+	});
+	try {
+		const { uploadId } = await begin('kept', 3);
+		await call('Chunk', { uploadId, data: data(3) });
+		await call('End', { uploadId, abort: false });
+	} finally {
+		sync.mockRestore();
+	}
+	expect(seen).toEqual([false, true]);
+	expect(readFileSync(join(dir, 'kept'), 'utf8')).toBe('xxx');
 });

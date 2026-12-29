@@ -125,11 +125,13 @@ export async function watchRemoteDisks(): Promise<void> {
 		await systemctl(['start', '--no-block', unitName(name)]);
 		log.info({ name }, 'remote disk unit written again');
 	}
-	setInterval(
-		() =>
-			void retryStoppedDisks().catch((err: unknown) =>
-				log.warn({ err }, 'remote disks not looked at')
-			),
-		60_000
-	).unref();
+	let busy = false;
+	setInterval(() => {
+		// a disk that hangs may take longer than a minute: no second look beside the first
+		if (busy) return;
+		busy = true;
+		void retryStoppedDisks()
+			.catch((err: unknown) => log.warn({ err }, 'remote disks not looked at'))
+			.finally(() => (busy = false));
+	}, 60_000).unref();
 }

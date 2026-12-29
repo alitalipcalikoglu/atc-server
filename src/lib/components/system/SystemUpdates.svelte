@@ -24,6 +24,7 @@
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import CircleArrowUpIcon from '@lucide/svelte/icons/circle-arrow-up';
+	import RebootButton from '#lib/components/system/RebootButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
@@ -138,8 +139,7 @@
 		<Notice tone="warn" title={m.updates_reboot_title()} testid="reboot-required">
 			<p>{m.updates_reboot_description()}</p>
 			<div class="mt-3">
-				<ConfirmForm
-					action={routeAction('/server', 'reboot')}
+				<RebootButton
 					label={m.updates_reboot_action()}
 					title={m.updates_reboot_confirm_title()}
 					description={m.updates_reboot_confirm_description()}

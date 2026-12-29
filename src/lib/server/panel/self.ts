@@ -290,10 +290,14 @@ export const pruneSelf = (db: Db = getDb(), now = Date.now()): Promise<number> =
 let timer: ReturnType<typeof setInterval> | null = null;
 export function startSelfSampler(): void {
 	if (timer) return;
+	let busy = false;
 	timer = setInterval(() => {
-		sampleSelf(getDb(), new Date(), withLightRecords).catch((err: unknown) =>
-			log.warn({ err: (err as Error).message }, 'self sample not written')
-		);
+		// one that waits for a slow agent longer than a minute is not joined by a second
+		if (busy) return;
+		busy = true;
+		void sampleSelf(getDb(), new Date(), withLightRecords)
+			.catch((err: unknown) => log.warn({ err: (err as Error).message }, 'self sample not written'))
+			.finally(() => (busy = false));
 	}, 60_000);
 	timer.unref();
 }

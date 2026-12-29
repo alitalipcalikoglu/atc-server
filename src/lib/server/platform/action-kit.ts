@@ -19,6 +19,8 @@ export type Outcome =
 			ok: false;
 			error: string;
 			fieldErrors?: Record<string, string>;
+			/** The work that would be cut, in words: asked again with `force`, it is. */
+			running?: string;
 			/** What kind of failure it was, when the error says: the API answers with its status. */
 			reason?: FailureReason;
 	  };

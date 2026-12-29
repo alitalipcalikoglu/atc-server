@@ -1,5 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { recoverSwaps, removeLeftovers, swapContainer, type SwapEntry } from './container-swap.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+	recoverSwaps,
+	removeLeftovers,
+	swapContainer,
+	tendSwaps,
+	type SwapEntry
+} from './container-swap.js';
 import { type Db } from '#lib/server/db/index.js';
 import { withUnnamedVolumes } from './docker.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
@@ -320,6 +326,47 @@ describe('replacing a container', () => {
 		down.now = true;
 		await expect(recoverSwaps(agent, { db })).rejects.toThrow();
 		expect(getSetting('container_swaps', db)).toHaveLength(1);
+	});
+
+	// regression: an engine that stopped answering in the middle of a replacement left the app down
+	// until the panel was started again
+	it('brings the old one back as soon as the engine answers again, and tells of it', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const { c, agent, down } = engine({ web: 'running' });
+			const create = () => {
+				down.now = true;
+				return Promise.reject(new Error('refused'));
+			};
+			await expect(
+				swapContainer(agent, { name: 'web', state: 'running' }, create, () => undefined, { db })
+			).rejects.toThrow('refused');
+			expect(getSetting('container_swaps', db)).toHaveLength(1);
+			const events = () => db.select().from(notificationEvent).all();
+			await vi.advanceTimersByTimeAsync(60_000);
+			await tendSwaps(undefined, agent, db);
+			expect(events()).toMatchObject([{ kind: 'docker.swap', state: 'firing' }]);
+			down.now = false;
+			await vi.advanceTimersByTimeAsync(5 * 60_000);
+			await tendSwaps(undefined, agent, db);
+			expect([...c]).toEqual([['web', 'running']]);
+			expect(getSetting('container_swaps', db)).toBeUndefined();
+			expect(events()).toMatchObject([{ state: 'resolved' }]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('leaves a replacement alone that is still going on', async () => {
+		const { c, agent } = engine({ web: 'running' });
+		const create = async () => {
+			await tendSwaps(undefined, agent, db);
+			expect([...c.values()]).toEqual(['exited']);
+			c.set('web', 'running');
+			return { id: 'new' };
+		};
+		await swapContainer(agent, { name: 'web', state: 'running' }, create, () => undefined, { db });
+		expect([...c]).toEqual([['web', 'running']]);
 	});
 
 	it('gives the new one the volumes the image had made for the old one', () => {
