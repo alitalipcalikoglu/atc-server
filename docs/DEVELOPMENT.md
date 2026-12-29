@@ -199,7 +199,16 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 
 1. Sürüm numarasını `package.json` ve `package-lock.json` içinde yükseltin, `CHANGELOG.md` dosyasına aynı sürümün başlığını ekleyin. `### Güvenlik` bölümü varsa "Güncelleyin." demelidir.
 2. `main` dalına gönderin ve `ci.yml` ile `webkit.yml` bitene kadar bekleyin.
-3. `scripts/release.sh --publish` etiketi gönderir. Paketi GitHub derler, yalnızca oradaki anahtarla imzalar ve yayınlar; testleri geçmemiş commit yayınlanmaz. İmza için [surum-imzasi.md](surum-imzasi.md).
+3. `scripts/release.sh --publish` etiketi gönderir. Paketi GitHub derler ve SHA-256 özetiyle yayınlar; testleri geçmemiş commit yayınlanmaz.
+
+Zarar veren bir sürüm çıktıysa sunuculara önerilmesini durdurmak için onu ön sürüm yapın:
+
+```
+gh release edit v1.2.3 --prerelease
+gh release edit v1.2.2 --latest
+```
+
+Paneller ve kurulum komutu bundan sonra önceki sürümü en yeni sayar. O sürüme geçmiş sunucular kendiliğinden geri dönmez; düzeltmeyi daha yüksek numaralı yeni bir sürümle yayınlayın. Sürümü silmeyin, etiketini taşımayın.
 
 ## Bağımlılıklar
 

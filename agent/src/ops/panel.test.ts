@@ -120,29 +120,18 @@ describe('self-update arguments', () => {
 		kind: 'url' as const,
 		url: 'https://api.github.com/repos/o/r/releases/assets/1',
 		sha256: 'a'.repeat(64),
-		signatureUrl: 'https://api.github.com/repos/o/r/releases/assets/2'
+		version: '1.4.0'
 	};
-	it('passes where the releases in between are listed, so missed key rotations are walked', () => {
-		expect(
-			updateArgs(
-				'x1',
-				{ ...url, chain: { repo: 'o/r', version: '1.4.0', includePrerelease: true } },
-				'/run/atc-server/update-x1.token'
-			)
-		).toEqual([
+	it('passes the release the archive has to be', () => {
+		expect(updateArgs('x1', url, '/run/atc-server/update-x1.token')).toEqual([
 			'--id',
 			'x1',
 			'--url',
 			url.url,
 			'--sha256',
 			url.sha256,
-			'--sig-url',
-			url.signatureUrl,
-			'--repo',
-			'o/r',
 			'--version',
 			'1.4.0',
-			'--prerelease',
 			'--token-file',
 			'/run/atc-server/update-x1.token'
 		]);
@@ -164,7 +153,6 @@ describe('self-update arguments', () => {
 	it('never puts the token itself on the command line', () => {
 		const args = updateArgs('x2', { ...url, token: 'ghp_secret' });
 		expect(args.join(' ')).not.toContain('ghp_secret');
-		expect(args).not.toContain('--repo');
 		expect(updateArgs('x3', { kind: 'release', path: '/opt/atc-server/releases/a' })).toEqual([
 			'--id',
 			'x3',

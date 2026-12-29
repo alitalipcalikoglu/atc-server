@@ -109,11 +109,7 @@ export function updateArgs(id: string, source: UpdateSource, tokenFile?: string)
 	if (source.kind === 'release') {
 		args.push('--switch', source.path);
 	} else {
-		args.push('--url', source.url, '--sha256', source.sha256, '--sig-url', source.signatureUrl);
-		if (source.chain) {
-			args.push('--repo', source.chain.repo, '--version', source.chain.version);
-			if (source.chain.includePrerelease) args.push('--prerelease');
-		}
+		args.push('--url', source.url, '--sha256', source.sha256, '--version', source.version);
 		if (tokenFile) args.push('--token-file', tokenFile);
 	}
 	return args;

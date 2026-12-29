@@ -74,7 +74,7 @@ The panel's own release. The operating system's packages are not here. They are 
 - **Installed releases**: the last 3 releases stay on the disk, and you can go back to one. Your settings and data are kept.
 - **Update source**: the GitHub repository where new releases are searched for. An access key is needed only for a private repository. While automatic checks are on, the panel looks every day, and if it finds a new release, it sends a notification. It does not install it by itself.
 
-The signature of the packages: [Release signing](release-signing.md). Updating from the command line: [Installation](installation.md#9-updating-and-reinstalling).
+Updating from the command line: [Installation](installation.md#9-updating-and-reinstalling).
 
 ## DNS
 

@@ -17,7 +17,7 @@ Boş bir sunucunuz varsa paneli oraya bu panel kurar. Sunucu, panelin destekledi
 Bitince sunucu listede **İlk hesap açılmadı** rozetiyle görünür. Satır menüsündeki **İlk hesabı aç…** kurulum anahtarını ve kurulum sayfasının bağlantısını verir. İlk hesap açılınca anahtarın buradaki kopyası silinir.
 
 - Parola, özel anahtar ve anahtarın parolası saklanmaz; günlüğe de yazılmaz.
-- Kurulan sürüm, bu panelin sürümüyle aynıdır. Sunucu, imzalı sürümü GitHub'dan kendisi indirir; bu yüzden internete çıkabilmelidir. Güncelleme ayarlarınızda özel bir depo yazıyorsa sunucu onu indiremez, çünkü GitHub erişim anahtarınız oraya gönderilmez.
+- Kurulan sürüm, bu panelin sürümüyle aynıdır. Sunucu, sürümü GitHub'dan kendisi indirir; bu yüzden internete çıkabilmelidir. Güncelleme ayarlarınızda özel bir depo yazıyorsa sunucu onu indiremez, çünkü GitHub erişim anahtarınız oraya gönderilmez.
 - Kurulumu her aşamada iptal edebilirsiniz: öteki sunucuda oluşturulan anahtar silinir, sunucu listeye girmez. Kurulan panel yerinde kalır.
 - Aynı makineye aynı anda tek kurulum yapılır; adres farklı yazılmış olsa da makine SSH anahtarından tanınır.
 - Kurulum yarıda kalırsa aynı bilgilerle yeniden başlatın. Panel kurulmuşsa baştan kurulmaz, yalnızca listeye eklenir.

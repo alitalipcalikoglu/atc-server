@@ -47,48 +47,20 @@ Without a domain name:
 curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/install.sh | sudo bash -s -- --lang en
 ```
 
-### Verifying the script before you install
+### Reading the script first
 
-The commands above run the downloaded script at once. To see first that the script is the version the publisher signed, use the `install.sh`, `install.sh.sha256sum` and `install.sh.sig` files that are published with every release:
-
-1. Download the script, its digest and its signature, and check the digest:
+The single line above runs the downloaded script at once. If you want to read it first, download the script that was published with the latest release and its SHA-256 digest, check the digest, read the script and run it from the file (the options are the same, for example `--domain panel.example.com --ssl --yes`):
 
 ```bash
 mkdir -p ~/atc-kurulum && cd ~/atc-kurulum
 adres=https://github.com/alitalipcalikoglu/atc-server/releases/latest/download
-curl -fsSL -O "$adres/install.sh" -O "$adres/install.sh.sha256sum" -O "$adres/install.sh.sig"
+curl -fsSL -O "$adres/install.sh" -O "$adres/install.sh.sha256sum"
 sha256sum -c install.sh.sha256sum
-```
-
-2. Write the publisher keys (this list is the same as the `install/release-signing.pub` file of every release):
-
-<!-- release-signers -->
-
-```bash
-cat > allowed_signers <<'EOF'
-# active: RELEASE_SIGNING_KEY
-atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII8WX5bpylTJV5YnRm5V1PtXW85qERRM8aPgcVo+MnDc
-# next: RELEASE_SIGNING_KEY_NEXT
-atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMvglg1IR57AMhWdAN2aRKPktewCeXMrVEarE8LNRwQs
-EOF
-```
-
-<!-- /release-signers -->
-
-3. Verify the signature. It must print `Good "atc-server-release" signature`. If it prints anything else, do not run the script:
-
-```bash
-ssh-keygen -Y verify -f allowed_signers -I atc-server-release -n atc-server-release \
-  -s install.sh.sig < install.sh
-```
-
-4. Run the verified script (the options are the same, for example `--domain panel.example.com --ssl --yes`):
-
-```bash
+less install.sh
 sudo bash install.sh --lang en
 ```
 
-This way protects you against a modified download, a connection that someone has got into, or an unsigned change that has slipped into the `main` branch of the repository. While it runs, the script also verifies the release package it downloads with the same keys. Details: [Release signing](release-signing.md).
+The digest shows that the file came whole. The script checks the digest of the release package it downloads by itself.
 
 When you download the script and run it from a file (`sudo bash install.sh`) and you do not give `--yes`, it holds a short conversation at the end (Enter = default): panel port, domain name, SSL, time of the nightly backup. In the form `curl … | sudo bash` it asks nothing. Every value you do not give is installed with its default.
 
@@ -103,7 +75,7 @@ The script does the following, in order:
 1. Installs the system packages (curl, git, build tools, rsync…).
 2. Downloads an isolated Node version under `/opt/atc-server/runtime`. The system's Node is not used.
 3. Installs Caddy and publishes the panel on 80/443.
-4. Downloads the latest GitHub release (`atc-server-<version>.tar.gz`). It verifies the package's SHA-256 digest and the publisher's signature, and if both match, unpacks it under `/opt/atc-server/releases/<version>`. A package with no signature, or with a signature that does not match, is not installed. Details: [Release signing](release-signing.md).
+4. Downloads the latest GitHub release (`atc-server-<version>.tar.gz`). It verifies the package's SHA-256 digest, and if it matches, unpacks it under `/opt/atc-server/releases/<version>`. A package with no digest, or with a digest that does not match, is not installed.
 5. Installs and starts the `atc-panel` and `atc-agent` systemd services. The panel runs at `127.0.0.1:3900` and on its own socket (`/run/atc-panel/panel.sock`). The agent runs with root rights on a unix socket. At every start, the agent also puts two more things in place: it writes the panel's memory ceiling according to the server's memory (`atc-panel.service.d/atc-memory.conf`), and it starts the `atc-watchdog.timer` timer. The timer asks the panel and the agent a small question every minute. It kills a process that does not answer three minutes in a row, systemd restarts it, and the panel notifies you.
 6. Writes the configuration under `/etc/atc-server/` and runs the database migrations.
 7. Runs a health check and prints the **panel address and the one-time setup token** on the screen.
@@ -127,7 +99,7 @@ sudo atc setup --print-setup-token
 
 If the address starts with `http://`, the connection is unencrypted and your first password travels over the network in the open. The output also prints the command that opens the page through an SSH tunnel. If you have no domain name, do the setup that way. If the address is an internal network address (as on AWS, Oracle and Google Cloud), write the server's public IP address instead. If the firewall is off, or if 80 and 443 are closed, the `WARNING` line says so.
 
-Options: `--lang en` makes the installer, and the `atc` commands after it, speak English (the default is `tr`; change it later with `sudo atc setup --lang en --yes` or `--lang tr`; the language of the panel does not depend on it). `--replace-caddy` confirms that Caddy on the server may leave its own configuration. `--port N` is the panel's internal port (default 3900; Caddy reaches the panel through its socket). `--release vX.Y.Z` is a specific version (at least v1.30.0; earlier versions are unsigned and are not installed). `--no-ssl` means you have a domain name but want no certificate. `--ssl` (without a domain name) opens the panel at `https://<server-ip>` with a certificate that Caddy signs itself. `--token-file <file>` connects to GitHub with the token in that file (the `ATC_GITHUB_TOKEN` environment variable also works; read-only permission is enough). `--repo owner/name` takes the release from another repository. The `ATC_NODE_VERSION` environment variable asks for a Node version other than the one the installer tries; do not use it unless you need to. All of them: `sudo bash install.sh --help`.
+Options: `--lang en` makes the installer, and the `atc` commands after it, speak English (the default is `tr`; change it later with `sudo atc setup --lang en --yes` or `--lang tr`; the language of the panel does not depend on it). `--replace-caddy` confirms that Caddy on the server may leave its own configuration. `--port N` is the panel's internal port (default 3900; Caddy reaches the panel through its socket). `--release vX.Y.Z` is a specific version. `--no-ssl` means you have a domain name but want no certificate. `--ssl` (without a domain name) opens the panel at `https://<server-ip>` with a certificate that Caddy signs itself. `--token-file <file>` connects to GitHub with the token in that file (the `ATC_GITHUB_TOKEN` environment variable also works; read-only permission is enough). `--repo owner/name` takes the release from another repository. The `ATC_NODE_VERSION` environment variable asks for a Node version other than the one the installer tries; do not use it unless you need to. All of them: `sudo bash install.sh --help`.
 
 ## 5. Firewall
 
@@ -172,7 +144,7 @@ The health response must be `{"ok":true,"version":"<version>","db":"ok","setup":
 
 ## 9. Updating and reinstalling
 
-Running the same installation command again is safe: the app is updated to the latest release, and `/etc/atc-server` and `/var/lib/atc-server` are kept. Updating from the panel is enough for normal use. If you cannot sign in to the panel, `sudo atc update` does the same job from the command line: it downloads the newest release, verifies its signature and installs it.
+Running the same installation command again is safe: the app is updated to the latest release, and `/etc/atc-server` and `/var/lib/atc-server` are kept. Updating from the panel is enough for normal use. If you cannot sign in to the panel, `sudo atc update` does the same job from the command line: it downloads the newest release, verifies its digest and installs it.
 
 Installation and updating protect the release that is running:
 
@@ -236,7 +208,7 @@ The script writes the reason on the `ERROR:` line. After you fix it, run the sam
 | systemd is not running | WSL, or a container without systemd | Install on a real or virtual server |
 | its port is used by another program | 80, 443 or the panel's port is taken | Stop that program. For the panel's port, give `--port <n>` |
 | release information could not be fetched | GitHub cannot be reached, or your address has reached the hourly request limit (403) | Try an hour later, or give a token with `--token-file` |
-| SHA-256 does not match, release signature could not be verified | The download is corrupt or modified | Try again. If it repeats, do not install and report it |
+| SHA-256 does not match | The download is corrupt or modified | Try again. If it repeats, do not install and report it |
 | no room on the disk, killed for lack of memory | No room was left for the build | Free some room, add memory or swap space |
 | the panel did not start healthy | The service started but did not answer | `sudo atc doctor`, then the steps below |
 

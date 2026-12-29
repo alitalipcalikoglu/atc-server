@@ -87,7 +87,7 @@ test('install.sh takes the files of a public release from outside the API', () =
 	const name = 'atc-server-1.0.0.tar.gz';
 	const input = JSON.stringify({
 		tag_name: 'v1.0.0',
-		assets: [`${name}.sha256`, name, `${name}.sig`].map((n) => ({
+		assets: [`${name}.sha256`, name].map((n) => ({
 			name: n,
 			url: `https://api.github.com/${n}`,
 			browser_download_url: `https://github.com/${n}`
@@ -99,7 +99,7 @@ test('install.sh takes the files of a public release from outside the API', () =
 			encoding: 'utf8',
 			env: { ...process.env, ATC_WITH_TOKEN: token }
 		}).stdout.split('\n');
-	const at = (base) => [...['', '.sha256', '.sig'].map((x) => `${base}/${name}${x}`), 'v1.0.0'];
+	const at = (base) => [...['', '.sha256'].map((x) => `${base}/${name}${x}`), 'v1.0.0'];
 	assert.deepEqual(urls(''), at('https://github.com'));
 	assert.deepEqual(urls('1'), at('https://api.github.com'));
 });
@@ -457,7 +457,7 @@ test('the updater is told when the installer switched and went back by itself', 
 	);
 });
 
-// regression: an older archive with a good signature, offered under the newest name, was installed
+// regression: an older archive with a good checksum, offered under the newest name, was installed
 test('install.sh refuses an archive of another version than the one it asked for', () => {
 	const line = install.split('\n').find((l) => l.includes('"$version" = "$WANTED"'));
 	assert.ok(line);

@@ -2,6 +2,17 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.91.0] - 2026-12-29
+
+### Değişenler
+
+- Kurulum betiği ve panelin güncellemesi artık sürüm imzası aramaz. Paketin SHA-256 özetini ve istenen sürüm olduğunu denetler; özeti olmayan ya da tutmayan paket kurulmaz.
+- **Bu, imzalı yayınlanan son sürümdür.** Panelinizi bu sürüme şimdi, her zamanki gibi panelden güncelleyin. 1.90.0 ve öncesi, bundan sonraki sürümlere panelden geçemez.
+
+### Kaldırılanlar
+
+- Anahtar değiştirme betiği, ara sürümlerden geçerek güncelleme ve “Sürüm imzası” belgesi.
+
 ## [1.90.0] - 2026-12-29
 
 ### Güvenlik

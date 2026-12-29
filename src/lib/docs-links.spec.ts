@@ -52,7 +52,6 @@ const PAIRS: Record<string, string> = {
 	'docs/bildirimler.md': 'docs/en/notifications.md',
 	'docs/ayarlar.md': 'docs/en/settings.md',
 	'docs/api.md': 'docs/en/api.md',
-	'docs/surum-imzasi.md': 'docs/en/release-signing.md',
 	'docs/DEVELOPMENT.md': 'docs/en/development.md',
 	'docs/YENI-ISLETIM-SISTEMI.md': 'docs/en/new-operating-system.md'
 };

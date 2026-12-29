@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # The updater of this commit, run as a server runs it (CI and by hand on a test machine, never on a
 # server in use): until now it ran for the first time on real servers, at the update after its
-# release. Over a working installation of this source, with a test key added to the keys it trusts:
-#   1. a signed archive of the next version, served from this machine, installed through the agent
-#      (`panel.update.start`, the transient unit, download, checksum, signature, build, health);
+# release. Over a working installation of this source:
+#   1. an archive of the next version, served from this machine, installed through the agent
+#      (`panel.update.start`, the transient unit, download, checksum, build, health);
 #   2. back to the release before through the agent (`--switch`);
-#   3. a signed archive whose panel fails once live: switched back, the old version answers.
+#   3. an archive whose panel fails once live: switched back, the old version answers.
 # After each the configuration is as it was and no update record is left.
 #   sudo bash scripts/update-run-check.sh [source dir]
 set -euo pipefail
@@ -24,24 +24,16 @@ trap '[ -z "$served" ] || kill "$served" 2>/dev/null; rm -rf "$work"' EXIT
 conf_sum() { find /etc/atc-server -type f -print0 | sort -z | xargs -0 sha256sum; }
 conf="$(conf_sum)"
 
-# the key the archives are signed with, trusted by the release that runs (as a release trusts the
-# keys of its own install/release-signing.pub)
-ssh-keygen -q -t ed25519 -N '' -C update-run-check -f "$work/key"
-signer="atc-server-release namespaces=\"atc-server-release\" $(cut -d' ' -f1,2 "$work/key.pub")"
-printf '%s\n' "$signer" >> "$before/install/release-signing.pub"
-
-# archive <name> <version> [condition under which /api/health fails]: a signed release of this source
+# archive <name> <version> [condition under which /api/health fails]: a release of this source
 mkdir -p "$work/www"
 archive() {
 	local dir="$work/atc-server-$2"
 	rsync -a --exclude node_modules --exclude .runtime --exclude .svelte-kit --exclude build --exclude build-agent \
 		--exclude test-results --exclude playwright-report --exclude .git "$SRC/" "$dir/"
 	node -e 'const f=process.argv[1];const p=JSON.parse(require("fs").readFileSync(f));p.version=process.argv[2];require("fs").writeFileSync(f,JSON.stringify(p,null,"\t")+"\n")' "$dir/package.json" "$2"
-	printf '%s\n' "$signer" >> "$dir/install/release-signing.pub"
 	[ -z "${3:-}" ] || node "$SRC/scripts/lib/break-health.mjs" "$dir/src/routes/api/health/+server.ts" "$3"
 	tar -czf "$work/www/$1.tar.gz" -C "$work" "atc-server-$2"
 	rm -rf "$dir"
-	ssh-keygen -q -Y sign -f "$work/key" -n atc-server-release "$work/www/$1.tar.gz"
 }
 web=38917
 python3 -m http.server "$web" --bind 127.0.0.1 --directory "$work/www" >/dev/null 2>&1 &
@@ -64,8 +56,8 @@ ask() {
 }
 log_of() { tail -n 30 "/var/log/atc-server/update-$(cat "$work/last").log" >&2 || true; }
 from_here() { # from_here <name> <version>: the source of an update to that archive
-	printf '{"kind":"url","url":"http://127.0.0.1:%s/%s.tar.gz","sha256":"%s","signatureUrl":"http://127.0.0.1:%s/%s.tar.gz.sig","chain":{"repo":"none/none","version":"%s","includePrerelease":false}}' \
-		"$web" "$1" "$(sha256sum "$work/www/$1.tar.gz" | cut -d' ' -f1)" "$web" "$1" "$2"
+	printf '{"kind":"url","url":"http://127.0.0.1:%s/%s.tar.gz","sha256":"%s","version":"%s"}' \
+		"$web" "$1" "$(sha256sum "$work/www/$1.tar.gz" | cut -d' ' -f1)" "$2"
 }
 expect() { # expect <step> <status it ended as> <status wanted> <version that must answer>
 	[ "$2" = "$3" ] || { echo "$1: ended as $2, not $3" >&2; log_of; exit 1; }
@@ -75,7 +67,7 @@ expect() { # expect <step> <status it ended as> <status wanted> <version that mu
 	echo "$1: the panel does not answer as $4" >&2; log_of; exit 1
 }
 
-echo "== 1. a signed archive of the next version, through the agent"
+echo "== 1. an archive of the next version, through the agent"
 archive next 99.1.0
 expect 1 "$(ask "$(from_here next 99.1.0)")" done 99.1.0
 [ "$(readlink -f "$APP_DIR/current")" != "$before" ] || { echo "1: the release in use did not change" >&2; exit 1; }
@@ -84,7 +76,7 @@ echo "== 2. back to the release before"
 expect 2 "$(ask "{\"kind\":\"release\",\"path\":\"$before\"}")" done "$version"
 [ "$(readlink -f "$APP_DIR/current")" = "$before" ] || { echo "2: not on the release before" >&2; exit 1; }
 
-echo "== 3. a signed archive that fails once live"
+echo "== 3. an archive that fails once live"
 archive broken 99.2.0 "process.env.ATC_PREFLIGHT !== '1'"
 expect 3 "$(ask "$(from_here broken 99.2.0)")" rolled_back "$version"
 [ "$(readlink -f "$APP_DIR/current")" = "$before" ] || { echo "3: the release in use changed" >&2; exit 1; }

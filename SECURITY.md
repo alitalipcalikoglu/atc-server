@@ -21,7 +21,7 @@ Bildirim incelenir ve yanıt aynı sayfada verilir. Açık doğruysa düzeltmesi
 
 ## Desteklenen sürümler
 
-Düzeltmeler yalnızca en son sürüme gelir. Panel yeni sürümü kendisi bildirir; **Ayarlar → Güncellemeler** sayfasından güncellenir. Sürümlerin imzası: [Sürüm imzası](docs/surum-imzasi.md).
+Düzeltmeler yalnızca en son sürüme gelir. Panel yeni sürümü kendisi bildirir; **Ayarlar → Güncellemeler** sayfasından güncellenir.
 
 ## Kapsam
 
@@ -50,7 +50,7 @@ The report is reviewed and answered on the same page. If the vulnerability is re
 
 ## Supported versions
 
-Only the newest release gets fixes. The panel tells you of a new release itself; you update on **Settings → Updates**. The signature of the releases: [Release signing](docs/en/release-signing.md).
+Only the newest release gets fixes. The panel tells you of a new release itself; you update on **Settings → Updates**.
 
 ## Scope
 

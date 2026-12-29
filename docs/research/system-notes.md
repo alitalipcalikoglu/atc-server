@@ -17,13 +17,6 @@ refused with "start request repeated too quickly" and stays `failed` until `rese
 asked for by an administrator count too: several SSH settings saved in a row locked `ssh.service`
 out on Ubuntu 24.04 (fixed in 1.62.1). Manual: `systemd.unit(5)`.
 
-## Release signatures with ssh-keygen
-
-`ssh-keygen -Y sign` and `-Y verify` sign files with an Ed25519 key; every supported system has the
-program. Verification needs an allowed-signers file, an identity (`-I`) and a namespace (`-n`), and
-reads the signed file from stdin. Two keys are trusted at a time so that one can be replaced
-(`docs/surum-imzasi.md`). Manual: `ssh-keygen(1)`.
-
 ## Registry accounts
 
 `docker login` keeps credentials in `config.json` in base64, not encrypted. The panel keeps them

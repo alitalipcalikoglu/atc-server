@@ -36,22 +36,10 @@ export const panelOps = {
 						kind: z.literal('url'),
 						url: z.url().max(2000),
 						sha256: z.string().regex(/^[0-9a-f]{64}$/),
-						/** The archive's signature; update.sh checks it with the running release's key. */
-						signatureUrl: z.url().max(2000),
 						/** Sent as `Authorization: Bearer` from a root-only file, never on argv. */
 						token: z.string().max(500).optional(),
-						/**
-						 * Where the releases in between are listed: a server that missed signing-key
-						 * rotations installs them one by one until it trusts the target's key.
-						 */
-						chain: z
-							.object({
-								repo: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
-								version: z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/),
-								includePrerelease: z.boolean()
-							})
-							.strict()
-							.optional()
+						/** The release the archive has to be: another one is not installed. */
+						version: z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/)
 					}),
 					// an installed release, by its own folder: nothing else is switched to
 					z.object({

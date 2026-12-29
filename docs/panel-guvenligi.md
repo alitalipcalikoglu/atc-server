@@ -115,7 +115,3 @@ Panel, kim olduğu belli olmayan isteklere bellek ve zaman ayırmaz:
 - Dağıtım webhook'unda kilit ve kimlik gövde okunmadan önce denetlenir; kilitliyken ya da sıra doluyken 429 ve `Retry-After` döner.
 - Aynı anda en çok 2048 bağlantı açık olabilir.
 - Yüklenen dağıtım arşivleri yalnız root'un yazabildiği bir klasörde bekler ve oradan açılır; uygulamanın yazabildiği bir klasörden root yetkisiyle hiçbir şey okunmaz.
-
-## Sürüm imzası
-
-Paketler OpenSSH imzasıyla yayımlanır; kurulum betiği ve panelin kendi güncellemesi imzayı doğrular, tutmazsa paket kurulmaz. Ayrıntı: [Sürüm imzası](surum-imzasi.md).

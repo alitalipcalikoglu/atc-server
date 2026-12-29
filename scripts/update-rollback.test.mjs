@@ -232,9 +232,9 @@ test('the archive that was unpacked must be the release that was asked for, and 
 		text.indexOf('\ninstall_url() {'),
 		text.indexOf('\n# ---- fetch, install, verify')
 	);
-	// said after the signature and before anything of the archive is run
+	// said after the checksum and before anything of the archive is run
 	const order = [
-		'verify_release',
+		'sha256sum -c',
 		'unpack',
 		'version_of "$dir"',
 		'version_older',
@@ -249,9 +249,7 @@ test('the archive that was unpacked must be the release that was asked for, and 
 		[...at].sort((a, b) => a - b),
 		at
 	);
-	// both callers say which release they asked for
-	assert.match(text, /install_url "\$URL" "\$SHA" "\$1\/target\.sig" "\$TARGET_VERSION"/);
-	assert.match(text, /install_url "\$step_tar" "\$step_hex" "\$1\/step\.sig" "\$step_version"/);
+	assert.match(text, /install_url "\$URL" "\$SHA" "\$TARGET_VERSION"/);
 });
 
 test('a release says which Node it was built with, and a folder that is gone is not one', () => {

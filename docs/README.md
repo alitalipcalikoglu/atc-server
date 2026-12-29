@@ -31,7 +31,6 @@ Belgeler panelin menüsüyle aynı sıradadır: her sayfanın bir belgesi, belge
 
 ## Başvuru
 
-- [Sürüm imzası](surum-imzasi.md): sürüm paketlerinin imzalanması ve doğrulanması.
 - [Terim sözlüğü](GLOSSARY.md): panelde kullanılan Türkçe terimler.
 - [Ekran görüntüleri](ekran-goruntuleri/README.md): bütün sayfalar ve pencereler.
 

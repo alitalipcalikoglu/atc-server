@@ -26,7 +26,7 @@ function passes(run, minutes = '0') {
 	}
 }
 
-// a tag on a commit whose tests failed was signed and published all the same
+// a tag on a commit whose tests failed was published all the same
 test('signs only a commit whose CI run passed', () => {
 	assert.equal(passes('completed success 7'), true);
 	assert.equal(passes('completed failure 7'), false);
@@ -36,7 +36,7 @@ test('signs only a commit whose CI run passed', () => {
 	assert.equal(passes(''), false);
 });
 
-// regression: 1.62.29 was signed with two failed tests in WebKit, the engine of the iPhone
+// regression: 1.62.29 went out with two failed tests in WebKit, the engine of the iPhone
 test('a release waits for the WebKit run as well, which every push to main starts', () => {
 	const root = join(dirname(script), '..');
 	const read = (f) => readFileSync(join(root, f), 'utf8');

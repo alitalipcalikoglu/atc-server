@@ -21,7 +21,7 @@ test('a kept source checkout is used when nothing is named', () => {
 	});
 });
 
-test('otherwise the newest signed release is installed by the installer in use', () => {
+test('otherwise the newest release is installed by the installer in use', () => {
 	assert.deepEqual(updatePlan(having(`${appDir}/current/install.sh`)), {
 		installer: `${appDir}/current/install.sh`,
 		args: ['--release', 'latest', '--yes']
@@ -29,8 +29,8 @@ test('otherwise the newest signed release is installed by the installer in use',
 	assert.equal(updatePlan(having()), null);
 });
 
-test('the installer takes these arguments and checks the signature of a release', () => {
+test('the installer takes these arguments and checks the sum of a release', () => {
 	const installSh = readFileSync(new URL('../install.sh', import.meta.url), 'utf8');
 	assert.match(installSh, /--release\) RELEASE="\$2"/);
-	assert.match(installSh, /ssh-keygen -Y verify/);
+	assert.match(installSh, /sha256sum -c --quiet/);
 });

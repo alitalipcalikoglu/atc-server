@@ -82,50 +82,22 @@ curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/i
   | sudo bash -s -- --lang en --domain panel.example.com --ssl --yes
 ```
 
-Use `--release vX.Y.Z` for a specific version (at least v1.30.0: earlier versions are unsigned and are not installed), and `sudo ./install.sh --from /path/to/copy` to install from a local copy. Running it again is safe: the app is updated, and the configuration under `/etc/atc-server` is kept.
+Use `--release vX.Y.Z` for a specific version, and `sudo ./install.sh --from /path/to/copy` to install from a local copy. Running it again is safe: the app is updated, and the configuration under `/etc/atc-server` is kept.
 
 ### Verify before you install
 
-The single line above runs the downloaded script at once. If you want to see first that the script is the version the publisher signed, use the `install.sh`, its SHA-256 digest and its signature, which are published with every release:
-
-1. Download the script, its digest and its signature, and check the digest:
+The single line above runs the downloaded script at once. If you want to read it first, download the script that was published with the latest release and its SHA-256 digest, check the digest, read the script and run it from the file (the options are the same, for example `--domain panel.example.com --ssl --yes`):
 
 ```bash
 mkdir -p ~/atc-kurulum && cd ~/atc-kurulum
 adres=https://github.com/alitalipcalikoglu/atc-server/releases/latest/download
-curl -fsSL -O "$adres/install.sh" -O "$adres/install.sh.sha256sum" -O "$adres/install.sh.sig"
+curl -fsSL -O "$adres/install.sh" -O "$adres/install.sh.sha256sum"
 sha256sum -c install.sh.sha256sum
-```
-
-2. Write the publisher keys (this list is the same as the `install/release-signing.pub` file of every release):
-
-<!-- release-signers -->
-
-```bash
-cat > allowed_signers <<'EOF'
-# active: RELEASE_SIGNING_KEY
-atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII8WX5bpylTJV5YnRm5V1PtXW85qERRM8aPgcVo+MnDc
-# next: RELEASE_SIGNING_KEY_NEXT
-atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMvglg1IR57AMhWdAN2aRKPktewCeXMrVEarE8LNRwQs
-EOF
-```
-
-<!-- /release-signers -->
-
-3. Verify the signature. It must print `Good "atc-server-release" signature`. If it prints anything else, do not run the script:
-
-```bash
-ssh-keygen -Y verify -f allowed_signers -I atc-server-release -n atc-server-release \
-  -s install.sh.sig < install.sh
-```
-
-4. Run the verified script (the options are the same, for example `--domain panel.example.com --ssl --yes`):
-
-```bash
+less install.sh
 sudo bash install.sh --lang en
 ```
 
-While it runs, the script also verifies the release package it downloads with the same keys. Details: [Release signing](docs/en/release-signing.md).
+The digest shows that the file came whole. The script checks the digest of the release package it downloads by itself.
 
 Step-by-step instructions, the firewall and troubleshooting: [docs/en/installation.md](docs/en/installation.md).
 
@@ -154,7 +126,7 @@ The documents follow the same order as the panel's menu. The full list: [docs/en
 | Server | [Server](docs/en/server.md) · [VPN](docs/en/vpn.md) · [Security](docs/en/security.md) |
 | Hosting | [Other servers](docs/en/servers.md) · [Sites](docs/en/sites.md) · [Apps](docs/en/apps.md) · [Docker](docs/en/docker.md) · [App store](docs/en/store.md) · [Databases](docs/en/databases.md) · [Mail](docs/en/mail.md) |
 | Monitoring and backup | [Monitoring](docs/en/monitoring.md) · [Notifications](docs/en/notifications.md) · [Backups](docs/en/backups.md) |
-| Panel | [Settings](docs/en/settings.md) · [REST API](docs/en/api.md) · [Release signing](docs/en/release-signing.md) |
+| Panel | [Settings](docs/en/settings.md) · [REST API](docs/en/api.md) |
 | Reference | [Glossary](docs/GLOSSARY.md) (in Turkish) · [New operating system](docs/en/new-operating-system.md) |
 
 ## Architecture

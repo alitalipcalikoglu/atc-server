@@ -129,8 +129,7 @@ describe('updates', () => {
 		);
 		expect(info).toMatchObject({
 			version: '1.0.5',
-			downloadUrl: 'https://api.github.com/repos/x/y/releases/assets/1',
-			signatureUrl: null
+			downloadUrl: 'https://api.github.com/repos/x/y/releases/assets/1'
 		});
 		const asset = (name: string, id: number) => ({
 			name,
@@ -138,34 +137,16 @@ describe('updates', () => {
 			browser_download_url: `https://github.com/x/y/releases/download/v1.0.6/${name}`,
 			size: 10
 		});
-		expect(
-			toReleaseInfo(
-				rel('v1.0.6', {
-					assets: [
-						asset('atc-server-1.0.6.tar.gz', 1),
-						asset('atc-server-1.0.6.tar.gz.sha256', 2),
-						asset('atc-server-1.0.6.tar.gz.sig', 3)
-					]
-				})
-			).signatureUrl
-		).toBe('https://api.github.com/repos/x/y/releases/assets/3');
 		// regression: without a token the files come from their public addresses, which the
 		// hourly limit of the API does not count
 		const open = toReleaseInfo(
 			rel('v1.0.6', {
-				assets: [
-					asset('atc-server-1.0.6.tar.gz', 1),
-					asset('atc-server-1.0.6.tar.gz.sha256', 2),
-					asset('atc-server-1.0.6.tar.gz.sig', 3)
-				]
+				assets: [asset('atc-server-1.0.6.tar.gz', 1), asset('atc-server-1.0.6.tar.gz.sha256', 2)]
 			}),
 			false
 		);
 		expect(open.downloadUrl).toBe(
 			'https://github.com/x/y/releases/download/v1.0.6/atc-server-1.0.6.tar.gz'
-		);
-		expect(open.signatureUrl).toBe(
-			'https://github.com/x/y/releases/download/v1.0.6/atc-server-1.0.6.tar.gz.sig'
 		);
 		// regression: a release also carries install.sh and its checksum; the first ".sha256" listed
 		// was taken for the archive's, and the update refused the archive as changed
@@ -175,10 +156,8 @@ describe('updates', () => {
 					assets: [
 						asset('install.sh', 4),
 						asset('install.sh.sha256', 5),
-						asset('install.sh.sig', 6),
 						asset('atc-server-1.0.7.tar.gz', 1),
-						asset('atc-server-1.0.7.tar.gz.sha256', 2),
-						asset('atc-server-1.0.7.tar.gz.sig', 3)
+						asset('atc-server-1.0.7.tar.gz.sha256', 2)
 					]
 				})
 			)?.url
@@ -186,8 +165,8 @@ describe('updates', () => {
 		expect(checksumAsset(rel('v1.0.8', { assets: [asset('install.sh.sha256', 5)] }))).toBeNull();
 	});
 
-	// a release without a signature or checksum was downloaded and installed all the same
-	it('starts no update of a release that is not signed or has no checksum', async () => {
+	// a release without a checksum was downloaded and installed all the same
+	it('starts no update of a release that has no checksum', async () => {
 		const calls: unknown[] = [];
 		const a = { call: (op: string) => (calls.push(op), Promise.resolve({ ok: true, id: 'x' })) };
 		const release = {
@@ -198,17 +177,10 @@ describe('updates', () => {
 			publishedAt: '',
 			prerelease: false,
 			downloadUrl: 'https://api.github.com/repos/me/panel/releases/assets/9',
-			sha256: 'a'.repeat(64),
-			signatureUrl: null,
+			sha256: null,
 			htmlUrl: ''
 		};
-		await expect(startUpdate(release, { agent: a as never, db })).rejects.toThrow();
-		await expect(
-			startUpdate(
-				{ ...release, sha256: null, signatureUrl: 'https://x.test/s.sig' },
-				{ agent: a as never, db }
-			)
-		).rejects.toThrow();
+		await expect(startUpdate(release, { agent: a as never, db })).rejects.toThrow(/SHA-256/);
 		expect(calls).toEqual([]);
 	});
 
@@ -261,7 +233,6 @@ describe('updates', () => {
 				prerelease: false,
 				downloadUrl: 'https://api.github.com/repos/me/panel/releases/assets/9',
 				sha256: 'a'.repeat(64),
-				signatureUrl: 'https://api.github.com/repos/me/panel/releases/assets/10',
 				htmlUrl: ''
 			},
 			{ agent: a, db }
@@ -276,10 +247,8 @@ describe('updates', () => {
 					kind: 'url',
 					url: 'https://api.github.com/repos/me/panel/releases/assets/9',
 					sha256: 'a'.repeat(64),
-					signatureUrl: 'https://api.github.com/repos/me/panel/releases/assets/10',
 					token: 'tok',
-					// the updater lists the releases in between when the target's key is not trusted yet
-					chain: { repo: 'me/panel', version: '1.2.0', includePrerelease: false }
+					version: '1.2.0'
 				}
 			}
 		});
@@ -321,7 +290,6 @@ describe('updates', () => {
 			prerelease: false,
 			downloadUrl: 'https://api.github.com/repos/me/panel/releases/assets/9',
 			sha256: 'a'.repeat(64),
-			signatureUrl: 'https://api.github.com/repos/me/panel/releases/assets/10',
 			htmlUrl: ''
 		};
 		await expect(startUpdate(release, { agent: a, db })).rejects.toThrow(/upgrade|yükseltme/i);
@@ -357,7 +325,6 @@ describe('updates', () => {
 			prerelease: false,
 			downloadUrl: 'https://api.github.com/repos/me/panel/releases/assets/9',
 			sha256: 'a'.repeat(64),
-			signatureUrl: 'https://api.github.com/repos/me/panel/releases/assets/10',
 			htmlUrl: ''
 		};
 		const busy = refusing('busy', 'an installation or update is running');
@@ -414,8 +381,8 @@ describe('updates', () => {
 	});
 
 	it('takes the checksum from where GitHub redirects to, without the token', async () => {
-		// regression: the redirect was refused and the release then counted as unsigned, so no panel
-		// could update itself
+		// regression: the redirect was refused and the release then counted as one
+		// without a checksum, so no panel could update itself
 		delete process.env.ATC_E2E_FAKE_STATS;
 		const api = 'https://api.github.com/repos/me/panel/releases/assets';
 		const stored = 'https://release-assets.githubusercontent.com/x/2?sig=1';
@@ -435,11 +402,7 @@ describe('updates', () => {
 				draft: false,
 				html_url: '',
 				tarball_url: '',
-				assets: [
-					asset('atc-server-9.9.9.tar.gz', 1),
-					asset('atc-server-9.9.9.tar.gz.sha256', 2),
-					asset('atc-server-9.9.9.tar.gz.sig', 3)
-				]
+				assets: [asset('atc-server-9.9.9.tar.gz', 1), asset('atc-server-9.9.9.tar.gz.sha256', 2)]
 			}
 		]);
 		setSource({ repo: 'me/panel', token: 'tok', includePrerelease: false, autoCheck: true }, db);
@@ -455,7 +418,7 @@ describe('updates', () => {
 		expect(at(`${api}/2`)?.authorization).toBe('Bearer tok');
 		expect(at(stored)).not.toHaveProperty('authorization');
 
-		// a redirect anywhere else is not followed, and the check says why instead of "unsigned"
+		// a redirect anywhere else is not followed, and the check says why
 		answer.at[`${api}/2`] = { status: 302, text: '', location: 'https://example.com/x' };
 		answer.at['https://example.com/x'] = { status: 200, text: 'c'.repeat(64) };
 		await expect(checkForUpdate({ db, force: true })).rejects.toThrow(/not allowed/);

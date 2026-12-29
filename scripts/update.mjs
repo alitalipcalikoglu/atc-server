@@ -1,5 +1,5 @@
 // Updates the installation: from a source checkout or an unpacked release (`--from`), or, with no
-// argument, to the newest signed release (re-runs the installer, keeps the configuration).
+// argument, to the newest release (re-runs the installer, keeps the configuration).
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { APP_DIR } from './lib/env.mjs';

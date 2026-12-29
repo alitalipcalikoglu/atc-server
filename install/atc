@@ -21,7 +21,7 @@ Usage: atc <command> [options]
   recover    the way back into the panel: password, disable-2fa, unlock, open-access, new-key
   pair       makes a key with which another panel watches this server (<name>)
   setup      asks for the installation settings again (port, domain, SSL, --lang)
-  update     installs the newest signed release (--from <folder>: from that source)
+  update     installs the newest release (--from <folder>: from that source)
   uninstall  removes the panel (--stop-hosting, --yes)
 USAGE
 		return
@@ -35,7 +35,7 @@ Kullanım: atc <komut> [seçenekler]
   recover    panele yeniden girme: password, disable-2fa, unlock, open-access, new-key
   pair       başka bir panelin bu sunucuyu izlemesi için anahtar oluşturur (<ad>)
   setup      kurulum ayarlarını yeniden sorar (port, alan adı, SSL, --lang)
-  update     en yeni imzalı sürümü kurar (--from <dizin>: o kaynaktan)
+  update     en yeni sürümü kurar (--from <dizin>: o kaynaktan)
   uninstall  paneli kaldırır (--stop-hosting, --yes)
 USAGE
 }

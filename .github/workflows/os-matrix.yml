@@ -20,7 +20,7 @@ on:
   schedule:
     - cron: '17 2 * * 1'
   push:
-    # a release: the result is written into its notes (docs/surum-imzasi.md)
+    # a release: the result is written into its notes
     tags: ['v*']
     branches: [main]
     paths:

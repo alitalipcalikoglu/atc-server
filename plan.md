@@ -177,7 +177,7 @@ Kullanıcının kuralı: her bulgu önce kodda görülür, sonra plana girer. Du
 | 49an teslimat semantiği | var | gönder → kaydet arasında kapanış tekrar gönderir; belgede yok |
 | 49ao SMTP port 25 TLS | var | `notify/channels/smtp.ts` `requireTLS: !secure && port !== 25` |
 | 49ap çok hedefli uptime | var | yük testi yok |
-| 49aq ara sürümlerden otomatik geçiş | var | `docs/surum-imzasi.md` elle çözüm |
+| 49aq ara sürümlerden otomatik geçiş | var | 1.91.0'da imzayla birlikte kalktı |
 | 49ar kurulum betiğinin doğrulanması | var | README `curl …/main/install.sh \| sudo bash`, betiğin kendi imzası yok |
 | 49as Actions sabit commit | var | `actions/*@v4` |
 | 49at elektrik kesintisi | var | `install.sh` geri dönüşü EXIT tuzağına bağlı, önceki ayarlar `/tmp`'de; SIGKILL/kesintide kurtarma kaydı yok |
@@ -551,3 +551,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 209 | Yalnız kurana açılan site | Bağlantının süresi vardır ve yenilenir; sitenin yanından açık kalan portlar engellenir ya da gösterilir. |
 | 210 | Eski yedekler ve Docker temizliği | Eski biçimdeki yedekler ayrı gösterilir ve birlikte silinir; temizlik etiketin hâlâ aynı imaj olduğuna bakar. |
 | 211 | Mağaza denemesi ve sürüm koruması | Deneme raporu gerçek sürüm geçişini yazar; sürüm betiği GitHub ayarlarını denetler. |
+| 212 | Sürüm imzasının kaldırılması | İmza anahtarları, betikleri, belgesi ve denetimi kalkar; paket SHA-256 özetiyle ve sürüm numarasıyla denetlenir. |

@@ -31,9 +31,9 @@ export const fakeAgent: AgentLike = {
 		await sleep(10);
 		if (op === 'panel.update.start') {
 			const { source } = params as OpParams<'panel.update.start'>;
-			const repo = source.kind === 'url' ? source.chain?.repo : undefined;
-			if (repo === 'e2e/failing') fakeState.failNext = true;
-			if (repo === 'e2e/slow') fakeState.slowNext = true;
+			const url = source.kind === 'url' ? source.url : '';
+			if (url.includes('/e2e/failing/')) fakeState.failNext = true;
+			if (url.includes('/e2e/slow/')) fakeState.slowNext = true;
 			const id = `fake-${fakeState.updates.size + 1}`;
 			const st: UpdateStatus = {
 				id,

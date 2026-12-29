@@ -2,9 +2,9 @@
 # ATC Server installer for Ubuntu 22.04 / 24.04 / 26.04 and Debian 12 / 13 (amd64, arm64). Run as root.
 #   curl -fsSL <url>/install.sh | sudo bash -s -- [--release vX.Y.Z] [--repo owner/name] [--token-file f]
 #   sudo ./install.sh --from /path/to/checkout [--yes] [--port N] [--domain example.com] [--replace-caddy]
-# The release is a GitHub release asset atc-server-<version>.tar.gz with its .sha256 and .sig (signed
-# by the release workflow; the key below checks it). Without both it is not installed. A private
-# repository needs a token: --token-file <file> or ATC_GITHUB_TOKEN in the environment.
+# The release is a GitHub release asset atc-server-<version>.tar.gz with its .sha256;
+# without that it is not installed. A private repository needs a token: --token-file <file> or
+# ATC_GITHUB_TOKEN in the environment.
 # Idempotent: re-running updates the app and keeps /etc/atc-server.
 set -euo pipefail
 
@@ -19,15 +19,6 @@ DATA_DIR=/var/lib/atc-server
 PANEL_USER=atc-panel
 # runs the build of a release and owns nothing afterwards
 BUILD_USER=atc-build
-# The release signing keys a first installation trusts: the same text as install/release-signing.pub
-# (an OpenSSH allowed-signers file; scripts/release-key.mjs writes both, a test keeps them equal).
-RELEASE_SIGNERS="$(cat <<'SIGNERS'
-# active: RELEASE_SIGNING_KEY
-atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII8WX5bpylTJV5YnRm5V1PtXW85qERRM8aPgcVo+MnDc
-# next: RELEASE_SIGNING_KEY_NEXT
-atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMvglg1IR57AMhWdAN2aRKPktewCeXMrVEarE8LNRwQs
-SIGNERS
-)"
 REPO="${ATC_REPO:-alitalipcalikoglu/atc-server}"
 RELEASE="${ATC_RELEASE:-latest}"
 TOKEN="${ATC_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}"
@@ -386,38 +377,29 @@ else
 		const a = (r.assets ?? []).find((x) => /^atc-server-.*\.tar\.gz$/.test(x.name));
 		if (!a) process.exit(2);
 		const side = (ext) => at((r.assets ?? []).find((x) => x.name === a.name + ext));
-		process.stdout.write([at(a), side(".sha256"), side(".sig"), r.tag_name].join("\n"));' ) \
+		process.stdout.write([at(a), side(".sha256"), r.tag_name].join("\n"));' ) \
 		|| die "sürümde atc-server-<sürüm>.tar.gz dosyası yok." "the release has no atc-server-<version>.tar.gz file."
 	tar_url=$(printf '%s' "$urls" | sed -n 1p)
 	sha_url=$(printf '%s' "$urls" | sed -n 2p)
-	sig_url=$(printf '%s' "$urls" | sed -n 3p)
-	WANTED=$(printf '%s' "$urls" | sed -n 4p)
+	WANTED=$(printf '%s' "$urls" | sed -n 3p)
 	log "Sürüm: $WANTED" "Release: $WANTED"
 	# a release asked for by its number is that one, whatever the answer calls it
 	[ "$RELEASE" = latest ] || WANTED=$RELEASE
 	WANTED=${WANTED#v}
 	[ -n "$WANTED" ] || die "sürümün numarası yok; kurulmaz." "the release has no number; it will not be installed."
 	[ -n "$sha_url" ] || die "sürümün SHA-256 dosyası yok; kurulmaz." "the release has no SHA-256 file; it will not be installed."
-	[ -n "$sig_url" ] || die "sürüm imzalı değil (.sig yok); kurulmaz." "the release is not signed (no .sig); it will not be installed."
 	get() { fetch -H "@$hdr" -H "Accept: application/octet-stream" "$@"; }
 	log "Sürüm indiriliyor" "Downloading the release"
 	get -m 600 -o "$stage/release.tar.gz" "$tar_url" || die "indirme başarısız." "the download failed."
 	want=$(get -m 60 "$sha_url" | awk '{print $1}') || die "SHA-256 dosyası indirilemedi." "the SHA-256 file could not be downloaded."
 	echo "$want  $stage/release.tar.gz" | sha256sum -c --quiet || die "SHA-256 uyuşmuyor; kurulmaz." "the SHA-256 does not match; it will not be installed."
 	log "SHA-256 doğrulandı" "SHA-256 verified"
-	get -m 60 -o "$stage/release.tar.gz.sig" "$sig_url" || die "imza indirilemedi." "the signature could not be downloaded."
-	printf '%s\n' "$RELEASE_SIGNERS" > "$stage/allowed_signers"
-	ssh-keygen -Y verify -f "$stage/allowed_signers" -I atc-server-release -n atc-server-release \
-		-s "$stage/release.tar.gz.sig" < "$stage/release.tar.gz" >/dev/null 2>&1 \
-		|| die "sürüm imzası doğrulanamadı; kurulmaz." "the signature of the release could not be verified; it will not be installed."
-	log "Yayıncı imzası doğrulandı" "Publisher's signature verified"
-	rm -f "$hdr" "$stage/release.tar.gz.sig" "$stage/allowed_signers"
+	rm -f "$hdr"
 	tar -xzf "$stage/release.tar.gz" -C "$stage" --strip-components=1 || die "arşiv açılamadı." "the archive could not be unpacked."
 	rm -f "$stage/release.tar.gz"
 fi
 version=$(node -p "require('$stage/package.json').version")
-# the signature covers what is in the archive, not the name it was offered under: an older signed
-# archive could be put up as the newest one
+# the checksum says that the archive came whole, not that it is the one it was offered as
 [ -z "${WANTED:-}" ] || [ "$version" = "$WANTED" ] || die "arşivdeki sürüm ($version) istenen sürüm ($WANTED) değil; kurulmaz." "the release in the archive ($version) is not the one asked for ($WANTED); it will not be installed."
 # nor is the newest one ever older than what runs here; going back is asked for with --release
 installed=$(node -p "require('$APP_DIR/current/package.json').version" 2>/dev/null || true)

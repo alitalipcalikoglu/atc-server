@@ -199,7 +199,16 @@ In the phone view, the layout files, notifications and the VPN run in full, and 
 
 1. Raise the release number in `package.json` and `package-lock.json`, and add the heading of the same release to `CHANGELOG.md`. If there is a `### Security` section, it must say "Update."
 2. Push to the `main` branch and wait until `ci.yml` and `webkit.yml` end.
-3. `scripts/release.sh --publish` pushes the tag. GitHub builds the package, signs it only with the key there and publishes it. A commit that has not passed the tests is not published. For the signature, see [release-signing.md](release-signing.md).
+3. `scripts/release.sh --publish` pushes the tag. GitHub builds the package and publishes it with its SHA-256 digest. A commit that has not passed the tests is not published.
+
+If a release that does harm came out, make it a pre-release to stop it from being offered to servers:
+
+```
+gh release edit v1.2.3 --prerelease
+gh release edit v1.2.2 --latest
+```
+
+From then on the panels and the installation command take the release before it as the newest. Servers that have moved to that release do not go back by themselves: publish the fix as a new release with a higher number. Do not delete the release and do not move its tag.
 
 ## Dependencies
 

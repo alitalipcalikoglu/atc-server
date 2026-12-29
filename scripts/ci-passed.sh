@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Waits for the run of a workflow (CI unless another is named) for a commit on main and succeeds only when every job of it passed.
-# The release workflow signs nothing else. Usage: ci-passed.sh <sha> [minutes to wait, default 90] [workflow file]
+# The release workflow publishes nothing else. Usage: ci-passed.sh <sha> [minutes to wait, default 90] [workflow file]
 set -euo pipefail
 sha=${1:?commit}
 minutes=${2:-90}
@@ -15,7 +15,7 @@ while :; do
 	status=${1:-none} conclusion=${2:-} id=${3:-}
 	if [ "$status" = completed ]; then
 		[ "$conclusion" = success ] && { echo "$workflow: run $id of $sha passed"; exit 0; }
-		echo "$workflow: run $id of $sha ended $conclusion: not signed"
+		echo "$workflow: run $id of $sha ended $conclusion: not published"
 		exit 1
 	fi
 	[ "$(date +%s)" -lt "$deadline" ] || { echo "$workflow: no finished run of $sha in $minutes minutes"; exit 1; }

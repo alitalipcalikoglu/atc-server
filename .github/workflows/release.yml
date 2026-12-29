@@ -1,8 +1,6 @@
 # A pushed version tag becomes a GitHub release: the archive and install.sh are published here, each
-# with its SHA-256 and signed with the release key, which lives only in the secrets of this
-# repository's `release` environment, open to version tags alone (made by scripts/release-key.mjs). install.sh and the panel's self-update
-# install nothing without both. Only a commit of main whose CI and WebKit runs passed in full is signed: a tag on
-# anything else stops here.
+# with its SHA-256, without which install.sh and the panel's self-update install nothing. Only a commit
+# of main whose CI and WebKit runs passed in full is published: a tag on anything else stops here.
 name: release
 
 on:
@@ -16,9 +14,6 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-24.04
-    # the signing keys are secrets of this environment; its rules let only `v*` tags in, so a
-    # workflow on any branch cannot read them, and wait for an approval: the checks below stand in
-    # the tagged commit itself, so they stop a mistake and not somebody who may push (scripts/release.sh approves)
     environment: release
     # the CI run of the commit may still be going when the tag arrives
     timeout-minutes: 100
@@ -59,54 +54,31 @@ jobs:
           name="atc-server-${{ steps.v.outputs.version }}.tar.gz"
           mkdir -p dist
           git archive --format=tar.gz --prefix="atc-server-${{ steps.v.outputs.version }}/" -o "dist/$name" HEAD
-          # the installer too, so a first installation can be checked before it runs (docs/KURULUM.md).
+          # the installer too, so it can be read before a first installation (docs/KURULUM.md).
           # Its checksum is no ".sha256": panels up to 1.31.0 take the first asset with that ending for
           # the archive's checksum and would refuse the update
           git show HEAD:install.sh > dist/install.sh
           (cd dist && sha256sum "$name" > "$name.sha256" && sha256sum install.sh > install.sh.sha256sum)
       # the panel's own build of Caddy belongs to the release that caddy-filter.ts names; servers check
-      # it against the sums that came with their signed release, so it needs no signature of its own
+      # it against the sums that came with their release
       - name: Caddy with the request limit and the firewall
         run: |
           release=$(sed -n "s/^\trelease: '\(.*\)',$/\1/p" src/lib/shared/caddy-filter.ts)
           [ -n "$release" ] || { echo "caddy-filter.ts names no release"; exit 1; }
           if [ "$release" = "${{ steps.v.outputs.version }}" ]; then bash scripts/caddy-build.sh dist
           else echo "it stays the one of $release"; fi
-      - name: Sign
+      # nothing of this release looks at a signature any more; the panel of the release before does,
+      # and can move to this one only with it
+      - name: Sign for the release before
         env:
-          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-          RELEASE_SIGNING_KEY_NEXT: ${{ secrets.RELEASE_SIGNING_KEY_NEXT }}
+          KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
-          # the key marked active in install/release-signing.pub, from the secret it names
-          slot=$(sed -n 's/^# active: //p' install/release-signing.pub)
-          case "$slot" in RELEASE_SIGNING_KEY | RELEASE_SIGNING_KEY_NEXT) ;; *) echo "no active key slot: $slot"; exit 1 ;; esac
-          [ -n "${!slot}" ] || { echo "$slot is not set"; exit 1; }
-          files=("dist/atc-server-${{ steps.v.outputs.version }}.tar.gz" dist/install.sh)
-          umask 077
-          key="$RUNNER_TEMP/release-key"
-          printf '%s\n' "${!slot}" > "$key"
-          for f in "${files[@]}"; do ssh-keygen -Y sign -q -f "$key" -n atc-server-release "$f"; done
-          rm -f "$key"
-          # checked against the keys the releases carry, as install.sh, update.sh and the documented
-          # check of install.sh do
-          for f in "${files[@]}"; do
-            ssh-keygen -Y verify -f install/release-signing.pub -I atc-server-release -n atc-server-release \
-              -s "$f.sig" < "$f"
-          done
-      - name: Check the signatures with the keys of the release before
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # an installation checks an update with the keys of the release it runs: signed with a key
-          # those do not list, this release would be one no server takes
-          prev=$(gh release list --exclude-drafts --limit 20 --json tagName -q '.[].tagName' | grep -vx "$GITHUB_REF_NAME" | head -1 || true)
-          if [ -z "$prev" ]; then echo "no release before this one"; exit 0; fi
-          gh api -H 'Accept: application/vnd.github.raw' \
-            "repos/$GITHUB_REPOSITORY/contents/install/release-signing.pub?ref=$prev" > "$RUNNER_TEMP/signers-before"
-          for f in "dist/atc-server-${{ steps.v.outputs.version }}.tar.gz" dist/install.sh; do
-            ssh-keygen -Y verify -f "$RUNNER_TEMP/signers-before" -I atc-server-release -n atc-server-release \
-              -s "$f.sig" < "$f" || { echo "$f: not signed with a key that $prev lists"; exit 1; }
-          done
+          f="dist/atc-server-${{ steps.v.outputs.version }}.tar.gz"
+          (umask 077 && printf '%s\n' "$KEY" > "$RUNNER_TEMP/key")
+          ssh-keygen -Y sign -f "$RUNNER_TEMP/key" -n atc-server-release "$f"
+          rm -f "$RUNNER_TEMP/key"
+          git show v1.90.0:install/release-signing.pub > "$RUNNER_TEMP/signers"
+          ssh-keygen -Y verify -f "$RUNNER_TEMP/signers" -I atc-server-release -n atc-server-release -s "$f.sig" < "$f"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

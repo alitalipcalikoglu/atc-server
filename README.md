@@ -82,50 +82,22 @@ curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/i
   | sudo bash -s -- --domain panel.ornek.com --ssl --yes
 ```
 
-Belirli bir sürüm için `--release vX.Y.Z` (en az v1.30.0: önceki sürümler imzasızdır ve kurulmaz), yerel bir kopyadan kurmak için `sudo ./install.sh --from /yol/kopya` kullanılır. Yeniden çalıştırmak güvenlidir: uygulama güncellenir, `/etc/atc-server` altındaki yapılandırma korunur.
+Belirli bir sürüm için `--release vX.Y.Z`, yerel bir kopyadan kurmak için `sudo ./install.sh --from /yol/kopya` kullanılır. Yeniden çalıştırmak güvenlidir: uygulama güncellenir, `/etc/atc-server` altındaki yapılandırma korunur.
 
-### Kurmadan önce doğrulama
+### Betiği önce okumak
 
-Yukarıdaki tek satır, indirilen betiği hemen çalıştırır. Betiğin yayıncının imzaladığı sürüm olduğunu önce görmek isterseniz, her sürümle yayınlanan `install.sh`'i, SHA-256 özetini ve imzasını kullanın:
-
-1. Betiği, özetini ve imzasını indirip özeti denetleyin:
+Yukarıdaki tek satır, indirilen betiği hemen çalıştırır. Önce okumak isterseniz son sürümle yayınlanan betiği ve SHA-256 özetini indirin, özeti denetleyin, betiği okuyup dosyadan çalıştırın (seçenekler aynıdır, örneğin `--domain panel.ornek.com --ssl --yes`):
 
 ```bash
 mkdir -p ~/atc-kurulum && cd ~/atc-kurulum
 adres=https://github.com/alitalipcalikoglu/atc-server/releases/latest/download
-curl -fsSL -O "$adres/install.sh" -O "$adres/install.sh.sha256sum" -O "$adres/install.sh.sig"
+curl -fsSL -O "$adres/install.sh" -O "$adres/install.sh.sha256sum"
 sha256sum -c install.sh.sha256sum
-```
-
-2. Yayıncı anahtarlarını yazın (bu liste her sürümün `install/release-signing.pub` dosyasıyla aynıdır):
-
-<!-- release-signers -->
-
-```bash
-cat > allowed_signers <<'EOF'
-# active: RELEASE_SIGNING_KEY
-atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII8WX5bpylTJV5YnRm5V1PtXW85qERRM8aPgcVo+MnDc
-# next: RELEASE_SIGNING_KEY_NEXT
-atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMvglg1IR57AMhWdAN2aRKPktewCeXMrVEarE8LNRwQs
-EOF
-```
-
-<!-- /release-signers -->
-
-3. İmzayı doğrulayın. `Good "atc-server-release" signature` yazmalıdır; başka bir şey yazarsa betiği çalıştırmayın:
-
-```bash
-ssh-keygen -Y verify -f allowed_signers -I atc-server-release -n atc-server-release \
-  -s install.sh.sig < install.sh
-```
-
-4. Doğrulanan betiği çalıştırın (seçenekler aynıdır, örneğin `--domain panel.ornek.com --ssl --yes`):
-
-```bash
+less install.sh
 sudo bash install.sh
 ```
 
-Betik çalışırken indirdiği sürüm paketini de aynı anahtarlarla doğrular. Ayrıntılar: [Sürüm imzası](docs/surum-imzasi.md).
+Özet, dosyanın eksiksiz indiğini gösterir. Betik, indirdiği sürüm paketinin özetini de kendisi denetler.
 
 Adım adım anlatım, güvenlik duvarı ve sorun giderme: [docs/KURULUM.md](docs/KURULUM.md).
 
@@ -154,7 +126,7 @@ Belgeler panelin menüsüyle aynı sıradadır; tamamı: [docs/README.md](docs/R
 | Sunucu | [Sunucu](docs/sunucu.md) · [VPN](docs/vpn.md) · [Güvenlik](docs/guvenlik.md) |
 | Barındırma | [Öteki sunucular](docs/sunucular.md) · [Siteler](docs/siteler.md) · [Uygulamalar](docs/uygulamalar.md) · [Docker](docs/docker.md) · [Uygulama mağazası](docs/magaza.md) · [Veritabanları](docs/veritabanlari.md) · [Posta](docs/posta.md) |
 | Gözetim ve yedek | [İzleme](docs/izleme.md) · [Bildirimler](docs/bildirimler.md) · [Yedekler](docs/yedekleme.md) |
-| Panel | [Ayarlar](docs/ayarlar.md) · [REST API](docs/api.md) · [Sürüm imzası](docs/surum-imzasi.md) |
+| Panel | [Ayarlar](docs/ayarlar.md) · [REST API](docs/api.md) |
 | Başvuru | [Terim sözlüğü](docs/GLOSSARY.md) · [Yeni işletim sistemi](docs/YENI-ISLETIM-SISTEMI.md) |
 
 ## Mimari

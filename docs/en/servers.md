@@ -17,7 +17,7 @@ If you have an empty server, this panel installs the panel there. The server mus
 When it ends, the server appears in the list with the **No first account** badge. **Open the first account…** in the row menu gives the setup token and the link of the setup page. When the first account is opened, the copy of the token here is deleted.
 
 - The password, the private key and the key's password are not stored. They are not written to the log either.
-- The installed release is the same as this panel's release. The server downloads the signed release from GitHub itself, so it must be able to reach the internet. If your update settings name a private repository, the server cannot download it, because your GitHub access token is not sent there.
+- The installed release is the same as this panel's release. The server downloads the release from GitHub itself, so it must be able to reach the internet. If your update settings name a private repository, the server cannot download it, because your GitHub access token is not sent there.
 - You can cancel the installation at any stage: the key that was created on the other server is deleted, and the server does not enter the list. The panel that was installed stays where it is.
 - Only one installation is done to the same machine at a time. Even if the address is written differently, the machine is recognized from its SSH key.
 - If the installation is cut off halfway, start it again with the same details. If the panel is already installed, it is not installed from the beginning. It is only added to the list.

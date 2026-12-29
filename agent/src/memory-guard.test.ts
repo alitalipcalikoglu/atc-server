@@ -53,7 +53,7 @@ const server = (over: Partial<ServerMemory>) => () =>
 		...over
 	});
 const update = {
-	source: { kind: 'url', url: 'https://x/y', sha256: 'a'.repeat(64), signatureUrl: 'https://x/z' }
+	source: { kind: 'url', url: 'https://x/y', sha256: 'a'.repeat(64), version: '1.4.0' }
 } as never;
 
 it('does not begin an update of the panel on a server at its limit', async () => {

@@ -31,7 +31,6 @@ The documents follow the same order as the panel's menu: each page has one docum
 
 ## Reference
 
-- [Release signing](release-signing.md): how release packages are signed and verified.
 - [Screenshots](../ekran-goruntuleri/README.md): all pages and windows.
 
 ## For developers

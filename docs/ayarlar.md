@@ -74,7 +74,7 @@ Panelin kendi sürümü. İşletim sisteminin paketleri burada değil, **Sunucu 
 - **Kurulu sürümler**: son 3 sürüm diskte durur, birine dönebilirsiniz. Ayarlarınız ve verileriniz korunur.
 - **Güncelleme kaynağı**: yeni sürümlerin arandığı GitHub deposu. Erişim anahtarı yalnız özel depo için gerekir. Otomatik denetim açıkken panel her gün bakar ve yeni sürüm bulursa bildirim gönderir; kendiliğinden kurmaz.
 
-Paketlerin imzası: [Sürüm imzası](surum-imzasi.md). Komut satırından güncelleme: [Kurulum](KURULUM.md#9-güncelleme-ve-yeniden-kurulum).
+Komut satırından güncelleme: [Kurulum](KURULUM.md#9-güncelleme-ve-yeniden-kurulum).
 
 ## DNS
 

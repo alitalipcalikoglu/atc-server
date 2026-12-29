@@ -1,7 +1,7 @@
 // The Caddy with the request limit and the web application firewall built in: the packaged one has
 // neither, and Caddy takes no modules at run time. Its source is `caddy/`; the build is the same
 // byte for byte wherever it is made, so what a server downloads is checked against the sums here,
-// which came with the signed release. .github/workflows/release.yml attaches the files to `release`.
+// which came with the release. .github/workflows/release.yml attaches the files to `release`.
 export const CADDY_FILTER = {
 	/** Of Caddy itself, and which build of it. A new build: both sums, the number and `release`. */
 	version: '2.11.9-2',

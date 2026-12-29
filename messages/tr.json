@@ -4955,7 +4955,7 @@
 	"disk_use_low": "Boş yer {need} altında: yedekleme, dağıtım ve yüklemeler yer açılana kadar başlamaz.",
 	"agent_error_leftover": "Sunucuda yeniden başlatmadan önce süren bir işlem henüz sona ermedi. Çakışma olmaması için ağır işlemler o bitince başlayacak. Birkaç dakika sonra yeniden deneyin; uzun sürerse sunucuyu yeniden başlatın.",
 	"cache_busy": "Aynı anda çok fazla okuma sürüyor. Birkaç saniye sonra yeniden deneyin.",
-	"selfupdate_error_unsigned": "Bu sürüm imzalı değil ya da SHA-256 dosyası yok; kurulmaz.",
+	"selfupdate_error_no_checksum": "Bu sürümün SHA-256 dosyası yok; kurulmaz.",
 	"selfupdate_error_rate_limit": "GitHub'ın saatlik istek sınırı doldu; sınır {time} itibarıyla kalkar. Beklemek istemiyorsanız kaynak kartında bir erişim anahtarı tanımlayın.",
 	"selfupdate_error_stopped": "Güncelleme bitmeden durduruldu; çalışan sürüm değişmedi.",
 	"selfupdate_error_cut": "Güncelleme sürüm geçişinin ortasında durduruldu; sunucu önceki sürüme dönüyor.",

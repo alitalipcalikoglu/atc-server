@@ -115,7 +115,3 @@ The panel does not give memory and time to requests whose sender is not known:
 - For the deploy webhook, the lock and the identity are checked before the body is read. While it is locked or the queue is full, it returns 429 and `Retry-After`.
 - At most 2048 connections can be open at the same time.
 - Uploaded deploy archives wait in a folder that only root can write to, and they are unpacked from there. Nothing is read with root rights from a folder that an app can write to.
-
-## Release signing
-
-Packages are published with an OpenSSH signature. The installation script and the panel's own update verify the signature, and if it does not match, the package is not installed. Details: [Release signing](release-signing.md).

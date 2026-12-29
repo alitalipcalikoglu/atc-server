@@ -7,7 +7,7 @@
  * - `--from <dir>`: that source tree or unpacked release;
  * - a source checkout kept beside the installation: that;
  * - otherwise the installer of the release in use, which fetches the newest release and checks
- *   its signature before anything of it is run.
+ *   its checksum before anything of it is run.
  */
 export function updatePlan({ from, appDir, exists }) {
 	if (from) return { installer: `${from}/install.sh`, args: ['--from', from, '--yes'] };

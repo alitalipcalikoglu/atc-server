@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Self-update runner. Started by the agent as a transient systemd unit so that restarting the agent
 # and the panel does not kill it. Writes its state to $STATE as JSON and its output to $LOG.
-#   update.sh --id <id> (--from <dir> | --url <tarball> --sha256 <hex> --sig-url <signature>
-#             [--repo owner/name --version <target version> [--prerelease]]) [--token-file <f>]
+#   update.sh --id <id> (--from <dir> | --url <tarball> --sha256 <hex>
+#             [--version <target version>]) [--token-file <f>]
 #   update.sh --id <id> --switch <release dir>      # roll back / forward to an existing release
 set -uo pipefail
 
@@ -105,14 +105,6 @@ for table in snap["tables"].values():
         if col["name"] not in have:
             print(f"column {table['name']}.{col['name']}")
 PY
-}
-
-# A release archive is signed by the release workflow on GitHub (its key lives only there); the
-# public half ships in every release as install/release-signing.pub. The running release's copy is
-# what a download is checked against: a release that is not signed by that key is never installed.
-verify_release() { # verify_release <file> <signature> <allowed signers file>
-	[ -s "$2" ] && [ -s "$3" ] &&
-		ssh-keygen -Y verify -f "$3" -I atc-server-release -n atc-server-release -s "$2" <"$1" >/dev/null 2>&1
 }
 
 # Keeps the newest <n> pre-update snapshots. An update makes two (update.sh and install.sh), and going
@@ -233,57 +225,6 @@ unpack() { # unpack <archive> <dir>
 	tar -xzf "$1" -C "$2" --strip-components=1
 }
 
-# ---- signing-key rotations: walking through the releases in between ------------------------------
-# A server trusts the keys its release lists: the active one and the next one. A rotation makes the
-# next key the active one, so a server that missed several rotations trusts no key the newest release
-# is signed with. The newest release signed by a key it does trust is a step it can take, and that
-# release trusts the key of the release after it: the update installs the steps one by one, each
-# checked like any update, until the newest release is signed by a key it trusts.
-
-# Succeeds when the signature was made by a key in the allowed-signers file. Only the signer is
-# compared here (to choose a step); verify_release checks the archive before it is installed.
-signer_trusted() { # signer_trusted <signature> <allowed signers file>
-	[ -s "$1" ] && [ -s "$2" ] &&
-		ssh-keygen -Y find-principals -s "$1" -f "$2" 2>/dev/null | grep -qx atc-server-release
-}
-
-# The published releases between <current> and <target> (both left out), newest first, one per line:
-# <version> <archive url> <sha256 url> <signature url>. Reads GitHub's release list (a JSON array)
-# on stdin; a release without its archive, checksum and signature, a draft, a prerelease (unless
-# asked for) or an asset outside https is no step.
-release_steps() { # release_steps <current version> <target version> <prereleases 0|1> [public addresses 0|1]
-	python3 -I -c '
-import json, re, sys
-def key(v):
-    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$", v.strip())
-    if not m:
-        return None
-    return (int(m[1]), int(m[2]), int(m[3]), 0 if m[4] else 1, m[4] or "")
-cur, target, pre = key(sys.argv[1]), key(sys.argv[2]), sys.argv[3] == "1"
-# without a token the files come from their public addresses, which the hourly limit of the API does not count
-where = "browser_download_url" if len(sys.argv) > 4 and sys.argv[4] == "1" else "url"
-if cur is None or target is None:
-    sys.exit(2)
-steps = []
-for r in json.load(sys.stdin):
-    if not isinstance(r, dict) or r.get("draft") or (r.get("prerelease") and not pre):
-        continue
-    k = key(str(r.get("tag_name", "")))
-    if k is None or not (cur < k < target):
-        continue
-    assets = {a.get("name"): a.get(where) or a.get("url", "") for a in r.get("assets") or [] if isinstance(a, dict)}
-    tar = next((n for n in assets if re.fullmatch(r"atc-server-[0-9A-Za-z.-]+\.tar\.gz", n or "")), None)
-    if not tar:
-        continue
-    urls = [assets.get(tar), assets.get(tar + ".sha256"), assets.get(tar + ".sig")]
-    if not all(u and re.fullmatch(r"https://[^\s]+", u) for u in urls):
-        continue
-    steps.append((k, str(r["tag_name"]).lstrip("v"), urls))
-for k, v, urls in sorted(steps, reverse=True):
-    print(v, *urls)
-' "$@"
-}
-
 # Succeeds when <a> is an older release than <b> (a prerelease is older than its release).
 version_older() { # version_older <a> <b>
 	python3 -I -c '
@@ -304,79 +245,6 @@ fetch_to() { # fetch_to <url> <out file> <max seconds>
 	fi
 }
 
-# The next step: the newest release on stdin (release_steps lines) whose signature a key in
-# <allowed> made. Prints its line; its signature is left as <dir>/step.sig.
-next_step() { # next_step <allowed signers> <dir>
-	local v tar sha sig
-	while read -r v tar sha sig; do
-		[ -n "$sig" ] || continue
-		rm -f "$2/step.sig"
-		fetch_to "$sig" "$2/step.sig" 60 || continue
-		if signer_trusted "$2/step.sig" "$1"; then
-			printf '%s %s %s %s\n' "$v" "$tar" "$sha" "$sig"
-			return 0
-		fi
-	done
-	rm -f "$2/step.sig"
-	return 1
-}
-
-# Every release of the repository as one list in <dir>/releases.json. GitHub gives a hundred at a time:
-# with the first page alone, a server older than the hundredth release found no step to go through.
-all_releases() { # all_releases <dir>
-	local page hdr=()
-	if [ -n "${TOKEN_FILE:-}" ] && [ -s "$TOKEN_FILE" ]; then hdr=(-H "@$TOKEN_FILE"); fi
-	echo '[]' >"$1/releases.part"
-	for page in $(seq 1 20); do
-		curl -fsSL --retry 3 -m 60 "${hdr[@]}" -H "Accept: application/vnd.github+json" \
-			-o "$1/page.json" "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page" || return 1
-		# adds the page to the list; 3: it was the last one
-		python3 -I -c '
-import json, sys
-whole, page = (json.load(open(p)) for p in sys.argv[1:3])
-if not isinstance(page, list):
-    sys.exit(1)
-with open(sys.argv[1], "w") as f:
-    json.dump(whole + page, f)
-sys.exit(0 if len(page) == 100 else 3)' "$1/releases.part" "$1/page.json" && continue
-		[ $? -eq 3 ] || return 1
-		break
-	done
-	mv "$1/releases.part" "$1/releases.json"
-	rm -f "$1/page.json"
-}
-
-# Installs the target (--url, its checksum, its signature in <dir>/target.sig) with install_url; while
-# its key is not trusted yet, first the release in between that is (a step), then again from there.
-# Each step is a whole update, checked and verified; a cut-off walk resumes from the step it reached.
-walk_to_target() { # walk_to_target <dir>
-	local step line step_version step_tar step_sha step_hex
-	# at most 10 steps: a rotation is rare, and every step moves to a newer release
-	for step in $(seq 1 11); do
-		if signer_trusted "$1/target.sig" "$PREV/install/release-signing.pub"; then
-			install_url "$URL" "$SHA" "$1/target.sig" "$TARGET_VERSION"
-			return 0
-		fi
-		[ "$step" -le 10 ] || fail "arada çok fazla imza anahtarı değişikliği var" "there are too many changes of the signing key in between"
-		# a key this release does not trust yet (or none): the newest release in between that it does
-		[ -n "$REPO" ] && [ -n "$TARGET_VERSION" ] || fail "sürümün imzası doğrulanamadı; kurulmadı" "the signature of the release could not be verified; it was not installed"
-		log "sürümü imzalayan anahtarı $(version_of "$PREV") tanımıyor; aradaki bir sürüm aranıyor" "$(version_of "$PREV") does not know the key that signed the release; looking for a release in between"
-		if [ ! -s "$1/releases.json" ]; then
-			all_releases "$1" || fail "sürüm listesi okunamadı" "the list of releases could not be read"
-		fi
-		line="$(release_steps "$(version_of "$PREV")" "$TARGET_VERSION" "$PRERELEASE" "$([ -n "${TOKEN_FILE:-}" ] && [ -s "$TOKEN_FILE" ] && echo 0 || echo 1)" <"$1/releases.json" |
-			next_step "$PREV/install/release-signing.pub" "$1")" ||
-			fail "$(version_of "$PREV") ile $TARGET_VERSION arasında bu sunucunun güvendiği anahtarla imzalanmış sürüm yok; en yeni install.sh ile elle kurun (docs/surum-imzasi.md)" "no release between $(version_of "$PREV") and $TARGET_VERSION is signed with a key this server trusts; install by hand with the newest install.sh (docs/en/release-signing.md)"
-		read -r step_version step_tar step_sha _ <<<"$line"
-		rm -f "$1/step.sha256"
-		fetch_to "$step_sha" "$1/step.sha256" 60 || fail "SHA-256 dosyası indirilemedi" "the SHA-256 file could not be downloaded"
-		step_hex="$(grep -oE '[0-9a-f]{64}' "$1/step.sha256" | head -1)"
-		log "$step. adım: $(version_of "$PREV") -> $step_version, güvenilen anahtarla imzalı; sonraki anahtarı bu sürüm tanıyor" "step $step: $(version_of "$PREV") -> $step_version, signed with a trusted key; this release knows the next key"
-		install_url "$step_tar" "$step_hex" "$1/step.sig" "$step_version"
-		PREV="$(readlink -f "$APP_DIR/current")"
-	done
-}
-
 [ "${ATC_UPDATE_LIB:-}" = 1 ] && return 0
 
 APP_DIR=/opt/atc-server
@@ -388,20 +256,17 @@ export ATC_LANG="${ATC_LANG:-tr}"
 say() { if [ "$ATC_LANG" = en ]; then printf '%s' "${2:-$1}"; else printf '%s' "$1"; fi; }
 RUN_DIR=/run/atc-server
 LOG_DIR=/var/log/atc-server
-ID="" FROM="" URL="" SHA="" SIG_URL="" TOKEN_FILE="" SWITCH="" REPO="" TARGET_VERSION="" PRERELEASE=0
+ID="" FROM="" URL="" SHA="" TOKEN_FILE="" SWITCH="" TARGET_VERSION=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--id) ID="$2"; shift 2 ;;
 		--from) FROM="$2"; shift 2 ;;
 		--url) URL="$2"; shift 2 ;;
 		--sha256) SHA="$2"; shift 2 ;;
-		--sig-url) SIG_URL="$2"; shift 2 ;;
 		--token-file) TOKEN_FILE="$2"; shift 2 ;;
 		--switch) SWITCH="$2"; shift 2 ;;
-		# where to find the releases in between when the target is signed by a key not trusted yet
-		--repo) REPO="$2"; shift 2 ;;
+		# what the archive has to be
 		--version) TARGET_VERSION="$2"; shift 2 ;;
-		--prerelease) PRERELEASE=1; shift ;;
 		*) echo "$(say "bilinmeyen seçenek: $1" "unknown option: $1")" >&2; exit 2 ;;
 	esac
 done
@@ -418,7 +283,6 @@ NODE_BEFORE="$(readlink -f "$APP_DIR/runtime/node" 2>/dev/null || true)"
 PHASE=start
 # what this run was handed and made is gone with it: the token (before: it stayed until the next
 # restart of the server), the downloaded steps, and the copy of this script the agent made
-STEPS=""
 WORK=""
 KEPT=""
 tidy() {
@@ -431,7 +295,6 @@ tidy() {
 	[ -z "$TOKEN_FILE" ] || rm -f "$TOKEN_FILE"
 	# (the record of a switch is removed by the switch itself)
 	case "$KEPT" in /var/backups/atc-server/.settings.*) rm -rf "$KEPT" ;; esac
-	[ -z "$STEPS" ] || rm -rf "$STEPS"
 	# a download that was not installed; another update's is not touched
 	[ -n "${ID_BUSY:-}" ] || rm -rf "$APP_DIR"/releases/.download.*
 	case "$0" in "$RUN_DIR"/update-*.sh) rm -f "$0" ;; esac
@@ -695,9 +558,8 @@ install_from() { # install_from <dir>
 	fail "yeni sürüm sağlık denetiminden geçemedi, geri dönüş de paneli açamadı" "the new release did not pass the health check, and going back did not start the panel either"
 }
 
-# Downloads an archive, checks its checksum and its signature against the running release's keys,
-# then installs it.
-install_url() { # install_url <archive url> <sha256 hex> <signature file> [version it must be]
+# Downloads an archive, checks its checksum and which release it is, then installs it.
+install_url() { # install_url <archive url> <sha256 hex> [version it must be]
 	PHASE=download; state running "$PHASE"
 	local dir tar
 	dir="$(mktemp -d "$APP_DIR/releases/.download.XXXXXX")"
@@ -707,14 +569,12 @@ install_url() { # install_url <archive url> <sha256 hex> <signature file> [versi
 	[ -n "$2" ] || fail "sürümün SHA-256 dosyası yok; kurulmadı" "the release has no SHA-256 file; it was not installed"
 	echo "$2  $tar" | sha256sum -c --quiet || fail "SHA-256 uyuşmuyor; kurulmadı" "the SHA-256 does not match; it was not installed"
 	log "SHA-256 doğrulandı" "SHA-256 verified"
-	verify_release "$tar" "$3" "$PREV/install/release-signing.pub" || fail "sürümün imzası doğrulanamadı; kurulmadı" "the signature of the release could not be verified; it was not installed"
-	log "imza doğrulandı" "signature verified"
 	watched "$(say "arşiv açılamadı" "the archive could not be unpacked")" unpack "$tar" "$dir"
 	rm -f "$tar"
 	# the archive is the release that was asked for, said before anything of it is run
 	local got; got="$(version_of "$dir")"
-	if [ -n "${4:-}" ] && [ "$got" != "$4" ]; then
-		fail "arşivdeki sürüm ($got) istenen sürüm ($4) değil; kurulmadı" "the release in the archive ($got) is not the one asked for ($4); it was not installed"
+	if [ -n "${3:-}" ] && [ "$got" != "$3" ]; then
+		fail "arşivdeki sürüm ($got) istenen sürüm ($3) değil; kurulmadı" "the release in the archive ($got) is not the one asked for ($3); it was not installed"
 	fi
 	if version_older "$got" "$(version_of "$PREV")"; then
 		fail "arşivdeki sürüm ($got) çalışan sürümden ($(version_of "$PREV")) eski; eski bir sürüme Ayarlar › Güncelleme'deki sürüm listesinden dönülür" "the release in the archive ($got) is older than the running one ($(version_of "$PREV")); go back to an older release from the list under Settings › Updates"
@@ -726,11 +586,7 @@ install_url() { # install_url <archive url> <sha256 hex> <signature file> [versi
 if [ -z "$URL" ]; then
 	install_from "$FROM"
 else
-	[ -n "$SIG_URL" ] || fail "sürüm imzalı değil; kurulmadı" "the release is not signed; it was not installed"
-	STEPS="$(mktemp -d "$RUN_DIR/update-$ID.steps.XXXXXX")"
-	PHASE=download; state running "$PHASE"
-	fetch_to "$SIG_URL" "$STEPS/target.sig" 60 || fail "imza indirilemedi"
-	walk_to_target "$STEPS"
+	install_url "$URL" "$SHA" "$TARGET_VERSION"
 fi
 prune_failed_dbs "$DB" || true
 state done "$PHASE"

@@ -42,8 +42,6 @@ export type ReleaseInfo = {
 	/** Release asset (tar.gz) or GitHub's tarball endpoint. */
 	downloadUrl: string;
 	sha256: string | null;
-	/** The archive's signature (`<asset>.sig`); a release without one is not installed. */
-	signatureUrl: string | null;
 	htmlUrl: string;
 };
 
@@ -132,7 +130,6 @@ export const assetUrl = (a: GhRelease['assets'][number], withToken: boolean): st
 
 export function toReleaseInfo(r: GhRelease, withToken = true): ReleaseInfo {
 	const asset = r.assets.find((a) => /\.tar\.gz$/.test(a.name));
-	const sig = asset && r.assets.find((a) => a.name === `${asset.name}.sig`);
 	return {
 		version: r.tag_name.replace(/^v/, ''),
 		tag: r.tag_name,
@@ -142,7 +139,6 @@ export function toReleaseInfo(r: GhRelease, withToken = true): ReleaseInfo {
 		prerelease: r.prerelease,
 		downloadUrl: asset ? assetUrl(asset, withToken) : r.tarball_url,
 		sha256: null,
-		signatureUrl: sig ? assetUrl(sig, withToken) : null,
 		htmlUrl: r.html_url
 	};
 }
@@ -231,9 +227,8 @@ export async function checkForUpdate(
 			notes: '- fake notes\n- second fake note',
 			publishedAt: '2026-12-14T00:00:00Z',
 			prerelease: false,
-			downloadUrl: 'https://example.invalid/release.tar.gz',
+			downloadUrl: `https://example.invalid/${repo}/release.tar.gz`,
 			sha256: 'a'.repeat(64),
-			signatureUrl: 'https://example.invalid/release.tar.gz.sig',
 			htmlUrl: 'https://example.invalid/releases/v9.9.9'
 		};
 		const at = Date.now();
@@ -286,8 +281,8 @@ export async function checkForUpdate(
 		if (info && picked) {
 			const side = checksumAsset(picked);
 			if (side) {
-				// a checksum that could not be fetched fails the check: kept as "none", it made a signed
-				// release look unsigned
+				// a checksum that could not be fetched fails the check: kept as "none", it made the
+				// release look like one without a checksum
 				info.sha256 =
 					/[0-9a-f]{64}/.exec(await assetText(assetUrl(side, Boolean(t)), headers))?.[0] ?? null;
 			}
@@ -413,7 +408,7 @@ export async function startUpdate(
 	const db = deps.db ?? getDb();
 	const source = getSource(db);
 	// install.sh and update.sh refuse it as well; said here before anything starts
-	if (!target.sha256 || !target.signatureUrl) throw new Error(m.selfupdate_error_unsigned());
+	if (!target.sha256) throw new Error(m.selfupdate_error_no_checksum());
 	await refuseWhileUpgrading(deps);
 	const r = await agentOf(deps)
 		.call(
@@ -423,14 +418,8 @@ export async function startUpdate(
 					kind: 'url',
 					url: target.downloadUrl,
 					sha256: target.sha256,
-					signatureUrl: target.signatureUrl,
 					token: token(source) ?? undefined,
-					// a server that missed signing-key rotations walks through the releases in between
-					chain: {
-						repo: source.repo,
-						version: target.version,
-						includePrerelease: source.includePrerelease
-					}
+					version: target.version
 				}
 			},
 			{ timeoutMs: 60_000 }

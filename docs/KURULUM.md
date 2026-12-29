@@ -47,48 +47,20 @@ Alan adı olmadan:
 curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/install.sh | sudo bash
 ```
 
-### Betiği kurmadan önce doğrulamak
+### Betiği önce okumak
 
-Yukarıdaki komutlar indirilen betiği hemen çalıştırır. Betiğin yayıncının imzaladığı sürüm olduğunu önce görmek için her sürümle yayınlanan `install.sh`, `install.sh.sha256sum` ve `install.sh.sig` dosyalarını kullanın:
-
-1. Betiği, özetini ve imzasını indirip özeti denetleyin:
+Yukarıdaki tek satır, indirilen betiği hemen çalıştırır. Önce okumak isterseniz son sürümle yayınlanan betiği ve SHA-256 özetini indirin, özeti denetleyin, betiği okuyup dosyadan çalıştırın (seçenekler aynıdır, örneğin `--domain panel.ornek.com --ssl --yes`):
 
 ```bash
 mkdir -p ~/atc-kurulum && cd ~/atc-kurulum
 adres=https://github.com/alitalipcalikoglu/atc-server/releases/latest/download
-curl -fsSL -O "$adres/install.sh" -O "$adres/install.sh.sha256sum" -O "$adres/install.sh.sig"
+curl -fsSL -O "$adres/install.sh" -O "$adres/install.sh.sha256sum"
 sha256sum -c install.sh.sha256sum
-```
-
-2. Yayıncı anahtarlarını yazın (bu liste her sürümün `install/release-signing.pub` dosyasıyla aynıdır):
-
-<!-- release-signers -->
-
-```bash
-cat > allowed_signers <<'EOF'
-# active: RELEASE_SIGNING_KEY
-atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII8WX5bpylTJV5YnRm5V1PtXW85qERRM8aPgcVo+MnDc
-# next: RELEASE_SIGNING_KEY_NEXT
-atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMvglg1IR57AMhWdAN2aRKPktewCeXMrVEarE8LNRwQs
-EOF
-```
-
-<!-- /release-signers -->
-
-3. İmzayı doğrulayın. `Good "atc-server-release" signature` yazmalıdır; başka bir şey yazarsa betiği çalıştırmayın:
-
-```bash
-ssh-keygen -Y verify -f allowed_signers -I atc-server-release -n atc-server-release \
-  -s install.sh.sig < install.sh
-```
-
-4. Doğrulanan betiği çalıştırın (seçenekler aynıdır, örneğin `--domain panel.ornek.com --ssl --yes`):
-
-```bash
+less install.sh
 sudo bash install.sh
 ```
 
-Bu yol; değiştirilmiş bir indirmeye, araya giren bir bağlantıya ya da depodaki `main` dalına sızan imzasız bir değişikliğe karşı korur. Betik çalışırken indirdiği sürüm paketini de aynı anahtarlarla doğrular. Ayrıntılar: [Sürüm imzası](surum-imzasi.md).
+Özet, dosyanın eksiksiz indiğini gösterir. Betik, indirdiği sürüm paketinin özetini de kendisi denetler.
 
 Betik indirilip dosyadan çalıştırıldığında (`sudo bash install.sh`) ve `--yes` verilmediğinde sonunda kısa bir görüşme yapar (Enter = varsayılan): panel portu, alan adı, SSL, gece yedeği saati. `curl … | sudo bash` biçiminde soru sorulmaz; verilmeyen her değer varsayılanıyla kurulur.
 
@@ -103,7 +75,7 @@ Betik sırasıyla şunları yapar:
 1. Sistem paketlerini kurar (curl, git, build araçları, rsync…).
 2. `/opt/atc-server/runtime` altına izole bir Node sürümü indirir; sistemin Node'u kullanılmaz.
 3. Caddy'yi kurar ve paneli 80/443'te yayınlar.
-4. En son GitHub sürümünü (`atc-server-<sürüm>.tar.gz`) indirir. Paketin SHA-256 özetini ve yayıncı imzasını doğrular, ikisi de tutarsa `/opt/atc-server/releases/<sürüm>` altına açar. İmzası olmayan ya da tutmayan paket kurulmaz. Ayrıntılar: [Sürüm imzası](surum-imzasi.md).
+4. En son GitHub sürümünü (`atc-server-<sürüm>.tar.gz`) indirir. Paketin SHA-256 özetini doğrular, tutarsa `/opt/atc-server/releases/<sürüm>` altına açar. Özeti olmayan ya da tutmayan paket kurulmaz.
 5. `atc-panel` ve `atc-agent` systemd servislerini kurar ve başlatır; panel `127.0.0.1:3900`'de ve kendi soketinde (`/run/atc-panel/panel.sock`), ajan root yetkisiyle bir unix soketinde çalışır. Ajan her açılışında iki şeyi daha yerine koyar: panelin bellek tavanını sunucunun belleğine göre yazar (`atc-panel.service.d/atc-memory.conf`) ve `atc-watchdog.timer` zamanlayıcısını başlatır. Zamanlayıcı dakikada bir panele ve ajana küçük bir soru sorar; üç dakika üst üste yanıt alamadığı süreci sonlandırır, systemd onu yeniden başlatır ve panel bunu bildirir.
 6. Yapılandırmayı `/etc/atc-server/` altına yazar, veritabanı göçlerini çalıştırır.
 7. Sağlık kontrolü yapar ve ekrana **panel adresini ve tek kullanımlık kurulum anahtarını** yazar.
@@ -127,7 +99,7 @@ sudo atc setup --print-setup-token
 
 Adres `http://` ile başlıyorsa bağlantı şifresizdir ve ilk parolanız ağda açık gider. Çıktı, sayfayı SSH tünelinden açan komutu da yazar; alan adınız yoksa kurulumu oradan yapın. Adres bir iç ağ adresiyse (AWS, Oracle ve Google Cloud'da böyledir) yerine sunucunun genel IP adresini yazın. Güvenlik duvarı kapalıysa ya da 80 ve 443 kapalıysa `UYARI` satırı bunu söyler.
 
-Seçenekler: `--lang en` kurucunun ve kurulumdan sonra `atc` komutlarının dilini İngilizce yapar (varsayılan `tr`; sonradan `sudo atc setup --lang en --yes` ya da `--lang tr` ile değişir, panelin dilini etkilemez), `--replace-caddy` sunucudaki Caddy'nin kendi yapılandırmasını bırakmasını onaylar, `--port N` panelin iç portu (varsayılan 3900; Caddy panele soketinden ulaşır), `--release vX.Y.Z` belirli bir sürüm (en az v1.30.0; önceki sürümler imzasızdır ve kurulmaz), `--no-ssl` alan adı var ama sertifika istenmiyor, `--ssl` (alan adı verilmeden) panel `https://<sunucu-ip>` adresinden Caddy'nin kendi imzaladığı sertifikayla açılır, `--token-file <dosya>` GitHub'a bu dosyadaki belirteçle bağlanır (`ATC_GITHUB_TOKEN` ortam değişkeni de olur; yalnız okuma izni yeter), `--repo sahip/ad` sürümü başka bir depodan alır. `ATC_NODE_VERSION` ortam değişkeni kurucunun denediğinden başka bir Node sürümü ister; gerekmedikçe kullanmayın. Hepsi: `sudo bash install.sh --help`.
+Seçenekler: `--lang en` kurucunun ve kurulumdan sonra `atc` komutlarının dilini İngilizce yapar (varsayılan `tr`; sonradan `sudo atc setup --lang en --yes` ya da `--lang tr` ile değişir, panelin dilini etkilemez), `--replace-caddy` sunucudaki Caddy'nin kendi yapılandırmasını bırakmasını onaylar, `--port N` panelin iç portu (varsayılan 3900; Caddy panele soketinden ulaşır), `--release vX.Y.Z` belirli bir sürüm, `--no-ssl` alan adı var ama sertifika istenmiyor, `--ssl` (alan adı verilmeden) panel `https://<sunucu-ip>` adresinden Caddy'nin kendi imzaladığı sertifikayla açılır, `--token-file <dosya>` GitHub'a bu dosyadaki belirteçle bağlanır (`ATC_GITHUB_TOKEN` ortam değişkeni de olur; yalnız okuma izni yeter), `--repo sahip/ad` sürümü başka bir depodan alır. `ATC_NODE_VERSION` ortam değişkeni kurucunun denediğinden başka bir Node sürümü ister; gerekmedikçe kullanmayın. Hepsi: `sudo bash install.sh --help`.
 
 ## 5. Güvenlik duvarı
 
@@ -172,7 +144,7 @@ Sağlık yanıtı `{"ok":true,"version":"<sürüm>","db":"ok","setup":"done",...
 
 ## 9. Güncelleme ve yeniden kurulum
 
-Aynı kurulum komutunu tekrar çalıştırmak güvenlidir: uygulama son sürüme güncellenir, `/etc/atc-server` ve `/var/lib/atc-server` korunur. Normal güncellemeyi panelden yapmak yeterlidir. Panele girilemiyorsa `sudo atc update` aynı işi komut satırından yapar: en yeni sürümü indirir, imzasını doğrular ve kurar.
+Aynı kurulum komutunu tekrar çalıştırmak güvenlidir: uygulama son sürüme güncellenir, `/etc/atc-server` ve `/var/lib/atc-server` korunur. Normal güncellemeyi panelden yapmak yeterlidir. Panele girilemiyorsa `sudo atc update` aynı işi komut satırından yapar: en yeni sürümü indirir, özetini doğrular ve kurar.
 
 Kurulum ve güncelleme, çalışan sürümü korur:
 
@@ -236,7 +208,7 @@ Betik nedenini `HATA:` satırında yazar. Düzelttikten sonra aynı komutu yenid
 | systemd çalışmıyor | WSL ya da systemd'siz bir kapsayıcı | Gerçek ya da sanal bir sunucuya kurun |
 | portunu başka bir program kullanıyor | 80, 443 ya da panelin portu dolu | O programı durdurun; panelin portu için `--port <n>` verin |
 | sürüm bilgisi alınamadı | GitHub'a ulaşılamıyor ya da adresinizin saatlik istek sınırı doldu (403) | Bir saat sonra deneyin ya da `--token-file` ile bir belirteç verin |
-| SHA-256 uyuşmuyor, sürüm imzası doğrulanamadı | İndirme bozuk ya da değiştirilmiş | Yeniden deneyin; yinelenirse kurmayın ve bildirin |
+| SHA-256 uyuşmuyor | İndirme bozuk ya da değiştirilmiş | Yeniden deneyin; yinelenirse kurmayın ve bildirin |
 | diskte yer yok, bellek yetmediği için sonlandırıldı | Derlemeye yer kalmadı | Yer açın, bellek ya da takas alanı ekleyin |
 | panel sağlıklı açılmadı | Servis başladı ama yanıt vermedi | `sudo atc doctor`, sonra aşağıdaki adımlar |
 

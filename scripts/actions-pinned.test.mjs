@@ -1,6 +1,6 @@
 // Every GitHub Action a workflow uses is pinned to a full commit SHA, with the version it is as a
 // comment: a tag (`@v4`) can be moved to other code by whoever controls the action's repository, and
-// the release workflow holds the signing key.
+// the release workflow publishes what every server installs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
