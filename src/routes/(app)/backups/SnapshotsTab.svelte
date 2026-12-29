@@ -23,7 +23,7 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
-	import { LISTED_TAG, SERVER_TAG_PREFIX } from '#lib/backups.js';
+	import { LISTED_TAG, isOriginTag } from '#lib/backups.js';
 	import ListPagination from '#lib/components/app/ListPagination.svelte';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -58,7 +58,7 @@
 	// mark of a backup with a list of parts is the panel's own
 	const visibleTags = (tags: string[]): string[] =>
 		tags
-			.filter((t) => t !== LISTED_TAG && !t.startsWith(SERVER_TAG_PREFIX))
+			.filter((t) => t !== LISTED_TAG && !isOriginTag(t))
 			.filter((t, _, left) => (t !== 'db' && t !== 'docker') || left.length === 1);
 </script>
 

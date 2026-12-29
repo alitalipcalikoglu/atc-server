@@ -94,13 +94,10 @@ async function addRepository(step: Step, log: (line: string) => void): Promise<v
 	await apt.refresh(step);
 }
 
-/** Masked is what this file leaves them; a unit that is not is the administrator's. */
+/** Whether it is masked; no answer is an error, not a no. */
 const isDown = async (unit: string): Promise<boolean> =>
-	(
-		await exec('systemctl', ['is-enabled', unit], { okCodes: [0, 1, 4] }).catch(() => ({
-			stdout: ''
-		}))
-	).stdout.trim() === 'masked';
+	(await exec('systemctl', ['is-enabled', unit], { okCodes: [0, 1, 4] })).stdout.trim() ===
+	'masked';
 /** Masked before its package comes: the package would start it, on ports that are Caddy's. */
 const keepDown = (unit: string, step: Step): Promise<void> => step('systemctl', ['mask', unit]);
 
@@ -145,24 +142,31 @@ export const suryPhp: PhpPackages = {
 	},
 	before: async (version) => {
 		const fpm = `php${version}-fpm`;
+		const masked = await isDown(`${fpm}.service`);
 		return {
 			// one the administrator installed runs on as it did
-			foreign: (await apt.installed([fpm])).has(fpm) && !(await isDown(`${fpm}.service`)),
-			packages: await present(`php${version}*`)
+			foreign: (await apt.installed([fpm])).has(fpm) && !masked,
+			packages: await present(`php${version}*`),
+			masked
 		};
 	},
-	remove: async (version, step, keep) => {
-		const names = (await present(`php${version}-*`)).filter((n) => !keep.includes(n));
+	nginxBefore: async () => ({
+		installed: (await apt.installed(['nginx'])).has('nginx'),
+		masked: await isDown('nginx.service')
+	}),
+	remove: async (version, step, { packages, masked }) => {
+		const names = (await present(`php${version}-*`)).filter((n) => !packages.includes(n));
 		if (names.length) await apt.remove(names, step);
-		if (await isDown(`php${version}-fpm.service`))
+		if (!masked && (await isDown(`php${version}-fpm.service`)))
 			await step('systemctl', ['unmask', `php${version}-fpm.service`]);
 	},
 	patch,
-	forget: async (step) => {
-		if (await isDown('nginx.service')) {
+	forget: async (step, before) => {
+		// that it is masked does not make it the panel's: an administrator may have done that
+		if (before && !before.installed && (await isDown('nginx.service'))) {
 			const nginx = await apt.installed(['nginx', 'nginx-common']);
 			if (nginx.size) await apt.remove([...nginx.keys()], step);
-			await step('systemctl', ['unmask', 'nginx.service']);
+			if (!before.masked) await step('systemctl', ['unmask', 'nginx.service']);
 		}
 		// it starts a clean-up of session files twice an hour; anything else of PHP still needs it
 		const left = await present('php*');

@@ -2,12 +2,14 @@
 // through the agent (docker-fake.ts stands in for it in the browser tests).
 import { stripVTControlCharacters } from 'node:util';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { swapContainer } from '#lib/server/docker/container-swap.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import { agentHooks } from '#lib/server/agent/hooks.js';
 import { liveHooks } from '#lib/server/platform/live.js';
 import { followOp, type FollowEnd } from '#lib/server/agent/stream.js';
 import { noStopFromHere, startJob, type Job } from '#lib/server/platform/jobs.js';
+import type { Pruned } from '#lib/docker.js';
 import type { DockerContainer, OpName, OpParams, OpResult } from '#lib/shared/agent/ops.js';
 
 export type DockerStatus = OpResult<'docker.status'>;
@@ -165,8 +167,10 @@ export async function containerStats(ids?: string[]): Promise<ContainerStats[]> 
 }
 
 // ---- images / volumes / prune ------------------------------------------------------------------
-export async function listImages(): Promise<DockerImage[]> {
-	return (await agent.call('docker.images', {}, { timeoutMs: 30_000 })).images;
+/** `shared`: with what each has in common with others. */
+export async function listImages(shared = false): Promise<DockerImage[]> {
+	const params = shared ? { shared } : {};
+	return (await agent.call('docker.images', params, { timeoutMs: 60_000 })).images;
 }
 
 export async function listVolumes(): Promise<DockerVolume[]> {
@@ -247,29 +251,44 @@ export async function buildCacheUsage(): Promise<{ count: number; bytes: number 
 	return agent.call('docker.buildCache', {}, { timeoutMs: 130_000 });
 }
 
-/** `volumes`: the names of the ones to remove (`cleanableVolumes`), for `volumes` and `all`. */
+/** `take`: the containers and volumes the owner was shown (`pruneImpact`); no other one goes. */
 export async function prune(
 	what: PruneWhat | 'all',
-	volumes: string[] = []
-): Promise<{ reclaimedBytes: number; deleted: number; kept: number }> {
+	take: { containers: string[]; volumes: string[] }
+): Promise<Pruned> {
 	if (what === 'all') {
 		// stopped containers first, so that their images count as unused; the images with a tag no
 		// container uses go as well, then the untagged ones that are left
-		const parts = [];
-		for (const w of ['containers', 'unusedImages', 'images', 'buildCache', 'volumes'] as const)
-			parts.push(await prune(w, volumes));
+		const parts: Pruned[] = [];
+		const steps = ['containers', 'unusedImages', 'images', 'buildCache', 'volumes'] as const;
+		// one step that fails hides neither what the ones before it deleted nor holds up the rest
+		for (const kind of steps)
+			parts.push(
+				await prune(kind, take).catch((e: unknown) => ({
+					reclaimedBytes: 0,
+					deleted: 0,
+					kept: 0,
+					failed: [{ kind, reason: errMessage(e) }]
+				}))
+			);
+		const sum = (of: 'reclaimedBytes' | 'deleted' | 'kept') => parts.reduce((n, p) => n + p[of], 0);
 		return {
-			reclaimedBytes: parts.reduce((n, p) => n + p.reclaimedBytes, 0),
-			deleted: parts.reduce((n, p) => n + p.deleted, 0),
-			kept: parts.reduce((n, p) => n + p.kept, 0)
+			reclaimedBytes: sum('reclaimedBytes'),
+			deleted: sum('deleted'),
+			kept: sum('kept'),
+			failed: parts.flatMap((p) => p.failed)
 		};
 	}
-	const r = await agent.call(
-		'docker.prune',
-		what === 'volumes' ? { what, names: volumes } : { what },
-		{ timeoutMs: 600_000 }
-	);
-	return { reclaimedBytes: r.reclaimedBytes, deleted: r.deleted, kept: r.kept ?? 0 };
+	const names = what === 'volumes' || what === 'containers' ? take[what] : undefined;
+	const r = await agent.call('docker.prune', names ? { what, names } : { what }, {
+		timeoutMs: 600_000
+	});
+	return {
+		reclaimedBytes: r.reclaimedBytes,
+		deleted: r.deleted,
+		kept: r.kept ?? 0,
+		failed: r.failed ?? []
+	};
 }
 
 export const DOCKER_CREATE_JOB = 'docker.create';

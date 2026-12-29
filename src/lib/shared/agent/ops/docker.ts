@@ -168,6 +168,16 @@ export const dockerOps = {
 			kinds: z.array(z.object({ path: z.string(), kind: z.enum(['postgres', 'mysql', 'other']) }))
 		})
 	},
+	/**
+	 * What deleting each of these volumes would take: a store, or something that could not be told.
+	 * One that was read through and holds neither is left out.
+	 */
+	'docker.volumeData': {
+		params: z.object({ names: z.array(z.string().min(1).max(255)).max(10_000) }).strict(),
+		result: z.object({
+			volumes: z.array(z.object({ name: z.string(), holds: z.enum(['database', 'unknown']) }))
+		})
+	},
 	'docker.volumes': {
 		params: z.object({}).strict(),
 		result: z.object({
@@ -255,7 +265,10 @@ export const dockerOps = {
 		params: z
 			.object({
 				what: z.enum(['containers', 'images', 'unusedImages', 'volumes', 'buildCache', 'networks']),
-				/** `volumes`: the ones to remove. Never all: the panel knows whose data an unused one is. */
+				/**
+				 * `volumes` and `containers` (short ids): the ones to remove. Never all: the panel knows
+				 * whose data an unused one is, and what the owner was shown.
+				 */
 				names: z.array(z.string().min(1).max(255)).max(10_000).optional()
 			})
 			.strict(),
@@ -263,8 +276,10 @@ export const dockerOps = {
 			ok: z.literal(true),
 			reclaimedBytes: nonNeg,
 			deleted: nonNeg,
-			/** Unused volumes left alone: unnamed, and they hold the data of a database. */
-			kept: nonNeg.optional()
+			/** Unused volumes left alone: they hold a store and have no name, or could not be read. */
+			kept: nonNeg.optional(),
+			/** What the engine refused to delete, and why. */
+			failed: z.array(z.object({ name: z.string(), reason: z.string() })).optional()
 		})
 	},
 	'docker.logs': {

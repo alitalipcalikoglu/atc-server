@@ -24,6 +24,7 @@ import * as m from '#lib/paraglide/messages.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import { removeMailDns } from './dns.js';
+import { forgetRemoval, undoRemoval } from './dns-undo.js';
 import { localMail } from './local-mail.js';
 import { mailCompose, mailFiles, START_FILES } from './files.js';
 import {
@@ -208,7 +209,7 @@ export function switchMail(on: boolean, db: Db = getDb(), via: AgentLike = agent
 /**
  * Removes the mail server; the mailboxes and their mail only with `data`, its DNS records only with
  * the stamp of the list the owner saw. The records go first: when the DNS provider refuses, the mail
- * server is still there to try again with.
+ * server is still there to try again with. When it cannot be removed, they come back.
  */
 export function removeMail(
 	{ data, dns }: { data: boolean; dns: string | null },
@@ -221,10 +222,17 @@ export function removeMail(
 		// folder anew, and an edit its files
 		await holdMail(async () => {
 			if (dns !== null)
-				for (const c of await removeMailDns(dns, db))
+				for (const c of await removeMailDns(dns, db, emit))
 					emit(m.mail_remove_dns_done({ record: `${c.type} ${c.name}` }));
-			if (row) await follow(deleteStack(row, data, { via, ours: ['config'] }), emit);
+			try {
+				if (row) await follow(deleteStack(row, data, { via, ours: ['config'] }), emit);
+			} catch (e) {
+				// it is still there: without its records nobody would find it
+				if (dns !== null) await undoRemoval(db, emit).catch(() => undefined);
+				throw e;
+			}
 			forgetMail(data, db);
+			forgetRemoval(db);
 		}, true);
 		await tellCaddy(db);
 	});

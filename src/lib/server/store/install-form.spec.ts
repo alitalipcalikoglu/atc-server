@@ -17,6 +17,7 @@ vi.mock('./templates.js', async (orig) => ({
 					template: {
 						id: 'demo',
 						version: '1',
+						compose: '',
 						fields: [
 							{ key: 'ADMIN_MAIL', type: 'email', required: true, generate: false },
 							{ key: 'ADMIN_PASS', type: 'password', required: false, generate: true }

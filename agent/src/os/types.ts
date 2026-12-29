@@ -140,7 +140,11 @@ export type PhpBefore = {
 	/** The administrator runs it as a service: nothing of it is ever removed. */
 	foreign: boolean;
 	packages: string[];
+	/** Its service was masked already: that is not taken back. */
+	masked: boolean;
 };
+/** Whose the web server beside PHP is, asked before the first version is installed. */
+export type NginxBefore = { installed: boolean; masked: boolean };
 /** PHP in several versions side by side, for hosted apps. */
 export interface PhpPackages {
 	/** The exact release of each of these versions that is installed. */
@@ -149,12 +153,21 @@ export interface PhpPackages {
 	install(version: PhpVersion, step: Step, log: (line: string) => void): Promise<void>;
 	/** Whose the packages of a version are, asked before the panel's are installed. */
 	before(version: PhpVersion): Promise<PhpBefore>;
-	/** `keep`: those that were there before the panel's. */
-	remove(version: PhpVersion, step: Step, keep: readonly string[]): Promise<void>;
+	/** The same for nginx. */
+	nginxBefore(): Promise<NginxBefore>;
+	/** `before`: what was there before the panel's packages stays. */
+	remove(
+		version: PhpVersion,
+		step: Step,
+		before: Pick<PhpBefore, 'packages' | 'masked'>
+	): Promise<void>;
 	/** Writes down or takes back that the system's own patches cover PHP too. */
 	patch(on: boolean): Promise<void>;
-	/** The last version is gone: the system no longer asks where they came from. */
-	forget(step: Step): Promise<void>;
+	/**
+	 * The last version is gone: the system no longer asks where they came from. `nginx`: null when
+	 * nobody wrote down whose it is; then it stays.
+	 */
+	forget(step: Step, nginx: NginxBefore | null): Promise<void>;
 }
 
 export interface Platform {

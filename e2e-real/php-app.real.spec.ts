@@ -249,6 +249,44 @@ describe.skipIf(!ready)('apps on PHP, on a real server', () => {
 		expect(sockets).toMatch(/Permission denied/);
 	});
 
+	// regression: only the program of PHP was looked at; a fixed extension, library or nginx was not used
+	// until somebody restarted the app
+	it('starts anew once a file it runs from was replaced, whichever it is', async () => {
+		const folder = `${getApp(shop, state.db!)!.dir}/.php`;
+		const script = () => sh(`pgrep -of 'php-server.sh ${VERSION} .*${folder}'`);
+		const under = (name: string) => sh(`pgrep -P ${script()} -x '${name}.*' | head -1`);
+		const file = (pid: string, part: RegExp) =>
+			readFileSync(`/proc/${pid}/maps`, 'utf8')
+				.split('\n')
+				.map((l) => l.split(' ').at(-1)!)
+				.find((f) => part.test(f))!;
+		const parts: [string, RegExp][] = [
+			['php-fpm', /\/intl\.so$/],
+			['nginx', /\/libpcre2/]
+		];
+		for (const [name, part] of parts) {
+			const was = script();
+			const path = file(under(name), part);
+			expect(path, name).toMatch(/^\/usr\//);
+			// as dpkg does it: a new file under the name
+			sh(`cp -p ${path} ${path}.new && mv ${path}.new ${path}`);
+			// the look half an hour from now, at once
+			sh(`pkill -x sleep -P "$(pgrep -P ${was} -f php-server.sh)"`);
+			await expect.poll(script, { timeout: 40_000 }).not.toBe(was);
+			await expect
+				.poll(
+					() =>
+						get(shop, '/').then(
+							(r) => r.status,
+							() => 0
+						),
+					{ timeout: 40_000 }
+				)
+				.toBe(200);
+			expect(readFileSync(`/proc/${under(name)}/maps`, 'utf8')).not.toMatch(/\.so\S* \(deleted\)/);
+		}
+	}, 180_000);
+
 	it('keeps the sessions over a deploy and goes back to the release before', async () => {
 		const cookie = (await get(shop, '/')).headers.get('set-cookie')!.split(';')[0];
 		const seen = async () =>

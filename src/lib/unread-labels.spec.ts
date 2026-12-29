@@ -1,3 +1,4 @@
+import * as m from '#lib/paraglide/messages.js';
 // regression: what could not be read was drawn as "nothing": a clean-up confirm that promised
 // "0 images" and removed them, a database "without a container" while Docker was only slow
 import { describe, expect, it } from 'vitest';
@@ -19,16 +20,27 @@ describe('the state of a database container', () => {
 
 describe('the effect of a Docker clean-up', () => {
 	const impact = {
-		images: { count: 3, bytes: 2048 },
-		unusedImages: { count: 5, bytes: 4096 },
-		allImages: { count: 7, bytes: 8192 },
+		images: { count: 3, bytes: 2048, own: 2048 },
+		unusedImages: { count: 5, bytes: 4096, own: 4096 },
+		allImages: { count: 7, bytes: 8192, own: 1024 },
 		buildCache: { count: 1, bytes: 1024 },
-		containers: { count: 2 },
-		volumes: { names: ['a', 'b', 'c', 'd'], owned: 1, clusters: 0 }
+		containers: { count: 2, ids: ['x', 'y'] },
+		volumes: { names: ['a', 'b', 'c', 'd'], owned: 1, clusters: 0 },
+		stamps: { images: '', unusedImages: '', buildCache: '', containers: '', volumes: '', all: '' }
 	};
 	it.each(PRUNE_KINDS)('is not worded for %s when it could not be read', (what) => {
 		expect(pruneImpactText(what, null)).toBeNull();
 		expect(pruneImpactText(what, impact)).toMatch(/\d/);
+	});
+	// regression: layers that images share were added up as if all of them went
+	it('says what is freed for certain beside what the images add up to', () => {
+		expect(pruneImpactText('all', impact)).toContain('1.0 KB – 8.0 KB');
+		expect(pruneImpactText('images', impact)).toContain('2.0 KB');
+	});
+	it('does not call a size it could not read zero', () => {
+		const unread = { ...impact, buildCache: null };
+		expect(pruneImpactText('buildCache', unread)).toBe(m.docker_prune_build_cache_unknown());
+		expect(pruneImpactText('all', unread)).toContain(m.docker_prune_size_unknown());
 	});
 	it('names what goes', () => {
 		expect(pruneImpactText('volumes', impact)).toContain('4');

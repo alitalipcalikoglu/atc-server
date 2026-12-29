@@ -8,7 +8,8 @@
 // request is never merged into work that read its input before it came. A stop of the panel leaves
 // the entry as it was, and the boot starts it again: queued work runs at least once, and work cut
 // short runs again (its handler must be safe to repeat, as "deploy the newest commit" is). A handler
-// that throws keeps it, to be tried again later, up to a few times.
+// that throws keeps it, to be tried again later, up to a few times; work that has to be done in the
+// end is put off in the same way when its job fails (`postponeQueued`).
 import { errMessage } from '#lib/shared/error-message.js';
 import { and, eq, gt, isNotNull, lte, or } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -82,9 +83,52 @@ export function finishQueued(key: string, db: Db = getDb(), now = new Date()): b
 		return false;
 	}
 	if (row.status === 'starting') return false;
-	db.update(jobQueue).set({ status: 'waiting' }).where(eq(jobQueue.key, key)).run();
+	db.update(jobQueue)
+		.set({ status: 'waiting', attempts: 0, lastError: null })
+		.where(eq(jobQueue.key, key))
+		.run();
 	return startQueued(key, db, now);
 }
+
+/**
+ * The job started for `key` ended without doing what it was for: tried again later, each time after
+ * a longer wait. Past the last try the entry still stays, for the next start of the panel.
+ */
+export function postponeQueued(
+	key: string,
+	error: string,
+	db: Db = getDb(),
+	now = new Date()
+): void {
+	const row = db.select().from(jobQueue).where(eq(jobQueue.key, key)).get();
+	if (!row) return;
+	const tries = row.attempts + 1;
+	const last = tries >= QUEUE_MAX_ATTEMPTS;
+	db.update(jobQueue)
+		.set({
+			status: 'waiting',
+			attempts: last ? 0 : tries,
+			lastError: error.slice(0, 500),
+			nextAt: last ? null : new Date(now.getTime() + queueBackoffMs(tries)).toISOString()
+		})
+		.where(eq(jobQueue.key, key))
+		.run();
+}
+/** How the entry stands; `error`: why it was put off. Null: there is none. */
+export function queuedState(
+	key: string,
+	db: Db = getDb()
+): { status: string; error: string | null } | null {
+	return (
+		db
+			.select({ status: jobQueue.status, error: jobQueue.lastError })
+			.from(jobQueue)
+			.where(eq(jobQueue.key, key))
+			.get() ?? null
+	);
+}
+/** Nobody waits for it any more. */
+export const dropQueued = (key: string, db: Db = getDb()): void => void drop(key, db);
 
 export const isQueued = (key: string, db: Db = getDb()): boolean =>
 	db.select({ key: jobQueue.key }).from(jobQueue).where(eq(jobQueue.key, key)).get() !== undefined;
@@ -143,10 +187,7 @@ export function startQueued(key: string, db: Db = getDb(), now = new Date()): bo
 		return false;
 	}
 	// kept until the job ends (`finishQueued`): a stop of the panel meanwhile does not lose it
-	db.update(jobQueue)
-		.set({ status: 'running', attempts: 0, lastError: null, nextAt: null })
-		.where(eq(jobQueue.key, key))
-		.run();
+	db.update(jobQueue).set({ status: 'running', nextAt: null }).where(eq(jobQueue.key, key)).run();
 	return true;
 }
 

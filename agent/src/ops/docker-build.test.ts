@@ -5,7 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const host = vi.hoisted(() => ({ kit: true, code: 0, ran: [] as string[][] }));
+const host = vi.hoisted(() => ({
+	kit: true,
+	code: 0,
+	ran: [] as string[][],
+	says: [] as string[]
+}));
 vi.mock('../exec.ts', async (actual) => ({
 	...(await actual<typeof import('../exec.ts')>()),
 	exec: () =>
@@ -15,8 +20,9 @@ vi.mock('../exec.ts', async (actual) => ({
 }));
 vi.mock('./stream.ts', async (actual) => ({
 	...(await actual<typeof import('./stream.ts')>()),
-	stream: (_bin: string, args: string[]) => {
+	stream: (_bin: string, args: string[], ctx: { emit: (e: string, d: unknown) => void }) => {
 		host.ran.push(args);
+		for (const line of host.says) ctx.emit('log', { line });
 		return Promise.resolve(host.code);
 	}
 }));
@@ -34,13 +40,13 @@ beforeEach(() => {
 	rmSync(context, { recursive: true, force: true });
 	mkdirSync(join(context, 'docker'), { recursive: true });
 	writeFileSync(join(context, 'Dockerfile'), 'FROM scratch\n');
-	Object.assign(host, { kit: true, code: 0, ran: [] });
+	Object.assign(host, { kit: true, code: 0, ran: [], says: [] });
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe('docker.image.build', () => {
 	it('builds the folder under the limits of background work, marked as ours', async () => {
-		await expect(build()).resolves.toEqual({ ok: true, image: tag });
+		await expect(build()).resolves.toEqual({ ok: true, image: tag, bases: {} });
 		const args = host.ran[0]!;
 		expect(args[args.indexOf('--cgroup-parent') + 1]).toBe('/system.slice/system-atcworker.slice');
 		expect(args[args.indexOf('--label') + 1]).toBe('atc.build=1');
@@ -52,6 +58,31 @@ describe('docker.image.build', () => {
 		await build();
 		const old = host.ran[1]!;
 		expect(old[old.indexOf('--cgroup-parent') + 1]).toBe('system-atcworker.slice');
+	});
+
+	// regression: the same commit was built on whatever the name of its base stood for by then
+	it('tells the images it began with, and begins with those again', async () => {
+		const [one, two] = [`sha256:${'a'.repeat(64)}`, `sha256:${'b'.repeat(64)}`];
+		host.says = [
+			`#4 [internal] load metadata for docker.io/library/node:22`,
+			`#5 [build 1/4] FROM docker.io/library/node:22@${one}`,
+			`#5 [build 1/4] FROM docker.io/library/node:22@${one} 0.1s done`,
+			`#6 [stage-1 1/2] FROM ghcr.io/a/b:1@${two}`,
+			`#7 [2/4] RUN echo FROM x@${two}`
+		];
+		const bases = { 'docker.io/library/node:22': one, 'ghcr.io/a/b:1': two };
+		await expect(build()).resolves.toMatchObject({ bases });
+		expect(host.ran[0]).not.toContain('--build-context');
+		const again = () =>
+			callOp('docker.image.build', { context, dockerfile: 'Dockerfile', tag, pull: true, bases });
+		await again();
+		expect(host.ran[1]).toContain(
+			`docker.io/library/node:22=docker-image://docker.io/library/node:22@${one}`
+		);
+		// the older builder has no way to be told
+		host.kit = false;
+		await again();
+		expect(host.ran[2]).not.toContain('--build-context');
 	});
 
 	it('says how the build ended', async () => {

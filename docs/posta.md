@@ -102,7 +102,7 @@ Kartın anahtarı web postayı kapatır ve açar; kutular ve posta programları 
 ### Kapatma ve kaldırma
 
 - **Kapatmak** kapsayıcıyı kaldırır ve portları kapatır. Kutular ve postalar durur. Gönderen sunucular postayı birkaç gün yeniden dener.
-- **Kaldırmak** ayarları da siler. Kutuları ve postaları saklayabilir ya da birlikte silebilirsiniz; saklananlar yeniden kurunca geri gelir. Pencere, bu sunucuyu gösteren DNS kayıtlarını (adres, MX, SPF, DKIM, DMARC, şifreleme kuralı ve raporu, otomatik ayar) listeler ve onayınızla Cloudflare'den siler. Başka bir sağlayıcıyı gösteren kayıtlara, SPF'teki diğer göndericilere ve bir sitenizin kullandığı adlara dokunulmaz. Panelin erişemediği bir alan adındaki kayıtları elle silmeniz için gösterir.
+- **Kaldırmak** ayarları da siler. Kutuları ve postaları saklayabilir ya da birlikte silebilirsiniz; saklananlar yeniden kurunca geri gelir. Pencere, bu sunucuyu gösteren DNS kayıtlarını (adres, MX, SPF, DKIM, DMARC, şifreleme kuralı ve raporu, otomatik ayar) listeler ve onayınızla Cloudflare'den siler. Başka bir sağlayıcıyı gösteren kayıtlara, SPF'teki diğer göndericilere ve bir sitenizin kullandığı adlara dokunulmaz. DMARC ve şifreleme raporu başka adreslere de gidiyorsa ya da kuralı siz yazdıysanız yalnız bu sunucunun rapor adresi çıkarılır. Sağlayıcı bir kaydı silmeyi reddederse ya da posta sunucusu kaldırılamazsa silinen kayıtlar geri yazılır; bu sırada panel kapanırsa en geç bir saat içinde tamamlar. Panelin erişemediği bir alan adındaki kayıtları elle silmeniz için gösterir.
 
 Posta sunucusunun yığını (`atc-mail`) Docker sayfasında görünür, ama yalnız Posta sayfasından değiştirilir.
 

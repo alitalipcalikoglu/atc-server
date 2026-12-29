@@ -319,8 +319,7 @@ describe('the cleanup of volumes nobody uses', () => {
 		calls.length = 0;
 		routes = [
 			(req, _b, res) =>
-				req.method === 'GET' &&
-				(req.url?.startsWith('/volumes?') || req.url?.startsWith('/system/df'))
+				req.method === 'GET' && (req.url === '/volumes' || req.url?.startsWith('/system/df'))
 					? (reply(res, 200, { Volumes: volumes }), true)
 					: false,
 			(req, _b, res) =>

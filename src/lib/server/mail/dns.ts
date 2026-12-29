@@ -20,6 +20,7 @@ import type { MailDnsChange, MailDnsRemoval, MailDnsView, MailRecordId } from '#
 import * as m from '#lib/paraglide/messages.js';
 import { mailDnsNames, planMailDns, plainTxt, type Change, type Judged } from './dns-plan.js';
 import { planMailDnsRemoval } from './dns-removal.js';
+import { noteRemoval, undoRemoval } from './dns-undo.js';
 import { getMail, listDomains, mailRows } from './store.js';
 import { mtaStsId, mtaStsPolicy } from './web.js';
 
@@ -254,13 +255,28 @@ export async function mailDnsRemoval(db: Db = getDb()): Promise<MailDnsRemoval> 
 }
 
 /**
- * Removes the records the owner saw; when they moved on since, none is touched. Called by the
- * removal of the mail server, which holds it for itself.
+ * Removes the records the owner saw; when they moved on since, none is touched, and when the provider
+ * refuses one the others come back. Called by the removal of the mail server, which holds it for
+ * itself and says when that is over (`forgetRemoval`, or `undoRemoval` when it did not work).
  */
-export async function removeMailDns(stamp: string, db: Db = getDb()): Promise<MailDnsChange[]> {
+export async function removeMailDns(
+	stamp: string,
+	db: Db = getDb(),
+	emit: (line: string) => void = () => undefined
+): Promise<MailDnsChange[]> {
 	const { changes, source, error } = await planRemoval(db);
 	if (error !== null) throw new DnsError(error);
 	if (stampOf(changes) !== stamp) throw new DnsError(m.mail_dns_moved());
-	if (source) await make(changes, source);
+	if (!source || !changes.length) return [];
+	noteRemoval(
+		changes.filter((c) => c.action !== 'create'),
+		db
+	);
+	try {
+		await make(changes, source);
+	} catch (e) {
+		await undoRemoval(db, emit).catch(() => undefined);
+		throw e;
+	}
 	return changes.map(changeView);
 }

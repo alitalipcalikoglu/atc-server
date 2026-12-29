@@ -207,7 +207,7 @@ Someone who takes over the server can also delete the backups on the disk that t
 In such a repository:
 
 - The retention rule in the plan does not work, and there is no snapshot deletion or repair. These are done on the backup server.
-- The Restic Server app deletes the backups older than the day you chose once a day. The time is counted from the newest backup: if backups stop, the old ones are not deleted. A backup dated in the future does not count. The databases and containers of a backup are deleted one day after its files, so a backup that still has its files is never incomplete.
+- The Restic Server app deletes the backups older than the day you chose once a day. The time is counted from the newest backup: if backups stop, the old ones are not deleted. A backup dated in the future does not count. The files, databases and containers of a backup are deleted together, and the time is counted from the part written last. To be deleted, both the date of the backup and the moment it reached the backup server must be old: a wrong clock on one of the two servers deletes nothing. The parts of backups made before 1.87.0 are not marked; their databases and containers are deleted one day after their files.
 - If the app cannot clean up for three days, or if 95% of the disk is full, its container becomes **unhealthy**, and ATC Server on that machine notifies you. The repository has no size limit of its own. Choose the disk for the retention time.
 - The panel asks again before every backup. If the server starts allowing deletion, the repository becomes **Deletable now**, and a warning appears on the home page.
 - Install a separate Restic Server for every server. Each installation serves a single user.

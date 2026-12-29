@@ -38,7 +38,7 @@ import {
 } from '#lib/server/docker/docker.js';
 import { withDatabase } from '#lib/server/databases/holds.js';
 import { storeWorkRunning } from '#lib/server/store/store.js';
-import { cleanableVolumes } from '#lib/server/docker/docker-view.js';
+import { pruneImpact } from '#lib/server/docker/docker-view.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { clearLogs } from '#lib/server/panel/log-maintenance.js';
 import {
@@ -212,13 +212,18 @@ export const removeVolumeAction = readingFirst(
 
 export const pruneAction = readingFirst('prune', async (event: RequestEvent): Promise<Outcome> => {
 	requireSudo(event);
-	const parsed = await parseForm(event.request, z.object({ what: z.enum(PRUNE_KINDS) }).strict());
+	const parsed = await parseForm(
+		event.request,
+		z.object({ what: z.enum(PRUNE_KINDS), stamp: z.string().max(64) }).strict()
+	);
 	if (!parsed.data)
 		return invalid('prune', m.docker_error_invalid(), { what: m.docker_error_invalid() });
-	const { what } = parsed.data;
+	const { what, stamp } = parsed.data;
+	// only what the window showed: what came to be unused since then was never agreed to
+	const now = await preRead('docker.images', pruneImpact());
+	if (now.stamps[what] !== stamp) return invalid('prune', m.docker_prune_moved());
 	return guarded(event, AREA, 'prune', what, async () => {
-		const takes = what === 'volumes' || what === 'all';
-		const r = await prune(what, takes ? (await cleanableVolumes()).names : []);
+		const r = await prune(what, { containers: now.containers.ids, volumes: now.volumes.names });
 		return { what, ...r };
 	});
 });

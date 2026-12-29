@@ -442,3 +442,14 @@ export type SelfUsage = z.infer<typeof selfUsageSchema>;
 
 /** The most one `fs.download` call sends when asked for a piece. */
 export const DOWNLOAD_WINDOW_MAX = 8 * 1024 * 1024;
+
+/** Images by the name a Dockerfile knows them by, with the digest that name stood for. */
+export const baseImages = z
+	.record(
+		z
+			.string()
+			.max(300)
+			.regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/),
+		z.string().regex(/^sha256:[0-9a-f]{64}$/)
+	)
+	.refine((b) => Object.keys(b).length <= 50);

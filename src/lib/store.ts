@@ -114,12 +114,31 @@ export const templateSchema = z
 	});
 export type StoreTemplate = z.infer<typeof templateSchema>;
 
+/**
+ * The fields whose value the compose file puts into an address (`postgres://user:${KEY}@db`): a
+ * character that means something there would cut the password short, and the app would not start.
+ */
+export function addressKeys(compose: string): Set<string> {
+	const keys = new Set<string>();
+	for (const [, account] of compose.matchAll(/[a-z][a-z0-9+.-]*:\/\/([^\s"'/@]*)@/gi))
+		for (const [, key] of (account ?? '').matchAll(/\$\{([A-Z][A-Z0-9_]*)[^}]*\}/g))
+			if (key) keys.add(key);
+	// the servers of Redis read theirs from a line of settings, where a space or a # ends it
+	for (const [, key] of compose.matchAll(/REDISCLI_AUTH["']?\s*[:=]\s*["']?\$\{([A-Z][A-Z0-9_]*)/g))
+		if (key) keys.add(key);
+	return keys;
+}
+/** What stands for itself in an address (RFC 3986, unreserved). */
+const PLAIN = /^[A-Za-z0-9._~-]+$/;
+export type AnswerProblem = 'required' | 'invalid' | 'quote' | 'address';
+
 /** The answers the install form posts, checked against the template's fields. */
 export function answerProblems(
-	t: Pick<StoreTemplate, 'fields'>,
+	t: Pick<StoreTemplate, 'fields' | 'compose'>,
 	answers: Record<string, string>
-): Record<string, 'required' | 'invalid' | 'quote'> {
-	const out: Record<string, 'required' | 'invalid' | 'quote'> = {};
+): Record<string, AnswerProblem> {
+	const out: Record<string, AnswerProblem> = {};
+	const inAddress = addressKeys(t.compose);
 	for (const f of t.fields) {
 		const v = (answers[f.key] ?? '').trim();
 		if (v === '') {
@@ -129,6 +148,7 @@ export function answerProblems(
 		// the stack's .env quotes values in single quotes
 		if (v.includes("'")) out[f.key] = 'quote';
 		else if (/[\r\n]/.test(v) || v.length > 500) out[f.key] = 'invalid';
+		else if (inAddress.has(f.key) && !PLAIN.test(v)) out[f.key] = 'address';
 		else if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) out[f.key] = 'invalid';
 		else if (f.type === 'domain' && !isDomain(v)) out[f.key] = 'invalid';
 		else if (f.type === 'port' && !(/^\d{1,5}$/.test(v) && +v >= 1 && +v <= 65535))

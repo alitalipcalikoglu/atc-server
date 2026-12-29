@@ -3,6 +3,7 @@
 // (`bitnami/postgresql`, an image of one's own) or with its data elsewhere (`/config`) was copied
 // file by file while it wrote, and the backup said "ok". The files do not
 // depend on either.
+import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 
 /** 'other': a store with no dump of its own here; its files are only sound while it is stopped. */
@@ -52,3 +53,52 @@ export async function dataKind(path: string): Promise<DataKind | null> {
 	}
 	return null;
 }
+
+// ---- before a volume is deleted --------------------------------------------------------------------
+
+/** Deeper and wider than for a backup: here a miss costs the data. */
+export const HOLDS_DEPTH = 8;
+export const HOLDS_FOLDERS = 5000;
+/** Files that name a store by themselves: SQLite, Redis, Access, Firebird, InfluxDB, DuckDB, H2. */
+const STORE_FILE = /\.(db|db3|sqlite\d?|s3db|rdb|aof|mdb|fdb|tsm|duckdb|ibd|frm|myd)$/i;
+const holdsStore = (entries: readonly Dirent[]): boolean =>
+	kindOfEntries(new Set(entries.map((e) => e.name))) !== null ||
+	entries.some((e) =>
+		e.isDirectory()
+			? e.name === 'appendonlydir'
+			: // the last is the index of Lucene (Elasticsearch, OpenSearch, Solr)
+				STORE_FILE.test(e.name) || /^segments_\w+$/.test(e.name)
+	);
+
+export type Holds = 'database' | 'unknown' | null;
+/**
+ * What deleting a volume would take. 'unknown' is not "nothing": a folder that could not be read, or
+ * more of them than are looked into. Null only after every folder was read and none held a store.
+ */
+export async function volumeHolds(
+	path: string,
+	{ depth = HOLDS_DEPTH, folders = HOLDS_FOLDERS } = {}
+): Promise<Holds> {
+	let level = [path];
+	let looked = 0;
+	let whole = path !== '';
+	for (let at = 0; level.length > 0; at++) {
+		if (at > depth) return 'unknown';
+		const next: string[] = [];
+		for (const dir of level) {
+			if (++looked > folders) return 'unknown';
+			const entries = await readdir(dir, { withFileTypes: true }).catch(() => null);
+			if (entries === null) {
+				whole = false;
+				continue;
+			}
+			if (holdsStore(entries)) return 'database';
+			for (const e of entries) if (e.isDirectory()) next.push(`${dir}/${e.name}`);
+		}
+		level = next;
+	}
+	return whole ? null : 'unknown';
+}
+/** One nobody gave a name says nothing of itself: any store in it stays. Of the others, the unread. */
+export const staysBehind = (name: string, holds: Holds): boolean =>
+	holds === 'unknown' || (holds === 'database' && /^[0-9a-f]{64}$/.test(name));

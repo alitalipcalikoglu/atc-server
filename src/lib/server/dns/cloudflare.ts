@@ -70,7 +70,7 @@ export function cloudflare(token: string): DnsProvider {
 		}
 		return parsed;
 	}
-	const rec = (r: NewRecord) => ({ ...r, ttl: 1, proxied: false });
+	const rec = (r: NewRecord) => ({ proxied: false, ...r, ttl: 1 });
 	return {
 		async zones() {
 			const out: DnsZone[] = [];

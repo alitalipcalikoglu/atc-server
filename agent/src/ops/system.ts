@@ -24,6 +24,7 @@ import { selfUsage } from '../../../src/lib/shared/node/self-usage.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 import { serverMemory } from '../os/memory.ts';
 import { memoryEnds } from '../memory-watch.ts';
+import { appsUnlimited } from '../app-groups.ts';
 
 const startedAt = Date.now();
 
@@ -38,6 +39,7 @@ defineOp('agent.ping', async () => {
 		usage: selfUsage(),
 		workers: workerState(),
 		limitsWatched: loopArmed(LIMITS_LOOP),
+		appsUnlimited: appsUnlimited(),
 		spawned: spawnCount(),
 		...(unsecured.length ? { unsecured } : {}),
 		...(undone.length ? { undone } : {}),

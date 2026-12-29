@@ -40,26 +40,39 @@ async function ownFiles(context: string, dockerfile: string): Promise<void> {
  * Where the containers of the build run. BuildKit takes the path of a control group, the older
  * builder (no buildx on the server) the name systemd knows it by.
  */
-async function buildGroup(): Promise<string> {
-	const kit = await exec(DOCKER_BIN, ['buildx', 'version'], { timeoutMs: 20_000 }).then(
+const buildGroup = (kit: boolean): string => (kit ? `/system.slice/${WORKER_SLICE}` : WORKER_SLICE);
+const hasBuildKit = (): Promise<boolean> =>
+	exec(DOCKER_BIN, ['buildx', 'version'], { timeoutMs: 20_000 }).then(
 		() => true,
 		() => false
 	);
-	return kit ? `/system.slice/${WORKER_SLICE}` : WORKER_SLICE;
-}
 
-defineOp('docker.image.build', async ({ context, dockerfile, tag, pull }, ctx) => {
+/** The image a step begins with, as BuildKit says it: `#5 [1/3] FROM docker.io/library/node:22@sha256:…` */
+const FROM = /^#\d+ \[[^\]]*\] FROM (\S+?)@(sha256:[0-9a-f]{64})(\s|$)/;
+export const baseIn = (line: string): [name: string, digest: string] | null => {
+	const [, name, digest] = FROM.exec(line) ?? [];
+	return name && digest ? [name, digest] : null;
+};
+
+defineOp('docker.image.build', async ({ context, dockerfile, tag, pull, bases }, ctx) => {
 	await ownFiles(context, dockerfile);
+	const kit = await hasBuildKit();
+	// the images it began with then, whatever their names stand for by now; only BuildKit can
+	const pins = kit ? Object.entries(bases ?? {}) : [];
 	const args = [
 		'build',
 		'--cgroup-parent',
-		await buildGroup(),
+		buildGroup(kit),
 		// a clean-up of unused images leaves the versions a rollback goes back to
 		'--label',
 		'atc.build=1',
 		// the older builder leaves the container of a step that failed; BuildKit has none
 		'--force-rm',
 		...(pull ? ['--pull'] : []),
+		...pins.flatMap(([name, digest]) => [
+			'--build-context',
+			`${name}=docker-image://${name}@${digest}`
+		]),
 		'--file',
 		join(context, dockerfile),
 		'--tag',
@@ -67,9 +80,18 @@ defineOp('docker.image.build', async ({ context, dockerfile, tag, pull }, ctx) =
 		context
 	];
 	const env = { ...(await composeEnv()), BUILDKIT_PROGRESS: 'plain' };
-	const code = await stream(DOCKER_BIN, args, ctx, BUILD_LIMIT_MS, env, undefined, {
+	const used = new Map<string, string>(pins);
+	const heard: typeof ctx = {
+		...ctx,
+		emit: (event, data) => {
+			const base = event === 'log' ? baseIn((data as { line: string }).line) : null;
+			if (base && used.size < 50 && !used.has(base[0])) used.set(...base);
+			ctx.emit(event, data);
+		}
+	};
+	const code = await stream(DOCKER_BIN, args, heard, BUILD_LIMIT_MS, env, undefined, {
 		idleMs: BUILD_IDLE_MS
 	});
 	if (code !== 0) throw new AgentError('exec_failed', `docker build exited with ${code}`, { code });
-	return { ok: true as const, image: tag };
+	return { ok: true as const, image: tag, bases: Object.fromEntries(used) };
 });

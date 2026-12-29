@@ -10,7 +10,7 @@ import { listContainers } from '#lib/server/docker/docker.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
 import { dropStack, getStack, stackHooks, stackJob } from '#lib/server/docker/stacks.js';
-import { follow, JobConflictError, resetJobs } from '#lib/server/platform/jobs.js';
+import { follow, type Job, JobConflictError, resetJobs } from '#lib/server/platform/jobs.js';
 import { DEFAULT_MAINTENANCE } from '#lib/server/platform/maintenance-settings.js';
 import { setSetting } from '#lib/server/settings.js';
 import {
@@ -23,7 +23,7 @@ import {
 	saveSource,
 	settingsSchema
 } from './image-apps.js';
-import { noteCutImageDeploys, recoverImage } from './image-back.js';
+import { afterJob, noteCutImageDeploys, recoverImage } from './image-back.js';
 import { registerImages, runImageDeploy } from './image-deploy.js';
 import { currentImageRelease, keptImages, sealFiles } from './image-releases.js';
 
@@ -58,6 +58,7 @@ const running = {
 
 const source = { kind: 'git', url: 'https://git.test/acme/blog.git', branch: 'main' } as const;
 const COMMIT = 'c0ffee'.padEnd(40, '0');
+const BASES = { 'docker.io/library/node:22': `sha256:${'a'.repeat(64)}` };
 const file = () => `${getStack('blog').dir}/compose.yaml`;
 const image = (release: string) => `localhost/atc-build/blog:${release}`;
 
@@ -68,8 +69,11 @@ function server() {
 	const calls: { op: string; params: Record<string, unknown> }[] = [];
 	const bad = {
 		build: false,
+		bases: false,
 		read: false,
 		gone: false,
+		/** The newest commit; the one of the backup by itself. */
+		clones: null as string | null,
 		only: null as string | null,
 		links: {} as Record<string, string>
 	};
@@ -91,7 +95,9 @@ function server() {
 			return { content };
 		},
 		'fs.delete': (p) => {
-			for (const path of p.paths as string[]) files.delete(path);
+			for (const path of p.paths as string[])
+				if (!files.delete(path) && path.endsWith('compose.yaml'))
+					throw new AgentError('not_found', `${path}: no such file`);
 			return { ok: true };
 		},
 		'job.runSteps': (p) => ({
@@ -108,11 +114,12 @@ function server() {
 			images: images.map((tag) => ({ id: tag, tags: [tag], size: 1, created: '', dangling: false }))
 		}),
 		'docker.image.build': (p) => {
-			if (bad.build) throw new Error('docker build exited with 1');
+			if (bad.build || (bad.bases && p.bases)) throw new Error('docker build exited with 1');
 			images.push(p.tag as string);
-			return { ok: true, image: p.tag };
+			return { ok: true, image: p.tag, bases: BASES };
 		},
 		'docker.image.remove': (p) => {
+			if (!images.includes(p.id as string)) throw new AgentError('not_found', 'no such image');
 			images.splice(images.indexOf(p.id as string), 1);
 			return { ok: true };
 		},
@@ -131,7 +138,12 @@ function server() {
 			calls.push({ op, params });
 			if (op === 'job.runSteps')
 				for (const { name } of params.steps as { name: string }[]) {
-					const line = name === 'commit' ? COMMIT : name === 'inspect' && bad.gone ? 'gone' : null;
+					const line =
+						name === 'commit'
+							? (bad.clones ?? COMMIT)
+							: name === 'inspect' && bad.gone
+								? 'gone'
+								: null;
 					if (line)
 						(o?.onEvent as (e: string, d: unknown) => void)('log', {
 							step: name,
@@ -339,7 +351,7 @@ describe('beside the stack', () => {
 			'blog',
 			settingsSchema.parse({ port: 3000 }),
 			image('20261201-080000'),
-			COMMIT
+			{ commit: COMMIT }
 		);
 		const restore = () =>
 			stackHooks.beforeRestore(
@@ -362,7 +374,7 @@ describe('beside the stack', () => {
 		const tag = image('20261201-080000');
 		const restore = (commit: string | null, newer: boolean) => {
 			host.calls.length = 0;
-			const compose = composeOf('blog', settings, tag, commit);
+			const compose = composeOf('blog', settings, tag, { commit });
 			const row = getImageApp('blog', db)!;
 			return stackHooks.beforeRestore(row, compose, () => undefined, host.agent, newer);
 		};
@@ -382,14 +394,49 @@ describe('beside the stack', () => {
 			m.images_error_commit_unknown({ name: 'blog' })
 		);
 		expect(host.images).toEqual([]);
-		await restore(COMMIT, true);
+		// regression: it was given the name of the old one, and the file went on naming the old commit
+		host.bad.clones = 'beef'.padEnd(40, '0');
+		const other = (await restore(COMMIT, true))!;
 		expect(steps().some((s) => s.name === 'clone')).toBe(true);
-		expect(host.images).toEqual([tag]);
+		expect(host.images).toHaveLength(1);
+		expect(host.images[0]).not.toBe(tag);
+		expect(host.images[0] > tag).toBe(true);
+		expect(imageIn('blog', other)).toBe(host.images[0]);
+		expect(notesIn(other)).toMatchObject({ commit: host.bad.clones, port: 3000 });
 	});
 
 	it('says in the compose file what its image was made from', async () => {
 		await deployNow();
-		expect(notesIn(host.files.get(file()) ?? '')?.commit).toBe(COMMIT);
+		expect(notesIn(host.files.get(file()) ?? '')).toMatchObject({
+			commit: COMMIT,
+			dockerfile: 'Dockerfile',
+			folder: '',
+			bases: BASES
+		});
+	});
+
+	// regression: made again with the Dockerfile set by now, on the base images of now
+	it('makes a missing image from what it was made from, not from the settings of now', async () => {
+		await deployNow();
+		saveSettings('blog', settingsSchema.parse({ port: 3000, dockerfile: 'docker/New' }), db);
+		const start = async () => {
+			host.images.length = 0;
+			host.calls.length = 0;
+			await stackHooks.beforeUp(
+				getStack('blog'),
+				() => undefined,
+				host.agent,
+				new AbortController().signal
+			);
+			return host.calls.filter((c) => c.op === 'docker.image.build').map((c) => c.params);
+		};
+		expect(await start()).toMatchObject([{ dockerfile: 'Dockerfile', bases: BASES }]);
+		// a base image no registry has any more
+		host.bad.bases = true;
+		const [, second] = await start();
+		expect(second).toMatchObject({ dockerfile: 'Dockerfile' });
+		expect(second).not.toHaveProperty('bases');
+		expect(host.images).toHaveLength(1);
 	});
 
 	it('takes everything of the app with it when the stack is removed', async () => {
@@ -454,6 +501,50 @@ describe('a deploy the panel left half way', () => {
 			DIR
 		);
 		expect(events()).toHaveLength(1);
+	});
+
+	// regression: cut before its file was written it failed every time, on the file that was not there
+	it('is right with a first one that had written nothing yet, as often as it is asked', async () => {
+		const d = cut(switched(null));
+		await recover(d);
+		await recover(d);
+		expect(host.files.has(file())).toBe(false);
+		expect(host.runs()).toBeNull();
+	});
+
+	it('leaves alone what was put there since', async () => {
+		await deployNow();
+		const restored = host.files.get(file())!;
+		await recover(cut(switched('older')));
+		expect(host.files.get(file())).toBe(restored);
+		expect(host.images).toContain(imageIn('blog', restored));
+	});
+
+	// regression: one failure of Docker or of the agent and it was forgotten, half replaced as it was
+	it('is tried again after a job of it that failed, until it works or somebody steps in', () => {
+		const key = 'image-recover:blog';
+		const row = () => db.select().from(jobQueue).where(eq(jobQueue.key, key)).get();
+		const ends = (kind: string, status: Job['status']) =>
+			afterJob({ kind, status, error: status === 'failed' ? 'no answer' : null });
+		const running = () => db.update(jobQueue).set({ status: 'running' }).run();
+		cut(switched('older'));
+		noteCutImageDeploys(db);
+		running();
+		ends('docker.stack:blog', 'failed');
+		expect(row()).toMatchObject({ status: 'waiting', attempts: 1, lastError: 'no answer' });
+		expect(row()!.nextAt).not.toBeNull();
+		// a failed attempt by hand changes nothing
+		ends('docker.stack:blog', 'failed');
+		ends('docker.stack:other', 'ok');
+		expect(row()).toMatchObject({ attempts: 1 });
+		running();
+		ends('docker.stack:blog', 'ok');
+		expect(row()).toBeUndefined();
+		noteCutImageDeploys(db);
+		running();
+		ends('docker.stack:blog', 'failed');
+		ends('docker.stack:blog', 'ok');
+		expect(row()).toBeUndefined();
 	});
 
 	it('puts back the very file it had replaced', async () => {

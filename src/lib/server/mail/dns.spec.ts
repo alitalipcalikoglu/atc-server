@@ -22,13 +22,32 @@ vi.mock('#lib/server/host/server-identity.js', async (orig) => ({
 	serverAddresses: () => Promise.resolve({ v4: '203.0.113.7', v6: '2001:db8::7' })
 }));
 
+// a provider that refuses every deletion after so many
+const refusing = vi.hoisted(() => ({ after: Infinity }));
+vi.mock('#lib/server/dns/fake.js', async (orig) => {
+	const real = await orig<typeof import('#lib/server/dns/fake.js')>();
+	return {
+		...real,
+		fakeDns: (token: string) => {
+			const provider = real.fakeDns(token);
+			return {
+				...provider,
+				remove: (...of: Parameters<typeof provider.remove>) =>
+					refusing.after-- > 0 ? provider.remove(...of) : Promise.reject(new Error('refused'))
+			};
+		}
+	};
+});
+
 import { fakeDns, fakeRecords } from '#lib/server/dns/fake.js';
 import { saveToken } from '#lib/server/dns/provider.js';
 import type { DnsRecord } from '#lib/server/dns/types.js';
 import { buildCaddyConfig } from '#lib/server/caddy/load.js';
 import { domainConflicts, servedNames } from '#lib/server/sites/names.js';
+import { deleteSetting, getSetting } from '#lib/server/settings.js';
+import { settleRemoval } from './dns-undo.js';
 import { mailDns, mailDnsRemoval, removeMailDns, writeMailDns } from './dns.js';
-import { planMailDnsRemoval, spfWithout } from './dns-removal.js';
+import { planMailDnsRemoval, reportsWithout, spfWithout } from './dns-removal.js';
 import { mergeSpf, planMailDns, plainTxt, quotedTxt } from './dns-plan.js';
 import { changeMail, getMail, setUpMail } from './store.js';
 import { holdMail } from './turn.js';
@@ -190,7 +209,7 @@ describe('the records that go with the mail server', () => {
 		rec('MX', DOMAIN, `${HOST}.`, { priority: 10 }),
 		rec('TXT', DOMAIN, `"v=spf1 a:${HOST} ~all"`),
 		rec('TXT', `atc._domainkey.${DOMAIN}`, quotedTxt(`v=DKIM1; k=rsa; p=${KEY}`)),
-		rec('TXT', `_dmarc.${DOMAIN}`, `v=DMARC1; p=reject; ${reports}`),
+		rec('TXT', `_dmarc.${DOMAIN}`, `v=DMARC1; p=quarantine; ${reports}`),
 		rec('A', `mta-sts.${DOMAIN}`, HERE, { proxied: true }),
 		rec('TXT', `_mta-sts.${DOMAIN}`, 'v=STSv1; id=old'),
 		rec('TXT', `_smtp._tls.${DOMAIN}`, `v=TLSRPTv1; ${reports}`),
@@ -234,6 +253,44 @@ describe('the records that go with the mail server', () => {
 		expect(spfWithout(`v=spf1 a:${HOST} ~all`, { hostname: HOST, mxHere: true })).toBeNull();
 		expect(going([rec('TXT', DOMAIN, text)])).toMatchObject([
 			{ action: 'update', record: { content: '"v=spf1 mx include:other.test ~all"' } }
+		]);
+	});
+});
+
+// regression: a record went whole for one address in it, and SPF lost a mail server that stays
+describe('removing one mail server of several', () => {
+	const at = `mailto:mailreports@${DOMAIN}`;
+	it('takes only its address out of the reports', () => {
+		const dmarc = (rest: string) => reportsWithout(`v=DMARC1; p=reject; ${rest}`, at);
+		expect(dmarc(`rua=${at},mailto:x@other.test; ruf=${at}; adkim=s`)).toBe(
+			'v=DMARC1; p=reject; rua=mailto:x@other.test; adkim=s'
+		);
+		expect(dmarc(`rua=${at}!10m`)).toBe('v=DMARC1; p=reject');
+		expect(dmarc(`rua=mailto:my${at.slice(7)}`)).toContain('rua=mailto:my');
+		expect(reportsWithout(`v=TLSRPTv1; rua=${at}`, at)).toBeNull();
+		expect(reportsWithout(`v=TLSRPTv1; rua=${at},https://r.other.test`, at)).toBe(
+			'v=TLSRPTv1; rua=https://r.other.test'
+		);
+	});
+	it('keeps the policy of the domain and the leave of the other server', () => {
+		const records = [
+			rec('MX', DOMAIN, HOST, { priority: 10 }),
+			rec('MX', DOMAIN, 'mx.other.test', { priority: 20 }),
+			rec('TXT', DOMAIN, `v=spf1 a:${HOST} mx ~all`),
+			rec('TXT', `_dmarc.${DOMAIN}`, `v=DMARC1; p=quarantine; rua=${at}`)
+		];
+		const changes = planMailDnsRemoval({
+			domain: DOMAIN,
+			hostname: HOST,
+			v4: HERE,
+			dkimKey: KEY,
+			taken: new Set(),
+			found: (name) => records.filter((r) => r.name === name)
+		});
+		expect(changes).toMatchObject([
+			{ action: 'remove', from: { type: 'MX', content: HOST } },
+			{ action: 'update', record: { content: '"v=spf1 mx ~all"' } },
+			{ action: 'update', record: { content: '"v=DMARC1; p=quarantine"' } }
 		]);
 	});
 });
@@ -337,6 +394,40 @@ describe('writing the records', () => {
 		expect(await removeMailDns(shown.stamp)).toHaveLength(9);
 		expect(fakeRecords().map((r) => r.content)).toEqual(['keep=me']);
 		expect((await mailDnsRemoval()).changes).toEqual([]);
+	});
+
+	// regression: a provider that refused half way left the running mail server without some of its
+	// records, and so did a removal the panel's own stop cut short
+	it('comes back whole when a removal does not get to its end', async () => {
+		await saveToken('t');
+		await writeMailDns(DOMAIN, (await mailDns(DOMAIN)).stamp);
+		const now = () =>
+			fakeRecords()
+				.map((r) => `${r.type} ${r.name} ${r.content}`)
+				.sort();
+		const before = now();
+		const { stamp } = await mailDnsRemoval();
+		refusing.after = 3;
+		await expect(removeMailDns(stamp)).rejects.toThrow('refused');
+		refusing.after = Infinity;
+		expect(now()).toEqual(before);
+		expect(getSetting('mail_dns_undo', state.db!)).toBeUndefined();
+
+		// cut short: the note is there, and so is the mail server
+		await removeMailDns((await mailDnsRemoval()).stamp);
+		expect(now()).toEqual([]);
+		await settleRemoval(state.db!);
+		expect(now()).toEqual(before);
+		// twice does no harm, and nothing comes back once the mail server is gone
+		await removeMailDns((await mailDnsRemoval()).stamp);
+		await settleRemoval(state.db!);
+		await settleRemoval(state.db!);
+		expect(now()).toEqual(before);
+		await removeMailDns((await mailDnsRemoval()).stamp);
+		deleteSetting('mail', state.db!);
+		await settleRemoval(state.db!);
+		expect(now()).toEqual([]);
+		expect(getSetting('mail_dns_undo', state.db!)).toBeUndefined();
 	});
 
 	it('leaves a name to the site of the owner that has it', () => {

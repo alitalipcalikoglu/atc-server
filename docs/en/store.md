@@ -14,7 +14,7 @@ In the window that opens with **Install…**:
 
 - **Stack name**: lowercase letters, digits, hyphens and underscores. It goes at the start of the names of containers and volumes.
 - **Domain**: optional. If you give it, a site is opened with this name. The domain name must point to this server. If HTTPS is ticked, the certificate is obtained automatically. Some apps work only on their own domain name. For them, the domain name is required. It can also be added later (see **Web access**).
-- The questions of the template. For the password fields you leave empty, a strong password is generated.
+- The questions of the template. For the password fields you leave empty, a strong password is generated. Database and cache passwords that are part of a connection address can only have letters without accents, digits and `. _ ~ -`.
 
 The generated passwords are shown **once** after installation. Copy them before you close the window. The stack appears under **Docker › Stacks**.
 

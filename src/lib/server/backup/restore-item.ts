@@ -43,7 +43,7 @@ import { holdMail } from '#lib/server/mail/turn.js';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { putServerPart, serverCopyOf } from '#lib/server/backup/server-copy.js';
 import { PANEL_PARTS, SERVER_PARTS, type PanelPart, type RestoreKind } from '#lib/restore.js';
-import { damagedDump } from '#lib/backups.js';
+import { damagedDump, isOriginTag } from '#lib/backups.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import type { Runners } from '#lib/server/apps/deploy-jobs.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -66,8 +66,12 @@ export function wholeBackupOf(
 	const at = (s: ResticSnapshot) => Date.parse(s.time);
 	const backup = sameBackup(all, files.id, parts);
 	if (!backup.some((s) => s.id === snapshot.id)) return null;
-	const same = (s: ResticSnapshot) =>
-		s.tags.length === snapshot.tags.length && snapshot.tags.every((t) => s.tags.includes(t));
+	const what = (s: ResticSnapshot) =>
+		s.tags
+			.filter((t) => !isOriginTag(t))
+			.sort()
+			.join();
+	const same = (s: ResticSnapshot) => what(s) === what(snapshot);
 	return backup.some((s) => same(s) && at(s) > at(snapshot)) ? null : files;
 }
 

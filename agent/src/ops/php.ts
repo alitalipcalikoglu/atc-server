@@ -34,6 +34,8 @@ const composerFile = `composer-${COMPOSER_VERSION}.phar`;
 const FOREIGN = '.installed-by-administrator';
 /** The packages of it that were there before, written before the first of the panel's comes. */
 const BEFORE = '.packages-before.json';
+/** Whether nginx was there before the first version, for all of them; none for an older install. */
+const NGINX_BEFORE = join(PHP_DIR, '.nginx-before.json');
 
 const packages = (): PhpPackages => {
 	const { php } = platform();
@@ -61,16 +63,46 @@ async function noteBefore(version: PhpVersion): Promise<void> {
 	if (await isThere(file)) return;
 	// a version installed by a panel that did not write this down is all the panel's
 	const known = await isThere(join(dir, 'bin'));
-	const { foreign, packages: names } = known
-		? { foreign: false, packages: [] }
+	const { foreign, ...before } = known
+		? { foreign: false, packages: [], masked: false }
 		: await packages().before(version);
 	await mkdir(dir, { recursive: true, mode: 0o755 });
 	if (foreign) await writeFile(join(dir, FOREIGN), '');
-	await writeDurable(file, JSON.stringify(names));
+	await writeDurable(file, JSON.stringify(before));
 }
-async function packagesBefore(version: PhpVersion): Promise<string[]> {
-	const text = await readFile(join(PHP_DIR, version, BEFORE), 'utf8').catch(() => '[]');
-	return z.array(z.string()).parse(JSON.parse(text));
+const beforeSchema = z.object({ packages: z.array(z.string()), masked: z.boolean() });
+/** A note; null when none was written. One that cannot be read is an error: it may say what must stay. */
+async function noted<S extends z.ZodType>(file: string, schema: S): Promise<z.output<S> | null> {
+	const text = await readFile(file, 'utf8').catch((e: NodeJS.ErrnoException) => {
+		if (e.code === 'ENOENT') return null;
+		throw e;
+	});
+	if (text === null) return null;
+	try {
+		return schema.parse(JSON.parse(text));
+	} catch (e) {
+		throw new AgentError('exec_failed', `${file} does not say what was there before`, {
+			why: (e as Error).message.slice(0, 200)
+		});
+	}
+}
+const versionBefore = async (version: PhpVersion): Promise<z.output<typeof beforeSchema>> =>
+	(await noted(
+		join(PHP_DIR, version, BEFORE),
+		// a list by itself: written by a panel that did not ask about the service
+		z.union([
+			beforeSchema,
+			z.array(z.string()).transform((names) => ({ packages: names, masked: false }))
+		])
+	)) ?? { packages: [], masked: false };
+const nginxSchema = z.object({ installed: z.boolean(), masked: z.boolean() });
+/** Only while there is no version yet: later nobody can tell whose nginx it is. */
+async function noteNginx(): Promise<void> {
+	const versions = (await readdir(PHP_DIR).catch(() => [])).filter((n) => /^\d/.test(n));
+	if (versions.length || (await isThere(NGINX_BEFORE))) return;
+	const before = await packages().nginxBefore();
+	await mkdir(PHP_DIR, { recursive: true, mode: 0o755 });
+	await writeDurable(NGINX_BEFORE, JSON.stringify(before));
 }
 
 defineOp('php.list', async () => {
@@ -124,6 +156,7 @@ defineOp('php.install', ({ version }, ctx) =>
 		const known = await packages().releases([version]);
 		if (!known.has(version) || !(await ours()).includes(version)) {
 			const log = (line: string) => ctx.emit('log', { line });
+			await noteNginx();
 			await noteBefore(version);
 			await packages().install(version, jobStep(ctx), log);
 			// the program last: a version whose packages are half there is not offered
@@ -143,13 +176,14 @@ defineOp('php.remove', ({ version }, ctx) =>
 		if (!(await isThere(dir)))
 			throw new AgentError('not_found', `PHP ${version} was not installed by the panel`);
 		if (!(await isThere(join(dir, FOREIGN))))
-			await packages().remove(version, jobStep(ctx), await packagesBefore(version));
+			await packages().remove(version, jobStep(ctx), await versionBefore(version));
 		await rm(dir, { recursive: true, force: true });
 		if (!(await ours()).length) {
+			const nginx = await noted(NGINX_BEFORE, nginxSchema).catch(() => null);
 			// one whose install broke off keeps what is known of it
 			if (!(await readdir(PHP_DIR)).some((n) => PHP_VERSION_IDS.some((v) => v === n)))
 				await rm(PHP_DIR, { recursive: true, force: true });
-			await packages().forget(jobStep(ctx));
+			await packages().forget(jobStep(ctx), nginx);
 		}
 		return { ok: true as const };
 	})

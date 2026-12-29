@@ -400,6 +400,47 @@ ownTest(
 	}
 );
 
+// regression: a volume that came to be unused after the window opened went with the rest, and one the
+// engine did not delete was not mentioned
+ownTest('cleans up only what was shown, and names what stayed', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake engine state');
+	const { page } = own;
+	await page.goto('/docker?tab=settings');
+	await page.getByRole('button', { name: 'Temizle…' }).click();
+	const confirm = page.getByRole('alertdialog');
+	await confirm.getByRole('combobox').click();
+	await page.getByRole('option', { name: 'Kullanılmayan birimler' }).click();
+	await expect(confirm.getByTestId('prune-volumes')).toBeVisible();
+
+	const other = await openPage(page.context());
+	await other.goto('/docker?tab=volumes');
+	await other.getByRole('button', { name: 'Birim oluştur…' }).click();
+	const create = other.getByRole('dialog');
+	await create.getByLabel('Birim adı').fill('stuck-data');
+	await create.getByRole('button', { name: 'Oluştur', exact: true }).click();
+	await expect(row(other, 'volume-row', 'stuck-data')).toBeVisible();
+
+	await confirm.getByRole('button', { name: 'Temizle', exact: true }).click();
+	await expect(confirm).toContainText('hiçbir şey silinmedi');
+	await expect(confirm.getByTestId('prune-volumes')).toContainText('stuck-data');
+	await confirm.getByRole('button', { name: 'Temizle', exact: true }).click();
+	await expect(page.getByText(/Temizlik eksik bitti: .* 1 öğe silinemedi/)).toBeVisible();
+	const stayed = page.getByTestId('prune-failed');
+	await expect(stayed).toContainText('stuck-data');
+	await expect(stayed).toContainText('device or resource busy');
+	await expectNoOverflow(page);
+	await stayed.getByRole('button', { name: 'Kapat' }).last().click();
+	await expect(stayed).toHaveCount(0);
+
+	await other.reload();
+	await expect(row(other, 'volume-row', 'orphan')).toHaveCount(0);
+	await row(other, 'volume-row', 'stuck-data')
+		.getByRole('button', { name: /birimini sil$/ })
+		.click();
+	await other.getByRole('alertdialog').getByRole('button', { name: 'Birimi sil' }).click();
+	await expect(row(other, 'volume-row', 'stuck-data')).toHaveCount(0);
+});
+
 ownTest(
 	'every docker tab fits the screen without sideways scrolling',
 	{ tag: '@phone' },

@@ -7,17 +7,26 @@
 	import { toast } from '#lib/toast.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { act } from '#lib/action-url.js';
-	import { PRUNE_KINDS, type PruneImpact, type PruneKind } from '#lib/docker.js';
+	import {
+		PRUNE_KINDS,
+		type Pruned,
+		type PruneImpact,
+		type PruneKind,
+		type Unpruned
+	} from '#lib/docker.js';
 	import { formatBytes } from '#lib/format.js';
 	import { pruneImpactText } from '#lib/docker-labels.js';
 
 	let {
 		open = $bindable(false),
-		impact = null
+		impact = null,
+		onleft
 	}: {
 		open?: boolean;
 		/** What would go right now; null when it could not be read. */
 		impact?: PruneImpact | null;
+		/** What Docker did not delete, when there is any. */
+		onleft: (left: Unpruned[]) => void;
 	} = $props();
 
 	let what = $state<PruneKind>('images');
@@ -31,6 +40,25 @@
 	};
 	// the impact text names what disappears right now; unknown when it could not be read
 	const pruneImpact = $derived(pruneImpactText(what, impact));
+	/** The end of a clean-up: whole, or with what stayed and why. */
+	const ended = (data: Record<string, unknown>) => {
+		const { deleted, reclaimedBytes, kept, failed } = data as unknown as Pruned;
+		const counts = { deleted, bytes: formatBytes(reclaimedBytes) };
+		if (!failed.length)
+			return void toast.success(
+				m.docker_prune_done(counts),
+				kept > 0
+					? { description: m.docker_prune_kept({ count: kept }), duration: 12_000 }
+					: undefined
+			);
+		onleft(
+			failed.map((f) => ({
+				what: f.name ?? (f.kind ? pruneLabels[f.kind]() : ''),
+				reason: f.reason
+			}))
+		);
+		toast.warning(m.docker_prune_partly({ ...counts, count: failed.length }));
+	};
 	/** The volumes this clean-up deletes, by name: a count alone does not tell whose data goes. */
 	const pruneVolumes = $derived(what === 'volumes' || what === 'all' ? impact?.volumes : undefined);
 </script>
@@ -43,16 +71,9 @@
 	disabled={pruneImpact === null}
 	action={act('prune')}
 	submitLabel={m.docker_prune_submit()}
-	onsuccess={(data: Record<string, unknown>) =>
-		toast.success(
-			m.docker_prune_done({
-				deleted: Number(data.deleted ?? 0),
-				bytes: formatBytes(Number(data.reclaimedBytes ?? 0))
-			}),
-			Number(data.kept ?? 0) > 0
-				? { description: m.docker_prune_kept({ count: Number(data.kept) }), duration: 12_000 }
-				: undefined
-		)}
+	refresh="always"
+	fields={{ stamp: impact?.stamps[what] ?? '' }}
+	onsuccess={ended}
 >
 	{#snippet children(errors: Record<string, string>)}
 		<div class="flex min-w-0 flex-col gap-1.5">

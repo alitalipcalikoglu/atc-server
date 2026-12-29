@@ -29,6 +29,30 @@ export function spfWithout(text: string, o: { hostname: string; mxHere: boolean 
 	return left.some((t) => !/^[+?~-]?all$/i.test(t)) ? ['v=spf1', ...left].join(' ') : null;
 }
 
+/**
+ * A DMARC or TLS-RPT text without one address its reports go to; the text itself when that is not
+ * among them, null when nothing of a TLS-RPT is left: without an address it says nothing.
+ */
+export function reportsWithout(text: string, address: string): string | null {
+	let found = false;
+	const tags = text
+		.split(';')
+		.map((t) => t.trim())
+		.filter(Boolean)
+		.flatMap((tag) => {
+			const [, name, list] = /^(ru[af])\s*=(.*)$/i.exec(tag) ?? [];
+			if (!name || list === undefined) return [tag];
+			const all = list.split(',').map((a) => a.trim());
+			// `mailto:a@b!10m` sets a size limit for the reports
+			const left = all.filter((a) => a.toLowerCase().replace(/!\d+[kmgt]?$/, '') !== address);
+			found ||= left.length < all.length;
+			return left.length ? [`${name}=${left.join(',')}`] : [];
+		});
+	if (!found) return text;
+	const says = tags.some((t) => /^rua\s*=/i.test(t)) || !/^v=tlsrptv1/i.test(text.trim());
+	return says ? tags.join('; ') : null;
+}
+
 export function planMailDnsRemoval(o: RemovalInput): Change[] {
 	const names = mailDnsNames(o.domain, o.hostname);
 	const at = (id: MailRecordId) => o.found(names[id]) ?? [];
@@ -46,6 +70,8 @@ export function planMailDnsRemoval(o: RemovalInput): Change[] {
 		o.taken.has(names[id]) ? [] : at(id).filter(leadsHere).map(remove);
 
 	const mx = at('mx').filter((r) => r.type === 'MX' && hostOf(r.content) === o.hostname);
+	// `mx` stands for every server mail goes to: while another is left it is that one's leave to send
+	const mxHere = mx.length > 0 && at('mx').filter((r) => r.type === 'MX').length === mx.length;
 	const spf = texts('spf', /^v=spf1(\s|$)/i)
 		.filter(({ text }) =>
 			text
@@ -54,7 +80,7 @@ export function planMailDnsRemoval(o: RemovalInput): Change[] {
 				.some((t) => t.replace(/^\+/, '') === `a:${o.hostname}`)
 		)
 		.map(({ r, text }): Change => {
-			const left = spfWithout(text, { hostname: o.hostname, mxHere: mx.length > 0 });
+			const left = spfWithout(text, { hostname: o.hostname, mxHere });
 			return left === null
 				? remove(r)
 				: {
@@ -64,6 +90,27 @@ export function planMailDnsRemoval(o: RemovalInput): Change[] {
 						record: { type: 'TXT', name: r.name, content: quotedTxt(left) }
 					};
 		});
+	/** The records without the mailbox that goes; what else they say is the domain's own. */
+	const without = (id: MailRecordId, start: RegExp, address: string): Change[] =>
+		texts(id, start).flatMap(({ r, text }): Change[] => {
+			const left = reportsWithout(text, address);
+			if (left === text) return [];
+			// the policy as the panel wrote it goes with the mail it was for
+			const ours = /^v=dmarc1;\s*p=(none|quarantine)$/i.test(left ?? '') && !othersSend;
+			return left === null || ours
+				? [remove(r)]
+				: [
+						{
+							action: 'update',
+							id: r.id,
+							from: r,
+							record: { type: 'TXT', name: r.name, content: quotedTxt(left) }
+						}
+					];
+		});
+	const othersSend =
+		at('mx').filter((r) => r.type === 'MX').length > mx.length ||
+		spf.some((c) => c.action === 'update');
 	const policyHost = address('mtaStsHost');
 	return [
 		...address('address'),
@@ -72,16 +119,11 @@ export function planMailDnsRemoval(o: RemovalInput): Change[] {
 		...texts('dkim', /(^|;)\s*(v=dkim1|p=)/i)
 			.filter(({ text }) => tagsOf(text).get('p')?.replace(/\s/g, '') === o.dkimKey)
 			.map(({ r }) => remove(r)),
-		// the ones whose reports come to the mailbox that goes
-		...texts('dmarc', /^v=dmarc1/i)
-			.filter(({ text }) => text.toLowerCase().includes(reports))
-			.map(({ r }) => remove(r)),
+		...without('dmarc', /^v=dmarc1/i, reports),
 		...policyHost,
 		// a number without its page: senders would look for a policy nobody publishes
 		...(policyHost.length ? texts('mtaSts', /^v=stsv1/i).map(({ r }) => remove(r)) : []),
-		...texts('tlsRpt', /^v=tlsrptv1/i)
-			.filter(({ text }) => text.toLowerCase().includes(reports))
-			.map(({ r }) => remove(r)),
+		...without('tlsRpt', /^v=tlsrptv1/i, reports),
 		...address('autoconfig')
 	];
 }

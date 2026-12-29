@@ -25,6 +25,7 @@ import { applyLogLimits, trimLogs, type LogTrim } from '#lib/server/panel/log-ma
 import { getNightly } from '#lib/server/platform/maintenance-settings.js';
 import { finishRemovals, refreshMail } from '#lib/server/mail/edit.js';
 import { measureMailNightly } from '#lib/server/mail/measure.js';
+import { settleRemoval } from '#lib/server/mail/dns-undo.js';
 import { syncMailCert } from '#lib/server/mail/service.js';
 import { schedule } from '#lib/server/platform/scheduler.js';
 import { runSteps } from '#lib/server/platform/steps.js';
@@ -85,6 +86,7 @@ export function registerMaintenance(db: Db = getDb()): void {
 		'17 * * * *',
 		async () => {
 			await finishRemovals(db);
+			await settleRemoval(db);
 			await syncMailCert(db);
 			await refreshMail(db);
 		},

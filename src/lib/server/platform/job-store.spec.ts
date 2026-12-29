@@ -15,6 +15,8 @@ import {
 	enqueue,
 	finishQueued,
 	isQueued,
+	postponeQueued,
+	queuedState,
 	QUEUE_MAX_ATTEMPTS,
 	queueBackoffMs,
 	registerQueueHandler,
@@ -169,7 +171,7 @@ describe('queued work', () => {
 		expect(started).toEqual(['shop']);
 		expect(state.db!.select().from(jobQueue).get()).toMatchObject({
 			status: 'running',
-			attempts: 0
+			attempts: 2
 		});
 
 		registerQueueHandler('broken', z.object({}), () => {
@@ -209,6 +211,27 @@ describe('queued work', () => {
 		enqueue('k4', 'clock', {});
 		state.db!.update(jobQueue).set({ nextAt: '2027-03-01T00:00:00.000Z' }).run();
 		expect(retryQueued(undefined, t0)).toBe(1);
+	});
+
+	// regression: work that has to be done in the end was forgotten with its first failed job
+	it('puts off work whose job failed, and never forgets it', () => {
+		let runs = 0;
+		registerQueueHandler('must', z.object({}), () => void runs++);
+		enqueue('k3', 'must', {});
+		let at = new Date('2026-12-19T10:00:00Z');
+		expect(startQueued('k3', undefined, at)).toBe(true);
+		for (let i = 1; i < QUEUE_MAX_ATTEMPTS; i++) {
+			postponeQueued('k3', 'the agent is away', undefined, at);
+			expect(queuedState('k3')).toEqual({ status: 'waiting', error: 'the agent is away' });
+			expect(retryQueued(undefined, at)).toBe(0);
+			at = new Date(at.getTime() + queueBackoffMs(i));
+			expect(retryQueued(undefined, at)).toBe(1);
+		}
+		postponeQueued('k3', 'still away', undefined, at);
+		// no more by itself, but at the next start of the panel
+		expect(retryQueued(undefined, new Date(at.getTime() + 86_400_000))).toBe(0);
+		expect(resumeQueueOnBoot(undefined, at)).toBe(1);
+		expect(runs).toBe(QUEUE_MAX_ATTEMPTS + 1);
 	});
 
 	it('keeps an entry its handler says must still wait, and starts one left half-started at boot', () => {

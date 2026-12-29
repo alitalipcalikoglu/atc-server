@@ -2,6 +2,33 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.87.0] - 2026-12-29
+
+### Güvenlik
+
+- PHP uygulamaları, bir PHP eklentisinin, nginx'in ya da kullandıkları bir sistem kitaplığının güvenlik düzeltmesini uygulama yeniden başlatılana kadar kullanmıyordu; yalnız PHP programının değişmesine bakılıyordu. Güncelleyin, ardından çalışan PHP uygulamalarını bir kez yeniden başlatın. Bundan sonra yarım saat içinde kendileri yeniden başlar.
+
+### Eklenenler
+
+- Barındırılan uygulamaların bellek ve işlemci sınırları uygulanamadığında panel bildirim gönderir ve denemeyi sürdürür. Daha önce beş başarısız denemeden sonra vazgeçiyor, bunu yalnız günlüğe yazıyordu.
+
+### Değişenler
+
+- Docker temizliği yalnız pencerede gösterilenleri siler. Pencere açıkken liste değişirse hiçbir şey silinmez ve güncel liste gösterilir.
+- Docker temizliği, imajların ortak katmanlarını ayırıp kesin boşalacak yeri de yazar. Okunamayan önbellek boyutu 0 değil, okunamadı olarak görünür. Silinemeyen öğeler nedenleriyle listelenir.
+- Mağaza uygulaması kurarken, bağlantı adresinin içinde geçen parolalarda adresi bozan karakterler kabul edilmez. Böyle bir parola kurulumu bitiriyor, uygulama veritabanına bağlanamıyordu.
+- Mağazadaki Restic Server 1.2.0: bir yedeğin bütün parçaları birlikte silinir ve sunuculardan birinin yanlış saati yedek sildirmez. Mağazadan güncelleyin.
+
+### Düzeltilenler
+
+- Docker temizliği, içinde SQLite, Redis ya da başka bir veritabanının verisi olan adsız birimleri ve içeriği okunamayan birimleri silebiliyordu. Artık bunlar korunur ve sayıları yazılır.
+- Depodan derlenen bir uygulamanın eksik imajı, bugünkü Dockerfile yolu ve bugünkü taban imajlarla yeniden derleniyordu. Artık o sürümün kendi yolu ve taban imajları kullanılır.
+- Yedekteki commit depoda kalmadığı için yeni kod derlendiğinde, imaj eski sürümün adını taşıyor ve kayıt eski commit'i gösteriyordu.
+- Yarım kalan bir Docker dağıtımının toparlanması bir kez başarısız olunca unutuluyordu. İlk dağıtım compose dosyası yazılmadan kesilirse toparlama hiç bitmiyordu.
+- Posta sunucusu kaldırılırken alan adının başka posta sunucuları varsa SPF kaydındaki `mx` siliniyordu; DMARC ve TLS raporu kayıtları, başka rapor adresleri olsa da tümüyle siliniyordu.
+- Posta sunucusunun DNS kayıtları silinirken sağlayıcı yarıda hata verirse ya da sunucu kaldırılamazsa silinen kayıtlar geri yazılır.
+- Son PHP sürümü kaldırılırken, sizin kurup kapalı tuttuğunuz nginx de kaldırılabiliyordu. Önceden kurulu paketlerin listesi okunamazsa artık hiçbir paket silinmez.
+
 ## [1.86.1] - 2026-12-28
 
 ### Düzeltilenler

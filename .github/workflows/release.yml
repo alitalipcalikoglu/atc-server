@@ -16,7 +16,6 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-24.04
-    # the signing keys are secrets of this environment; its rule lets only `v*` tags in, so a
     # the signing keys are secrets of this environment; its rules let only `v*` tags in, so a
     # workflow on any branch cannot read them, and wait for an approval: the checks below stand in
     # the tagged commit itself, so they stop a mistake and not somebody who may push (scripts/release.sh approves)

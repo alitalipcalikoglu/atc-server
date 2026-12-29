@@ -14,7 +14,7 @@ Panelle birlikte 51 şablon gelir: Actual Budget, Audiobookshelf, Beszel, BookSt
 
 - **Yığın adı**: küçük harf, rakam, tire ve alt çizgi; kapsayıcı ve birim adlarının başına gelir.
 - **Alan adı**: isteğe bağlı. Verirseniz bu adla bir site açılır; alan adı bu sunucuyu göstermeli, HTTPS işaretliyse sertifika otomatik alınır. Bazı uygulamalar yalnız kendi alan adında çalışır; onlarda alan adı zorunludur. Sonradan da eklenebilir (bkz. **Web erişimi**).
-- Şablonun soruları. Boş bıraktığınız parola alanları için güçlü bir parola üretilir.
+- Şablonun soruları. Boş bıraktığınız parola alanları için güçlü bir parola üretilir. Bir bağlantı adresinin içinde geçen veritabanı ve önbellek parolalarında yalnız İngilizce harf, rakam ve `. _ ~ -` kullanılabilir.
 
 Üretilen parolalar kurulumdan sonra **bir kez** gösterilir; pencereyi kapatmadan kopyalayın. Yığın **Docker › Yığınlar** altında görünür.
 

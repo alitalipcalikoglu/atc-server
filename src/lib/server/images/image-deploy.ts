@@ -31,9 +31,9 @@ import {
 	IMAGES_DIR,
 	imageSettings,
 	imageSource,
+	type Made,
 	mirrorId
 } from '#lib/server/images/image-apps.js';
-import { finishQueued } from '#lib/server/platform/job-queue.js';
 import { jobHooks, noStopFromHere } from '#lib/server/platform/jobs.js';
 import { needRoom } from '#lib/server/platform/room.js';
 import { followContainers } from '#lib/server/sites/container-sites.js';
@@ -41,10 +41,10 @@ import { AgentError } from '#lib/shared/agent/protocol.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { buildImage, bringImage } from '#lib/server/images/image-build.js';
 import {
+	afterJob,
 	needHealthy,
 	putBack,
 	recoverEvent,
-	recoverKey,
 	touch
 } from '#lib/server/images/image-back.js';
 import {
@@ -100,6 +100,7 @@ export async function runImageDeploy(
 		.returning({ id: deploy.id })
 		.get();
 	let commit: string | null = null;
+	let made: Made | undefined;
 	let status: DeployOutcome['status'] = 'ok';
 	let error: string | null = null;
 	/** The file of before, once it was replaced; null: there was none. */
@@ -111,7 +112,13 @@ export async function runImageDeploy(
 		emit(`== deploy ${opts.kind} -> ${tag}`);
 		if (!back) {
 			await needRoom(...(await dockerFolders(agent)), IMAGES_DIR);
-			await buildImage(row, releaseDir, tag, { agent, db, emit, signal }, (c) => (commit = c));
+			made = await buildImage(
+				row,
+				releaseDir,
+				tag,
+				{ agent, db, emit, signal },
+				(c) => (commit = c)
+			);
 		} else if (!(await keptImages(name, agent)).includes(tag))
 			throw new Error(m.images_error_image_gone());
 		if (signal.aborted) throw new Error('stopped');
@@ -120,7 +127,7 @@ export async function runImageDeploy(
 		// going back: the image with the settings it ran with, not with those of a newer one
 		const kept = back ? composeOfRelease(name, releaseDir, db) : null;
 		if (back) emit(kept ? '-- with the settings it ran with' : '-- with the settings of now');
-		const compose = kept ?? composeOf(name, saved, tag, commit);
+		const compose = kept ?? composeOf(name, saved, tag, made);
 		// "could not be read" is not "there is none": the app would be taken down as a first deploy
 		const old = await readCompose(stack, agent).catch((e: unknown) => {
 			if (e instanceof AgentError && e.code === 'not_found') return null;
@@ -202,10 +209,7 @@ export function registerImages(): void {
 		run: (name, opts, emit) => runImageDeploy(name, { ...opts, emit }),
 		otherJob: (name) => `${STACK_JOB}:${name}`
 	});
-	jobHooks.finished.push((job) => {
-		const name = /^(?:deploy:stack|docker\.stack):(.+)$/.exec(job.kind)?.[1];
-		if (name) finishQueued(recoverKey(name));
-	});
+	jobHooks.finished.push(afterJob);
 	// its image went (a server the backup was restored to, a clean-up by hand): made again
 	stackHooks.beforeUp = async (stack, emit, agent, signal) => {
 		const row = getImageApp(stack.name);

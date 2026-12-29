@@ -4,6 +4,7 @@ import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { formatBytes } from '#lib/format.js';
+import { serverOf, SET_TAG_PREFIX } from '#lib/backups.js';
 import { MANIFEST_TAG, manifestFile, manifestText } from '#lib/backup-manifest.js';
 import { backupRun } from '#lib/server/db/schema.js';
 import { openRepo } from '#lib/server/backup/backup-connect.js';
@@ -38,6 +39,10 @@ export type BackupWriter = ReturnType<typeof backupWriter>;
 export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) {
 	const { db, a, emit, signal, trigger } = run;
 	const unlimited = { timeoutMs: UNLIMITED_MS, signal };
+	const owner = ownerTag(db);
+	// unlike any other of this server and of another one that shares the repository
+	const set = `${serverOf([owner])}-${Date.parse(summary.startedAt)}`;
+	const origin = [owner, `${SET_TAG_PREFIX}${set}`];
 	const parts: BackupPart[] = [];
 	/** Warnings about something else than what was saved. */
 	const besides = new Set<BackupPart>();
@@ -138,7 +143,7 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 						repo: getRepo(repo.id, db)?.spec ?? repo.spec,
 						paths: [],
 						exclude: [],
-						tags: [MANIFEST_TAG, ownerTag(db)],
+						tags: [MANIFEST_TAG, ...origin],
 						stdinText: text,
 						stdinFilename: manifestFile(files)
 					},
@@ -182,7 +187,7 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 						stdinFilename: undefined,
 						host: undefined,
 						...params,
-						tags: [...params.tags, ownerTag(db)]
+						tags: [...params.tags, ...origin]
 					},
 					{ ...unlimited, onEvent: progressLines(emit) }
 				);

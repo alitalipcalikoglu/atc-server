@@ -57,9 +57,25 @@ vi.mock('./templates.js', async (orig) => ({
 	...(await orig<typeof import('./templates.js')>()),
 	findTemplate: (ref: string) =>
 		ref === 'builtin:demo'
-			? { template: { id: 'demo', version: '1', fields: [], web: { domain: 'required' } } }
+			? {
+					template: {
+						id: 'demo',
+						version: '1',
+						compose: '',
+						fields: [],
+						web: { domain: 'required' }
+					}
+				}
 			: ref === 'builtin:vault'
-				? { template: { id: 'vault', version: '1', fields: [], web: { https: 'required' } } }
+				? {
+						template: {
+							id: 'vault',
+							version: '1',
+							compose: '',
+							fields: [],
+							web: { https: 'required' }
+						}
+					}
 				: undefined
 }));
 vi.mock('./update.js', async (orig) => ({

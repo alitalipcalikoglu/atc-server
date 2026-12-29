@@ -1,6 +1,6 @@
 // What the agent can be asked about the images of Docker. Part of ops.ts, which everything imports.
 import { z } from 'zod';
-import { nonNeg, absPath } from './schemas.ts';
+import { nonNeg, absPath, baseImages } from './schemas.ts';
 import { BUILT_IMAGE } from '../../built-image.ts';
 
 export const dockerImageOps = {
@@ -24,13 +24,17 @@ export const dockerImageOps = {
 				/** Only a name no registry is asked for. */
 				tag: z.string().regex(BUILT_IMAGE),
 				/** Asks the registries for newer base images. */
-				pull: z.boolean().default(true)
+				pull: z.boolean().default(true),
+				/** The images of an earlier build of it, to begin with those again. */
+				bases: baseImages.optional()
 			})
 			.strict(),
-		result: z.object({ ok: z.literal(true), image: z.string() })
+		/** `bases`: the images it began with; empty where the builder does not tell. */
+		result: z.object({ ok: z.literal(true), image: z.string(), bases: baseImages.optional() })
 	},
 	'docker.images': {
-		params: z.object({}).strict(),
+		/** `shared`: also how much of each other images use too, which the engine has to work out. */
+		params: z.object({ shared: z.boolean().optional() }).strict(),
 		result: z.object({
 			images: z.array(
 				z.object({
@@ -39,6 +43,8 @@ export const dockerImageOps = {
 					/** `repo@sha256:…` references. */
 					digests: z.array(z.string()).optional(),
 					size: nonNeg,
+					/** Of `size`: the layers another image has as well. They stay when this one goes. */
+					shared: nonNeg.optional(),
 					created: z.string(),
 					dangling: z.boolean()
 				})

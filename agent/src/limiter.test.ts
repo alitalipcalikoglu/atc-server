@@ -162,6 +162,7 @@ describe('changes while old workers run', () => {
 					'image.tags',
 					'image.config',
 					'dataKinds',
+					'volumeData',
 					'container.stopAsked'
 				],
 				...['image.updates', 'image.search', 'volumes', 'volume.create', 'networks'],

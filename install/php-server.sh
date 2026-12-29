@@ -180,11 +180,15 @@ early=()
 /usr/sbin/nginx -h 2>&1 | grep -q '^ *-e ' && early=(-e stderr)
 /usr/sbin/nginx "${early[@]}" -p "$state" -c "$state/nginx.conf" &
 nginx_pid=$!
-# a security fix replaces the program on the disk, and this one runs on as it was: once that is seen
-# the app starts anew, at a time of its own choosing within half an hour
+# a security fix replaces a program on the disk, an extension of PHP or a library either of them has
+# loaded, and what runs keeps the old one: once that is seen the app starts anew, at a time of its
+# own choosing within half an hour
+replaced() {
+	grep -Eqs ' /(usr|lib|lib64|opt)/.* \(deleted\)$' "/proc/$1/maps"
+}
 (
 	trap 'kill $! 2>/dev/null; exit 0' TERM INT
-	while [[ "$(readlink "/proc/$fpm_pid/exe")" != *' (deleted)' ]]; do
+	until replaced "$fpm_pid" || replaced "$nginx_pid"; do
 		sleep 1800 &
 		wait $!
 	done
@@ -193,5 +197,5 @@ watch_pid=$!
 echo "php-server: PHP $version, $root, port $PORT"
 wait -n "$fpm_pid" "$nginx_pid" "$watch_pid"
 kill -0 "$fpm_pid" 2>/dev/null && kill -0 "$nginx_pid" 2>/dev/null || stop 71
-echo 'php-server: PHP was updated, starting anew'
+echo 'php-server: PHP, nginx or a library of theirs was updated, starting anew'
 stop 0

@@ -33,7 +33,7 @@ export function fakeDns(token: string): DnsProvider {
 		},
 		create(_zone, record) {
 			check();
-			const r = { id: randomUUID(), ...record, name: inZone(record.name), proxied: false };
+			const r = { id: randomUUID(), proxied: false, ...record, name: inZone(record.name) };
 			store.push(r);
 			return Promise.resolve(r);
 		},

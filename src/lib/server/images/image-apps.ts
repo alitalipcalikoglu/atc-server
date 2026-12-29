@@ -17,7 +17,7 @@ import {
 	ensureBuildAccount
 } from '#lib/server/host/build-account.js';
 import { STACK_NAME } from '#lib/docker.js';
-import { dockerName } from '#lib/shared/agent/ops/schemas.js';
+import { baseImages, dockerName } from '#lib/shared/agent/ops/schemas.js';
 
 export type ImageAppRow = typeof imageApp.$inferSelect;
 export type GitSource = Extract<AppSource, { kind: 'git' }>;
@@ -162,18 +162,25 @@ export const volumeName = (path: string): string =>
 /**
  * The compose file (JSON is YAML). The values go in as they are: a `$` would be read as a variable.
  * The service has the name of the stack: others reach it by that name on a network they share.
- * `commit`: what the image was made from, so that a backup of the file can say it.
+ * `made`: what the image was made from, so that a backup of the file can say it.
  */
 export function composeOf(
 	name: string,
 	s: ImageSettings,
 	image: string,
-	commit: string | null = null
+	made: Partial<Made> = {}
 ): string {
 	const plain = (text: string): string => text.replaceAll('$', '$$$$');
 	const env = { ...s.env, PORT: String(s.port) };
 	const model = {
-		[NOTES]: { commit, port: s.port, healthPath: s.healthPath } satisfies BuildNotes,
+		[NOTES]: {
+			commit: null,
+			dockerfile: s.dockerfile,
+			folder: s.folder,
+			...made,
+			port: s.port,
+			healthPath: s.healthPath
+		} satisfies BuildNotes,
 		services: {
 			[name]: {
 				image,
@@ -204,10 +211,28 @@ const notesSchema = z.object({
 		.regex(/^[0-9a-f]{40,64}$/)
 		.nullable()
 		.catch(null),
+	/** Where in the repository, and on which images: a file of before these were kept has neither. */
+	dockerfile: sharedPath.optional().catch(undefined),
+	folder: z
+		.union([z.literal(''), sharedPath])
+		.optional()
+		.catch(undefined),
+	bases: baseImages.optional().catch(undefined),
 	port: z.number().int(),
 	healthPath: z.string()
 });
 export type BuildNotes = z.infer<typeof notesSchema>;
+export type Made = Pick<BuildNotes, 'commit' | 'dockerfile' | 'folder' | 'bases'>;
+/** The file with another image in it, and what that one was made from. */
+export function withImage(name: string, compose: string, image: string, made: Made): string {
+	const model = JSON.parse(compose) as {
+		[NOTES]?: object;
+		services: Record<string, object>;
+	};
+	model[NOTES] = { ...model[NOTES], ...made };
+	model.services[name] = { ...model.services[name], image };
+	return `${JSON.stringify(model, null, 2)}\n`;
+}
 /** Null for a file of before these were written, and for one that is not ours. */
 export function notesIn(compose: string): BuildNotes | null {
 	try {

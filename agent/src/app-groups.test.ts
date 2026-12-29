@@ -1,9 +1,20 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
-import { APP_PROCESSES, placeApps } from './app-groups.ts';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { APP_PROCESSES, appsUnlimited, placeApps, watchApps } from './app-groups.ts';
 import { runningApps } from './memory-watch.ts';
+
+vi.mock('./exec.ts', async (actual) => ({
+	...(await actual<typeof import('./exec.ts')>()),
+	exec: () => Promise.resolve({ stdout: 'yes\n', stderr: '' })
+}));
+
+// what it reads is this machine's
+vi.mock('./app-memory.ts', async (actual) => ({
+	...(await actual<typeof import('./app-memory.ts')>()),
+	noteKills: () => Promise.resolve()
+}));
 
 let base = '';
 let group = '';
@@ -107,4 +118,35 @@ it('limits the processes to what the unit says', () => {
 	const unit = readFileSync(new URL('../../install/pm2-root.service', import.meta.url), 'utf8');
 	expect(unit).toContain(`\nLimitNPROC=${APP_PROCESSES}\n`);
 	expect(unit).toMatch(/\nDelegate=cpu memory pids\n/);
+});
+
+// regression: five failed looks and it never looked again, until the agent was started anew
+it('goes on looking when the system refuses the groups, says so, and holds the limits again', async () => {
+	vi.useFakeTimers();
+	try {
+		let refused = true;
+		let looks = 0;
+		const hold = vi.fn(() => Promise.resolve());
+		const place = () => {
+			looks++;
+			return refused ? Promise.reject(new Error('EROFS')) : Promise.resolve(0);
+		};
+		await watchApps(hold, place);
+		expect(appsUnlimited()).toBe(false);
+		await vi.advanceTimersByTimeAsync(40_000);
+		expect(looks).toBe(5);
+		expect(appsUnlimited()).toBe(true);
+		// rarely from now on
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(looks).toBe(5);
+		refused = false;
+		await vi.advanceTimersByTimeAsync(5 * 60_000);
+		expect(appsUnlimited()).toBe(false);
+		expect(hold).toHaveBeenCalled();
+		const seen = looks;
+		await vi.advanceTimersByTimeAsync(20_000);
+		expect(looks).toBe(seen + 2);
+	} finally {
+		vi.useRealTimers();
+	}
 });

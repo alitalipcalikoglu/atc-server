@@ -19,6 +19,12 @@ export const APPS_GROUP = `/sys/fs/cgroup/system.slice/${UNIT}`;
 /** pm2 itself, and whatever it just started. */
 const DAEMON = 'daemon';
 const EVERY_MS = 10_000;
+/** So many looks in a row that failed are no accident. */
+const REFUSED = 5;
+const REFUSED_MS = 5 * 60_000;
+let failures = 0;
+/** Whether the system refuses the groups that hold the limits of the apps (agent.ping). */
+export const appsUnlimited = (): boolean => failures >= REFUSED;
 /** As in install/pm2-root.service, for a pm2 that was started before that file had it. */
 export const APP_PROCESSES = 2048;
 
@@ -120,38 +126,42 @@ async function dropEmpty(group: string): Promise<void> {
 
 /**
  * Looks every ten seconds. Not at all where systemd was not told to leave the groups below the
- * unit alone, and no more once the system refuses them (a container without the controller).
+ * unit alone. While the system refuses them (a container without the controller, a control group
+ * that was mounted read-only) it looks every five minutes, and the panel tells the administrator.
  * `hold` writes the memory limits (ops/pm2.ts: they are those pm2 was given).
  */
-export async function watchApps(hold: () => Promise<unknown>): Promise<void> {
+export async function watchApps(
+	hold: () => Promise<unknown>,
+	place: () => Promise<number> = placeApps
+): Promise<void> {
 	const { stdout } = await exec('systemctl', ['show', UNIT, '-p', 'Delegate', '--value'], {
 		timeoutMs: 15_000
 	});
 	if (stdout.trim() !== 'yes') return;
-	let failed = 0;
 	let busy = false;
 	/** The groups have their limits: written at the first look, and when something was started. */
 	let held = false;
-	const timer = setInterval(() => void look(), EVERY_MS);
-	timer.unref();
 	const look = async (): Promise<void> => {
 		if (busy) return;
 		busy = true;
 		try {
-			if ((await placeApps()) > 0) held = false;
+			if ((await place()) > 0) held = false;
 			if (!held) {
 				await hold();
 				held = true;
 			}
 			await noteKills(APPS_GROUP);
-			failed = 0;
+			if (failures >= REFUSED) log.info('the apps have groups of their own again');
+			failures = 0;
 		} catch (err) {
+			// what was written before it failed may not have been all
+			held = false;
 			// pm2 may have been stopped in the middle of a look
-			if (++failed < 5) return;
-			clearInterval(timer);
-			log.warn({ err }, 'the apps share the processor without groups of their own');
+			if (++failures === REFUSED)
+				log.warn({ err }, 'the apps share the processor without groups of their own');
 		} finally {
 			busy = false;
+			setTimeout(() => void look(), failures < REFUSED ? EVERY_MS : REFUSED_MS).unref();
 		}
 	};
 	await look();

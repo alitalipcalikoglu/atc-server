@@ -154,6 +154,11 @@ export const STACK_TAG_PREFIX = 'only:';
 export const scopeTag = (name: string) => `${STACK_TAG_PREFIX}${name}`;
 /** The identity of the server a snapshot was made on (backup-owner.ts). */
 export const SERVER_TAG_PREFIX = 'server:';
+/** All parts of one backup carry the same: a backup server that knows no panel keeps them together. */
+export const SET_TAG_PREFIX = 'set:';
+/** What says where or in which backup a snapshot was made, not what it holds. */
+export const isOriginTag = (tag: string): boolean =>
+	tag.startsWith(SERVER_TAG_PREFIX) || tag.startsWith(SET_TAG_PREFIX);
 /** The identity a snapshot carries; null for one from before there were any. */
 export const serverOf = (tags: readonly string[]): string | null =>
 	tags.find((t) => t.startsWith(SERVER_TAG_PREFIX))?.slice(SERVER_TAG_PREFIX.length) ?? null;

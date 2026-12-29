@@ -1,6 +1,6 @@
 // The way back of an app built from a Dockerfile: after a deploy that did not work, and after one the
 // panel's own stop cut short. The compose file of before is put in its place, started, and asked.
-import { and, desc, eq, gt, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, isNotNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
 import { healthCheck } from '#lib/server/apps/deploy-checks.js';
@@ -10,6 +10,7 @@ import { deploy, stack as stackTable } from '#lib/server/db/schema.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import {
 	getStack,
+	readCompose,
 	STACK_FILE,
 	STACK_JOB,
 	startServices,
@@ -29,15 +30,20 @@ import {
 	imageOf,
 	openFiles
 } from '#lib/server/images/image-releases.js';
-import { fire, notify } from '#lib/server/notify/events.js';
+import { fire, notify, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import {
+	dropQueued,
 	enqueue,
+	finishQueued,
+	postponeQueued,
+	queuedState,
 	type QueueOutcome,
 	registerQueueHandler
 } from '#lib/server/platform/job-queue.js';
-import { JobConflictError, startJob } from '#lib/server/platform/jobs.js';
+import { type Job, JobConflictError, startJob } from '#lib/server/platform/jobs.js';
 import { containerAddress, followContainers } from '#lib/server/sites/container-sites.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -85,6 +91,11 @@ export const touch = (name: string, db: Db): void => {
 		.run();
 };
 
+const ifThere = (e: unknown): null => {
+	if (e instanceof AgentError && e.code === 'not_found') return null;
+	throw e;
+};
+
 /** The file of before in its place again, running and answering. Null: it does; otherwise why it does not. */
 export async function putBack(
 	name: string,
@@ -106,7 +117,10 @@ export async function putBack(
 				},
 				{ timeoutMs: 10 * 60_000 }
 			);
-			await agent.call('fs.delete', { paths: [`${stack.dir}/${STACK_FILE}`], recursive: false });
+			// cut before the file was written, or taken away by a try that did not get to its end
+			await agent
+				.call('fs.delete', { paths: [`${stack.dir}/${STACK_FILE}`], recursive: false })
+				.catch(ifThere);
 			return null;
 		}
 		emit('-- going back to the image of before');
@@ -160,15 +174,43 @@ function replacedBy(d: Cut, db: Db): string | null {
 	);
 }
 
+/**
+ * Whether what the cut deploy left is still there: nothing, the file it replaced, its own, or that
+ * of a later deploy that did not end well either. Tries go on for hours: a restore or an edit since
+ * then is not undone.
+ */
+async function stillCut(d: Cut, db: Db, agent: AgentLike): Promise<boolean> {
+	const name = d.targetId;
+	const there = await readCompose(getStack(name), agent).catch(ifThere);
+	const files = openFiles(d.startedWith);
+	if (there === null || !files || there === files.compose || there === files.previous) return true;
+	const tag = imageIn(name, there);
+	return db
+		.select({ dir: deploy.releaseDir })
+		.from(deploy)
+		.where(
+			and(
+				eq(deploy.targetKind, 'stack'),
+				eq(deploy.targetId, name),
+				gte(deploy.id, d.id),
+				ne(deploy.status, 'ok')
+			)
+		)
+		.all()
+		.some(({ dir }) => dir !== null && imageOf(name, dir) === tag);
+}
+
 type Deps = HealthDeps & { agent?: AgentLike; db?: Db };
 /** Puts one cut deploy right; throws when the app does not work again. */
 export async function recoverImage(d: Cut, emit: Emit, deps: Deps = {}): Promise<void> {
 	const { agent = realAgent, db = getDb(), ...health } = deps;
 	const name = d.targetId;
 	const told = { name };
-	const before = d.switchedAt === null ? null : replacedBy(d, db);
 	emit(`== the deploy of ${d.startedAt} was cut short`);
-	if (d.switchedAt !== null) {
+	const switched = d.switchedAt !== null && (await stillCut(d, db, agent));
+	if (d.switchedAt !== null && !switched) emit('-- another file is in its place by now: it stays');
+	const before = switched ? replacedBy(d, db) : null;
+	if (switched) {
 		const why = await putBack(name, before, { agent, emit, ...health });
 		await followContainers();
 		if (why !== null) {
@@ -180,6 +222,13 @@ export async function recoverImage(d: Cut, emit: Emit, deps: Deps = {}): Promise
 			);
 			throw new Error(why);
 		}
+		// a try before this one may have said that it did not work
+		resolve(
+			'deploy.recovery',
+			recoverEvent(name),
+			{ title: say('deploy_recovered', told) },
+			{ db }
+		);
 	}
 	const built = d.kind !== 'rollback' && d.releaseDir?.startsWith(`${imageHome(name)}/releases/`);
 	if (built && d.releaseDir) {
@@ -191,14 +240,15 @@ export async function recoverImage(d: Cut, emit: Emit, deps: Deps = {}): Promise
 				{ timeoutMs: 300_000 }
 			)
 			.catch(() => undefined);
-		if (before === null || imageIn(name, before) !== tag)
+		const now = switched ? before : await readCompose(getStack(name), agent).catch(() => null);
+		if (now === null || imageIn(name, now) !== tag)
 			await agent.call('docker.image.remove', { id: tag }).catch(() => undefined);
 	}
 	db.update(deploy)
 		.set({ startedWith: null, ...(before === null ? {} : { status: 'rolled_back' as const }) })
 		.where(eq(deploy.id, d.id))
 		.run();
-	const first = before === null && currentImageRelease(name, db) === null;
+	const first = (switched || d.switchedAt === null) && !before && !currentImageRelease(name, db);
 	const what = first ? 'deploy_cut_first' : before ? 'deploy_cut_back' : 'deploy_cut_untouched';
 	notify(
 		'deploy.recovery',
@@ -241,6 +291,22 @@ const over = (d: Cut, db: Db): boolean =>
 			)
 		)
 		.get() !== undefined;
+
+/**
+ * What the end of a job of the app means for a recovery of it. One that failed is tried again; one
+ * put off is over once somebody changed the containers by hand.
+ */
+export function afterJob(job: Pick<Job, 'kind' | 'status' | 'error'>): void {
+	const [, line, name] = /^(deploy:stack|docker\.stack):(.+)$/.exec(job.kind) ?? [];
+	const key = name ? recoverKey(name) : '';
+	const state = name ? queuedState(key) : null;
+	if (!state) return;
+	const failed = job.status === 'failed';
+	if (state.status === 'running' && failed) postponeQueued(key, job.error ?? 'failed');
+	else if (state.status !== 'running' && state.error !== null && line === 'docker.stack') {
+		if (!failed) dropQueued(key);
+	} else finishQueued(key);
+}
 
 registerQueueHandler(
 	RECOVER,

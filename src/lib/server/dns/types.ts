@@ -16,6 +16,8 @@ export type NewRecord = {
 	name: string;
 	content: string;
 	priority?: number;
+	/** Only for a record put back as it was; without it a new one is never behind the proxy. */
+	proxied?: boolean;
 };
 
 export interface DnsProvider {

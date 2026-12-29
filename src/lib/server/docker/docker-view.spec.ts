@@ -70,6 +70,7 @@ describe('the volumes a clean-up may take', () => {
 	});
 
 	it('are the unused ones that belong to nothing', async () => {
+		process.env.ATC_E2E_FAKE_STATS = '1';
 		readCompose.mockResolvedValue('volumes:\n  files:\n    external: true\n    name: by-hand\n');
 		db.insert(storeKept)
 			.values({
@@ -96,15 +97,21 @@ describe('the volumes a clean-up may take', () => {
 	});
 
 	// regression: the window named volumes as going that the agent then left alone
-	it('are not those without a name that hold a database, and the window says so', async () => {
+	it('are not those that hold a store without a name or could not be read', async () => {
 		readCompose.mockResolvedValue('');
 		const [cluster, files] = ['c'.repeat(64), 'd'.repeat(64)];
-		const call = vi
-			.spyOn(agent, 'call')
-			.mockResolvedValue({ kinds: [{ path: `/v/${cluster}`, kind: 'postgres' }] } as never);
-		const r = await cleanableVolumes([volume(cluster), volume(files), volume('named')]);
-		expect(call.mock.calls[0]?.[1]).toEqual({ paths: [`/v/${cluster}`, `/v/${files}`] });
-		expect(r).toEqual({ names: [files, 'named'], owned: 0, clusters: 1 });
+		const call = vi.spyOn(agent, 'call').mockResolvedValue({
+			volumes: [
+				{ name: cluster, holds: 'database' },
+				{ name: 'named', holds: 'database' },
+				{ name: 'unread', holds: 'unknown' }
+			]
+		} as never);
+		const all = () => cleanableVolumes([cluster, files, 'named', 'unread'].map((n) => volume(n)));
+		expect(await all()).toEqual({ names: [files, 'named'], owned: 0, clusters: 2 });
+		// no answer is no leave to delete
+		call.mockRejectedValue(new Error('gone'));
+		await expect(all()).rejects.toThrow('gone');
 		call.mockRestore();
 	});
 

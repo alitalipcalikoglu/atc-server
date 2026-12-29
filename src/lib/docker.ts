@@ -327,19 +327,33 @@ export function imageInUse(
 	);
 }
 
+/** What came of a clean-up. */
+export type Pruned = {
+	reclaimedBytes: number;
+	deleted: number;
+	kept: number;
+	/** What did not go, by name; `kind` for a whole step that ended in an error. */
+	failed: { name?: string; kind?: Exclude<PruneKind, 'all'>; reason: string }[];
+};
+/** One of those as its window shows it. */
+export type Unpruned = { what: string; reason: string };
+/** `bytes`: as the images are listed; `own`: without the layers others share, so freed for certain. */
+export type ImageSum = { count: number; bytes: number; own: number };
 export type PruneImpact = {
-	images: { count: number; bytes: number };
-	unusedImages: { count: number; bytes: number };
+	images: ImageSum;
+	unusedImages: ImageSum;
 	/** Those no container uses once the stopped ones are gone: what cleaning up everything takes. */
-	allImages: { count: number; bytes: number };
-	/** What builds left behind and none is using now. */
-	buildCache: { count: number; bytes: number };
-	containers: { count: number };
+	allImages: ImageSum;
+	/** What builds left behind and none is using now; null when the engine did not tell. */
+	buildCache: { count: number; bytes: number } | null;
+	containers: { count: number; ids: string[] };
 	/**
 	 * The unused ones by name, and how many unused ones stay: `owned` by an app or a database of the
-	 * panel, `clusters` without a name that hold the data of a database.
+	 * panel, `clusters` that hold a database and have no name, or whose content could not be told.
 	 */
 	volumes: { names: string[]; owned: number; clusters: number };
+	/** Of what each choice would delete: the confirm sends the one it showed, and nothing else goes. */
+	stamps: Record<PruneKind, string>;
 };
 
 /** One "host:container[/udp]" line → a port mapping; null when the line is not one. */

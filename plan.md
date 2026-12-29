@@ -532,3 +532,6 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 190 | Bakım ve hız | Geri yükleme konuların kendi klasöründe, Docker listesi paylaşılır, boşta daha az yazılır. |
 | 191 | Parola tekrarı ve parolayı gösterme | Her parola iki kez sorulur, yazılırken gösterilebilir. |
 | 192 | Docker temizliğinde Tümü | Docker temizliğinde Tümü, tekil seçeneklerin hepsini kapsar. |
+| 193 | Docker temizliği ve derlenen imajlar | Temizlik yalnız gösterileni siler, bilinmeyeni korur; imaj kendi commit ve taban imajlarıyla yeniden derlenir, yarım dağıtım unutulmaz. |
+| 194 | Posta DNS kayıtları, PHP ve mağaza parolaları | DNS kaldırma geri alınabilir ve yalnız bu sunucuya ait olanı siler; PHP her güncellenen kitaplıkta yeniden başlar. |
+| 195 | Yedek sunucusu ve uygulama sınırları | Yedeğin parçaları birlikte silinir; uygulanamayan sınır bildirilir. |

@@ -300,6 +300,6 @@ Birden çok PHP sürümü yan yana kurulur; her uygulama ayarlarında seçtiği 
 
 - Paketler, sistemin kendi deposunda bütün sürümler bulunmadığı için packages.sury.org deposundan gelir. Deponun imza anahtarı panelin içinde yazılı parmak iziyle karşılaştırılır; tutmazsa hiçbir şey kurulmaz. Bu depo sunucudaki başka paketlerin yerine geçmez: yalnız PHP ve onun gerektirdiği birkaç kitaplık oradan alınır.
 - Sürümle birlikte yaygın eklentiler (`gd`, `intl`, `mbstring`, `mysql`, `pgsql`, `redis`, `zip`…) ve [Composer](https://getcomposer.org) kurulur. Başka bir eklentiyi `sudo apt install php8.4-imagick` gibi bir komutla ekleyip uygulamayı yeniden başlatın.
-- Güvenlik yamaları sunucunun günlük otomatik yamalarıyla kurulur; hepsi **Sunucu › Servisler › Paket güncellemeleri** sekmesinde görünür. PHP güncellenince uygulama yarım saat içinde kendiliğinden yeniden başlar.
+- Güvenlik yamaları sunucunun günlük otomatik yamalarıyla kurulur; hepsi **Sunucu › Servisler › Paket güncellemeleri** sekmesinde görünür. PHP, bir eklentisi, nginx ya da kullandıkları bir sistem kitaplığı güncellenince uygulama yarım saat içinde kendiliğinden yeniden başlar.
 - "Desteği bitti" yazan sürüme güvenlik yaması çıkmaz. Yalnız eski bir proje için kurun ve projeyi yenisine geçirmeyi planlayın.
 - Bir uygulamanın seçtiği ya da bir sürecin hâlâ çalıştığı sürüm kaldırılamaz. Son sürüm kaldırılınca depo kaydı ve nginx paketi de kaldırılır. Panelden önce kurduğunuz PHP paketlerine ve nginx'e dokunulmaz.

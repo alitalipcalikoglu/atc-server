@@ -236,17 +236,34 @@ describe('images and volumes', () => {
 	});
 
 	it('cleans up: stopped containers but the panel’s databases, and counts what went', async () => {
-		answer('POST', /^\/containers\/prune$/, {
-			body: { ContainersDeleted: ['a', 'b'], SpaceReclaimed: 2048 }
+		const box = (n: string, State: string, more = {}) => ({
+			Id: n.repeat(64),
+			State,
+			SizeRw: 1024,
+			...more
 		});
-		await expect(callOp('docker.prune', { what: 'containers' })).resolves.toEqual({
+		answer('GET', /^\/containers\/json$/, {
+			body: [
+				box('a', 'exited'),
+				box('b', 'exited'),
+				box('c', 'running'),
+				box('d', 'exited', { Labels: { 'atc.database': 'shop' } }),
+				// stopped since the owner looked
+				box('e', 'exited')
+			]
+		});
+		answer('DELETE', /^\/containers\/a+$/, { body: '' });
+		answer('DELETE', /^\/containers\/b+$/, engineSays(409, 'conflict', 'removal in progress'));
+		const names = ['a', 'b', 'c', 'd'].map((n) => n.repeat(12));
+		await expect(callOp('docker.prune', { what: 'containers', names })).resolves.toEqual({
 			ok: true,
-			reclaimedBytes: 2048,
-			deleted: 2
+			reclaimedBytes: 1024,
+			deleted: 1,
+			failed: [
+				{ name: 'b'.repeat(12), reason: expect.stringContaining('removal in progress') as string }
+			]
 		});
-		expect(JSON.parse(engine.asked[0]?.query.filters ?? '{}')).toEqual({
-			'label!': ['atc.database']
-		});
+		engine.asked.length = 0;
 		// nothing to remove: the engine says null, not an empty list
 		answer('POST', /^\/images\/prune$/, { body: { ImagesDeleted: null } });
 		await expect(callOp('docker.prune', { what: 'unusedImages' })).resolves.toEqual({
@@ -255,7 +272,7 @@ describe('images and volumes', () => {
 			deleted: 0
 		});
 		// the versions an app built here can go back to are kept
-		expect(JSON.parse(engine.asked[1]?.query.filters ?? '{}')).toEqual({
+		expect(JSON.parse(engine.asked[0]?.query.filters ?? '{}')).toEqual({
 			dangling: ['false'],
 			'label!': ['atc.build']
 		});

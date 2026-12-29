@@ -1,5 +1,6 @@
 import {
 	stateKey,
+	type ImageSum,
 	type PruneImpact,
 	type PruneKind,
 	type RestartPolicy,
@@ -36,6 +37,12 @@ export const restartLabels: Record<RestartPolicy, () => string> = {
 	no: m.docker_restart_no
 };
 
+/** What goes for certain, and what the list says: layers other images share stay with those. */
+const sizeOf = ({ own, bytes }: ImageSum): string => {
+	const [least, most] = [formatBytes(own), formatBytes(bytes)];
+	return least === most ? most : `${least} – ${most}`;
+};
+
 /**
  * What a clean-up removes right now, for its confirm. Null when that could not be read: the
  * confirm then says so and stays closed, instead of promising "0 images" and removing them.
@@ -46,15 +53,17 @@ export function pruneImpactText(what: PruneKind, impact: PruneImpact | null): st
 		case 'images':
 			return m.docker_prune_images_impact({
 				count: impact.images.count,
-				bytes: formatBytes(impact.images.bytes)
+				bytes: sizeOf(impact.images)
 			});
 		case 'unusedImages':
 			return m.docker_prune_unused_images_impact({
 				count: impact.unusedImages.count,
-				bytes: formatBytes(impact.unusedImages.bytes)
+				bytes: sizeOf(impact.unusedImages)
 			});
 		case 'buildCache':
-			return m.docker_prune_build_cache_impact({ bytes: formatBytes(impact.buildCache.bytes) });
+			return impact.buildCache
+				? m.docker_prune_build_cache_impact({ bytes: formatBytes(impact.buildCache.bytes) })
+				: m.docker_prune_build_cache_unknown();
 		case 'containers':
 			return m.docker_prune_containers_impact({ count: impact.containers.count });
 		case 'volumes':
@@ -63,8 +72,10 @@ export function pruneImpactText(what: PruneKind, impact: PruneImpact | null): st
 			return m.docker_prune_all_impact({
 				containers: impact.containers.count,
 				images: impact.allImages.count,
-				bytes: formatBytes(impact.allImages.bytes),
-				cache: formatBytes(impact.buildCache.bytes),
+				bytes: sizeOf(impact.allImages),
+				cache: impact.buildCache
+					? m.docker_prune_about({ bytes: formatBytes(impact.buildCache.bytes) })
+					: m.docker_prune_size_unknown(),
 				volumes: impact.volumes.names.length
 			});
 	}

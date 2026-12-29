@@ -13,7 +13,7 @@
 	import CheckboxField from '#lib/components/app/CheckboxField.svelte';
 	import { toast } from '#lib/toast.js';
 	import { act } from '#lib/action-url.js';
-	import { stackSites, type ActiveDocker, type PruneImpact } from '#lib/docker.js';
+	import { stackSites, type ActiveDocker, type PruneImpact, type Unpruned } from '#lib/docker.js';
 	import { formatBytes } from '#lib/format.js';
 	import { dialogsOf } from '#lib/dialogs.js';
 	import ContainerFormDialog from './ContainerFormDialog.svelte';
@@ -21,6 +21,7 @@
 	import type { AccountOption } from '#lib/git-accounts.js';
 	import NetworkFormDialog from './NetworkFormDialog.svelte';
 	import PruneDialog from './PruneDialog.svelte';
+	import PruneLeft from './PruneLeft.svelte';
 	import PullDialog from './PullDialog.svelte';
 	import RegistryAddDialog from './RegistryAddDialog.svelte';
 	import StackFormDialog from './StackFormDialog.svelte';
@@ -54,7 +55,11 @@
 	$effect(() => {
 		if (active?.kind === 'deleteStack') removeData = false;
 	});
+	/** What the last clean-up left; its own window is gone by the time this is read. */
+	let unpruned = $state<Unpruned[]>([]);
 </script>
+
+<PruneLeft bind:left={unpruned} />
 
 {#if active?.kind === 'create'}
 	<ContainerFormDialog bind:open={dialogs.create.open} {networks} {onjob} />
@@ -246,7 +251,11 @@
 		onsuccess={() => toast.success(m.docker_volume_remove_done({ name: v.name }))}
 	/>
 {:else if active?.kind === 'prune'}
-	<PruneDialog bind:open={dialogs.prune.open} {impact} />
+	<PruneDialog
+		bind:open={dialogs.prune.open}
+		{impact}
+		onleft={(items: Unpruned[]) => (unpruned = items)}
+	/>
 {/if}
 
 {#if active?.kind === 'logs'}

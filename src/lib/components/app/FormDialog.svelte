@@ -22,6 +22,7 @@
 		danger = false,
 		disabled = false,
 		keepOpen = false,
+		refresh = 'ok',
 		cancelLabel = m.action_cancel(),
 		onsuccess,
 		onjob,
@@ -47,6 +48,8 @@
 		disabled?: boolean;
 		/** Stay open after a successful submit (results are shown inside the dialog). */
 		keepOpen?: boolean;
+		/** `always`: a refusal too fetches the page again, because what it showed was out of date. */
+		refresh?: 'ok' | 'always';
 		cancelLabel?: string;
 		/** Called with the action data after the page data was refreshed. */
 		onsuccess?: (data: Data) => void;
@@ -67,6 +70,8 @@
 		if (!keepOpen) open = false;
 	};
 	const send = new FormSubmit({
+		// svelte-ignore state_referenced_locally
+		refresh,
 		onok: (data) => {
 			if (startedJob(data)) finish(data);
 		},

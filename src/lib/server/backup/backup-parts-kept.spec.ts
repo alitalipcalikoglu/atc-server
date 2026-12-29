@@ -23,6 +23,7 @@ import type { BackupGap } from '#lib/backups.js';
 import { clearRuns, lastRun, listRuns, partsOf } from '#lib/server/backup/backup-runs.js';
 import { connectRepo } from '#lib/server/backup/backup-connect.js';
 import { forgetSnapshots } from '#lib/server/backup/backup-snapshots.js';
+import { SET_TAG_PREFIX } from '#lib/backups.js';
 import { adoptServer, otherServers, ownerTag } from '#lib/server/backup/backup-owner.js';
 import { keepWholeBackups } from '#lib/server/backup/retention-run.js';
 import { getPlan, setPlan } from '#lib/server/backup/backup-selection.js';
@@ -51,6 +52,9 @@ describe('what retention keeps', () => {
 		const all = made.get(calls) ?? [];
 		expect(all).toHaveLength(3);
 		expect(all.every((s) => s.tags.includes(ownerTag(db)))).toBe(true);
+		// one mark for all parts of the backup, the list of them too (the backup server goes by it)
+		const marks = new Set(all.map((s) => s.tags.find((t) => t.startsWith(SET_TAG_PREFIX))));
+		expect([...marks]).toEqual([expect.stringMatching(/^set:[0-9a-f]+-\d+$/)]);
 	});
 
 	// regression: a disk or folder that was left out did not show in the outcome of the backup

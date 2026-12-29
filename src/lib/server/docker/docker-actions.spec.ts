@@ -29,6 +29,7 @@ import {
 import { listContainers, listImages, listVolumes } from './docker.js';
 import { fakeDocker } from './docker-fake.js';
 import { pruneImpact } from './docker-view.js';
+import type { PruneKind } from '#lib/docker.js';
 import { getJob, resetJobs, startAnyJob as startJob } from '#lib/server/platform/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
 import { jobsEnded } from '#lib/server/platform/jobs-testing.js';
@@ -143,9 +144,13 @@ describe('docker actions', () => {
 		expect((await listVolumes()).some((v) => v.name === 'e2e-unused')).toBe(false);
 	});
 
+	/** As the window sends it: the choice, and the mark of what it showed for it. */
+	const clean = async (what: PruneKind) =>
+		pruneAction(event({ what, stamp: (await pruneImpact()).stamps[what] }));
+
 	it('prunes with the reclaimed size and rejects unknown kinds', async () => {
 		expect(await pruneAction(event({ what: 'networks' }))).toMatchObject({ ok: false });
-		const r = await pruneAction(event({ what: 'images' }));
+		const r = await clean('images');
 		expect(r).toMatchObject({ ok: true, deleted: 1, reclaimedBytes: 90_000_000 });
 		expect(audits.map((a) => a.action)).toContain('docker.prune');
 	});
@@ -154,11 +159,11 @@ describe('docker actions', () => {
 	// for it: gigabytes that only a command line gave back
 	it('cleans the build cache, alone and with everything else', async () => {
 		expect((await pruneImpact()).buildCache).toEqual({ count: 3, bytes: 420_000_000 });
-		const r = await pruneAction(event({ what: 'buildCache' }));
+		const r = await clean('buildCache');
 		expect(r).toMatchObject({ ok: true, deleted: 3, reclaimedBytes: 420_000_000 });
 		expect((await pruneImpact()).buildCache).toEqual({ count: 0, bytes: 0 });
 		fakeDocker().buildCache = { count: 2, bytes: 1000 };
-		const all = (await pruneAction(event({ what: 'all' }))) as { reclaimedBytes?: number };
+		const all = (await clean('all')) as { reclaimedBytes?: number };
 		expect(all.reclaimedBytes).toBeGreaterThanOrEqual(1000);
 		expect(fakeDocker().buildCache.count).toBe(0);
 	});
@@ -178,7 +183,7 @@ describe('docker actions', () => {
 		const impact = await pruneImpact();
 		expect(impact.allImages.count).toBeGreaterThan(impact.images.count);
 		const before = fakeDocker().images.length;
-		await pruneAction(event({ what: 'all' }));
+		await clean('all');
 		expect(before - fakeDocker().images.length).toBe(impact.allImages.count);
 		// what an app of the panel goes back to
 		expect(fakeDocker().images).toContainEqual(kept);
@@ -190,6 +195,40 @@ describe('docker actions', () => {
 			containers: { count: 0 },
 			volumes: { names: [] }
 		});
+	});
+
+	// regression: what came to be unused after the window opened went with the rest
+	it('deletes nothing when what would go is not what was shown', async () => {
+		const { stamps } = await pruneImpact();
+		fakeDocker().volumes.push({
+			...fakeDocker().volumes[0],
+			name: 'late',
+			labels: {},
+			inUse: false
+		});
+		const all = fakeDocker().volumes.length;
+		for (const what of ['volumes', 'all'] as const)
+			expect(await pruneAction(event({ what, stamp: stamps[what] }))).toMatchObject({
+				ok: false,
+				error: m.docker_prune_moved()
+			});
+		expect(fakeDocker().volumes).toHaveLength(all);
+		expect(await clean('volumes')).toMatchObject({ ok: true, failed: [] });
+	});
+
+	// regression: a volume the engine did not delete was left out of the count, and nothing said so
+	it('names what could not be deleted, and why', async () => {
+		fakeDocker().volumes.push({
+			...fakeDocker().volumes[0],
+			name: 'stuck',
+			labels: {},
+			inUse: false
+		});
+		expect(await clean('all')).toMatchObject({
+			ok: true,
+			failed: [{ name: 'stuck', reason: 'device or resource busy' }]
+		});
+		fakeDocker().volumes = fakeDocker().volumes.filter((v) => v.name !== 'stuck');
 	});
 
 	it('hides the engine for the E2E cookie and clears it on install', async () => {

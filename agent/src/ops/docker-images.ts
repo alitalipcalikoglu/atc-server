@@ -7,7 +7,7 @@ import { defineOp } from './registry.ts';
 import { holdVolume, releaseVolume, type VolumeInfo } from '../volume-hold.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { engineAuth, saveAccounts, accountFor, registryOf } from '../registry-accounts.ts';
-import { dataKind } from '../data-kinds.ts';
+import { dataKind, staysBehind, volumeHolds, type Holds } from '../data-kinds.ts';
 import { readConfig, checkLogin, registryConfig, registryDigest } from '../registry-config.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { jsonBounded } from '../bounded-body.ts';
@@ -98,16 +98,17 @@ defineOp('docker.image.pull', async ({ image }, ctx) => {
 		}
 });
 
-defineOp('docker.images', async () => {
+defineOp('docker.images', async ({ shared }) => {
 	const list = json<
 		{
 			Id: string;
 			RepoTags?: string[] | null;
 			RepoDigests?: string[] | null;
 			Size: number;
+			SharedSize?: number;
 			Created: number;
 		}[]
-	>(await api('GET', '/images/json'));
+	>(await api('GET', `/images/json${shared ? '?shared-size=true' : ''}`, undefined, 120_000));
 	return {
 		images: list.map((i) => {
 			const tags = (i.RepoTags ?? []).filter((t) => t !== '<none>:<none>');
@@ -116,6 +117,8 @@ defineOp('docker.images', async () => {
 				tags,
 				digests: i.RepoDigests ?? [],
 				size: i.Size,
+				// -1: not worked out
+				...(shared && (i.SharedSize ?? -1) >= 0 ? { shared: i.SharedSize } : {}),
 				created: new Date(i.Created * 1000).toISOString(),
 				dangling: tags.length === 0
 			};
@@ -366,15 +369,33 @@ defineOp('docker.image.search', async ({ term, limit }) => {
 	};
 });
 
-/** Unnamed volumes holding a database: what a container left there may be the only copy. */
-async function forgottenClusters(): Promise<string[]> {
+/** What each of the volumes named holds; one without anything that matters is left out. */
+async function heldVolumes(names: ReadonlySet<string>): Promise<Map<string, Exclude<Holds, null>>> {
 	const list = json<{ Volumes?: { Name: string; Mountpoint: string }[] | null }>(
-		await api('GET', `/volumes?${q({ filters: JSON.stringify({ dangling: ['true'] }) })}`)
+		await api('GET', '/volumes')
 	);
-	const out: string[] = [];
-	for (const v of list.Volumes ?? [])
-		if (/^[a-f0-9]{64}$/.test(v.Name) && (await dataKind(v.Mountpoint)) !== null) out.push(v.Name);
+	const out = new Map<string, Exclude<Holds, null>>();
+	for (const v of list.Volumes ?? []) {
+		const holds = names.has(v.Name) ? await volumeHolds(v.Mountpoint) : null;
+		if (holds) out.set(v.Name, holds);
+	}
 	return out;
+}
+defineOp('docker.volumeData', async ({ names }) => ({
+	volumes: [...(await heldVolumes(new Set(names)))].map(([name, holds]) => ({ name, holds }))
+}));
+
+type Failed = { name: string; reason: string };
+/** Deletes each by itself: one the engine refuses is told with its reason and holds up no other. */
+async function each(names: readonly string[], remove: (name: string) => Promise<unknown>) {
+	const gone = new Set<string>();
+	const failed: Failed[] = [];
+	for (const name of names)
+		await remove(name).then(
+			() => gone.add(name),
+			(e: unknown) => failed.push({ name, reason: errMessage(e).slice(0, 500) })
+		);
+	return { gone, ...(failed.length ? { failed: failed.slice(0, 1000) } : {}) };
 }
 
 /**
@@ -382,28 +403,50 @@ async function forgottenClusters(): Promise<string[]> {
  * the data of a stack that is stopped went with it.
  */
 async function pruneVolumes(names: ReadonlySet<string>) {
-	const kept = (await forgottenClusters()).filter((v) => names.has(v));
 	const usage = json<{
 		Volumes?: { Name: string; UsageData?: { Size: number; RefCount: number } | null }[] | null;
 	}>(await api('GET', '/system/df?type=volume', undefined, 120_000));
-	let reclaimedBytes = 0;
-	let deleted = 0;
-	for (const v of usage.Volumes ?? []) {
-		if (v.UsageData?.RefCount !== 0 || !names.has(v.Name) || kept.includes(v.Name)) continue;
-		// taken by a container meanwhile: refused by the engine, and rightly so
-		const gone = await api('DELETE', `/volumes/${encodeURIComponent(v.Name)}`).then(
-			() => true,
-			() => false
-		);
-		if (!gone) continue;
-		deleted++;
-		reclaimedBytes += Math.max(0, v.UsageData.Size);
-	}
+	const free = (usage.Volumes ?? []).filter(
+		(v) => v.UsageData?.RefCount === 0 && names.has(v.Name)
+	);
+	// asked again: what is in one may be the only copy
+	const held = await heldVolumes(new Set(free.map((v) => v.Name)));
+	const going = free.filter((v) => !staysBehind(v.Name, held.get(v.Name) ?? null));
+	const { gone, failed } = await each(
+		going.map((v) => v.Name),
+		(name) => api('DELETE', `/volumes/${encodeURIComponent(name)}`)
+	);
 	return {
 		ok: true as const,
-		reclaimedBytes,
-		deleted,
-		...(kept.length ? { kept: kept.length } : {})
+		reclaimedBytes: going
+			.filter((v) => gone.has(v.Name))
+			.reduce((n, v) => n + Math.max(0, v.UsageData?.Size ?? 0), 0),
+		deleted: gone.size,
+		...(free.length > going.length ? { kept: free.length - going.length } : {}),
+		...(failed ? { failed } : {})
+	};
+}
+
+/** Removes the containers named (ids), those still stopped: the engine refuses one that runs. */
+async function pruneContainers(ids: ReadonlySet<string>) {
+	const list = json<{ Id: string; State: string; SizeRw?: number; Labels?: object | null }[]>(
+		await api('GET', `/containers/json?${q({ all: true, size: true })}`, undefined, 120_000)
+	).filter(
+		(c) =>
+			ids.has(c.Id.slice(0, 12)) &&
+			!['running', 'restarting', 'paused'].includes(c.State) &&
+			// the panel's databases stay: one that is stopped is not one that is not needed
+			!('atc.database' in (c.Labels ?? {}))
+	);
+	const { gone, failed } = await each(
+		list.map((c) => c.Id),
+		(id) => api('DELETE', `/containers/${id}`)
+	);
+	return {
+		ok: true as const,
+		reclaimedBytes: list.filter((c) => gone.has(c.Id)).reduce((n, c) => n + (c.SizeRw ?? 0), 0),
+		deleted: gone.size,
+		...(failed ? { failed: failed.map((f) => ({ ...f, name: f.name.slice(0, 12) })) } : {})
 	};
 }
 
@@ -419,9 +462,8 @@ defineOp('docker.buildCache', async () => {
 
 defineOp('docker.prune', async ({ what, names }) => {
 	if (what === 'volumes') return pruneVolumes(new Set(names));
+	if (what === 'containers') return pruneContainers(new Set(names));
 	const paths = {
-		// the panel's databases stay: one that is stopped is not one that is not needed
-		containers: `/containers/prune?${q({ filters: JSON.stringify({ 'label!': ['atc.database'] }) })}`,
 		images: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['true'] }) })}`,
 		unusedImages: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['false'], 'label!': ['atc.build'] }) })}`,
 		// all: without it the engine leaves what images share and the images that build
@@ -430,17 +472,10 @@ defineOp('docker.prune', async ({ what, names }) => {
 	} as const;
 	const r = json<{
 		SpaceReclaimed?: number;
-		ContainersDeleted?: unknown[] | null;
 		ImagesDeleted?: unknown[] | null;
 		NetworksDeleted?: unknown[] | null;
 		CachesDeleted?: unknown[] | null;
 	}>(await api('POST', paths[what], undefined, 600_000));
-	const deleted = (
-		r.ContainersDeleted ??
-		r.ImagesDeleted ??
-		r.NetworksDeleted ??
-		r.CachesDeleted ??
-		[]
-	).length;
+	const deleted = (r.ImagesDeleted ?? r.NetworksDeleted ?? r.CachesDeleted ?? []).length;
 	return { ok: true as const, reclaimedBytes: r.SpaceReclaimed ?? 0, deleted };
 });

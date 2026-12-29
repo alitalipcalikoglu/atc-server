@@ -2625,10 +2625,10 @@
 			],
 			"selectors": ["containersPlural", "volumesPlural"],
 			"match": {
-				"containersPlural=one, volumesPlural=one": "{containers} stopped container, {images} unused images, tagged ones included (about {bytes}), the build cache (about {cache}) and {volumes} unused volume are removed. Data in those volumes is gone for good; running containers and their images are kept. The image of a stopped app is pulled again when you start it.",
-				"containersPlural=one, volumesPlural=*": "{containers} stopped container, {images} unused images, tagged ones included (about {bytes}), the build cache (about {cache}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and their images are kept. The image of a stopped app is pulled again when you start it.",
-				"containersPlural=*, volumesPlural=one": "{containers} stopped containers, {images} unused images, tagged ones included (about {bytes}), the build cache (about {cache}) and {volumes} unused volume are removed. Data in those volumes is gone for good; running containers and their images are kept. The image of a stopped app is pulled again when you start it.",
-				"containersPlural=*, volumesPlural=*": "{containers} stopped containers, {images} unused images, tagged ones included (about {bytes}), the build cache (about {cache}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and their images are kept. The image of a stopped app is pulled again when you start it."
+				"containersPlural=one, volumesPlural=one": "{containers} stopped container, {images} unused images, tagged ones included (about {bytes}), the build cache ({cache}) and {volumes} unused volume are removed. Data in those volumes is gone for good; running containers and their images are kept. The image of a stopped app is pulled again when you start it.",
+				"containersPlural=one, volumesPlural=*": "{containers} stopped container, {images} unused images, tagged ones included (about {bytes}), the build cache ({cache}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and their images are kept. The image of a stopped app is pulled again when you start it.",
+				"containersPlural=*, volumesPlural=one": "{containers} stopped containers, {images} unused images, tagged ones included (about {bytes}), the build cache ({cache}) and {volumes} unused volume are removed. Data in those volumes is gone for good; running containers and their images are kept. The image of a stopped app is pulled again when you start it.",
+				"containersPlural=*, volumesPlural=*": "{containers} stopped containers, {images} unused images, tagged ones included (about {bytes}), the build cache ({cache}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and their images are kept. The image of a stopped app is pulled again when you start it."
 			}
 		}
 	],
@@ -2685,7 +2685,16 @@
 			}
 		}
 	],
-	"docker_prune_kept": "{count} unnamed volumes no container uses were kept because they hold database data (PostgreSQL, MariaDB, MySQL or MongoDB). Delete them from the volume list if you do not need them.",
+	"docker_prune_kept": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} volume no container uses was kept because it holds database data or could not be read. Delete it from the volume list if you do not need it.",
+				"countPlural=*": "{count} volumes no container uses were kept because they hold database data or could not be read. Delete them from the volume list if you do not need them."
+			}
+		}
+	],
 	"docker_error_invalid": "The request is invalid.",
 	"docker_error_image": "Enter a valid image name.",
 	"docker_error_not_found": "Item not found; the list may have changed.",
@@ -8147,9 +8156,20 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "{count} unnamed volume that holds database data stays: it may be the only copy. Delete it from the volume list if you do not need it.",
-				"countPlural=*": "{count} unnamed volumes that hold database data stay: they may be the only copies. Delete them from the volume list if you do not need them."
+				"countPlural=one": "{count} volume stays: it holds database data without a name of its own or could not be read, and may be the only copy. Delete it from the volume list if you do not need it.",
+				"countPlural=*": "{count} volumes stay: they hold database data without a name of their own or could not be read, and may be the only copies. Delete them from the volume list if you do not need them."
 			}
 		}
-	]
+	],
+	"docker_prune_about": "about {bytes}",
+	"docker_prune_size_unknown": "size could not be read",
+	"docker_prune_build_cache_unknown": "The cache that image builds left behind and none is using now is deleted; its size could not be read. Images, containers and volumes are kept; the next build takes longer because of it.",
+	"docker_prune_moved": "What would be deleted has changed since this window opened, and nothing was deleted. Look at the current list and try again.",
+	"docker_prune_partly": "The clean-up ended incomplete: {deleted} deleted, {bytes} freed, {count} could not be deleted",
+	"docker_prune_failed_title": "Not deleted",
+	"docker_prune_failed_description": "Docker refused to delete these. Once the reason is gone, you can start the clean-up again.",
+	"store_error_address": "This password is part of a connection address: use only letters without accents, digits and . _ ~ -",
+	"event_apps_unlimited": "The resource limits of hosted apps cannot be applied",
+	"event_apps_unlimited_body": "The server refuses to put the apps in groups with their limits. An app that starts now may use memory and processor without a limit. The agent keeps trying; details: journalctl -u atc-agent",
+	"event_apps_limited": "The resource limits of hosted apps are applied again"
 }

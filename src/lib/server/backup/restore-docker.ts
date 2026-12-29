@@ -448,12 +448,21 @@ async function bringOut(ctx: RestoreContext, source: DockerSource, dir: string):
 
 	const built = folder && archivedBuild(ctx, name);
 	if (built) {
+		const path = `${folder.at}/${STACK_FILE}`;
 		const file = await a.call(
 			'fs.read',
-			{ path: `${folder.at}/${STACK_FILE}`, maxBytes: MAX_COMPOSE_BYTES },
+			{ path, maxBytes: MAX_COMPOSE_BYTES },
 			{ timeoutMs: 20_000 }
 		);
-		await stackHooks.beforeRestore(built, file.content, emit, a, ctx.newerImages);
+		const other = await stackHooks.beforeRestore(built, file.content, emit, a, ctx.newerImages);
+		if (other !== null)
+			await a.call('fs.write', {
+				path,
+				content: other,
+				encoding: 'utf8',
+				mode: 0o640,
+				createOnly: false
+			});
 	}
 	const pins = await bringImages(ctx, source.images ?? {});
 	if (folder) await checkPins(ctx, { name, dir: folder.at }, pins);

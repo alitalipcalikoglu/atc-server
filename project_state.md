@@ -202,3 +202,6 @@
 | 190 | Bakım ve hız | bitti (2026-12-28, 1.85.0) |
 | 191 | Parola tekrarı ve parolayı gösterme | bitti (2026-12-28, 1.86.0; kullanıcı isteği) |
 | 192 | Docker temizliğinde Tümü | bitti (2026-12-28, 1.86.0; kullanıcı isteği) |
+| 193 | Docker temizliği ve derlenen imajlar | bitti (2026-12-29, 1.87.0) |
+| 194 | Posta DNS kayıtları, PHP ve mağaza parolaları | bitti (2026-12-29, 1.87.0) |
+| 195 | Yedek sunucusu ve uygulama sınırları | bitti (2026-12-29, 1.87.0) |

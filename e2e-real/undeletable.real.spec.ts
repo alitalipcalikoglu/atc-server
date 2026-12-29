@@ -45,8 +45,8 @@ const restic = (...args: string[]) =>
 		}
 	});
 const listed = () =>
-	(JSON.parse(restic('snapshots', '--json')) as { id: string; tags?: string[] }[]).map(
-		(s) => s.tags?.[0]
+	(JSON.parse(restic('snapshots', '--json')) as { id: string; tags?: string[] }[]).map((s) =>
+		s.tags?.find((t) => !t.startsWith('set:'))
 	);
 const ask = (method: string, path: string, body?: string) =>
 	fetch(`${repo.url}/${path}`, {
@@ -128,10 +128,27 @@ describe.skipIf(!ready)('the backup server of the store', () => {
 
 	it('removes what is past its time by itself, and only that', async () => {
 		const day = 86_400_000;
-		const save = (tag: string, ago: number) => {
-			const at = new Date(Date.now() - ago * day).toISOString().slice(0, 19).replace('T', ' ');
-			restic('backup', '--tag', tag, '--time', at, `${dir}/data`);
+		const text = (ago: number) =>
+			new Date(Date.now() - ago * day).toISOString().slice(0, 19).replace('T', ' ');
+		/** `came`: when its file reached the backup server, by the clock of that one. */
+		const save = (tag: string, ago: number, came = ago) => {
+			const out = restic('backup', '--json', '--tag', tag, '--time', text(ago), `${dir}/data`);
+			const id = /"snapshot_id":"([0-9a-f]{64})"/.exec(out)![1];
+			const file = `/data/web1/snapshots/${id}`;
+			compose('exec', '-T', '-e', 'TZ=UTC', 'keeper', 'touch', '-d', text(came), file);
 		};
+		const [old] = (
+			JSON.parse(restic('snapshots', '--json', '--tag', 'old')) as { id: string }[]
+		).map((s) => s.id);
+		compose(
+			'exec',
+			'-T',
+			'keeper',
+			'touch',
+			'-d',
+			'2020-01-01 00:00:00',
+			`/data/web1/snapshots/${old}`
+		);
 		// regression: the parts of a backup on the last day went one by one, its databases stayed
 		// without files or its files without databases
 		save('files', 30.5);
@@ -140,11 +157,19 @@ describe.skipIf(!ready)('the backup server of the store', () => {
 		save('files,kept', 29.5);
 		// regression: the time was counted from the newest date, so one backup of the future, which
 		// whoever holds this server may add, sent all the others away
-		save('future', -4000);
+		save('future', -4000, 0);
+		// regression: a backup that took longer than a day lost its files and kept its databases
+		save('files,set:long', 32);
+		save('db,set:long', 29.9);
+		save('files,set:over', 40);
+		save('docker,set:over', 30.2);
+		// regression: a clock set back for one backup sent it away as soon as it had come
+		save('clock', 900, 0.1);
+		save('late', 1, 900);
 		compose('restart', '--timeout', '2', 'keeper');
 		await expect
 			.poll(() => listed().sort(), { timeout: 90_000, interval: 1000 })
-			.toEqual(['db', 'files', 'future', 'new']);
+			.toEqual(['clock', 'db', 'db', 'files', 'files', 'future', 'late', 'new']);
 		expect(compose('exec', '-T', 'keeper', 'ls', '/cache/cleaned')).toBe('/cache/cleaned');
 		restic('check', '--read-data');
 	}, 240_000);

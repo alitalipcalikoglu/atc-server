@@ -396,7 +396,10 @@ export const stackHooks: {
 		via: AgentLike,
 		signal: AbortSignal
 	) => Promise<void>;
-	/** Before a restore stops anything: the image the compose file of the backup names is here. */
+	/**
+	 * Before a restore stops anything: the image the compose file of the backup names is here. The
+	 * file to start instead when another image had to stand in for it.
+	 */
 	beforeRestore: (
 		app: typeof imageApp.$inferSelect,
 		compose: string,
@@ -404,11 +407,11 @@ export const stackHooks: {
 		via: AgentLike,
 		/** The newest commit may stand in for one that cannot be had. */
 		newer: boolean
-	) => Promise<void>;
+	) => Promise<string | null>;
 	removed: (name: string, emit: (line: string) => void, via: AgentLike) => Promise<void>;
 } = {
 	beforeUp: () => Promise.resolve(),
-	beforeRestore: () => Promise.resolve(),
+	beforeRestore: () => Promise.resolve(null),
 	removed: () => Promise.resolve()
 };
 

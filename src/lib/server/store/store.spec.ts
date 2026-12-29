@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Db } from '#lib/server/db/index.js';
 import { notificationEvent, stack, storeInstall } from '#lib/server/db/schema.js';
 import {
+	addressKeys,
 	answerProblems,
 	fillIn,
 	newerVersion,
@@ -23,7 +24,7 @@ import {
 import { checkStoreUpdates, composeImages } from '#lib/server/store/image-check.js';
 import { editedByHand, fileHash, storeWorkRunning, getInstall } from '#lib/server/store/store.js';
 import { recoverStoreUpdates, updateInstall, type UpdateSteps } from '#lib/server/store/update.js';
-import { envFile, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
+import { generateSecret, envFile, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import {
 	cancelJob,
@@ -117,6 +118,39 @@ describe('answers', () => {
 			S: 'invalid'
 		});
 		expect(answerProblems(t, { A: 'ok', D: 'app.example.com', N: '8080', S: 'x' })).toEqual({});
+	});
+
+	// regression: a password with a / or an @ installed an app that never reached its database
+	it('takes no password an address of the app would be cut short by', () => {
+		const key = (name: string) =>
+			({ key: name, label: name, type: 'password', required: false, generate: true }) as const;
+		const t = tpl({
+			compose: `services:
+  web:
+    environment:
+      DATABASE_URL: postgres://app:\${DB}@db:5432/app
+      REDIS_URL: "redis://:\${CACHE:-x}@cache:6379"
+      ADMIN: \${ADMIN}
+      SITE: https://example.test/?a=\${ADMIN}&b=c@d
+`,
+			fields: ['DB', 'CACHE', 'ADMIN'].map(key)
+		});
+		const all = (v: string) => answerProblems(t, { DB: v, CACHE: v, ADMIN: v });
+		for (const bad of ['a/b', 'a@b', 'a b', 'a#b', 'a%b', 'pärola'])
+			expect(all(bad), bad).toEqual({ DB: 'address', CACHE: 'address' });
+		expect(all('Good_one-1.~')).toEqual({});
+		expect(all(generateSecret())).toEqual({});
+		expect([...addressKeys('  REDISCLI_AUTH: ${CACHE}\n')]).toEqual(['CACHE']);
+	});
+
+	// what is asked of the owner is what the templates need, found without a list to keep
+	it('finds them in the templates of the store', () => {
+		const of = (id: string) => [
+			...addressKeys(readFileSync(`src/lib/server/store/builtin/${id}/compose.yaml`, 'utf8'))
+		];
+		expect(of('docmost').sort()).toEqual(['CACHE_PASSWORD', 'DB_PASSWORD']);
+		expect(of('nextcloud')).toEqual(['CACHE_PASSWORD']);
+		expect(of('miniflux')).toEqual(['DB_PASSWORD']);
 	});
 
 	it('fills defaults, makes empty generated passwords and keeps earlier answers', () => {

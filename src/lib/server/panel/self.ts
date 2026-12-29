@@ -148,6 +148,18 @@ export function tellWorkers(state: 'limited' | 'unlimited' | 'waiting', db: Db =
 	waiting();
 }
 
+/** The same for the apps: while the system refuses their groups, one of them may take everything. */
+export function tellApps(unlimited: boolean, db: Db = getDb()): void {
+	if (!unlimited)
+		return void resolve('agent.workers', 'apps', { title: say('apps_limited') }, { db });
+	fire(
+		'agent.workers',
+		'apps',
+		{ severity: 'warning', title: say('apps_unlimited'), body: say('apps_unlimited_body') },
+		{ db }
+	);
+}
+
 /** Whether the last answer named a folder: an empty one after an empty one has nothing to close. */
 let foldersOpen = true;
 /**
@@ -212,6 +224,7 @@ export async function sampleSelf(
 ): Promise<boolean> {
 	const ping = await agent.call('agent.ping', {}, { timeoutMs: 3000 }).catch(() => null);
 	if (ping?.workers) tellWorkers(ping.workers, db);
+	if (ping?.appsUnlimited !== undefined) tellApps(ping.appsUnlimited, db);
 	if (ping) tellFolders(ping.unsecured ?? [], db);
 	if (ping?.memoryEnds?.length) tellMemoryEnds(ping.memoryEnds, db);
 	if (ping?.undone?.length) await tellUndone(ping.undone, { db, now });

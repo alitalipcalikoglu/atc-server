@@ -5,7 +5,7 @@
 // Only the fetch of the repository is played here (the others cover it). Everything it makes
 // carries the `atc-real-test-` prefix and is removed at the end, also on failure.
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -54,19 +54,26 @@ import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { deleteStack, getStack, stackJob } from '#lib/server/docker/stacks.js';
 import {
 	getImageApp,
+	type BuildNotes,
 	imageHome,
 	insertImageApp,
+	notesIn,
 	saveSettings,
 	settingsSchema
 } from '#lib/server/images/image-apps.js';
 import { registerImages, runImageDeploy } from '#lib/server/images/image-deploy.js';
-import { keptImages } from '#lib/server/images/image-releases.js';
+import { recoverImage } from '#lib/server/images/image-back.js';
+import { deploy } from '#lib/server/db/schema.js';
+import { keptImages, sealFiles } from '#lib/server/images/image-releases.js';
 import { follow } from '#lib/server/platform/jobs.js';
 
 const ready = process.getuid?.() === 0 && existsSync('/var/run/docker.sock');
 needs(ready, 'image-app.real: skipped, it needs root and Docker');
 
 const NAME = `atc-real-test-${randomBytes(3).toString('hex')}`;
+const kit =
+	existsSync('/usr/libexec/docker/cli-plugins/docker-buildx') ||
+	existsSync('/usr/lib/docker/cli-plugins/docker-buildx');
 const lines: string[] = [];
 const source = { kind: 'git', url: 'https://git.test/a/b.git', branch: 'main' } as const;
 const settings = (healthPath: string) =>
@@ -171,8 +178,47 @@ describe.skipIf(!ready)('an app built from a Dockerfile, on the real engine', ()
 		await run('down');
 		for (const tag of await keptImages(NAME, agent)) docker('rmi', '-f', tag);
 		repo.files = app('one again');
+		// the base image of then, by its digest, although the settings name another Dockerfile by now
+		const notes = () =>
+			notesIn(readFileSync(`${getStack(NAME).dir}/compose.yaml`, 'utf8')) as BuildNotes;
+		const base = 'docker.io/library/busybox:1.36';
+		// the older builder neither tells nor can be told
+		if (kit) expect(notes().bases?.[base]).toMatch(/^sha256:/);
+		saveSettings(NAME, { ...settings('/version'), dockerfile: 'docker/None' });
+		lines.length = 0;
 		await run('up');
 		expect(answer('version')).toBe('one again');
+		const said = lines.join('\n');
+		if (kit) expect(said).toContain(`${base}=docker-image://${base}@${notes().bases![base]}`);
+		expect(said).not.toContain('once more');
+		saveSettings(NAME, settings('/version'));
+	});
+
+	it('brings an app whose deploy was cut before its file was written back to nothing', async () => {
+		const cut = `${NAME}-cut`;
+		insertImageApp(cut, source, settings('/version'));
+		const now = new Date().toISOString();
+		const row = state
+			.db!.insert(deploy)
+			.values({
+				targetKind: 'stack',
+				targetId: cut,
+				kind: 'git',
+				status: 'running',
+				actor: 'test',
+				startedAt: now,
+				switchedAt: now,
+				startedWith: sealFiles({ compose: '{}', previous: null }),
+				releaseDir: `${imageHome(cut)}/releases/20261229-100000`
+			})
+			.returning()
+			.get();
+		const said: string[] = [];
+		await recoverImage(row, (l) => said.push(l)).catch((e: unknown) => {
+			throw new Error(said.join('\n'), { cause: e });
+		});
+		await recoverImage(row, () => undefined);
+		expect(existsSync(`${getStack(cut).dir}/compose.yaml`)).toBe(false);
 	});
 
 	it('leaves nothing when it is removed', async () => {

@@ -87,6 +87,23 @@ export const settingSchemas = {
 		tries: z.number().int().nonnegative(),
 		nextAt: z.string()
 	}),
+	/** The records a removal of the mail server is changing, as they were (mail/dns-undo.ts). */
+	mail_dns_undo: z
+		.array(
+			z.object({
+				action: z.enum(['update', 'remove']),
+				id: z.string(),
+				from: z.object({
+					id: z.string(),
+					type: z.string(),
+					name: z.string(),
+					content: z.string(),
+					proxied: z.boolean(),
+					priority: z.number().optional()
+				})
+			})
+		)
+		.max(10_000),
 	/** The newest end for want of memory that was told (memory-ends.ts). */
 	memory_ends_told: z.string().max(40),
 	/** The last end of the panel and of the agent that nobody asked for. */

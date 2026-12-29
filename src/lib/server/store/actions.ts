@@ -17,7 +17,13 @@ import { pointDomains } from '#lib/server/sites/site-actions.js';
 import { STACK_NAME } from '#lib/docker.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
-import { answerProblems, isDomain, STORE_ID, templateSchema } from '#lib/store.js';
+import {
+	type AnswerProblem,
+	answerProblems,
+	isDomain,
+	STORE_ID,
+	templateSchema
+} from '#lib/store.js';
 import { findTemplate } from '#lib/server/store/templates.js';
 import {
 	getInstall,
@@ -46,12 +52,12 @@ import { fakeSources } from './fake-source.js';
 import { ownTemplateView, templateSourceSchema, type TemplateSource } from '#lib/store.js';
 
 const AREA = 'store';
-const answerProblemText = (code: 'required' | 'invalid' | 'quote'): string =>
-	code === 'required'
-		? m.store_error_required()
-		: code === 'quote'
-			? m.store_error_quote()
-			: m.store_error_answer();
+const ANSWER_PROBLEMS: Record<AnswerProblem, () => string> = {
+	required: m.store_error_required,
+	quote: m.store_error_quote,
+	address: m.store_error_address,
+	invalid: m.store_error_answer
+};
 
 /**
  * The form of one template: the fixed fields and one for each of its questions, nothing else. What
@@ -102,7 +108,7 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 		found.template.fields.map((f) => [f.key, get(`field_${f.key}`)])
 	);
 	for (const [k, code] of Object.entries(answerProblems(found.template, answers)))
-		fieldErrors[`field_${k}`] = answerProblemText(code);
+		fieldErrors[`field_${k}`] = ANSWER_PROBLEMS[code]();
 	for (const f of found.template.fields)
 		if (f.type === 'password' && get(`field_${f.key}`) !== get(`confirm_${f.key}`))
 			fieldErrors[`confirm_${f.key}`] = m.account_password_mismatch();

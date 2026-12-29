@@ -17,6 +17,7 @@ import {
 	selfHistory,
 	tellFolders,
 	tellUnhandled,
+	tellApps,
 	tellWorkers
 } from './self.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
@@ -57,6 +58,18 @@ it('raises an alert while heavy work has no limits or is held back', () => {
 	tellWorkers('waiting', db);
 	expect(openAlertCount(db)).toBe(1);
 	tellWorkers('limited', db);
+	expect(openAlertCount(db)).toBe(0);
+});
+
+// regression: the agent gave up on the limits of the apps after five tries, and told nobody
+it('raises an alert while the apps cannot be given their limits', () => {
+	const db = testDb();
+	tellApps(false, db);
+	expect(openAlertCount(db)).toBe(0);
+	tellApps(true, db);
+	tellApps(true, db);
+	expect(openAlertCount(db)).toBe(1);
+	tellApps(false, db);
 	expect(openAlertCount(db)).toBe(0);
 });
 
