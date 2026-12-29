@@ -33,11 +33,15 @@ To give the domain name after installation, choose **Add a domain…** from the 
 
 In some apps the first person who comes becomes the administrator, some come with a password everyone knows, and some ask for no password at all. The site is open to the internet the moment you give a domain name, so somebody else can be there before you. For these apps the site opens to you alone at first:
 
-1. Open the site from the window that appears after the installation, or from the page of the site. Your browser is let in for seven days. Others see a page that says the site is not open yet (403).
+1. Open the site from the window that appears after the installation, or from the page of the site. Your browser is let in. Others see a page that says the site is not open yet (403).
 2. Set up your administrator account or change the preset password. If the app asks for no password, set a site password on the **Access** tab of the site.
 3. On the page of the site, choose **Open the site to everyone…**.
 
-Share the link that lets you in only with a person you trust: everyone who opens it is let in. The link stops working when the site is opened to everyone. A phone app or another program can connect to the site only after it is opened to everyone.
+- **The link is like a key:** everyone who opens it is let in, so do not share it. After seven days it runs out and the site is closed to everyone. **Renew the link…** on the page of the site gives a new one; the old link and the browsers it let in stop working at that moment. The link also ends when the site is opened to everyone.
+- **It is not safe without HTTPS:** the link, the cookie and the password you set up cross the network unencrypted. The panel warns you; turn HTTPS on first, then renew the link.
+- **It closes the site alone:** if your own template opens a port outside the server (`ports:`, `network_mode: host`), the app is seen there too. The panel does not install such a template with this choice and names the port; bind the port to `127.0.0.1`. A port opened later is shown on the page of the site. None of the built-in templates opens a port.
+
+A phone app or another program can connect to the site only after it is opened to everyone.
 
 ## Installed
 

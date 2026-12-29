@@ -2,12 +2,11 @@
 // image is not on this server (a backup holds the app and its data, not its images).
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { deployKeyOf } from '#lib/server/apps/deploy-key.js';
-import { CommitGoneError, fetchGit, nextReleaseName } from '#lib/server/apps/deploy-release.js';
+import { CommitGoneError, fetchGit } from '#lib/server/apps/deploy-release.js';
 import { makeStepRunner } from '#lib/server/apps/deploy-steps.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import {
 	type ImageAppRow,
-	imageHome,
 	type Made,
 	imageIn,
 	imageSettings,
@@ -19,8 +18,9 @@ import {
 } from '#lib/server/images/image-apps.js';
 import {
 	commitOfRelease,
-	imageOf,
+	contentHere,
 	keptImages,
+	nextImage,
 	releaseOf
 } from '#lib/server/images/image-releases.js';
 import { notify } from '#lib/server/notify/events.js';
@@ -104,20 +104,39 @@ export async function buildImage(
  * Whatever is not known to be the same gets a name of its own, and the file that names it and says
  * what it was made from comes back; so too an image whose base images were never written down, which
  * needs no leave (its commit is the same). Null: the image the file names is there.
+ *
+ * `content`: what the image was that the data was used with. Another one under its name counts when
+ * this server made it from the same commit; one of an unknown origin stays, and is not started.
  */
 export async function bringImage(
 	row: ImageAppRow,
 	compose: string,
-	o: { agent: AgentLike; emit: Emit; signal?: AbortSignal; newer?: boolean }
+	o: {
+		agent: AgentLike;
+		emit: Emit;
+		signal?: AbortSignal;
+		newer?: boolean;
+		content?: string | null;
+	}
 ): Promise<string | null> {
 	const { agent, emit, signal } = o;
 	const name = row.stack;
 	const tag = imageIn(name, compose);
-	if (!tag || (await keptImages(name, agent)).includes(tag)) return null;
+	if (!tag) return null;
 	const releaseDir = releaseOf(name, tag);
 	const db = getDb();
 	const notes = notesIn(compose);
-	const commit = notes?.commit ?? commitOfRelease(name, releaseDir, db);
+	const madeHere = commitOfRelease(name, releaseDir, db);
+	const commit = notes?.commit ?? madeHere;
+	const here = (await keptImages(name, agent)).includes(tag);
+	if (here) {
+		if (!o.content || (await contentHere(tag, agent)) === o.content) return null;
+		if (madeHere !== null && madeHere === commit) {
+			emit(`-- ${tag} was made again from ${commit} since the backup: not the same to the byte`);
+			return null;
+		}
+		emit(`-- ${tag} is another image here than the one of the backup`);
+	}
 	if (!commit && !o.newer) throw new Error(m.images_error_commit_unknown({ name }));
 	const source = imageSource(row);
 	const own = source.publicKey && !source.accountId;
@@ -127,11 +146,11 @@ export async function bringImage(
 	const work = { agent, db, emit, signal };
 	/** Never under the name of the old one: it would pass for the image of that commit from then on. */
 	const standIn = async (of?: Partial<Made>): Promise<string> => {
-		const newest = [tag, ...(await keptImages(name, agent))].sort().at(-1)!;
-		const dir = `${imageHome(name)}/releases/${nextReleaseName(new Date(), releaseOf(name, newest))}`;
-		const image = imageOf(name, dir);
-		const from = of ? `${of.commit} on the base images of now` : 'the newest commit';
-		emit(`-- ${tag} is not on this server: ${image} is made from ${from} in its place`);
+		const image = await nextImage(name, tag, agent);
+		const dir = releaseOf(name, image);
+		const on = of?.bases ? '' : ' on the base images of now';
+		const from = of ? `${of.commit}${on}` : 'the newest commit';
+		emit(`-- ${image} is made from ${from} in the place of ${tag}`);
 		const made = await buildImage(row, dir, image, { ...work, of });
 		notify(
 			'deploy.recovery',
@@ -139,7 +158,7 @@ export async function bringImage(
 				key: `stack:${name}`,
 				severity: 'warning',
 				title: say('image_other', { name }),
-				body: say(of ? 'image_other_bases' : 'image_other_commit')
+				body: say(!of ? 'image_other_commit' : of.bases ? 'image_other_same' : 'image_other_bases')
 			},
 			{ db }
 		);
@@ -149,24 +168,24 @@ export async function bringImage(
 		if (!commit) return await standIn();
 		// from before they were written down, or made by a builder that does not tell
 		if (!notes?.bases) return await standIn({ ...notes, commit });
-		emit(`-- ${tag} is not on this server: made again from ${commit}`);
-		return await buildImage(row, releaseDir, tag, { ...work, of: { ...notes, commit } }).then(
-			() => null,
-			(e: unknown) => {
-				const bases = e instanceof BasesGoneError;
-				if (!bases && !(e instanceof CommitGoneError)) throw e;
-				const error = errMessage(e);
-				if (!o.newer)
-					throw new Error(
-						bases
-							? m.images_error_bases_gone({ name, error })
-							: m.images_error_commit_gone({ name, commit }),
-						{ cause: e }
-					);
-				emit(`-- ${error}`);
-				return standIn(bases ? { ...notes, commit, bases: undefined } : undefined);
-			}
-		);
+		if (!here) emit(`-- ${tag} is not on this server: made again from ${commit}`);
+		const again = here
+			? standIn({ ...notes, commit })
+			: buildImage(row, releaseDir, tag, { ...work, of: { ...notes, commit } }).then(() => null);
+		return await again.catch((e: unknown) => {
+			const bases = e instanceof BasesGoneError;
+			if (!bases && !(e instanceof CommitGoneError)) throw e;
+			const error = errMessage(e);
+			if (!o.newer)
+				throw new Error(
+					bases
+						? m.images_error_bases_gone({ name, error })
+						: m.images_error_commit_gone({ name, commit }),
+					{ cause: e }
+				);
+			emit(`-- ${error}`);
+			return standIn(bases ? { ...notes, commit, bases: undefined } : undefined);
+		});
 	} catch (e) {
 		if (key === null || key === source.publicKey) throw e;
 		throw new Error(m.images_error_new_key({ error: errMessage(e), key }), { cause: e });

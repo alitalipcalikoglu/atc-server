@@ -59,6 +59,7 @@ import {
 	type InstallRow,
 	listInstalls,
 	looseSites,
+	noOtherWayIn,
 	readValues,
 	savedPins,
 	siteAddress,
@@ -378,6 +379,7 @@ export async function setInstallAddress(
 		// a site opened by hand counts as it is, not as the form asked
 		if (t.web.https === 'required' && !(loose ? loose.tls !== 'none' : given.https))
 			throw new StoreError('https_required', given.domain);
+		if (!loose && given.gate) await noOtherWayIn(getStack(row.stack));
 		try {
 			made = loose
 				? null

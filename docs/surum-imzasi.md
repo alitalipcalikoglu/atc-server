@@ -21,6 +21,15 @@ Etkin anahtarın özel yarısı deponun `release` adlı GitHub ortamının (envi
 
 Ortam ayrıca **onay** ister: iş akışı, deponun sahibi onaylamadan başlamaz ve anahtarı göremez. Yukarıdaki denetimler etiketlenen commit'in kendi dosyalarında durur; yazma yetkisini ele geçiren biri onları çıkarabilirdi. `scripts/release.sh --publish` onayı, kendi gönderdiği etiket için ve testlerin geçtiğini okuduktan sonra verir. Bu, yalnız depoya yazabilen çalınmış bir anahtara karşı korur; GitHub hesabının tamamını ele geçiren birine karşı korumaz.
 
+Bu ayarlar GitHub'dadır, depoda değil. `scripts/release.sh` her etiketten önce `node scripts/release-guards.mjs` ile gerçek ayarları GitHub'dan okur ve şunlardan biri bozuksa sürüm çıkarmaz:
+
+- onay isteniyor ve yöneticiler onayı atlayamıyor;
+- ortama yalnız `v*` etiketleri giriyor, imza anahtarı yalnız o ortamda duruyor;
+- sürüm etiketleri taşınamıyor ve silinemiyor, bu kuraldan kimse muaf değil;
+- iş akışlarının anahtarı varsayılan olarak yalnız okuyabiliyor.
+
+**Bilinen sınır:** etiketi gönderen, onu kendisi de onaylayabilir. GitHub'ın "Prevent self-review" ayarı bunu kapatır, ama onaylayacak ikinci bir hesap ister; tek hesapla hiçbir sürüm çıkarılamazdı. Betik bu sınırı her sürümde yazar. İkinci bir kişi ya da hesap eklenince ayarı açın.
+
 Yedek anahtarın özel yarısı GitHub'da **durmaz**. Yayıncının kendi sakladığı bir dosyadadır (çevrimdışı bir disk ya da parola kasası). Böylece GitHub hesabını ele geçiren biri, anahtar değişiminden sonra kullanılacak anahtarı da ele geçirmiş olmaz.
 
 ## Hatalı bir sürümü geri çekme

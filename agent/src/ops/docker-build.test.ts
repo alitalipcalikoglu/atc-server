@@ -1,30 +1,56 @@
 // The build of an image from the files of somebody else: what root's client is told to read, and
 // where the commands of the Dockerfile run.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync, zstdCompressSync } from 'node:zlib';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({
 	kit: true,
-	holds: '',
+	/** What each name stands for in the engine. */
+	images: new Map<string, object>(),
+	/** What a load brings, under which name. */
+	brings: null as [string, object] | null,
+	refuses: '',
 	code: 0,
 	ran: [] as string[][],
 	says: [] as string[]
 }));
 vi.mock('../exec.ts', async (actual) => ({
 	...(await actual<typeof import('../exec.ts')>()),
-	exec: (_bin: string, args: string[]) =>
-		(args[0] === 'image' ? host.holds : host.kit)
-			? Promise.resolve({ stdout: args[0] === 'image' ? host.holds : 'v0.39', stderr: '' })
-			: Promise.reject(new Error("unknown command 'buildx'"))
+	exec: (_bin: string, args: string[]) => {
+		const ok = (stdout = '') => Promise.resolve({ stdout, stderr: '' });
+		const no = (text: string) => Promise.reject(new Error(text));
+		if (args[0] === 'buildx') return host.kit ? ok('v0.39') : no("unknown command 'buildx'");
+		const [what, verb, ...rest] = args;
+		if (verb !== 'inspect') host.ran.push(args);
+		if (args.join(' ').startsWith(host.refuses || '\0')) return no('refused by the engine');
+		if (what !== 'image') return ok();
+		const ref = verb === 'tag' ? rest[0]! : rest.at(-1)!;
+		const found = host.images.get(ref);
+		if (!found) return no(`No such image: ${ref}`);
+		if (verb === 'tag') host.images.set(rest[1]!, found);
+		if (verb === 'rm') host.images.delete(ref);
+		return ok(JSON.stringify(found));
+	}
 }));
 vi.mock('./stream.ts', async (actual) => ({
 	...(await actual<typeof import('./stream.ts')>()),
 	stream: (_bin: string, args: string[], ctx: { emit: (e: string, d: unknown) => void }) => {
 		host.ran.push(args);
 		for (const line of host.says) ctx.emit('log', { line });
+		if (args[0] === 'load' && host.code === 0 && host.brings) host.images.set(...host.brings);
 		return Promise.resolve(host.code);
 	}
 }));
@@ -43,7 +69,8 @@ beforeEach(() => {
 	rmSync(context, { recursive: true, force: true });
 	mkdirSync(join(context, 'docker'), { recursive: true });
 	writeFileSync(join(context, 'Dockerfile'), 'FROM scratch\n');
-	Object.assign(host, { kit: true, holds: ARCH, code: 0, ran: [], says: [] });
+	Object.assign(host, { kit: true, brings: null, refuses: '', code: 0, ran: [], says: [] });
+	host.images.clear();
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -125,14 +152,48 @@ describe('docker.image.build', () => {
 describe('docker.image.load', () => {
 	const file = join(root, 'image.tar');
 	const load = () => callOp('docker.image.load', { path: file, tag });
+	const sha = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
+	const CONFIG = { Env: ['PATH=/bin'], Cmd: ['node'], WorkingDir: '/app' };
+	/** The image as an engine tells it, and as a file of `docker save` holds it. */
+	const imageOf = (what: string, arch = ARCH) => {
+		const layers = [Buffer.from(`${what} one`), Buffer.from(`${what} two`)];
+		const ids = layers.map((l) => `sha256:${sha(l)}`);
+		const facts = {
+			Architecture: arch,
+			Os: 'linux',
+			RootFS: { Type: 'layers', Layers: ids },
+			Config: { ...CONFIG, User: '', ExposedPorts: null }
+		};
+		const config = JSON.stringify({
+			architecture: arch,
+			os: 'linux',
+			config: CONFIG,
+			rootfs: { type: 'layers', diff_ids: ids }
+		});
+		return { facts, config, layers };
+	};
+	const mine = imageOf('mine');
+	type Pack = (layer: Buffer) => Buffer;
 	/** A file of `docker save`, with these names in its list and in its index. */
-	const saved = (tags: string[][], names: (string | undefined)[] = [], extra: string[] = []) => {
+	const saved = (
+		tags: string[][],
+		names: (string | undefined)[] = [],
+		extra: string[] = [],
+		{ of = mine, pack = (l) => l, edit }: { of?: typeof mine; pack?: Pack; edit?: () => void } = {}
+	) => {
 		const at = join(root, 'saved');
 		rmSync(at, { recursive: true, force: true });
-		mkdirSync(at);
+		mkdirSync(join(at, 'blobs/sha256'), { recursive: true });
+		const blob = (data: Buffer | string) => {
+			const name = `blobs/sha256/${sha(data)}`;
+			writeFileSync(join(at, name), data);
+			return name;
+		};
+		const Config = blob(of.config);
+		const Layers = of.layers.map((l) => blob(pack(l)));
 		writeFileSync(
 			join(at, 'manifest.json'),
-			JSON.stringify(tags.map((RepoTags) => ({ Config: 'c', RepoTags, Layers: [] })))
+			JSON.stringify(tags.map((RepoTags) => ({ Config, RepoTags, Layers })))
 		);
 		const manifests = names.map((name) => ({
 			mediaType: 'm',
@@ -144,14 +205,15 @@ describe('docker.image.load', () => {
 			}
 		}));
 		writeFileSync(join(at, 'index.json'), JSON.stringify({ schemaVersion: 2, manifests }));
-		execFileSync('tar', ['-cf', file, '-C', at, 'manifest.json', 'index.json', ...extra]);
+		edit?.();
+		execFileSync('tar', ['-cf', file, '-C', at, 'manifest.json', 'index.json', 'blobs', ...extra]);
 	};
 	/** The same file with a link in it, or with another list. */
 	const again = (...names: string[]) =>
 		execFileSync('tar', ['-cf', file, '-C', join(root, 'saved'), ...names]);
 	const linked = (name: string) => {
 		saved([[tag]], [tag]);
-		rmSync(join(root, 'saved', name), { force: true });
+		rmSync(join(root, 'saved', name), { force: true, recursive: true });
 		symlinkSync('index.json', join(root, 'saved', name));
 		again(...new Set(['manifest.json', 'index.json', name]));
 	};
@@ -182,15 +244,126 @@ describe('docker.image.load', () => {
 
 	it('brings an image out of a file, and says so when it is not one for this server', async () => {
 		saved([[tag]], [tag]);
-		await expect(load()).resolves.toEqual({ ok: true });
+		host.brings = [tag, mine.facts];
+		await expect(load()).resolves.toEqual({ ok: true, image: tag });
 		expect(host.ran).toEqual([['load', '--input', file]]);
-		host.holds = '';
+		// the very same is there: nothing to do
+		await expect(load()).resolves.toEqual({ ok: true, image: tag });
+		expect(host.ran).toHaveLength(1);
+		host.images.clear();
+		host.brings = null;
 		await expect(load()).rejects.toMatchObject({ code: 'not_found' });
-		// a server with another processor: it is built there again
-		host.holds = 's390x';
+		// a server with another processor: it is built there again, so nothing may have its name
+		const strange = imageOf('mine', 's390x');
+		saved([[tag]], [tag], [], { of: strange });
+		host.brings = [tag, strange.facts];
 		await expect(load()).rejects.toThrow('s390x');
+		expect(host.images.has(tag)).toBe(false);
 		host.code = 1;
 		await expect(load()).rejects.toMatchObject({ code: 'exec_failed' });
+	});
+
+	const WAITS = tag.replace('atc-build', 'atc-waits');
+	const AS = 'localhost/atc-build/blog:20261229-101500';
+	const theirs = imageOf('theirs').facts;
+	const loadAs = (more: object) => callOp('docker.image.load', { path: file, tag, ...more });
+
+	// regression: the engine gave the name to the image of the file, whatever had it until then
+	it('leaves another image its name, and gives the one of the file its own', async () => {
+		saved([[tag]], [tag]);
+		host.images.set(tag, theirs);
+		host.brings = [tag, mine.facts];
+		await expect(load()).rejects.toMatchObject({ code: 'conflict' });
+		expect(host.ran).toEqual([]);
+		await expect(loadAs({ as: AS })).resolves.toEqual({ ok: true, image: AS });
+		expect(Object.fromEntries(host.images)).toEqual({ [tag]: theirs, [AS]: mine.facts });
+		// a load that fails, and one the agent did not see the end of
+		host.images.delete(AS);
+		host.code = 1;
+		await expect(loadAs({ as: AS })).rejects.toMatchObject({ code: 'exec_failed' });
+		expect(Object.fromEntries(host.images)).toEqual({ [tag]: theirs });
+		host.code = 0;
+		host.images.set(WAITS, theirs);
+		host.images.set(tag, mine.facts);
+		await expect(loadAs({ as: AS })).resolves.toEqual({ ok: true, image: AS });
+		expect(Object.fromEntries(host.images)).toEqual({ [tag]: theirs, [AS]: mine.facts });
+	});
+
+	it('loads only what the backup was made of', async () => {
+		saved([[tag]], [tag]);
+		const { content } = await callOp('docker.image.saved', { path: file });
+		host.brings = [tag, mine.facts];
+		await expect(loadAs({ content })).resolves.toEqual({ ok: true, image: tag });
+		await expect(loadAs({ content: 'f'.repeat(64) })).rejects.toMatchObject({
+			code: 'bad_request'
+		});
+		// what came of it is no other thing than what the file said
+		host.images.clear();
+		host.brings = [tag, theirs];
+		await expect(loadAs({ content })).rejects.toThrow('is not what');
+		expect(host.images.size).toBe(0);
+	});
+
+	it('tries a file without leaving anything of it', async () => {
+		saved([[tag]], [tag]);
+		host.brings = [tag, mine.facts];
+		await expect(loadAs({ trial: true })).resolves.toEqual({ ok: true, image: tag });
+		const did = host.ran.map((a) => a.slice(0, 2).join(' '));
+		expect(did).toEqual([
+			'load --input',
+			'container rm',
+			'container create',
+			'container rm',
+			'image rm'
+		]);
+		expect(host.images.size).toBe(0);
+		// one that was here before stays
+		host.images.set(tag, mine.facts);
+		await loadAs({ trial: true });
+		expect([...host.images.keys()]).toEqual([tag]);
+		// and another one is not touched for a trial
+		host.images.set(tag, theirs);
+		await expect(loadAs({ trial: true })).rejects.toMatchObject({ code: 'conflict' });
+		host.images.clear();
+		host.refuses = 'container create';
+		await expect(loadAs({ trial: true })).rejects.toThrow('refused by the engine');
+		expect(host.images.size).toBe(0);
+	});
+
+	describe('docker.image.saved', () => {
+		const read = () => callOp('docker.image.saved', { path: file });
+		it.each<[string, Pack]>([
+			['as they are', (l) => l],
+			['as a registry has them', (l) => gzipSync(l)],
+			['in the newer form of a registry', (l) => zstdCompressSync(l)]
+		])('says what is in a file whose layers are kept %s', async (_how, pack) => {
+			saved([[tag]], [tag], [], { pack });
+			const { content } = await read();
+			expect(content).toMatch(/^[0-9a-f]{64}$/);
+			host.brings = [tag, mine.facts];
+			await expect(loadAs({ content })).resolves.toMatchObject({ image: tag });
+		});
+
+		const blobs = () => join(root, 'saved/blobs/sha256');
+		const layerFile = () =>
+			join(
+				blobs(),
+				readdirSync(blobs()).find((f) => f === sha(mine.layers[1]!))!
+			);
+		// regression: only the names in the list were looked at; a damaged layer passed for whole
+		it.each<[string, () => void, string]>([
+			['a damaged layer', () => writeFileSync(layerFile(), 'mine tw0'), 'is damaged'],
+			['a missing layer', () => rmSync(layerFile()), 'layer 2 of 2 is missing']
+		])('tells %s, and it is not loaded', async (_what, edit, why) => {
+			saved([[tag]], [tag], [], { edit });
+			await expect(read()).resolves.toEqual({
+				tag,
+				content: null,
+				problem: expect.stringContaining(why) as string
+			});
+			await expect(load()).rejects.toMatchObject({ code: 'bad_request' });
+			expect(host.ran).toEqual([]);
+		});
 	});
 
 	// every name in the file is given to an image, over the one that has it

@@ -7,13 +7,12 @@ import { partsOf } from '#lib/server/backup/backup-runs.js';
 import { RESTORE_DIR } from '#lib/server/backup/backup-selection.js';
 import { recordSet } from '#lib/server/backup/backup-sets.js';
 import type { Db } from '#lib/server/db/index.js';
-import { LISTED_TAG, serverOf } from '#lib/backups.js';
+import { LISTED_TAG, MANIFEST_TAG, serverOf } from '#lib/backups.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
 import {
 	MANIFEST_FILE,
 	MANIFEST_READ_MAX,
-	MANIFEST_TAG,
 	manifestFor,
 	manifestParts,
 	manifestStatus

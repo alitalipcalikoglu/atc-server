@@ -1,7 +1,8 @@
 import { PROTOCOL_VERSION } from '#lib/shared/agent/protocol.js';
 import { describe, expect, it } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { deepHealth, isLoopback } from './deep-health.js';
+import { isLoopback } from '#lib/shared/node/loopback.js';
+import { deepHealth } from './deep-health.js';
 
 const agentWith = (answers: Record<string, unknown>): AgentLike =>
 	({

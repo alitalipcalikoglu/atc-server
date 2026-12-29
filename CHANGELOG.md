@@ -2,6 +2,33 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.90.0] - 2026-12-29
+
+### Güvenlik
+
+- Başka bir yöneticinin terminal oturumunu devralmak isteyen tarayıcı, izin yanıtı gelmeden o oturuma yazabiliyordu; bu, denetim günlüğüne de geçmiyordu. Artık onay ve kayıt tamamlanmadan hiçbir şey ulaşmaz. Güncelleyin.
+- Yalnız size açılan mağaza sitesinin bağlantısı artık yedi gün sonra gerçekten biter ve **Bağlantıyı yenile…** ile değiştirilebilir. Var olan bağlantıların süresi güncellemeyle başlar. HTTPS yoksa panel uyarır. Güncelleyin.
+- Kendi şablonunuz bir portu dışarı açıyorsa uygulama kapalı sitenin yanından görünüyordu. Panel böyle bir şablonu “yalnızca bana” seçeneğiyle kurmaz; sonradan açılan portu sitenin sayfasında gösterir. Güncelleyin.
+
+### Eklenenler
+
+- Yedekteki uygulama imajı haftalık provada gerçekten Docker'a yüklenir. “Dosya sağlam” ile “Docker'a yüklendi” ayrı yazılır.
+- Yedeğin içeriği sayfası, depodan kurulan her uygulama için imajın aynısının mı geleceğini yoksa yeniden mi derleneceğini yazar.
+- 1.87.0'dan önce alınmış yedek parçaları **Eski biçim** etiketini taşır.
+- Sürüm betiği, imza anahtarını koruyan GitHub ayarlarını her etiketten önce denetler.
+
+### Değişenler
+
+- Posta alan adının DNS kayıtları yazılırken yapılacaklar önce diske kaydedilir: sağlayıcı ya da panel yarıda durursa eski kayıtlar kendiliğinden geri konur. Bu arada başkasının değiştirdiği kayda dokunulmaz.
+- Parça listesi olmayan eski yedekler tek tek seyreltilmez; hepsi süresini doldurunca birlikte silinir.
+- Mağazadaki Restic Server 1.4.0 eski biçimdeki yedekleri birlikte tutar. Mağazadan güncelleyin.
+
+### Düzeltilenler
+
+- Geri yükleme, aynı adı taşıyan başka bir imajı yedekteki imaj sayabiliyordu. Artık içeriğine bakılır; sunucudaki imajın üzerine yazılmaz.
+- Yedekteki imajın bozuk bir katmanı provada fark edilmiyordu.
+- Docker temizliği, listelendikten sonra başka bir imaja verilen etiketi silebiliyordu.
+
 ## [1.89.0] - 2026-12-29
 
 ### Güvenlik

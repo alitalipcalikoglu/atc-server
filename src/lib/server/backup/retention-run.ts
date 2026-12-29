@@ -1,12 +1,15 @@
 // Which snapshots go by the retention, whole backups at a time, and what cut ones left.
 import { hostname } from 'node:os';
 import type { AgentLike } from '#lib/server/agent/client.js';
+import { isUnmarked, PARTIAL_TAG } from '#lib/backups.js';
 import { ownedBy } from '#lib/server/backup/backup-owner.js';
 import { PartsLost, partsOfBackup, sameBackup } from '#lib/server/backup/backup-parts.js';
 import { type BackupRepo, keepsItself } from '#lib/server/backup/backup-repos.js';
 import {
 	manifestOf,
 	isAhead,
+	oldBackupsDue,
+	partsFirst,
 	retentionForget,
 	seriesOf,
 	type SetOf
@@ -94,13 +97,14 @@ async function letGoOf(
 
 /**
  * Which backup each snapshot belongs to, and how that one ended. `keep`: what stays whatever the
- * policy says, because the list it is on was lost.
+ * policy says, because the list it is on was lost. `old`: the backups that never had a list, and what
+ * may be a part of one.
  */
 async function wholeBackups(
 	repo: BackupRepo,
 	mine: ResticSnapshot[],
 	{ db, a, signal, emit }: Keeping
-): Promise<{ setOf: SetOf; keep: Set<string> }> {
+): Promise<{ setOf: SetOf; keep: Set<string>; old: ResticSnapshot[] }> {
 	const byId = new Map(mine.map((s) => [s.id, s]));
 	// the parts of each backup as written down; then the backups' own lists in the repository (read
 	// once, then written down too). A backup without a list (from before 1.45.0) is grouped by tags
@@ -108,6 +112,7 @@ async function wholeBackups(
 	const setOfPart = new Map<string, string>();
 	const status = new Map<string, SetStatus>();
 	const keep = new Set<string>();
+	const oldHeads = new Set<string>();
 	let lost = 0;
 	for (const [part, v] of setsOfRepo(repo.id, db))
 		if (byId.has(v.filesId)) {
@@ -146,10 +151,12 @@ async function wholeBackups(
 			emit(`retention: backup ${head.shortId} kept, the list of its parts is missing`);
 			continue;
 		}
+		if (!parts) {
+			oldHeads.add(head.id);
+			continue;
+		}
 		setOfPart.set(head.id, head.id);
-		if (parts)
-			for (const s of mine)
-				if (parts.has(s.id) && !setOfPart.has(s.id)) setOfPart.set(s.id, head.id);
+		for (const s of mine) if (parts.has(s.id) && !setOfPart.has(s.id)) setOfPart.set(s.id, head.id);
 		status.set(head.id, getSetStatus(repo.id, head.id, db));
 	}
 	const byShort = new Map(
@@ -181,7 +188,14 @@ async function wholeBackups(
 		if (loose.length)
 			emit(`retention: ${loose.length} snapshots no backup names kept while a list is lost`);
 	}
-	return { setOf, keep };
+	const old = oldHeads.size
+		? mine.filter(
+				(s) =>
+					oldHeads.has(s.id) ||
+					(isUnmarked(s.tags) && !s.tags.includes(WARM_TAG) && !keep.has(s.id) && !setOf(s))
+			)
+		: [];
+	return { setOf, keep, old };
 }
 
 /**
@@ -223,7 +237,17 @@ async function keepWhole(
 	const mine = snapshots
 		.filter((s) => own(s) && !gone.has(s.id))
 		.map((s) => (s.hostname === hostname() ? s : { ...s, hostname: hostname() }));
-	const { setOf, keep } = await wholeBackups(repo, mine, o);
+	const { setOf, keep, old } = await wholeBackups(repo, mine, o);
+	const whole = mine.flatMap((s) => {
+		const of = s.tags.includes('files') && !s.tags.includes(PARTIAL_TAG) ? setOf(s) : null;
+		return of?.rank === 0 ? [of.time] : [];
+	});
+	const oldGo = old.length > 0 && oldBackupsDue(old, whole, policy);
+	if (old.length)
+		emit(
+			`retention: ${old.length} snapshots of backups without a list of their parts ${oldGo ? 'go together, all of them are past their time' : 'are kept together until all of them are past their time'}`
+		);
+	for (const s of old) keep.add(s.id);
 	// The first pass of a backup that stops apps is of use to that backup only. One that is still
 	// there is of a backup that did not end (before: only the success path took it away).
 	const warm = mine.filter((s) => s.tags.includes(WARM_TAG) && !keep.has(s.id));
@@ -235,6 +259,7 @@ async function keepWhole(
 		);
 	const forget = [
 		...warm.map((s) => s.id),
+		...(oldGo ? partsFirst(old) : []),
 		...retentionForget(rest, hostname(), setOf, policy, keep)
 	];
 	const due = getSetting('retention_prune_due', db)?.[repo.id] === true;

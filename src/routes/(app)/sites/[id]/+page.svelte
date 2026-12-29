@@ -23,6 +23,7 @@
 	import type { PageProps } from './$types';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 	import { href } from '#lib/href.js';
+	import { formatDateTime } from '#lib/format.js';
 
 	let { data }: PageProps = $props();
 
@@ -38,7 +39,7 @@
 	let jobId = $state<string | null>(null);
 	let archiving = $state(false);
 	// the site as a visitor opens it; none for a site that is off or has no domain
-	const visitUrl = $derived(data.gate ?? siteUrl(data.site));
+	const visitUrl = $derived(data.gate?.link ?? siteUrl(data.site));
 </script>
 
 {#snippet unreadable()}
@@ -65,19 +66,40 @@
 </PageHeader>
 
 {#if data.gate}
-	<Notice tone="warn" title={m.site_gate_title()} testid="site-gate">
-		<p>{m.site_gate_desc()}</p>
+	<Notice
+		tone="warn"
+		title={data.gate.link ? m.site_gate_title() : m.site_gate_over_title()}
+		testid="site-gate"
+	>
+		<p>{data.gate.link ? m.site_gate_desc() : m.site_gate_over_desc()}</p>
+		{#if data.gate.link && data.gate.until}
+			<p>{m.site_gate_until({ time: formatDateTime(data.gate.until) })}</p>
+		{/if}
+		{#if data.gate.plain}<p>{m.site_gate_plain()}</p>{/if}
+		{#if data.doors.length}
+			<p>{m.site_gate_doors({ ports: data.doors.join(', ') })}</p>
+		{/if}
 		<div class="mt-2 flex flex-wrap gap-2">
-			<Button
-				variant="secondary"
-				class="tap"
-				href={data.gate}
-				target="_blank"
-				rel="noopener noreferrer"
-			>
-				<ExternalLinkIcon class="size-4" aria-hidden="true" />
-				{m.store_open_site()}
-			</Button>
+			{#if data.gate.link}
+				<Button
+					variant="secondary"
+					class="tap"
+					href={data.gate.link}
+					target="_blank"
+					rel="noopener noreferrer"
+				>
+					<ExternalLinkIcon class="size-4" aria-hidden="true" />
+					{m.store_open_site()}
+				</Button>
+			{/if}
+			<ConfirmForm
+				action={act('gateNew')}
+				label={m.site_gate_new()}
+				title={m.site_gate_new_title()}
+				description={m.site_gate_new_desc()}
+				confirmLabel={m.site_gate_new_confirm()}
+				done={() => m.site_gate_renewed()}
+			/>
 			<ConfirmForm
 				action={act('gateOff')}
 				label={m.site_gate_open()}

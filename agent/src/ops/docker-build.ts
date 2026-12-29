@@ -5,11 +5,13 @@ import { lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exec } from '../exec.ts';
-import { savedName } from '../saved-image.ts';
+import { BUILT_PREFIX } from '../../../src/lib/shared/built-image.ts';
+import { contentOf, type ImageFacts } from '../image-content.ts';
+import { readSaved } from '../saved-image.ts';
 import { composeEnv } from '../registry-accounts.ts';
 import { WORKER_SLICE } from '../worker.ts';
 import { DOCKER_BIN } from './docker-engine.ts';
-import { defineOp } from './registry.ts';
+import { defineOp, type OpContext } from './registry.ts';
 import { stream } from './stream.ts';
 
 /** As for the images of a stack (docker-compose.ts): silence ends a build, not its length. */
@@ -107,23 +109,85 @@ defineOp('docker.image.build', async ({ context, dockerfile, tag, pull, bases },
 });
 
 /** Out of a backup: the very image that ran, not one made again from the same files. */
-defineOp('docker.image.saved', async ({ path }) => ({ tag: await savedName(path) }));
+defineOp('docker.image.saved', ({ path }) => readSaved(path));
 
-defineOp('docker.image.load', async ({ path, tag }, ctx) => {
-	if ((await savedName(path)) !== tag)
-		throw new AgentError('bad_request', `${path} is not a file with the image ${tag} alone`);
-	const code = await stream(DOCKER_BIN, ['load', '--input', path], ctx, LOAD_LIMIT_MS);
-	if (code !== 0) throw new AgentError('exec_failed', `docker load exited with ${code}`, { code });
-	const inspect = ['image', 'inspect', '--format', '{{.Architecture}}', tag];
-	const arch = await exec(DOCKER_BIN, inspect, { timeoutMs: 30_000 }).then(
-		(r) => r.stdout.trim(),
+const image = (...args: string[]) => exec(DOCKER_BIN, ['image', ...args], { timeoutMs: 120_000 });
+/** What a name stands for here; null when it stands for nothing. */
+const factsOf = (ref: string): Promise<ImageFacts | null> =>
+	image('inspect', '--format', '{{json .}}', ref).then(
+		(r) => JSON.parse(r.stdout) as ImageFacts,
 		() => null
 	);
-	if (arch === (process.arch === 'x64' ? 'amd64' : process.arch)) return { ok: true as const };
-	// under its name nothing would be built for this processor any more
-	await exec(DOCKER_BIN, ['image', 'rm', '--force', tag], { timeoutMs: 60_000 }).catch(() => null);
-	throw new AgentError(
-		'not_found',
-		arch === null ? `${path} does not hold ${tag}` : `${tag} was made for ${arch}, not this server`
-	);
+const ARCH = process.arch === 'x64' ? 'amd64' : process.arch;
+/** Loads the file and holds what came of it to what the file said it was. */
+async function loadWhole(path: string, tag: string, content: string, ctx: OpContext) {
+	const code = await stream(DOCKER_BIN, ['load', '--input', path], ctx, LOAD_LIMIT_MS);
+	if (code !== 0) throw new AgentError('exec_failed', `docker load exited with ${code}`, { code });
+	const now = await factsOf(tag);
+	if (!now) throw new AgentError('not_found', `${path} does not hold ${tag}`);
+	if (now.Architecture !== ARCH)
+		throw new AgentError(
+			'not_found',
+			`${tag} was made for ${now.Architecture ?? 'another processor'}, not this server`
+		);
+	if (contentOf(now) !== content)
+		throw new AgentError('exec_failed', `what Docker loaded as ${tag} is not what ${path} holds`);
+}
+const TRIAL = 'atc-image-trial';
+/** A container of it, never started: the engine puts all of its layers on top of each other. */
+async function tryContainer(tag: string): Promise<void> {
+	const away = () =>
+		exec(DOCKER_BIN, ['container', 'rm', '--force', TRIAL], { timeoutMs: 60_000 }).catch(
+			() => null
+		);
+	await away();
+	try {
+		await exec(
+			DOCKER_BIN,
+			['container', 'create', '--name', TRIAL, '--network', 'none', '--entrypoint', '/trial', tag],
+			{ timeoutMs: 10 * 60_000 }
+		);
+	} finally {
+		await away();
+	}
+}
+
+/**
+ * The engine gives an image the name it was saved with, over the one that has it. That one waits under
+ * a name of its own meanwhile and has it back whatever happens, also when the agent stops in between
+ * (the next load puts it back first).
+ */
+defineOp('docker.image.load', async ({ path, tag, as, content, trial }, ctx) => {
+	const saved = await readSaved(path);
+	if (saved.tag !== tag)
+		throw new AgentError('bad_request', `${path} is not a file with the image ${tag} alone`);
+	if (saved.content === null)
+		throw new AgentError('bad_request', `the image in ${path} is not whole: ${saved.problem}`);
+	if (content !== undefined && saved.content !== content)
+		throw new AgentError('bad_request', `${path} holds another image than the backup was made of`);
+	const waits = tag.replace(BUILT_PREFIX, 'localhost/atc-waits/');
+	const putBack = async () => {
+		await image('tag', waits, tag);
+		await image('rm', waits);
+	};
+	if (await factsOf(waits)) await putBack();
+	const before = await factsOf(tag);
+	const same = before !== null && contentOf(before) === saved.content;
+	if (same && !trial) return { ok: true as const, image: tag };
+	const other = before !== null && !same;
+	if (other && (trial || as === undefined))
+		throw new AgentError('conflict', `${tag} is the name of another image here`);
+	if (other) await image('tag', tag, waits);
+	let stays = false;
+	try {
+		await loadWhole(path, tag, saved.content, ctx);
+		if (trial) await tryContainer(tag);
+		else if (other) await image('tag', tag, as!);
+		stays = !trial;
+	} finally {
+		// under its name nothing would be built for this processor any more
+		if (!same && (other || !stays)) await image('rm', '--force', tag).catch(() => null);
+		if (other) await putBack();
+	}
+	return { ok: true as const, image: other ? as! : tag };
 });

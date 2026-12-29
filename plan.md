@@ -546,3 +546,8 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 204 | Posta, DNS, görevler | DNS ya hep ya hiç yazılır; politika numarası yenilenir; geçerli her zaman ifadesi kaydedilir; eş zamanlı değişiklikler birbirini ezmez. |
 | 205 | Hız, arayüz, belge | Docker listesi paylaşılır, 24 saatlik sorgu hedef sayısıyla uzamaz; arayüz parçalarında çevrilmemiş metin kalmaz. |
 | 206 | Test ve kod | Tarayıcı testlerinin kapsamı ölçülür; işlev karmaşıklığı en çok 40; test kodu üretimde yüklenmez. |
+| 207 | Terminal ve posta DNS'i | Devralma onaylanmadan terminale hiçbir ileti gitmez; DNS yazımı kesilirse eski kayıtlar kendiliğinden döner. |
+| 208 | İmaj yedeği | Yedekteki imaj içeriğiyle tanınır, her katmanı denetlenir, provada Docker'a gerçekten yüklenir. |
+| 209 | Yalnız kurana açılan site | Bağlantının süresi vardır ve yenilenir; sitenin yanından açık kalan portlar engellenir ya da gösterilir. |
+| 210 | Eski yedekler ve Docker temizliği | Eski biçimdeki yedekler ayrı gösterilir ve birlikte silinir; temizlik etiketin hâlâ aynı imaj olduğuna bakar. |
+| 211 | Mağaza denemesi ve sürüm koruması | Deneme raporu gerçek sürüm geçişini yazar; sürüm betiği GitHub ayarlarını denetler. |

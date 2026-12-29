@@ -9,6 +9,7 @@ import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { engineAuth, saveAccounts, accountFor, registryOf } from '../registry-accounts.ts';
 import { dataKind } from '../data-kinds.ts';
 import { readConfig, checkLogin, registryConfig, registryDigest } from '../registry-config.ts';
+import { contentOf } from '../image-content.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { jsonBounded } from '../bounded-body.ts';
 import {
@@ -296,7 +297,8 @@ defineOp('docker.image.config', async ({ image, local: here }) => {
 			architectures: local.Architecture ? [local.Architecture] : [],
 			...readConfig(local.Config),
 			env: local.Config?.Env ?? [],
-			id: local.Id
+			id: local.Id,
+			content: contentOf(local)
 		};
 	}
 	const arch = process.arch === 'x64' ? 'amd64' : process.arch;

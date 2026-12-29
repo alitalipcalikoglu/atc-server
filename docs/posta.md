@@ -50,7 +50,7 @@ Değişiklikler birkaç saniyede, sunucu yeniden başlamadan uygulanır. Tek ist
 
 ## DNS
 
-**DNS** sekmesi her alan adı için gereken kayıtları, şu anki durumlarını ve değerlerini gösterir. Alan adınız panele bağlı Cloudflare hesabındaysa **Kayıtları Cloudflare'e yaz…** önce yapılacak değişiklikleri listeler, onaylayınca yazar. Biri reddedilirse yazılanlar geri alınır; geri alınamayan kalırsa panel adını söyler. Başka bir sağlayıcıdaysa değerleri kopyalayıp elle eklersiniz.
+**DNS** sekmesi her alan adı için gereken kayıtları, şu anki durumlarını ve değerlerini gösterir. Alan adınız panele bağlı Cloudflare hesabındaysa **Kayıtları Cloudflare'e yaz…** önce yapılacak değişiklikleri listeler, onaylayınca yazar. Biri reddedilirse yazılanlar geri alınır. Değişiklikler yazılmadan önce kaydedilir: sağlayıcı yarıda yanıt vermez olursa ya da panel kapanırsa eski kayıtlar bir saat içinde kendiliğinden geri konur, konamazsa panel adlarını söyler ve her saat yeniden dener. Bu arada başka birinin değiştirdiği kayda dokunulmaz; o da bildirilir. Başka bir sağlayıcıdaysa değerleri kopyalayıp elle eklersiniz.
 
 | Kayıt | Ne işe yarar |
 | --- | --- |

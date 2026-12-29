@@ -15,8 +15,15 @@ import type { AgentLike } from '#lib/server/agent/client.js';
 import { VIEW_DIR } from '#lib/server/backup/archive-use.js';
 import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
 import { partsOf, WARM_TAG } from '#lib/server/backup/backup-runs.js';
-import { damagedDump, IMAGE_TAG, STACK_TAG_PREFIX } from '#lib/backups.js';
-import { BUILT_PREFIX } from '#lib/shared/built-image.js';
+import {
+	CONTENT_TAG_PREFIX,
+	damagedDump,
+	IMAGE_TAG,
+	markedWith,
+	RELEASE_TAG_PREFIX,
+	STACK_TAG_PREFIX
+} from '#lib/backups.js';
+import { builtImage } from '#lib/shared/built-image.js';
 import { serviceTag } from '#lib/server/backup/backup-docker.js';
 import { PANEL_COPY } from '#lib/server/backup/backup-selection.js';
 import { ownedBy } from '#lib/server/backup/backup-owner.js';
@@ -213,21 +220,70 @@ async function rehearseImage(trial: Trial, images: readonly ResticSnapshot[]): P
 	try {
 		const why = await withPart(trial, s, 1, async (file) => {
 			emit(`rehearsal: reading the saved image of ${name}`);
-			const { tag } = await a.call(
+			const release = markedWith(s.tags, RELEASE_TAG_PREFIX);
+			const { tag, content, problem } = await a.call(
 				'docker.image.saved',
 				{ path: file },
 				{ timeoutMs: UNLIMITED_MS, signal: trial.signal }
 			);
-			if (tag?.startsWith(`${BUILT_PREFIX}${name}:`)) checked.push(`image of ${name} read`);
-			else
-				problems.push(
-					`the saved image of ${name} would not be loaded: ${tag ?? 'not a whole image'}`
-				);
+			const other =
+				tag === null ||
+				!tag.startsWith(builtImage(name, '')) ||
+				(release !== null && tag !== builtImage(name, release));
+			const wrong = other
+				? (tag ?? 'not a whole image')
+				: content === null
+					? problem
+					: content !== (markedWith(s.tags, CONTENT_TAG_PREFIX) ?? content)
+						? `${tag} is another image than the one that was saved`
+						: null;
+			if (wrong !== null) {
+				problems.push(`the saved image of ${name} would not be loaded: ${wrong}`);
+				return;
+			}
+			checked.push(`image of ${name} read, every layer whole`);
+			await loadTrial(trial, { file, tag: tag!, name });
 		});
 		if (why !== null) untried.push(`the saved image of ${name} was not read: ${why}`);
 	} catch (e) {
 		trial.signal.throwIfAborted();
 		problems.push(`the saved image of ${name} cannot be read out of the backup: ${errMessage(e)}`);
+	}
+}
+
+/**
+ * That a file is whole does not say that Docker takes it: loads it into the engine and has a container
+ * made of it that never starts, then takes both away.
+ */
+async function loadTrial(
+	{ a, signal, emit, problems, untried, checked }: Trial,
+	{ file, tag, name }: { file: string; tag: string; name: string }
+): Promise<void> {
+	/** Says nothing of the backup: no Docker, no room, another processor, a name in use. */
+	const notTried = (e: unknown) => {
+		signal.throwIfAborted();
+		untried.push(
+			`the saved image of ${name} is whole, but was not loaded into Docker: ${errMessage(e)}`
+		);
+	};
+	try {
+		await a.call('docker.images', {}, { signal });
+	} catch (e) {
+		notTried(e);
+		return;
+	}
+	emit(`rehearsal: loading the image of ${name} into Docker`);
+	try {
+		await a.call(
+			'docker.image.load',
+			{ path: file, tag, trial: true },
+			{ timeoutMs: UNLIMITED_MS, signal }
+		);
+		checked.push(`image of ${name} loaded into Docker`);
+	} catch (e) {
+		if (e instanceof AgentError && ['exec_failed', 'bad_request'].includes(e.code))
+			problems.push(`Docker does not load the saved image of ${name}: ${errMessage(e)}`);
+		else notTried(e);
 	}
 }
 

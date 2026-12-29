@@ -216,3 +216,8 @@
 | 204 | Posta, DNS, görevler | bitti (2026-12-29, 1.89.0) |
 | 205 | Hız, arayüz, belge | bitti (2026-12-29, 1.89.0) |
 | 206 | Test ve kod | bitti (2026-12-29, 1.89.0) |
+| 207 | Terminal ve posta DNS'i | bitti (2026-12-29, 1.90.0) |
+| 208 | İmaj yedeği | bitti (2026-12-29, 1.90.0) |
+| 209 | Yalnız kurana açılan site | bitti (2026-12-29, 1.90.0) |
+| 210 | Eski yedekler ve Docker temizliği | bitti (2026-12-29, 1.90.0) |
+| 211 | Mağaza denemesi ve sürüm koruması | bitti (2026-12-29, 1.90.0) |

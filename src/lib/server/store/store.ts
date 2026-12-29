@@ -15,8 +15,10 @@ import {
 	dropStack,
 	getStack,
 	readCompose,
+	resolvedCompose,
 	STACK_JOB,
-	stackJob
+	stackJob,
+	type StackRow
 } from '#lib/server/docker/stacks.js';
 import { log } from '#lib/server/log.js';
 import { errMessage } from '#lib/shared/error-message.js';
@@ -25,6 +27,7 @@ import { follow, type Job, runningJob, startJob } from '#lib/server/platform/job
 import { resolveContainerSites } from '#lib/server/sites/container-sites.js';
 import { domainConflicts, panelSite } from '#lib/server/sites/names.js';
 import { listSites, parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
+import { openDoors } from '#lib/server/store/open-doors.js';
 import { closeNew, gateOf } from '#lib/server/sites/gate.js';
 import { createSite, deleteSite, getSite } from '#lib/server/sites/sites.js';
 import { exitCode } from '#lib/server/notify/crashes.js';
@@ -66,7 +69,8 @@ export class StoreError extends Error {
 			| 'domain_taken'
 			| 'https_required'
 			| 'running'
-			| 'old_data',
+			| 'old_data'
+			| 'open_ports',
 		message: string,
 		readonly fields: Record<string, string> = {}
 	) {
@@ -139,6 +143,11 @@ async function leftBehind(
 
 const webRef = (stackName: string, t: Pick<StoreTemplate, 'web'>): string =>
 	`${stackName}/${t.web?.service ?? ''}`;
+/** A gate at the site keeps nobody out of an app whose ports the server hands on by itself. */
+export async function noOtherWayIn(row: Pick<StackRow, 'name' | 'dir'>): Promise<void> {
+	const doors = openDoors(await resolvedCompose(row));
+	if (doors.length) throw new StoreError('open_ports', doors.join(', '));
+}
 /** Makes the site of an app: its domain leads to the web service of the stack. */
 export const siteFor = (
 	t: StoreTemplate,
@@ -200,6 +209,7 @@ export async function installTemplate(
 	let site: SiteRow | null = null;
 	let job: Job;
 	try {
+		if (domain && t.web && input.gate) await noOtherWayIn(row);
 		if (domain && t.web) {
 			try {
 				site = siteFor(t, input.stack, domain, input.https, input.gate === true, db);
@@ -264,7 +274,7 @@ export async function installTemplate(
 		})),
 		site: domain ? panelValues(input.stack, domain, input.https).ATC_URL : null,
 		siteId: site?.id ?? null,
-		gate: gateOf(site),
+		gate: gateOf(site)?.link ?? null,
 		kept: old.values !== null
 	};
 }

@@ -6,6 +6,7 @@ import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { HOLDS_MS, staysBehind, volumeHolds, type Holds } from '../data-kinds.ts';
 import { api, json, q, type RawContainer } from './docker-engine.ts';
+import { localImage } from './docker-images.ts';
 import { defineOp } from './registry.ts';
 
 /**
@@ -125,6 +126,7 @@ async function dropImage(image: FreeImage): Promise<void> {
 		api('DELETE', `/images/${encodeURIComponent(ref)}?${q({ force: false })}`, undefined, 120_000);
 	const tags = (image.RepoTags ?? []).filter((t) => t !== '<none>:<none>');
 	const names = tags.length ? tags : (image.RepoDigests ?? []);
+	const moved: string[] = [];
 	try {
 		await remove(image.Id);
 	} catch (e) {
@@ -132,7 +134,20 @@ async function dropImage(image: FreeImage): Promise<void> {
 		// all its names but the last would go
 		if (!(e instanceof AgentError && e.code === 'conflict') || names.length < 2) throw e;
 		if ((await usedImages()).has(image.Id)) throw e;
-		for (const name of names) await remove(name);
+		for (const name of names) {
+			// a build or a pull may have given the name to another image since the list was read
+			const now = await localImage(name).catch((err: unknown) => {
+				if (err instanceof AgentError && err.code === 'not_found') return null;
+				throw err;
+			});
+			if (now?.Id === image.Id) await remove(name);
+			else if (now) moved.push(name);
+		}
+		if (moved.length)
+			throw new AgentError(
+				'conflict',
+				`${moved.join(', ')}: another image has this name by now, it was left alone`
+			);
 	}
 }
 

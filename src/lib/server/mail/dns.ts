@@ -21,7 +21,7 @@ import * as m from '#lib/paraglide/messages.js';
 import { mailDnsNames, planMailDns, plainTxt, type Change, type Judged } from './dns-plan.js';
 import { planMailDnsRemoval } from './dns-removal.js';
 import { madePolicy, notePolicy } from './dns-policy.js';
-import { asWas, noteRemoval, undoRemoval } from './dns-undo.js';
+import { forgetWrite, noteChanges, noteMade, RecordsLeft, undoRemoval } from './dns-undo.js';
 import { getMail, listDomains, mailRows } from './store.js';
 import { mtaStsId, mtaStsPolicy } from './web.js';
 
@@ -48,7 +48,13 @@ const RECORD_TYPES: Record<MailRecordId, readonly RecordType[]> = {
 
 type Source = { provider: DnsProvider; zones: DnsZone[] } | null;
 /** `of`: the mail name and the key it was made for. */
-type Plan = { judged: Judged[]; source: Source; error: string | null; of: string };
+type Plan = {
+	judged: Judged[];
+	source: Source;
+	error: string | null;
+	of: string;
+	standing: Standing;
+};
 const madeFor = (domain: string, db: Db): string =>
 	JSON.stringify([
 		getMail(db)?.hostname,
@@ -110,9 +116,13 @@ async function planNow(domain: string, db: Db): Promise<Plan> {
 		mtaStsId: mtaStsId(mtaStsPolicy(s.hostname, s.cert)),
 		found
 	});
-	return { judged, source, error: error ?? noSource, of };
+	const names = [...new Set(judged.flatMap((j) => j.changes).map(nameOf))];
+	const standing = new Map(names.map((name) => [name, idsAt(found(name))]));
+	return { judged, source, error: error ?? noSource, of, standing };
 }
 
+/** The ids of what a name holds, as they are written down. */
+const idsAt = (found: Found): string[] => (found ?? []).map((r) => r.id).slice(0, 100);
 const nameOf = (c: Change): string => (c.action === 'remove' ? c.from.name : c.record.name);
 /** The changes in zones the provider has; the others are the owner's to make. */
 const possible = ({ judged, source }: Plan): Change[] =>
@@ -191,60 +201,66 @@ export async function writeMailDns(
 	return { written };
 }
 
+/** What stands at a name when a change is planned, by its id. */
+type Standing = ReadonlyMap<string, string[]>;
+/**
+ * The changes one after the other; written down before (`noteChanges`), or a provider that refused one
+ * half way and a panel that stopped in between left the domain between two setups.
+ */
 async function make(
 	changes: Change[],
 	{ provider, zones }: NonNullable<Source>,
 	db: Db
 ): Promise<void> {
-	for (const c of changes) await makeOne(c, provider, zoneOf(nameOf(c), zones)!, db);
-}
-/** Makes one change; answers with what takes it back. */
-async function makeOne(
-	c: Change,
-	provider: DnsProvider,
-	zone: DnsZone,
-	db: Db
-): Promise<() => Promise<unknown>> {
-	if (c.action === 'create') {
-		const made = await provider.create(zone, c.record);
-		notePolicy(made, db);
-		return () => provider.remove(zone, made.id);
+	for (const c of changes) {
+		const zone = zoneOf(nameOf(c), zones)!;
+		if (c.action === 'create') {
+			const made = await provider.create(zone, c.record);
+			noteMade(c.record, made.id, db);
+			notePolicy(made, db);
+		} else if (c.action === 'update') await provider.update(zone, c.id, c.record);
+		else await provider.remove(zone, c.id);
 	}
-	if (c.action === 'update') {
-		await provider.update(zone, c.id, c.record);
-		return () => provider.update(zone, c.id, asWas(c.from));
-	}
-	await provider.remove(zone, c.id);
-	return () => provider.create(zone, asWas(c.from));
 }
 
 /**
- * All of the changes or none. A provider that refused one half way left the domain between two
- * setups: the new MX beside the old SPF. What cannot be taken back is named in the error.
+ * All of the changes of a domain or none: the new MX beside the old SPF is no setup. What cannot be
+ * taken back now is named in the error, stays written down and is tried again every hour; what
+ * somebody else changed meanwhile is left alone.
  */
 async function makeAll(
-	changes: Change[],
-	{ provider, zones }: NonNullable<Source>,
+	domain: string,
+	{
+		changes,
+		source,
+		standing
+	}: { changes: Change[]; source: NonNullable<Source>; standing: Standing },
 	db: Db
 ): Promise<void> {
-	const done: { c: Change; undo: () => Promise<unknown> }[] = [];
+	noteChanges(
+		changes.map((c) => ({
+			...(c.action === 'create' ? { ...c, id: null } : c),
+			beside: standing.get(nameOf(c)) ?? [],
+			write: domain
+		})),
+		db
+	);
 	try {
-		for (const c of changes)
-			done.push({ c, undo: await makeOne(c, provider, zoneOf(nameOf(c), zones)!, db) });
+		await make(changes, source, db);
 	} catch (e) {
-		const stay: string[] = [];
-		for (const { c, undo } of done.reverse())
-			await undo().catch((err: unknown) => {
-				log.warn({ name: nameOf(c), err: errMessage(err) }, 'a mail record was not taken back');
-				const { type, name } = changeView(c);
-				stay.push(`${type} ${name}`);
-			});
-		throw new DnsError(
-			stay.length
-				? m.mail_dns_half({ error: errText(e), records: stay.join(', ') })
-				: m.mail_dns_undone({ error: errText(e) })
-		);
+		const error = errText(e);
+		await undoRemoval(
+			db,
+			(line) => log.warn({ line }, 'mail: DNS records taken back'),
+			(c) => c.write === domain
+		).catch((left: unknown) => {
+			throw new DnsError(
+				m.mail_dns_half({ error, records: left instanceof RecordsLeft ? left.records : '?' })
+			);
+		});
+		throw new DnsError(m.mail_dns_undone({ error }));
 	}
+	forgetWrite(domain, db);
 }
 
 /**
@@ -256,13 +272,13 @@ export const renewPolicyId = (
 	db: Db
 ): Promise<'right' | 'written' | 'byHand' | 'later'> =>
 	inMailTurn(async () => {
-		const { judged, source } = await planNow(domain, db);
+		const { judged, source, standing } = await planNow(domain, db);
 		const policy = judged.find((j) => j.view.id === 'mtaSts');
 		if (!policy || policy.view.state === 'unknown') return 'later';
 		if (policy.view.state !== 'different') return 'right';
 		if (!source || policy.changes.some((c) => zoneOf(nameOf(c), source.zones) === null))
 			return 'byHand';
-		await makeAll(policy.changes, source, db);
+		await makeAll(domain, { changes: policy.changes, source, standing }, db);
 		return 'written';
 	});
 
@@ -272,7 +288,7 @@ async function writeNow(domain: string, stamp: string, db: Db): Promise<number |
 	const changes = possible(plan);
 	if (stampOf(changes) !== stamp) throw new DnsError(m.mail_dns_moved());
 	if (!plan.source) return null;
-	await makeAll(changes, plan.source, db);
+	await makeAll(domain, { changes, source: plan.source, standing: plan.standing }, db);
 	return changes.length;
 }
 
@@ -314,7 +330,7 @@ async function planRemoval(db: Db): Promise<Removal> {
 			found: asked.found
 		})) {
 			all.set(JSON.stringify(c), c);
-			standing.set(nameOf(c), (asked.found(nameOf(c)) ?? []).map((r) => r.id).slice(0, 100));
+			standing.set(nameOf(c), idsAt(asked.found(nameOf(c))));
 		}
 	}
 	const here = (c: Change) => source !== null && zoneOf(nameOf(c), source.zones) !== null;
@@ -353,7 +369,7 @@ export async function removeMailDns(
 	if (error !== null) throw new DnsError(error);
 	if (stampOf(changes) !== stamp) throw new DnsError(m.mail_dns_moved());
 	if (!source || !changes.length) return [];
-	noteRemoval(
+	noteChanges(
 		changes.flatMap((c) =>
 			c.action === 'create' ? [] : [{ ...c, beside: standing.get(nameOf(c)) ?? [] }]
 		),

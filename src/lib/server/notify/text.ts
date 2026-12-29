@@ -75,6 +75,7 @@ const TEXTS = {
 	deploy_recovered: m.event_deploy_recovered,
 	image_other: m.event_image_other,
 	image_other_bases: m.event_image_other_bases,
+	image_other_same: m.event_image_other_same,
 	image_other_commit: m.event_image_other_commit,
 	backup_restart_failed: m.event_backup_restart_failed,
 	backup_restart_failed_body: m.event_backup_restart_failed_body,

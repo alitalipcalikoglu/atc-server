@@ -241,7 +241,7 @@ test('the reason of a close fits in its bytes whatever the letters, and no chara
 test('a shell the panel does not let this account go on with is not attached', async () => {
 	const agent = fakeAgent(() => new Promise(() => undefined));
 	const ws = new FakeWs();
-	const entry = { id: 's1', leftAt: 0, end: () => undefined };
+	const entry = { id: null, leftAt: 0, end: () => undefined };
 	bridge(ws, {
 		agent,
 		resumeId: 's1',
@@ -259,4 +259,87 @@ test('a shell the panel does not let this account go on with is not attached', a
 	ws.emit('message', Buffer.from(JSON.stringify({ t: 'open', cols: 80, rows: 24 })));
 	await tick();
 	assert.equal(agent.calls[0].params.by, 'ali');
+});
+
+// regression: while the panel was still asked whether an account may go on with another one's shell,
+// what its browser typed already went into that shell, with no confirm and no line in the audit log
+test('nothing reaches a shell before the account may have it, and never when it may not', async () => {
+	for (const allowed of [true, false]) {
+		let answer;
+		const agent = fakeAgent((op) =>
+			op === 'terminal.attach' ? new Promise(() => undefined) : Promise.resolve({ ok: true })
+		);
+		const ws = new FakeWs();
+		const entry = { id: null, leftAt: 0, end: () => undefined };
+		const open = new Set([entry]);
+		bridge(ws, {
+			agent,
+			resumeId: 's1',
+			entry,
+			open,
+			shellOf: async () => ({}),
+			opened: async () => ({ username: 'ali' }),
+			mayResume: () => new Promise((r) => (answer = r))
+		});
+		const say = (m) => ws.emit('message', Buffer.from(JSON.stringify(m)));
+		const all = () => {
+			say({ t: 'in', d: 'cm0=' });
+			say({ t: 'resize', cols: 80, rows: 24 });
+			say({ t: 'close' });
+			say({ t: 'open', cols: 80, rows: 24 });
+		};
+		await tick();
+		all();
+		await tick();
+		assert.deepEqual(agent.calls, []);
+		// the end of the sign-in closes the shell an entry names: not one of somebody else
+		assert.equal(entry.id, null);
+		answer(allowed);
+		await tick();
+		if (allowed) {
+			assert.equal(entry.id, 's1');
+			say({ t: 'in', d: 'cm0=' });
+			await tick();
+			assert.deepEqual(
+				agent.calls.map((c) => c.op),
+				['terminal.attach', 'terminal.input']
+			);
+			ws.close(1000, '');
+			assert.equal(open.has(entry), true);
+		} else {
+			assert.deepEqual(ws.sent, [{ t: 'gone' }]);
+			say({ t: 'in', d: 'cm0=' });
+			say({ t: 'close' });
+			await tick();
+			assert.deepEqual(agent.calls, []);
+			// it asks for one of its own then
+			say({ t: 'open', cols: 80, rows: 24 });
+			await tick();
+			assert.equal(agent.calls[0].op, 'terminal.open');
+		}
+	}
+});
+
+// regression: the shell of another account was still taken over for a browser that had left meanwhile
+test('a browser that left before the answer takes nothing over', async () => {
+	let answer;
+	const agent = fakeAgent(() => new Promise(() => undefined));
+	const ws = new FakeWs();
+	const entry = { id: null, leftAt: 0, end: () => undefined };
+	const open = new Set([entry]);
+	bridge(ws, {
+		agent,
+		resumeId: 's1',
+		entry,
+		open,
+		shellOf: async () => ({}),
+		opened: async () => ({ username: 'ali' }),
+		mayResume: () => new Promise((r) => (answer = r))
+	});
+	await tick();
+	ws.close(1000, '');
+	answer(true);
+	await tick();
+	assert.deepEqual(agent.calls, []);
+	assert.equal(open.size, 0);
 });

@@ -6,6 +6,7 @@ import { errText } from '#lib/server/platform/error-text.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { keyedTurns } from '#lib/server/platform/turns.js';
 import type { RequestEvent } from '@sveltejs/kit';
+import { newGate } from '#lib/server/sites/gate.js';
 import { z } from 'zod';
 import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -348,7 +349,9 @@ export function siteRulesActions() {
 
 		/** The site opens to everybody. It is closed again by no action: maintenance does that. */
 		gateOff: (event: RequestEvent): Promise<Outcome> =>
-			apply(event, 'gate.off', (r) => ({ ...r, gate: null })),
+			apply(event, 'gate.off', (r) => ({ ...r, gate: null, gateUntil: null })),
+		gateNew: (event: RequestEvent): Promise<Outcome> =>
+			apply(event, 'gate.new', (r) => (r.gate ? { ...r, ...newGate() } : r)),
 
 		/** Turning the log off removes what it holds: nothing would throw it away any more. */
 		rulesLog: async (event: RequestEvent): Promise<Outcome> => {

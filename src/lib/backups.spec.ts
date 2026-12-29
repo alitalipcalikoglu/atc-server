@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	isUnmarked,
 	pageOf,
 	pendingRetryMs,
 	pauseChosen,
@@ -158,4 +159,13 @@ describe('asking again for what is still being read', () => {
 			3000, 6000, 12_000, 24_000, 30_000, 30_000, 30_000
 		]);
 	});
+});
+
+it('knows the parts of a backup from before they were marked, and no snapshot made by hand', () => {
+	for (const tags of [['files'], ['db', 'db:x'], ['docker', 'stack:x', 'files'], ['manifest']])
+		expect(isUnmarked(tags)).toBe(true);
+	expect(isUnmarked(['files', 'set:abc'])).toBe(false);
+	expect(isUnmarked(['manifest', 'set:abc'])).toBe(false);
+	expect(isUnmarked(['by-hand'])).toBe(false);
+	expect(isUnmarked([])).toBe(false);
 });

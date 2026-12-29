@@ -39,6 +39,8 @@ export type DockerSource = {
 	 * `repo@sha256:…`. A restore creates it with these, not with whatever its tags point to now.
 	 */
 	images?: ImagePins;
+	/** Of an app built here: what its image is (`docker.image.config`), which no registry can tell. */
+	built?: string;
 };
 export type DockerEngine = 'postgres' | 'mysql';
 
@@ -69,7 +71,8 @@ const dockerSource = z.looseObject({
 		})
 	),
 	spec: z.looseObject({}).optional(),
-	images: z.record(z.string(), z.string()).optional()
+	images: z.record(z.string(), z.string()).optional(),
+	built: z.string().optional()
 });
 
 /**

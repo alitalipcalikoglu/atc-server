@@ -33,15 +33,34 @@ export const dockerImageOps = {
 		result: z.object({ ok: z.literal(true), image: z.string(), bases: baseImages.optional() })
 	},
 	'docker.image.saved': {
-		// The image a file of `docker save` holds, read as a load would and without loading it; null
-		// for a file that would not be loaded.
+		// The image a file of `docker save` holds, read to its end and not loaded. `tag`: null for a
+		// file that would not be loaded. `content`: what the image is (agent/src/image-content.ts);
+		// null with a `problem` when a layer is missing or damaged.
 		params: z.object({ path: absPath }).strict(),
-		result: z.object({ tag: z.string().nullable() })
+		result: z.object({
+			tag: z.string().nullable(),
+			content: z.string().nullable(),
+			problem: z.string().nullable()
+		})
 	},
 	'docker.image.load': {
-		// Job: an image out of a file of `docker save`, under the name it was saved with.
-		params: z.object({ path: absPath, tag: z.string().regex(BUILT_IMAGE) }).strict(),
-		result: z.object({ ok: z.literal(true) })
+		// Job: an image out of a file of `docker save`, under the name it was saved with; under `as`
+		// when another image has that name here. `image`: the name it got.
+		params: z
+			.object({
+				path: absPath,
+				tag: z.string().regex(BUILT_IMAGE),
+				as: z.string().regex(BUILT_IMAGE).optional(),
+				/** What it has to be; another image in the file is not loaded. */
+				content: z.string().optional(),
+				/**
+				 * Only to see that the engine takes it: nothing stays of what was not here before. Refused
+				 * (`conflict`) while another image has the name.
+				 */
+				trial: z.boolean().optional()
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), image: z.string() })
 	},
 	'docker.images': {
 		/** `shared`: also how much of each other images use too, which the engine has to work out. */
@@ -100,6 +119,8 @@ export const dockerImageOps = {
 			env: z.array(z.string()).optional(),
 			/** Id of the copy that is here; only with `local`. */
 			id: z.string().optional(),
+			/** What it is, whatever it is called (agent/src/image-content.ts); only with `local`. */
+			content: z.string().optional(),
 			supported: z.boolean(),
 			architectures: z.array(z.string()),
 			shellOnly: z.boolean(),

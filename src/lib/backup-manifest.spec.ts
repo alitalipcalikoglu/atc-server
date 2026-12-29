@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { MANIFEST_TAG } from './backups.js';
 import {
 	MANIFEST_PARTS_MAX,
-	MANIFEST_TAG,
 	manifestFile,
 	manifestFor,
 	manifestParts,

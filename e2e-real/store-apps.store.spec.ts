@@ -188,6 +188,13 @@ async function works(t: StoreTemplate, stack: string): Promise<void> {
 }
 
 const STEPS = ['install', 'update', 'restore', 'remove'] as const;
+/** The version behind the name of an image; its digest where it has none. */
+const versionOf = (image: string): string => /[:@]([^:@/]+)$/.exec(image)?.[1] ?? image;
+const nameOf = (image: string): string =>
+	image
+		.replace(/[:@][^:@/]+$/, '')
+		.split('/')
+		.at(-1) ?? image;
 describe.skipIf(!ready)('the apps of the store', () => {
 	beforeAll(async () => {
 		base = mkdtempSync(join(tmpdir(), 'atc-real-test-store-'));
@@ -289,7 +296,11 @@ describe.skipIf(!ready)('the apps of the store', () => {
 			expect(images).toContain(to);
 			expect(images).not.toContain(from);
 		}
-		came.update = before.changed.length > 0 ? 'ok' : 'ok, no older image found';
+		// the same images written once more is no upgrade: the page of the run says which it was
+		came.update =
+			before.changed
+				.map(({ from, to }) => `${nameOf(from)} ${versionOf(from)} → ${versionOf(to)}`)
+				.join('<br>') || 'SAME VERSION, no upgrade: no older image found';
 
 		for (const file of mark) {
 			expect(readFileSync(file, 'utf8')).toBe(t.id);

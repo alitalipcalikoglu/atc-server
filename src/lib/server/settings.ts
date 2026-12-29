@@ -18,6 +18,15 @@ const DEFAULT_CRON = preset(CRON_PRESETS, 'nightly').cron;
 const DEFAULT_CHECK_CRON = preset(CHECK_PRESETS, 'weekly').cron;
 const DEFAULT_POLICY = preset(RETENTION_PRESETS, 'balanced').policy;
 
+/** A DNS record as the panel writes it (dns/types.ts, `NewRecord`). */
+const writtenRecord = z.object({
+	type: z.enum(['A', 'AAAA', 'TXT', 'CNAME', 'MX']),
+	name: z.string(),
+	content: z.string(),
+	proxied: z.boolean().optional(),
+	priority: z.number().optional()
+});
+
 /** One zod schema per setting key. Unknown keys are rejected at compile time. */
 export const settingSchemas = {
 	app_name: z.string().trim().min(1).max(40),
@@ -89,32 +98,36 @@ export const settingSchemas = {
 	}),
 	/** The number of the encryption policy each mail domain last had in DNS (mail/policy-watch.ts). */
 	mail_policy_ids: z.record(z.string(), z.string()),
-	/** The records a removal of the mail server is changing, as they were (mail/dns-undo.ts). */
+	/** The mail records a removal or a write is changing, as they were (mail/dns-undo.ts). */
 	mail_dns_undo: z
 		.array(
-			z.object({
-				action: z.enum(['update', 'remove']),
-				id: z.string(),
-				from: z.object({
+			z.discriminatedUnion('action', [
+				z.object({
+					action: z.enum(['update', 'remove']),
 					id: z.string(),
-					type: z.string(),
-					name: z.string(),
-					content: z.string(),
-					proxied: z.boolean(),
-					priority: z.number().optional()
-				}),
-				/** What an update wrote; a note from before 1.88.0 has neither. */
-				record: z
-					.object({
-						type: z.enum(['A', 'AAAA', 'TXT', 'CNAME', 'MX']),
+					from: z.object({
+						id: z.string(),
+						type: z.string(),
 						name: z.string(),
 						content: z.string(),
-						proxied: z.boolean().optional(),
+						proxied: z.boolean(),
 						priority: z.number().optional()
-					})
-					.optional(),
-				beside: z.array(z.string()).optional()
-			})
+					}),
+					/** What an update wrote; a note from before 1.88.0 has neither. */
+					record: writtenRecord.optional(),
+					beside: z.array(z.string()).optional(),
+					/** The domain whose records are being written; missing: the mail server is removed. */
+					write: z.string().optional()
+				}),
+				z.object({
+					action: z.literal('create'),
+					/** Null until the provider has said it. */
+					id: z.string().nullable(),
+					record: writtenRecord,
+					beside: z.array(z.string()),
+					write: z.string()
+				})
+			])
 		)
 		.max(10_000),
 	/** The DMARC policies the panel made, as it wrote them (mail/dns-policy.ts). */

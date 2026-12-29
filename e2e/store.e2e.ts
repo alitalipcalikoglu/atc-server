@@ -343,6 +343,13 @@ ownTest('an app a stranger could take over opens to its installer first', async 
 	const gate = page.getByTestId('site-gate');
 	await expect(gate).toBeVisible();
 	await noHorizontalOverflow(page);
+	await expect(gate).toContainText('Bağlantının süresi');
+	const link = gate.getByRole('link', { name: 'Siteyi aç' });
+	const old = (await link.getAttribute('href'))!;
+	await gate.getByRole('button', { name: 'Bağlantıyı yenile…' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Bağlantıyı yenile' }).click();
+	await expect(link).not.toHaveAttribute('href', old);
+	expect(auditActions().at(-1)).toBe('sites.rules.gate.new');
 	await gate.getByRole('button', { name: 'Siteyi herkese aç…' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Herkese aç' }).click();
 	await expect(gate).toHaveCount(0);

@@ -4,6 +4,7 @@ import {
 	keptBackups,
 	keptByPolicy,
 	manifestOf,
+	oldBackupsDue,
 	retentionForget,
 	seriesOf,
 	type SetOf
@@ -259,5 +260,33 @@ describe('whole backups', () => {
 		expect(
 			manifestOf({ tags: ['files'], paths: ['/atc-backup-manifest-0123abcd.json'] })
 		).toBeNull();
+	});
+});
+
+// regression: the files of one day and the databases of another stayed of backups no list tells the
+// parts of; the policy thinned each kind by itself
+describe('backups without a list of their parts', () => {
+	const now = Date.parse('2026-12-29T12:00:00Z');
+	const ago = (days: number) => new Date(now - days * 86_400_000).toISOString();
+	const due = (newest: number, whole: number[], policy: Partial<ResticPolicy>) =>
+		oldBackupsDue(
+			[{ time: ago(newest + 100) }, { time: ago(newest) }],
+			whole.map(ago),
+			{ ...none, ...policy },
+			now
+		);
+	it('go once the last of them is past every period of the policy', () => {
+		expect(due(20, [1], { keepDaily: 7, keepWeekly: 4 })).toBe(false);
+		expect(due(29, [1], { keepDaily: 7, keepWeekly: 4 })).toBe(true);
+		expect(due(400, [1], { keepYearly: 2 })).toBe(false);
+	});
+	it('stay while too few whole backups came after them', () => {
+		expect(due(90, [], { keepDaily: 7 })).toBe(false);
+		expect(due(90, [95], { keepDaily: 7 })).toBe(false);
+		expect(due(90, [2, 1], { keepLast: 3 })).toBe(false);
+		expect(due(90, [3, 2, 1], { keepLast: 3 })).toBe(true);
+	});
+	it('stay under a policy that lets nothing go', () => {
+		expect(due(9000, [1], {})).toBe(false);
 	});
 });

@@ -9,7 +9,7 @@ import { BusyError } from '#lib/server/platform/busy.js';
 import { listVolumes, removeVolume } from '#lib/server/docker/docker.js';
 import { createStack, deleteStack, getStack, stackJob } from '#lib/server/docker/stacks.js';
 import { saveOwnTemplate } from './sources.js';
-import { gateOf } from '#lib/server/sites/gate.js';
+import { endGates, gateOf } from '#lib/server/sites/gate.js';
 import { readSiteRules, saveSiteRules } from '#lib/server/sites/site-rules.js';
 import { createSite, siteInput } from '#lib/server/sites/sites.js';
 import { eq } from 'drizzle-orm';
@@ -232,11 +232,59 @@ describe('an app whoever comes first could take over', () => {
 			site: 'https://gate.example.com',
 			gate: `https://gate.example.com/.atc-open?key=${gate}`
 		});
+		// regression: whoever had the link had it for ever, and the browser it was opened in as well
+		const now = () => db.select().from(site).where(eq(site.id, row.id)).get()!;
+		const days = (n: number) => Date.now() + n * 86_400_000;
+		expect(gateOf(now(), days(6.9))).toMatchObject({ link: r.gate, plain: false });
+		expect(gateOf(now(), days(7.1))).toMatchObject({ link: null });
+		// one of before they had an end is shut until the start of the panel gives it one
+		saveSiteRules(row.id, { ...readSiteRules(row)!, gateUntil: null }, db);
+		expect(gateOf(now())).toMatchObject({ link: null, until: null });
+		endGates(db);
+		expect(gateOf(now())?.link).toBe(r.gate);
 		saveSiteRules(row.id, { ...readSiteRules(row)!, gate: null }, db);
 		expect(gateOf(db.select().from(site).where(eq(site.id, row.id)).get()!)).toBeNull();
 		const open = await installTemplate({ ...input('open'), domain: 'open.example.com' }, 'en', db);
 		await done(open.job);
 		expect(open.gate).toBeNull();
+	});
+
+	// regression: the gate stood at the site, and the port the compose file publishes led past it
+	it('is not installed behind a gate that a port of its own leads past', async () => {
+		const t = findTemplate('custom/notes', db)!.template;
+		const compose = (ip: string) =>
+			t.compose.replace(
+				'image: nginx:1\n',
+				`image: nginx:1\n    ports:\n      - target: 80\n        published: "8080"\n        host_ip: ${ip}\n`
+			);
+		const ports = (id: string, ip: string) =>
+			saveOwnTemplate(templateSchema.parse({ ...t, id, compose: compose(ip) }), '', db);
+		ports('open', '0.0.0.0');
+		ports('inner', '127.0.0.1');
+		const install = (id: string, gate = true) =>
+			installTemplate(
+				{ ...input(`${id}-app`), ref: `custom/${id}`, domain: `${id}.ports.test`, gate },
+				'en',
+				db
+			);
+		await expect(install('open')).rejects.toMatchObject({
+			code: 'open_ports',
+			message: 'web:8080'
+		});
+		expect(getInstall('open-app', db)).toBeUndefined();
+		expect(db.select().from(stack).where(eq(stack.name, 'open-app')).all()).toEqual([]);
+		await done((await install('inner')).job);
+		// the owner may want the port: then without a gate, and knowing it
+		const app = await install('open', false);
+		await done(app.job);
+		db.update(storeInstall).set({ siteId: null }).where(eq(storeInstall.stack, app.stack)).run();
+		await expect(
+			setInstallAddress(
+				getInstall(app.stack, db)!,
+				{ domain: 'later.ports.test', https: true, gate: true },
+				db
+			)
+		).rejects.toMatchObject({ code: 'open_ports' });
 	});
 });
 

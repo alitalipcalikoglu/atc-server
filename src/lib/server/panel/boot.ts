@@ -32,6 +32,7 @@ import { startSchedules } from '#lib/server/panel/schedules.js';
 import { startNotifications } from '#lib/server/notify/index.js';
 import { startUpdateChecks } from '#lib/server/panel/updates.js';
 import { noteCutImageDeploys } from '#lib/server/images/image-back.js';
+import { endGates } from '#lib/server/sites/gate.js';
 import { registerImages } from '#lib/server/images/image-deploy.js';
 import { registerMissedPushes } from '#lib/server/apps/deploy-missed.js';
 import { registerSkippedTasks } from '#lib/server/host/task-runs.js';
@@ -190,6 +191,7 @@ async function swapsAndDatabases(): Promise<number> {
 
 /** A server that is set up: what it should run is given to it again, and what was cut is ended. */
 function takeUp(agentUp: Promise<void>): void {
+	endGates();
 	void keepCaddyLoaded();
 	void applyVpnOnBoot(async () => {
 		const problem = await applyVpnSaid();

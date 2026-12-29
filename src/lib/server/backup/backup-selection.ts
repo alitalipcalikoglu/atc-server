@@ -21,6 +21,9 @@ import {
 } from '#lib/server/backup/backup-repos.js';
 import { isValidCron } from '#lib/server/platform/cron.js';
 import { listApps } from '#lib/server/apps/apps.js';
+import { contentHere } from '#lib/server/images/image-releases.js';
+import { builtImage } from '#lib/shared/built-image.js';
+import { mapLimit } from '#lib/shared/limit.js';
 import { listContainers, inspectContainer, listVolumes } from '#lib/server/docker/docker.js';
 import { settingSchemas, getSetting, setSetting } from '#lib/server/settings.js';
 import type { BackupPlan, BackupRunRow } from '#lib/server/backup/backup-types.js';
@@ -227,13 +230,21 @@ export async function listDockerSources(db: Db = getDb(), only?: string): Promis
 			d.mounts.filter((x) => x.type === 'bind').map((x) => x.source)
 		)
 	].filter((path) => path.startsWith('/'));
-	return dockerSources(
+	const sources = dockerSources(
 		stacks,
 		containers,
 		volumes,
 		details,
 		await dataKinds([...new Set(folders)])
 	);
+	return mapLimit(sources, INSPECT_PARALLEL, async (s) => {
+		const image = containers.find(
+			(c) => c.composeProject === s.name && c.image.startsWith(builtImage(s.name, ''))
+		)?.image;
+		// an image that went since is no reason for no backup
+		const built = image && (await contentHere(image, agent).catch(() => null));
+		return built ? { ...s, built } : s;
+	});
 }
 
 /** Pruning a repository rewrites its packs: once a week is enough, `forget` runs every time. */

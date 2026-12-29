@@ -23,11 +23,12 @@ vi.mock('#lib/server/backup/backup-parts.js', async (importActual) => {
 	};
 });
 
+import { IMAGE_TAG } from '#lib/backups.js';
 import { addRepo } from './backup-repos.js';
 import { snapshotsCache } from './backup-view.js';
 import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import { type Db } from '#lib/server/db/index.js';
-import { database } from '#lib/server/db/schema.js';
+import { database, imageApp, stack } from '#lib/server/db/schema.js';
 import { loadArchive } from './restore-view.js';
 import { setSetting } from '#lib/server/settings.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
@@ -95,4 +96,29 @@ it('refuses a dump that lost data in a repair', async () => {
 	list = [snap('files', ['files'], 'before'), snap('dump', ['db', 'db:shop'], 'whole')];
 	expect((await blocked()).of('database')).toEqual(expect.any(String));
 	expect((await blocked()).of('panel')).toBeNull();
+});
+
+// regression: that an app built here may come back made again, not as it was, was said nowhere
+it('says of an app built here whether its very image comes back', async () => {
+	const db = held.db as Db;
+	const source = (name: string) => ({ kind: 'stack', name, volumes: [], databases: [] });
+	setSetting('docker_sources_enc', JSON.stringify([source('shop'), source('blog')]), db);
+	for (const name of ['shop', 'blog'])
+		db.insert(stack).values({ name, dir: name, createdAt: time, updatedAt: time }).run();
+	db.insert(imageApp)
+		.values({ stack: 'shop', source: '{}', port: 80, envEnc: '', createdAt: time, updatedAt: time })
+		.run();
+	const details = async () => {
+		const { items } = await loadArchive(run);
+		return Object.fromEntries(
+			items.flatMap((i) => (i.kind === 'docker' ? [[i.name, i.detail]] : []))
+		);
+	};
+	// its parts are not known: neither is what they hold
+	expect(await details()).toEqual({ shop: 'Yığın', blog: 'Yığın' });
+	held.lost = false;
+	expect((await details()).blog).toBe('Yığın');
+	expect((await details()).shop).toContain('yeniden derlenir');
+	list = [...list, snap('dump', ['docker', 'stack:shop', IMAGE_TAG])];
+	expect((await details()).shop).toContain('imajın aynısı gelir');
 });

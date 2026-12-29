@@ -119,17 +119,19 @@ export async function writeCompose(
 	await write(STACK_FILE, yaml, 0o640);
 }
 
-/** The image of each service of a stack's file as compose resolves it. */
-export async function stackImages(
-	row: Pick<StackRow, 'name' | 'dir'>
-): Promise<Record<string, string | null>> {
+/** The file of a stack as compose resolves it, in JSON. */
+export async function resolvedCompose(row: Pick<StackRow, 'name' | 'dir'>): Promise<string> {
 	const r = await agent.call(
 		'docker.compose',
 		{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'config', removeVolumes: false },
 		{ timeoutMs: 60_000 }
 	);
-	return resolvedImages(r.output);
+	return r.output;
 }
+/** The image of each service of a stack's file as compose resolves it. */
+export const stackImages = async (
+	row: Pick<StackRow, 'name' | 'dir'>
+): Promise<Record<string, string | null>> => resolvedImages(await resolvedCompose(row));
 
 /** `docker compose config`: the agent rejects root-equivalent settings; the message names them. */
 export async function validateCompose(
@@ -405,8 +407,12 @@ export const stackHooks: {
 		compose: string,
 		emit: (line: string) => void,
 		via: AgentLike,
-		/** The newest commit may stand in for one that cannot be had. */
-		newer: boolean
+		o: {
+			/** The newest commit may stand in for one that cannot be had. */
+			newer: boolean;
+			/** What the image was that ran when the backup was made; null when it does not say. */
+			content: string | null;
+		}
 	) => Promise<string | null>;
 	removed: (name: string, emit: (line: string) => void, via: AgentLike) => Promise<void>;
 } = {

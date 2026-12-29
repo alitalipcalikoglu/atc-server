@@ -52,9 +52,17 @@ export function bridge(
 	ws,
 	{ agent, resumeId, entry, open, shellOf, opened, mayResume, limits = WS_LIMITS }
 ) {
-	let sessionId = resumeId;
-	/** An `open` under way: a second one on this connection gets no second shell. */
-	let opening = false;
+	/**
+	 * The shell this connection may write to. Null until it is allowed to: a shell asked for by its
+	 * name is another account's until `mayResume` has said otherwise.
+	 * @type {string | null}
+	 */
+	let sessionId = null;
+	/**
+	 * A shell on its way, by an `open` or by the name asked for: until it is there no message of the
+	 * browser reaches any shell, and a second `open` gets no second one.
+	 */
+	let opening = resumeId !== null;
 	const send = (o) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(o));
 	entry.end = () => {
 		send({ t: 'signedout' });
@@ -123,16 +131,18 @@ export function bridge(
 	};
 	agent.ready
 		.then(async () => {
-			if (sessionId) {
+			if (resumeId) {
 				// a shell another account opened, with all it printed: asked for by name, and noted
-				if (!(await mayResume(sessionId))) {
-					sessionId = null;
-					entry.id = null;
-					return send({ t: 'gone' });
-				}
+				const allowed = await mayResume(resumeId);
+				// whoever asked is gone or signed out by now: nothing is taken over for them
+				if (ws.readyState !== ws.OPEN) return;
+				opening = false;
+				if (!allowed) return send({ t: 'gone' });
+				sessionId = resumeId;
 				await attach().catch((e) => {
 					if (e.code === 'not_found') {
 						sessionId = null;
+						entry.id = null;
 						send({ t: 'gone' });
 					} else fail(e.message);
 				});

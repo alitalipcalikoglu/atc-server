@@ -226,14 +226,17 @@ const notesSchema = z.object({
 });
 export type BuildNotes = z.infer<typeof notesSchema>;
 export type Made = Pick<BuildNotes, 'commit' | 'dockerfile' | 'folder' | 'bases'>;
-/** The file with another image in it, and what that one was made from. */
-export function withImage(name: string, compose: string, image: string, made: Made): string {
+/**
+ * The file with another image in it, and what that one was made from; without `made` it is the image
+ * the file named, under another name.
+ */
+export function withImage(name: string, compose: string, image: string, made?: Made): string {
 	const model = JSON.parse(compose) as {
 		[NOTES]?: object;
 		services: Record<string, object>;
 	};
 	// what is not known of this one is not what was known of the other
-	model[NOTES] = { ...model[NOTES], ...made, bases: made.bases };
+	if (made) model[NOTES] = { ...model[NOTES], ...made, bases: made.bases };
 	model.services[name] = { ...model.services[name], image };
 	return `${JSON.stringify(model, null, 2)}\n`;
 }

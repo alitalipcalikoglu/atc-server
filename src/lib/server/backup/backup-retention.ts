@@ -5,8 +5,14 @@
 // way restic applies it to one group; snapshots no backup of this panel names are grouped by their
 // tags as restic does.
 import type { ResticPolicy, ResticSnapshot } from '#lib/shared/agent/ops.js';
-import { MANIFEST_TAG } from '#lib/backup-manifest.js';
-import { isOriginTag, LISTED_TAG, PARTIAL_TAG, STACK_TAG_PREFIX, scopeTag } from '#lib/backups.js';
+import {
+	isOriginTag,
+	LISTED_TAG,
+	MANIFEST_TAG,
+	PARTIAL_TAG,
+	STACK_TAG_PREFIX,
+	scopeTag
+} from '#lib/backups.js';
 
 /** ISO 8601 week, as restic's `time.ISOWeek`: the year and week of the Thursday of that week. */
 function isoWeek(d: Date): number {
@@ -74,6 +80,33 @@ export function keptBackups<T extends { time: string; rank?: number }>(
 	const whole = items.filter((x) => (x.rank ?? 0) === 0);
 	if (whole.length < items.length) for (const x of keptByPolicy(whole, policy)) kept.add(x);
 	return kept;
+}
+
+/** How far back the policy looks, in days. */
+const reachOf = (p: ResticPolicy): number =>
+	Math.max(
+		p.keepHourly / 24,
+		p.keepDaily,
+		p.keepWeekly * 7,
+		p.keepMonthly * 31,
+		p.keepYearly * 366
+	);
+/**
+ * Whether the backups no list tells the parts of may go. Which files and which databases belong
+ * together is a guess there, so nothing of them is thinned: they go all at once, when the policy would
+ * hold none of them by its periods any more and as many whole backups came after them as it wants to
+ * see at the least (one, whatever it says). `whole`: the times of the backups known to be whole.
+ */
+export function oldBackupsDue(
+	old: readonly { time: string }[],
+	whole: readonly string[],
+	policy: ResticPolicy,
+	now = Date.now()
+): boolean {
+	if (Object.values(policy).every((n) => n <= 0)) return false;
+	const newest = Math.max(...old.map((s) => Date.parse(s.time)));
+	const later = whole.filter((t) => Date.parse(t) > newest && !isAhead(t, now)).length;
+	return now - newest > reachOf(policy) * 86_400_000 && later >= Math.max(1, policy.keepLast);
 }
 
 /** Clocks differ by moments; a date further ahead than this is a clock that was wrong. */
@@ -165,9 +198,13 @@ export function retentionForget(
 		const kept = keptByPolicy(list, policy);
 		for (const s of list) if (!kept.has(s)) forget.push(s);
 	}
+	return partsFirst(forget);
+}
+/** The order a run cut short leaves nothing in that is not known as a part of a backup. */
+export function partsFirst(list: readonly ResticSnapshot[]): string[] {
 	const rank = (s: ResticSnapshot) =>
 		s.tags.includes('files') ? 2 : s.tags.includes(MANIFEST_TAG) ? 1 : 0;
-	return forget.sort((x, y) => rank(x) - rank(y)).map((s) => s.id);
+	return [...list].sort((x, y) => rank(x) - rank(y)).map((s) => s.id);
 }
 
 /** The list of parts a snapshot holds, by the short id of its file snapshot; null for another. */

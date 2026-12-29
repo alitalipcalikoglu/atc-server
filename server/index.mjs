@@ -140,7 +140,9 @@ const watch = sessionWatch({
 function bridgeTo(ws, req, resumeId) {
 	const entry = {
 		req,
-		id: resumeId,
+		// the bridge names the shell once this account may have it: the end of a sign-in closes the
+		// shell of its connections, and until then it is somebody else's
+		id: null,
 		leftAt: 0,
 		okAt: Date.now(),
 		end: () => undefined,

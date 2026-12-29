@@ -260,7 +260,11 @@ describe('the generated Caddy configuration', () => {
 	// regression: the site of a new app stood open to whoever came before its owner
 	it('lets only the browser with the link into a site that is not open yet', async () => {
 		const gate = 'k'.repeat(24);
-		await serve([site({ rules: siteRulesSchema.parse({ https: false, gate }) })], { port: main });
+		const rules = (ms: number) => {
+			const gateUntil = new Date(Date.now() + ms).toISOString();
+			return siteRulesSchema.parse({ https: false, gate, gateUntil });
+		};
+		await serve([site({ rules: rules(60_000) })], { port: main });
 		const shut = await raw('a.test', '/');
 		expect(shut.status).toBe(403);
 		expect(shut.text).toContain('Bu site henüz açılmadı');
@@ -275,6 +279,12 @@ describe('the generated Caddy configuration', () => {
 		});
 		for (const wrong of ['atc_gate=other', `${cookie}x`, `x${cookie}`])
 			expect((await raw('a.test', '/', { cookie: wrong })).status, wrong).toBe(403);
+		// regression: link and cookie were good for ever. They end by themselves, without a new config
+		await serve([site({ rules: rules(3_000) })], { port: main });
+		expect((await raw('a.test', '/x', { cookie })).status).toBe(200);
+		await new Promise((r) => setTimeout(r, 4_000));
+		expect((await raw('a.test', '/x', { cookie })).status).toBe(403);
+		expect((await raw('a.test', `/.atc-open?key=${gate}`)).status).toBe(403);
 	});
 
 	it('serves the certificate the owner brought, and orders none', async () => {

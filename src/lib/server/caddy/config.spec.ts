@@ -203,6 +203,8 @@ describe('the socket of the panel', () => {
 });
 
 describe('a site open to its owner alone', () => {
+	const UNTIL = '2027-01-01T00:00:00.000Z';
+	let gateUntil: string | null = UNTIL;
 	const text = (tls: 'auto' | 'none') =>
 		JSON.stringify(
 			generateCaddyConfig({ domain: 'panel.test', port: 3900, tls: true }, [
@@ -212,13 +214,18 @@ describe('a site open to its owner alone', () => {
 					kind: 'proxy',
 					upstream: '127.0.0.1:4001',
 					tls,
-					rules: siteRulesSchema.parse({ gate: 'k'.repeat(24) })
+					rules: siteRulesSchema.parse({ gate: 'k'.repeat(24), gateUntil })
 				})
 			])
 		);
 	it('gives the cookie for the key and turns everybody else away', () => {
 		const auto = text('auto');
 		expect(auto).toContain(`"query":{"key":["${'k'.repeat(24)}"]}`);
+		// for the link and for the cookie it gave: neither counts any longer than that
+		expect(auto.split('int({time.now.unix}) < 1798761600')).toHaveLength(3);
+		gateUntil = null;
+		expect(text('auto').split('int({time.now.unix}) < 0')).toHaveLength(3);
+		gateUntil = UNTIL;
 		expect(auto).toContain('Max-Age=604800; Secure');
 		expect(auto).toContain('Bu site henüz açılmadı');
 		expect(auto.indexOf('/.atc-open')).toBeLessThan(auto.indexOf('127.0.0.1:4001'));

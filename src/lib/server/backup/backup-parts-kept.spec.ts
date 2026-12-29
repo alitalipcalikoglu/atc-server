@@ -18,7 +18,7 @@ import { database } from '#lib/server/db/schema.js';
 import { cancelJob, observeJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { stopScheduler } from '#lib/server/platform/scheduler.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
-import { forgetSetParts, getSetStatus } from './backup-sets.js';
+import { forgetSetParts, getSetStatus, recordSet } from './backup-sets.js';
 import type { BackupGap } from '#lib/backups.js';
 import { clearRuns, lastRun, listRuns, partsOf } from '#lib/server/backup/backup-runs.js';
 import { connectRepo } from '#lib/server/backup/backup-connect.js';
@@ -285,6 +285,11 @@ describe('what retention keeps', () => {
 			});
 			return { r, lines };
 		};
+		/** Each is a whole backup of files alone, written down as the panel does. */
+		const whole = async (agent: AgentLike, list: ResticSnapshot[]) => {
+			if (listRepos(db).length === 0) await connectRepo(repo, '', { db, agent });
+			for (const x of list) recordSet(listRepos(db)[0].id, x.id, [], 'ok', db);
+		};
 		const forgets = (calls: { op: string; params: Record<string, unknown> }[]) =>
 			calls.filter((c) => c.op === 'restic.forget-snapshots').map((c) => c.params);
 
@@ -299,6 +304,7 @@ describe('what retention keeps', () => {
 				s('eeee', 4, ['files'], 'someone-else')
 			];
 			const before = world(list);
+			await whole(before.agent, list);
 			await run(before.agent);
 			// the name is not known yet: only today's count, and there is one of them
 			expect(forgets(before.calls)).toEqual([]);
@@ -324,9 +330,37 @@ describe('what retention keeps', () => {
 			expect(otherServers(list, db)).toEqual([{ host: 'someone-else', server: null, count: 2 }]);
 		});
 
+		// regression: each kind was thinned by itself, and what stayed was the files of one backup
+		// beside the databases of another
+		it('keeps the backups no list tells the parts of until all of them may go, then takes all', async () => {
+			const old = [
+				s('aaaa', 1, ['files']),
+				s('abab', 2, ['db', 'db:x']),
+				s('acac', 3, ['files']),
+				s('adad', 4, ['db', 'db:x'])
+			];
+			const own = s('mine', 4, ['by-hand']);
+			const now = s('bbbb', 5, ['files']);
+			const alone = world([...old, own]);
+			const { lines } = await run(alone.agent);
+			expect(forgets(alone.calls)).toEqual([]);
+			expect(lines.join('\n')).toContain(
+				'4 snapshots of backups without a list of their parts are kept'
+			);
+			// (a policy of the last one alone reaches back no day)
+			const after = world([...old, own, now]);
+			await whole(after.agent, [now]);
+			await run(after.agent);
+			expect(forgets(after.calls)).toMatchObject([
+				{ snapshots: ['abab', 'adad', 'aaaa', 'acac'].map((id) => id.padEnd(64, '0')) }
+			]);
+		});
+
 		// regression: what it began to let go of was written, but not waited for on the disk
 		it('puts what it begins to let go of on the disk before the first goes', async () => {
-			const { calls, agent } = world([s('aaaa', 1, ['files']), s('bbbb', 5, ['files'])]);
+			const list = [s('aaaa', 1, ['files']), s('bbbb', 5, ['files'])];
+			const { calls, agent } = world(list);
+			await whole(agent, list);
 			order.length = 0;
 			await run(agent);
 			expect(forgets(calls)).toMatchObject([{ snapshots: ['aaaa'.padEnd(64, '0')] }]);
@@ -364,8 +398,9 @@ describe('what retention keeps', () => {
 		// regression: the data of a cut run's snapshots stayed with nothing new to let go of; and the
 		// record that a prune was owed went before the prune ran
 		it('drops the data of what an earlier run let go of, until a prune ran', async () => {
-			const { calls, agent } = world([s('aaaa', 1, ['files']), s('bbbb', 5, ['files'])]);
-			await connectRepo(repo, '', { db, agent });
+			const list = [s('aaaa', 1, ['files']), s('bbbb', 5, ['files'])];
+			const { calls, agent } = world(list);
+			await whole(agent, list);
 			const id = listRepos(db)[0].id;
 			// a run without prune lets go of one: the prune is owed
 			await run(agent);

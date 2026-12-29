@@ -3,7 +3,7 @@ import { signedIn } from '#lib/server/auth/signed-in.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { vpnAccess } from '#lib/server/vpn/view.js';
 import { z } from 'zod';
-import { gateOf } from '#lib/server/sites/gate.js';
+import { gateOf, pastGate } from '#lib/server/sites/gate.js';
 import { mayChange } from '#lib/server/auth/access.js';
 import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -101,6 +101,7 @@ export const load: PageServerLoad = async (event) => {
 	const source = siteSource(row);
 	// only the settings tab offers the app picker
 	const apps = tab === 'settings' ? listApps().map((a) => ({ id: a.id, name: a.name })) : [];
+	const gate = mayChange(event) ? gateOf(row) : null;
 	return {
 		tab,
 		tabs,
@@ -119,7 +120,8 @@ export const load: PageServerLoad = async (event) => {
 		appIds: tab === 'access' ? listApps().map((a) => a.id) : [],
 		site: siteView(row),
 		// the link lets its holder in: for those who may open the site to everybody
-		gate: mayChange(event) ? gateOf(row) : null,
+		gate,
+		doors: gate ? await pastGate(row) : [],
 		targets: tab === 'settings' ? await containerTargets() : [],
 		dnsReady: (tab === 'settings' || tab === 'cache') && dnsSettings() !== null,
 		source: sourceView(source) ?? (source ? { kind: 'archive' as const } : null),

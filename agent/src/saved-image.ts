@@ -2,9 +2,12 @@
 // file to an image, also one that is taken: a file with `postgres:17` in it would put its own image
 // in the place of that one. The engine reads the file with other code than ours, so what two readers
 // could take differently (a link, an extended header, a key in another spelling) is refused, not
-// weighed: an image that does not come out of a backup is built again.
+// weighed: an image that does not come out of a backup is built again. That the lists read well says
+// nothing of the layers: saved-content.ts looks at those.
 import { open } from 'node:fs/promises';
 import { z } from 'zod';
+import { errMessage } from '../../src/lib/shared/error-message.ts';
+import { contentIn, type Entry } from './saved-content.ts';
 
 const BLOCK = 512;
 const LIST_MAX = 1024 * 1024;
@@ -52,8 +55,8 @@ function plainJson(text: string): unknown {
 }
 
 /** The entries of the file, with the text of the two lists; null for one with anything else in it. */
-async function entriesOf(path: string): Promise<Map<string, string> | null> {
-	const found = new Map<string, string>();
+async function entriesOf(path: string): Promise<Map<string, Entry> | null> {
+	const found = new Map<string, Entry>();
 	await using file = await open(path, 'r');
 	const { size: end } = await file.stat();
 	const head = Buffer.alloc(BLOCK);
@@ -75,21 +78,19 @@ async function entriesOf(path: string): Promise<Map<string, string> | null> {
 		if (bytes > (folder ? 0 : list ? LIST_MAX : Infinity)) return null;
 		const text = Buffer.alloc(list ? bytes : 0);
 		if (list) await file.read(text, 0, bytes, at + BLOCK);
-		found.set(name, text.toString('utf8'));
+		found.set(name, { at: at + BLOCK, bytes, text: text.toString('utf8') });
 		at += BLOCK + Math.ceil(bytes / BLOCK) * BLOCK;
 	}
 	return null;
 }
 
-/** The one image the file holds, by its only name; null for a file with anything else in it. */
-export async function savedName(path: string): Promise<string | null> {
-	const entries = await entriesOf(path);
-	const list = savedList.safeParse(plainJson(entries?.get('manifest.json') ?? ''));
-	if (!entries || !list.success) return null;
-	const [tag, ...more] = list.data[0]?.RepoTags ?? [];
+type Listed = z.infer<typeof savedList>[number];
+/** The only name of the one image the lists tell of; null for lists with anything else in them. */
+function nameIn(entries: Map<string, Entry>, image: Listed): string | null {
+	const [tag, ...more] = image.RepoTags ?? [];
 	if (tag === undefined || more.length > 0) return null;
 	// what an engine with a containerd store reads
-	const index = entries.get('index.json');
+	const index = entries.get('index.json')?.text;
 	if (index === undefined) return tag;
 	const read = savedIndex.safeParse(plainJson(index));
 	if (!read.success) return null;
@@ -102,4 +103,18 @@ export async function savedName(path: string): Promise<string | null> {
 		);
 	});
 	return same ? tag : null;
+}
+
+/** `tag`: null for a file the engine is not given. `problem`: why its image cannot be made whole. */
+export type SavedImage = { tag: string | null; content: string | null; problem: string | null };
+/** Reads a file of `docker save` to its end: what it is called, and what is in it (`contentOf`). */
+export async function readSaved(path: string): Promise<SavedImage> {
+	const entries = await entriesOf(path);
+	const list = savedList.safeParse(plainJson(entries?.get('manifest.json')?.text ?? ''));
+	const tag = entries && list.success ? nameIn(entries, list.data[0]!) : null;
+	if (!entries || !list.success || tag === null) return { tag: null, content: null, problem: null };
+	return contentIn(path, entries, list.data[0]!).then(
+		(content) => ({ tag, content, problem: null }),
+		(e: unknown) => ({ tag, content: null, problem: errMessage(e).slice(0, 300) })
+	);
 }

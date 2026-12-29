@@ -356,13 +356,10 @@ describe('beside the stack', () => {
 			{ commit: COMMIT, bases: BASES }
 		);
 		const restore = () =>
-			stackHooks.beforeRestore(
-				getImageApp('blog', db)!,
-				compose,
-				() => undefined,
-				host.agent,
-				false
-			);
+			stackHooks.beforeRestore(getImageApp('blog', db)!, compose, () => undefined, host.agent, {
+				newer: false,
+				content: null
+			});
 		host.bad.build = true;
 		await expect(restore()).rejects.toThrow(/ssh-ed25519 AAAA new/);
 		host.bad.build = false;
@@ -378,7 +375,10 @@ describe('beside the stack', () => {
 			host.calls.length = 0;
 			const compose = composeOf('blog', settings, tag, { commit, bases: BASES });
 			const row = getImageApp('blog', db)!;
-			return stackHooks.beforeRestore(row, compose, () => undefined, host.agent, newer);
+			return stackHooks.beforeRestore(row, compose, () => undefined, host.agent, {
+				newer,
+				content: null
+			});
 		};
 		const steps = () =>
 			host.calls
@@ -451,13 +451,10 @@ describe('beside the stack', () => {
 			bases: { 'docker.io/library/node:20': `sha256:${'b'.repeat(64)}` }
 		});
 		const restore = (newer: boolean) =>
-			stackHooks.beforeRestore(
-				getImageApp('blog', db)!,
-				compose,
-				() => undefined,
-				host.agent,
-				newer
-			);
+			stackHooks.beforeRestore(getImageApp('blog', db)!, compose, () => undefined, host.agent, {
+				newer,
+				content: null
+			});
 		host.bad.bases = true;
 		await expect(restore(false)).rejects.toThrow('docker build exited with 1');
 		const other = (await restore(true))!;

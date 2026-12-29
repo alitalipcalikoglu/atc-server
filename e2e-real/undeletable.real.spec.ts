@@ -131,7 +131,7 @@ describe.skipIf(!ready)('the backup server of the store', () => {
 		const text = (ago: number) =>
 			new Date(Date.now() - ago * day).toISOString().slice(0, 19).replace('T', ' ');
 		/** `came`: when its file reached the backup server, by the clock of that one. */
-		const save = (tag: string, ago: number, came = ago, host = 'web') => {
+		const save = (tag: string, ago: number, came = ago, host = 'plain') => {
 			const out = restic(
 				'backup',
 				'--json',
@@ -166,14 +166,25 @@ describe.skipIf(!ready)('the backup server of the store', () => {
 		save('db', 30.4);
 		save('docker', 31.5);
 		save('files,kept', 29.5);
+		// regression: the old backups of a server that sends marked ones by now went part by part, on a
+		// guess by their dates: files without their databases, databases without their files
+		for (const [tag, ago] of [
+			['files,as:mixed', 50],
+			['db,as:mixed-db', 49],
+			['files,as:mixed-last', 29]
+		] as const)
+			save(tag, ago, ago, 'web');
+		// and those that are past their time to the last one go
+		save('files,as:over', 50, 50, 'fourth');
+		save('db,as:over-db', 45, 45, 'fourth');
 		// regression: the time was counted from the newest date, so one backup of the future, which
 		// whoever holds this server may add, sent all the others away
 		save('future', -4000, 0);
 		// regression: a backup that took longer than a day lost its files and kept its databases
-		save('files,set:long', 32);
-		save('db,set:long', 29.9);
-		save('files,set:over', 40);
-		save('docker,set:over', 30.2);
+		save('files,set:long', 32, 32, 'marked');
+		save('db,set:long', 29.9, 29.9, 'marked');
+		save('files,set:over', 40, 40, 'marked');
+		save('docker,set:over', 30.2, 30.2, 'marked');
 		// regression: a clock set back for one backup sent it away as soon as it had come
 		save('clock', 900, 0.1);
 		save('late', 1, 900);
@@ -194,13 +205,19 @@ describe.skipIf(!ready)('the backup server of the store', () => {
 		save('files,as:broken,server:c,set:c-3', 1, 1, 'third');
 		// old and new backups of one server side by side: the name says whose the old ones are
 		whole('now', 'server:a,set:a-2', 0.02);
+		whole('next', 'server:d,set:d-1', 0.02, '', 'fourth');
+		whole('fresh', 'set:m-1', 0.02, '', 'marked');
 		compose('restart', '--timeout', '2', 'keeper');
 		await expect
 			.poll(() => listed().sort(), { timeout: 90_000, interval: 1000 })
 			.toEqual(
 				[
 					...['clock', 'db', 'db', 'files', 'files', 'files', 'future', 'late', 'new'],
-					...['stopped', 'one-app', 'good', 'cut', 'now'].flatMap((n) => [n, `${n}-list`]),
+					...['mixed', 'mixed-db', 'mixed-last'],
+					...['stopped', 'one-app', 'good', 'cut', 'now', 'next', 'fresh'].flatMap((n) => [
+						n,
+						`${n}-list`
+					]),
 					'broken'
 				].sort()
 			);

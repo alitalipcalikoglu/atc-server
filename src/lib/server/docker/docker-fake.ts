@@ -608,10 +608,10 @@ const handlers: Handlers = {
 		await sleep(1);
 		return { ...OK, image: tag, bases: {} };
 	},
-	'docker.image.saved': () => ({ tag: null }),
+	'docker.image.saved': () => ({ tag: null, content: null, problem: null }),
 	'docker.image.load': ({ tag }) => {
 		keepImage(tag);
-		return OK;
+		return { ...OK, image: tag };
 	},
 	'docker.image.remove': ({ id }) => {
 		const img = fakeState.images.find((i) => i.id === id || i.tags.includes(id));

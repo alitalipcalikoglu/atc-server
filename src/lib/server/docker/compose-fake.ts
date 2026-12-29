@@ -24,14 +24,20 @@ const DONE: Partial<Record<Compose['verb'], string>> = {
 	pull: 'Pulled'
 };
 
-async function servicesOf({ dir, file }: Compose): Promise<Record<string, { image?: unknown }>> {
+/** Of each service, what the panel asks the resolved file for. */
+const TOLD = ['image', 'ports', 'network_mode', 'networks'] as const;
+type Told = Partial<Record<(typeof TOLD)[number], unknown>>;
+async function servicesOf({ dir, file }: Compose): Promise<Record<string, Told>> {
 	const { content } = await agent.call('fs.read', { path: `${dir}/${file}`, maxBytes: 256 * 1024 });
 	if (/privileged:\s*true/.test(content))
 		throw new AgentError('forbidden', 'compose file not allowed: privileged');
 	const [doc] = parseAllDocuments(content);
-	const read = doc?.toJS() as { services?: Record<string, { image?: unknown } | null> } | null;
+	const read = doc?.toJS() as { services?: Record<string, Told | null> } | null;
 	return Object.fromEntries(
-		Object.entries(read?.services ?? {}).map(([name, s]) => [name, { image: s?.image }])
+		Object.entries(read?.services ?? {}).map(([name, s]) => [
+			name,
+			Object.fromEntries(TOLD.map((key) => [key, s?.[key]]))
+		])
 	);
 }
 

@@ -24,20 +24,27 @@ vi.mock('#lib/server/host/server-identity.js', async (orig) => ({
 
 // a provider that refuses every deletion after so many
 const refusing = vi.hoisted(() => ({ after: Infinity, makingAfter: Infinity }));
-// a provider that does not list the zone just now
-const away = vi.hoisted(() => ({ zones: false }));
+// a provider that does not list the zone just now, or is gone after so many writes
+const away = vi.hoisted(() => ({ zones: false, after: Infinity }));
 vi.mock('#lib/server/dns/fake.js', async (orig) => {
 	const real = await orig<typeof import('#lib/server/dns/fake.js')>();
 	return {
 		...real,
 		fakeDns: (token: string) => {
 			const provider = real.fakeDns(token);
+			/** Counts a write; past the last one the provider is gone, for the way back as well. */
+			const goes = <T>(write: () => Promise<T>): Promise<T> => {
+				if (away.after-- > 0) return write();
+				away.zones = true;
+				return Promise.reject(new Error('gone'));
+			};
 			return {
 				...provider,
+				update: (...of: Parameters<typeof provider.update>) => goes(() => provider.update(...of)),
 				zones: () => (away.zones ? Promise.resolve([]) : provider.zones()),
 				create: (...of: Parameters<typeof provider.create>) =>
 					refusing.makingAfter-- > 0
-						? provider.create(...of)
+						? goes(() => provider.create(...of))
 						: Promise.reject(new Error('refused')),
 				remove: (...of: Parameters<typeof provider.remove>) =>
 					refusing.after-- > 0 ? provider.remove(...of) : Promise.reject(new Error('refused'))
@@ -51,7 +58,7 @@ import { saveToken } from '#lib/server/dns/provider.js';
 import type { DnsRecord } from '#lib/server/dns/types.js';
 import { buildCaddyConfig } from '#lib/server/caddy/load.js';
 import { domainConflicts, servedNames } from '#lib/server/sites/names.js';
-import { deleteSetting, getSetting } from '#lib/server/settings.js';
+import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 import { settleRemoval } from './dns-undo.js';
 import { policyTurn } from './policy-watch.js';
 import { mailDns, mailDnsRemoval, removeMailDns, writeMailDns } from './dns.js';
@@ -488,6 +495,79 @@ describe('writing the records', () => {
 		await settleRemoval(state.db!);
 		expect(now()).toEqual([]);
 		expect(getSetting('mail_dns_undo', state.db!)).toBeUndefined();
+	});
+
+	const own = { type: 'TXT', name: DOMAIN, content: '"v=spf1 include:other.test ~all"' } as const;
+	const texts = () =>
+		fakeRecords()
+			.map((r) => `${r.type} ${r.name} ${plainTxt(r.content)}`)
+			.sort();
+	/** A write whose panel stopped after `made` records: neither the rest nor the way back ran. */
+	const cutWrite = async (made: number) => {
+		await saveToken('t');
+		await fakeDns('t').create(ZONE, own);
+		const before = texts();
+		away.after = made;
+		await expect(writeMailDns(DOMAIN, (await mailDns(DOMAIN)).stamp)).rejects.toThrow(
+			/The panel tries again|Panel her saat/
+		);
+		away.after = Infinity;
+		away.zones = false;
+		return before;
+	};
+
+	// regression: what a write had made was known to the running panel alone. One that stopped half
+	// way, or a provider that was gone for the way back too, left the domain between two setups
+	it('takes a write that was cut short back at the next look', async () => {
+		const before = await cutWrite(4);
+		expect(texts()).not.toEqual(before);
+		expect(getSetting('mail_dns_undo', state.db!)).not.toBeUndefined();
+		expect(told()).toEqual([['undo', 'firing']]);
+		await settleRemoval(state.db!);
+		expect(texts()).toEqual(before);
+		expect(getSetting('mail_dns_undo', state.db!)).toBeUndefined();
+		expect(told()).toEqual([['undo', 'resolved']]);
+	});
+
+	it('goes on from where a write was cut when the owner asks again', async () => {
+		await cutWrite(4);
+		await writeMailDns(DOMAIN, (await mailDns(DOMAIN)).stamp);
+		const whole = texts();
+		expect((await mailDns(DOMAIN)).changes).toEqual([]);
+		await settleRemoval(state.db!);
+		expect(texts()).toEqual(whole);
+	});
+
+	// regression: the way back of a write put the old record over one somebody had set meanwhile
+	it('leaves what somebody else changed since a write was cut short', async () => {
+		await cutWrite(8);
+		const set = async (type: string, content: string) => {
+			const r = fakeRecords().find((x) => x.type === type && x.name === DOMAIN)!;
+			await fakeDns('t').update(ZONE, r.id, { type: r.type as 'MX', name: DOMAIN, content });
+		};
+		// one the write had changed, and one it had made
+		await set('TXT', '"v=spf1 include:new.test -all"');
+		await set('MX', 'mx.other.test');
+		await settleRemoval(state.db!);
+		expect(texts()).toEqual([
+			`MX ${DOMAIN} mx.other.test`,
+			`TXT ${DOMAIN} v=spf1 include:new.test -all`
+		]);
+		expect(told()).toContainEqual(['theirs', 'oneshot']);
+		expect(getSetting('mail_dns_undo', state.db!)).toBeUndefined();
+	});
+
+	// the panel stopped between the answer of the provider and its own note of it
+	it('knows a record it made by what it says when it never learnt its id', async () => {
+		const before = await cutWrite(4);
+		const noted = getSetting('mail_dns_undo', state.db!)!;
+		setSetting(
+			'mail_dns_undo',
+			noted.map((c) => (c.action === 'create' ? { ...c, id: null } : c)),
+			state.db!
+		);
+		await settleRemoval(state.db!);
+		expect(texts()).toEqual(before);
 	});
 
 	const cut = async () => {

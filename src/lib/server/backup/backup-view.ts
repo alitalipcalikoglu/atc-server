@@ -18,12 +18,11 @@ import { filesCandidate, wholeBackupOf } from '#lib/server/backup/restore-item.j
 import { partsOfBackup } from '#lib/server/backup/backup-parts.js';
 import { defaultAgent } from '#lib/server/backup/restore-context.js';
 import { pendingRestore } from '#lib/server/backup/restore-journal.js';
-import { MANIFEST_TAG } from '#lib/backup-manifest.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { storeInstall } from '#lib/server/db/schema.js';
 import { getSetting } from '#lib/server/settings.js';
 import { liveCopied, pauseChoices } from '#lib/server/backup/backup-pause.js';
-import { pageOf, pauseChosen, type PauseChosen } from '#lib/backups.js';
+import { MANIFEST_TAG, pageOf, pauseChosen, type PauseChosen } from '#lib/backups.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
 import { readGaps } from '#lib/server/backup/backup-gaps.js';
 import { otherServers, ownedBy, type OtherServer } from '#lib/server/backup/backup-owner.js';

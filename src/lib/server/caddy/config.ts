@@ -401,16 +401,20 @@ function redirectRoute(r: SiteRules['redirects'][number], name: string): Route {
 const GATE_COOKIE = 'atc_gate';
 /**
  * A cookie and no password of the browser's own: that one goes with every request in the header
- * where many apps carry their own sign-in, and their pages would never have got past it.
+ * where many apps carry their own sign-in, and their pages would never have got past it. Whoever has
+ * the link is let in, so it ends by itself: Caddy looks at the clock at every request.
  */
-function gateRoutes(key: string, tls: boolean): Route[] {
+function gateRoutes(key: string, until: string | null, tls: boolean): Route[] {
+	const end = until === null ? 0 : Math.floor(Date.parse(until) / 1000);
+	const expression = `int({time.now.unix}) < ${end}`;
 	const cookie = `${GATE_COOKIE}=${key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${tls ? '; Secure' : ''}`;
 	const held = {
-		header_regexp: { Cookie: { pattern: `(?:^|;\\s*)${GATE_COOKIE}=${key}(?:;|$)` } }
+		header_regexp: { Cookie: { pattern: `(?:^|;\\s*)${GATE_COOKIE}=${key}(?:;|$)` } },
+		expression
 	};
 	return [
 		{
-			match: [{ path: [GATE_PATH], query: { key: [key] } }],
+			match: [{ path: [GATE_PATH], query: { key: [key] }, expression }],
 			handle: [
 				{
 					handler: 'static_response',
@@ -458,7 +462,7 @@ function ruleRoutes(rules: SiteRules, { id, panel, masks, tls }: RuleContext): R
 			match: [{ not: [{ client_ip: { ranges: rules.allow } }] }],
 			handle: [{ handler: 'static_response', status_code: 403, body: 'Forbidden' }]
 		});
-	if (rules.gate) out.push(...gateRoutes(rules.gate, tls));
+	if (rules.gate) out.push(...gateRoutes(rules.gate, rules.gateUntil, tls));
 	// before anything that costs work: the password is asked of the panel
 	out.push(...limitRoute(id, rules.limits));
 	if (rules.maintenance.on)

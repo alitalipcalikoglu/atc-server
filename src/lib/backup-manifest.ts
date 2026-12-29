@@ -3,8 +3,8 @@
 // server, a lost panel). A tag of its own per backup would split restic's retention into groups of
 // one (it groups by host and tags), so the list is a snapshot, not a tag on each part.
 import { z } from 'zod';
+import { MANIFEST_TAG } from '#lib/backups.js';
 
-export const MANIFEST_TAG = 'manifest';
 /** On the list of a backup that is not whole: a backup server does not count its time from that one. */
 export const INCOMPLETE_TAG = 'incomplete';
 /** The name lists written before 1.45.0 have; they are found by their time. */

@@ -149,19 +149,34 @@ export const LISTED_TAG = 'listed';
  * restore.
  */
 export const PARTIAL_TAG = 'partial';
+/** The list of the parts of a backup (backup-manifest.ts, which every page would load with its zod). */
+export const MANIFEST_TAG = 'manifest';
 export const STACK_TAG_PREFIX = 'only:';
 /** The mark of a backup of one part, by the name of its scope (`BackupScope`). */
 export const scopeTag = (name: string) => `${STACK_TAG_PREFIX}${name}`;
+/**
+ * A part the panel saved before parts carried the mark of their backup (1.87.0): which others it goes
+ * with is told by a list kept elsewhere, or by its time alone.
+ */
+export const isUnmarked = (tags: readonly string[]): boolean =>
+	tags.some((t) => ['files', 'db', 'docker', MANIFEST_TAG].includes(t)) &&
+	!tags.some((t) => t.startsWith(SET_TAG_PREFIX));
 /** The identity of the server a snapshot was made on (backup-owner.ts). */
 export const SERVER_TAG_PREFIX = 'server:';
 /** All parts of one backup carry the same: a backup server that knows no panel keeps them together. */
 export const SET_TAG_PREFIX = 'set:';
-/** What says where or in which backup a snapshot was made, not what it holds. */
-export const isOriginTag = (tag: string): boolean =>
-	tag.startsWith(SERVER_TAG_PREFIX) || tag.startsWith(SET_TAG_PREFIX);
+/** On the saved image of an app: the release it is, and what it is made of (`docker.image.config`). */
+export const RELEASE_TAG_PREFIX = 'release:';
+export const CONTENT_TAG_PREFIX = 'content:';
+const ORIGINS = [SERVER_TAG_PREFIX, SET_TAG_PREFIX, RELEASE_TAG_PREFIX, CONTENT_TAG_PREFIX];
+/** What tells one snapshot of a thing from the next (where, in which backup), not what it is of. */
+export const isOriginTag = (tag: string): boolean => ORIGINS.some((p) => tag.startsWith(p));
+/** What stands behind a mark of a snapshot; null when it has none. */
+export const markedWith = (tags: readonly string[], prefix: string): string | null =>
+	tags.find((t) => t.startsWith(prefix))?.slice(prefix.length) ?? null;
 /** The identity a snapshot carries; null for one from before there were any. */
 export const serverOf = (tags: readonly string[]): string | null =>
-	tags.find((t) => t.startsWith(SERVER_TAG_PREFIX))?.slice(SERVER_TAG_PREFIX.length) ?? null;
+	markedWith(tags, SERVER_TAG_PREFIX);
 
 /**
  * On the image of an app built here, saved beside its data. A colon first: no service of a compose

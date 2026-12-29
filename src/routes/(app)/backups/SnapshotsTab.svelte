@@ -23,7 +23,7 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
-	import { LISTED_TAG, isOriginTag } from '#lib/backups.js';
+	import { isUnmarked, LISTED_TAG, isOriginTag } from '#lib/backups.js';
 	import ListPagination from '#lib/components/app/ListPagination.svelte';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -76,6 +76,9 @@
 		{#each visibleTags(s.tags) as t (t)}
 			<StatusBadge tone={tagTone(t)} icon={false} text={tagLabel(t, names)} />
 		{/each}
+		{#if isUnmarked(s.tags)}
+			<StatusBadge tone="muted" icon={false} text={m.backup_tag_unmarked()} />
+		{/if}
 	</div>
 {/snippet}
 
@@ -229,6 +232,11 @@
 				{data.snapshotsError ?? m.backup_snapshots_error()}
 			</p>
 		{:else}
+			{#if data.snapshots.some((s) => isUnmarked(s.tags))}
+				<Notice tone="info" title={m.backup_unmarked_title()} testid="snapshots-unmarked">
+					{m.backup_unmarked_desc()}
+				</Notice>
+			{/if}
 			<RecordTable
 				label={m.backup_snapshots_table()}
 				testid="snapshots-table"

@@ -10,7 +10,9 @@ import { getRepo, type BackupRepo } from '#lib/server/backup/backup-repos.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { getDb } from '#lib/server/db/index.js';
 import { snapshotsCache } from '#lib/server/backup/backup-view.js';
-import { sourceTag } from '#lib/server/backup/backup-docker.js';
+import { IMAGE_TAG } from '#lib/backups.js';
+import { imageApp } from '#lib/server/db/schema.js';
+import { type DockerSource, sourceTag } from '#lib/server/backup/backup-docker.js';
 import { listDatabases } from '#lib/server/databases/rows.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
@@ -210,18 +212,31 @@ export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
 				exists: now.database.has(r.id),
 				blocked: held ?? databaseBlocked(r, snapshots, containers)
 			});
+		const built = new Set(
+			archive.db
+				.select({ stack: imageApp.stack })
+				.from(imageApp)
+				.all()
+				.map((r) => r.stack)
+		);
+		/** Of an app built here also whether its very image comes back, or one made again. */
+		const stackDetail = (s: DockerSource, id: string): string => {
+			const what =
+				s.volumes.length > 0
+					? m.restore_stack_detail({ volumes: s.volumes.length })
+					: m.restore_stack_plain();
+			// what the backup holds is not known while its parts are not
+			if (!built.has(s.name) || held) return what;
+			const saved = snapshots.some((x) => x.tags.includes(id) && x.tags.includes(IMAGE_TAG));
+			return `${what}. ${saved ? m.restore_stack_image_saved() : m.restore_stack_image_built()}`;
+		};
 		for (const s of archivedSources(archive)) {
 			const id = sourceTag(s);
 			items.push({
 				kind: 'docker',
 				id,
 				name: s.name,
-				detail:
-					s.kind === 'stack'
-						? s.volumes.length > 0
-							? m.restore_stack_detail({ volumes: s.volumes.length })
-							: m.restore_stack_plain()
-						: (s.spec?.image ?? ''),
+				detail: s.kind === 'stack' ? stackDetail(s, id) : (s.spec?.image ?? ''),
 				exists: now.docker.has(id),
 				blocked: held ?? dockerBlocked(s, snapshots, containers)
 			});

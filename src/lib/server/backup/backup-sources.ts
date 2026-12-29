@@ -2,7 +2,7 @@
 // started for its dump, the databases and volumes of a Docker source, the first pass before a stop.
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
-import { IMAGE_TAG, PARTIAL_TAG } from '#lib/backups.js';
+import { PARTIAL_TAG } from '#lib/backups.js';
 import { formatBytes } from '#lib/format.js';
 import { openRepo } from '#lib/server/backup/backup-connect.js';
 import {
@@ -28,7 +28,7 @@ import { SQLITE_COPIES } from '#lib/server/backup/backup-selection.js';
 import type { BackupWriter } from '#lib/server/backup/backup-writer.js';
 import { answers } from '#lib/server/databases/containers.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
-import { imageToSave, SAVED_IMAGE } from '#lib/server/images/image-saved.js';
+import { imageMarks, imageToSave, SAVED_IMAGE } from '#lib/server/images/image-saved.js';
 import { log } from '#lib/server/log.js';
 
 /**
@@ -243,7 +243,7 @@ export async function takeImages(run: Run, { attempt, mark }: BackupWriter): Pro
 		await attempt(tag, label, {
 			paths: [],
 			exclude: [],
-			tags: ['docker', tag, IMAGE_TAG, ...(run.only ? [PARTIAL_TAG] : [])],
+			tags: ['docker', tag, ...(await imageMarks(image, a)), ...(run.only ? [PARTIAL_TAG] : [])],
 			stdinCommand: ['docker', 'save', image],
 			stdinFilename: SAVED_IMAGE
 		});

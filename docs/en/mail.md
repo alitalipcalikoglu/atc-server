@@ -50,7 +50,7 @@ Changes are applied in a few seconds without restarting the server. The one exce
 
 ## DNS
 
-The **DNS** tab shows the records that are needed for each domain, their current state and their values. If your domain is in the Cloudflare account that is connected to the panel, **Write the records at Cloudflare…** first lists the changes it will make, and writes them when you confirm. If one of them is refused, those already written are taken back; if any cannot be taken back, the panel names them. If it is at another provider, you copy the values and add them by hand.
+The **DNS** tab shows the records that are needed for each domain, their current state and their values. If your domain is in the Cloudflare account that is connected to the panel, **Write the records at Cloudflare…** first lists the changes it will make, and writes them when you confirm. If one of them is refused, those already written are taken back. The changes are noted before they are written: if the provider stops answering half way or the panel stops, the old records are put back by themselves within an hour; if they cannot be, the panel names them and tries again every hour. A record somebody else changed meanwhile is left alone, and you are told so. If it is at another provider, you copy the values and add them by hand.
 
 | Record | What it is for |
 | --- | --- |

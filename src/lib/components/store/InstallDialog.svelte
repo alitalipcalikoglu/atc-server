@@ -173,6 +173,7 @@
 				{#if r.gate && ok !== false}
 					<Notice tone="warn" title={m.site_gate_title()} testid="store-result-gate">
 						<p>{m.site_gate_desc()}</p>
+						{#if r.gate.startsWith('http:')}<p>{m.site_gate_plain()}</p>{/if}
 						{#if r.siteId}
 							<p><a class="underline" href={href(`/sites/${r.siteId}`)}>{m.site_gate_page()}</a></p>
 						{/if}

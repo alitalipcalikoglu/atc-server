@@ -33,11 +33,15 @@ Alan adını kurulumdan sonra vermek için **Kurulu** sekmesinde uygulamanın me
 
 Bazı uygulamalarda ilk gelen kişi yönetici olur, bazıları herkesin bildiği bir parolayla gelir, bazıları hiç parola sormaz. Alan adı verdiğiniz anda site internete açıldığı için başkası sizden önce davranabilir. Bu uygulamalarda site önce yalnız size açılır:
 
-1. Kurulumdan sonra çıkan pencereden ya da sitenin sayfasından siteyi açın. Tarayıcınız yedi gün boyunca içeri alınır; başkaları sitenin henüz açılmadığını söyleyen bir sayfa görür (403).
+1. Kurulumdan sonra çıkan pencereden ya da sitenin sayfasından siteyi açın. Tarayıcınız içeri alınır; başkaları sitenin henüz açılmadığını söyleyen bir sayfa görür (403).
 2. Yönetici hesabınızı kurun ya da hazır parolayı değiştirin. Uygulama hiç parola sormuyorsa sitenin **Erişim** sekmesinden bir site parolası koyun.
 3. Sitenin sayfasında **Siteyi herkese aç…** deyin.
 
-İçeri alan bağlantıyı yalnız güvendiğiniz kişiyle paylaşın: onu açan herkes içeri girer. Site herkese açılınca bağlantı geçersiz olur. Telefon uygulaması ya da başka bir program siteye ancak herkese açıldıktan sonra bağlanır.
+- **Bağlantı bir anahtar gibidir:** onu açan herkes içeri girer, bu yüzden paylaşmayın. Yedi gün sonra süresi dolar ve site herkese kapanır. Sitenin sayfasındaki **Bağlantıyı yenile…** yeni bir bağlantı verir; eskisi ve onunla girmiş tarayıcılar o anda geçersiz olur. Site herkese açılınca bağlantı da biter.
+- **HTTPS olmadan güvenli değildir:** bağlantı, çerez ve kuracağınız parola ağdan şifresiz geçer. Panel uyarır; önce HTTPS'i açın, sonra bağlantıyı yenileyin.
+- **Yalnız siteyi kapatır:** kendi şablonunuz bir portu sunucunun dışına açıyorsa (`ports:`, `network_mode: host`) uygulama oradan da görünür. Panel böyle bir şablonu bu seçenekle kurmaz ve portun adını söyler; portu `127.0.0.1` adresine bağlayın. Sonradan açılan bir port sitenin sayfasında yazar. Hazır şablonların hiçbiri port açmaz.
+
+Telefon uygulaması ya da başka bir program siteye ancak herkese açıldıktan sonra bağlanır.
 
 ## Kurulu
 

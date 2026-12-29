@@ -5,6 +5,7 @@ import { basename } from 'node:path';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AgentLike } from '#lib/server/agent/client.js';
+import { nextReleaseName } from '#lib/server/apps/deploy-release.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy } from '#lib/server/db/schema.js';
@@ -13,6 +14,7 @@ import { getStack, readCompose } from '#lib/server/docker/stacks.js';
 import { imageHome, imageIn } from '#lib/server/images/image-apps.js';
 import { log } from '#lib/server/log.js';
 import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { builtImage } from '#lib/shared/built-image.js';
 import { errMessage } from '#lib/shared/error-message.js';
 
@@ -61,6 +63,21 @@ export async function keptImages(name: string, agent?: AgentLike): Promise<strin
 		.sort()
 		.reverse();
 }
+
+/** A name for another image in the place of `tag`: newer than every one that is here. */
+export async function nextImage(name: string, tag: string, agent: AgentLike): Promise<string> {
+	const newest = [tag, ...(await keptImages(name, agent))].sort().at(-1)!;
+	return builtImage(name, nextReleaseName(new Date(), newest.slice(newest.lastIndexOf(':') + 1)));
+}
+/** What an image on this server is, whatever it is called; null when it is not here. */
+export const contentHere = (image: string, agent: AgentLike): Promise<string | null> =>
+	agent.call('docker.image.config', { image, local: true }, { timeoutMs: 20_000 }).then(
+		(c) => c.content ?? null,
+		(e: unknown) => {
+			if (e instanceof AgentError && e.code === 'not_found') return null;
+			throw e;
+		}
+	);
 
 /** Removes the images past the newest few; the one that runs and the one before it always stay. */
 export async function pruneImages(

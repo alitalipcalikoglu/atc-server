@@ -13,6 +13,7 @@ vi.mock('#lib/server/config.js', async () => {
 	};
 });
 
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { addRepo, type BackupRepo } from './backup-repos.js';
 import { rehearse } from './backup-rehearsal.js';
@@ -207,37 +208,89 @@ describe('the rehearsal of a restore', () => {
 		expect(lines.join('\n')).toContain(r.left[0]);
 	});
 
-	// regression: the saved image of an app was in no rehearsal, and no record said so
-	it('reads the saved image of an app, without loading it', async () => {
-		const list = [
-			snap('b1', 3, ['docker', 'stack:x', 'service::image'], { paths: ['/docker/image.tar'] }),
-			snap('aa', 2, ['files'])
-		];
-		recordSet(repo.id, id('aa'), [id('b1')], 'ok', db);
-		const holding = (tag: string | null): AgentLike => {
+	describe('the saved image of an app', () => {
+		const release = '20261228-030000';
+		const tag = `localhost/atc-build/x:${release}`;
+		const content = 'c'.repeat(64);
+		const marks = ['docker', 'stack:x', 'service::image'];
+		const image = (tags: string[] = [`release:${release}`, `content:${content}`]) =>
+			snap('b1', 3, [...marks, ...tags], { paths: ['/docker/image.tar'] });
+		const rehearsed = (
+			saved: { tag: string | null; content?: string | null; problem?: string | null },
+			o: { of?: ReturnType<typeof image>; fails?: Partial<Record<string, Error>> } = {}
+		) => {
+			const list = [o.of ?? image(), snap('aa', 2, ['files'])];
+			recordSet(repo.id, id('aa'), [id('b1')], 'ok', db);
 			const inner = agent();
-			return {
-				call: (op: string, ...rest: [never]) =>
-					op === 'docker.image.saved'
-						? Promise.resolve({ tag })
-						: (inner.call as (...a: unknown[]) => unknown)(op, ...rest)
-			} as unknown as AgentLike;
+			const call = (op: string, ...rest: unknown[]): unknown => {
+				const fail = o.fails?.[op];
+				if (fail) return Promise.reject(fail);
+				return op === 'docker.image.saved'
+					? Promise.resolve({ content, problem: null, ...saved })
+					: (inner.call as (...a: unknown[]) => unknown)(op, ...rest);
+			};
+			return run(list, { call } as unknown as AgentLike);
 		};
-		const good = await run(list, holding('localhost/atc-build/x:20261228-030000'));
-		expect(good).toMatchObject({ problems: [], untried: [], left: [] });
-		expect(good.checked).toContain('image of x read');
-		expect(calls.map(([op]) => op)).not.toContain('docker.image.load');
-		expect(calls.at(-1)?.[0]).toBe('fs.delete');
-		for (const [tag, why] of [
-			[null, 'not a whole image'],
-			['postgres:17', 'postgres:17']
-		] as const)
-			expect((await run(list, holding(tag))).problems).toEqual([
-				`the saved image of x would not be loaded: ${why}`
+		const READ = 'image of x read, every layer whole';
+		const LOADED = 'image of x loaded into Docker';
+
+		// regression: it was in no rehearsal; then only read, and "can be put back" was said of it
+		it('is read and loaded for a trial, and the two are told apart', async () => {
+			const good = await rehearsed({ tag });
+			expect(good).toMatchObject({ problems: [], untried: [], left: [] });
+			expect(good.checked).toEqual(expect.arrayContaining([READ, LOADED]));
+			expect(calls.find(([op]) => op === 'docker.image.load')?.[1]).toMatchObject({
+				tag,
+				trial: true
+			});
+			expect(calls.at(-1)?.[0]).toBe('fs.delete');
+		});
+
+		it('of a backup without the marks is held to the name of the app alone', async () => {
+			expect((await rehearsed({ tag }, { of: image([]) })).checked).toContain(LOADED);
+		});
+
+		it.each([
+			[{ tag: null }, 'not a whole image'],
+			[{ tag: 'postgres:17' }, 'postgres:17'],
+			// regression: any release of the app passed
+			[{ tag: `${tag.slice(0, -1)}1` }, `${tag.slice(0, -1)}1`],
+			[{ tag, content: null, problem: 'layer 2 of 3 is damaged' }, 'layer 2 of 3 is damaged'],
+			[{ tag, content: 'd'.repeat(64) }, `${tag} is another image than the one that was saved`]
+		])('that is not what it should be is a fault: %o', async (saved, why) => {
+			const bad = await rehearsed(saved);
+			expect(bad.problems).toEqual([`the saved image of x would not be loaded: ${why}`]);
+			expect(bad.checked).not.toContain(READ);
+			expect(calls.map(([op]) => op)).not.toContain('docker.image.load');
+		});
+
+		it('that Docker does not take is a fault', async () => {
+			const fails = { 'docker.image.load': new AgentError('exec_failed', 'invalid tar header') };
+			const bad = await rehearsed({ tag }, { fails });
+			expect(bad.problems).toEqual([
+				'Docker does not load the saved image of x: invalid tar header'
 			]);
-		const large = { totalBytesProcessed: 3 * 1024 ** 3, totalFilesProcessed: 1, dataAdded: 0 };
-		const big = await run([{ ...list[0], summary: large }, list[1]], holding(null));
-		expect(big.untried).toEqual([expect.stringMatching(/image of x was not read: 3\.0 GB/)]);
+			expect(bad.checked).toContain(READ);
+			expect(bad.checked).not.toContain(LOADED);
+		});
+
+		it.each([
+			['docker.images', new AgentError('exec_failed', 'no engine')],
+			['docker.image.load', new AgentError('conflict', 'the name of another image here')]
+		])('is said not to be tried when %s says no', async (op, error) => {
+			const r = await rehearsed({ tag }, { fails: { [op]: error } });
+			expect(r.problems).toEqual([]);
+			expect(r.checked).toContain(READ);
+			expect(r.untried).toEqual([
+				expect.stringContaining(`not loaded into Docker: ${error.message}`)
+			]);
+		});
+
+		it('is not read when it is too large', async () => {
+			const large = { totalBytesProcessed: 3 * 1024 ** 3, totalFilesProcessed: 1, dataAdded: 0 };
+			const big = await rehearsed({ tag }, { of: { ...image(), summary: large } });
+			expect(big.untried).toEqual([expect.stringMatching(/image of x was not read: 3\.0 GB/)]);
+		});
 	});
 
 	it('finds a database dump that lost data in a repair', async () => {

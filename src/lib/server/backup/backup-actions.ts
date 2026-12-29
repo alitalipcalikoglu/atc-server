@@ -5,7 +5,6 @@ import { adoptServer, ownedBy } from '#lib/server/backup/backup-owner.js';
 import { dropPendingRestore, pendingRestore } from '#lib/server/backup/restore-journal.js';
 import { releaseList } from '#lib/server/backup/snapshot-list.js';
 import { errText } from '#lib/server/platform/error-text.js';
-import { MANIFEST_TAG } from '#lib/backup-manifest.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { pauseChoices } from '#lib/server/backup/backup-pause.js';
 import { z } from 'zod';
@@ -58,7 +57,13 @@ import { installRestic, runBackup, runCheck } from '#lib/server/backup/backups.j
 import { isValidCron } from '#lib/server/platform/cron.js';
 import { getDatabase } from '#lib/server/databases/rows.js';
 import { resticRepo } from '#lib/shared/agent/ops.js';
-import { parseLines, POLICY_FIELDS, POLICY_MAX, SNAPSHOT_FILTERS } from '#lib/backups.js';
+import {
+	MANIFEST_TAG,
+	parseLines,
+	POLICY_FIELDS,
+	POLICY_MAX,
+	SNAPSHOT_FILTERS
+} from '#lib/backups.js';
 import type { Job } from '#lib/server/platform/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
 

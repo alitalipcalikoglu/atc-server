@@ -288,6 +288,8 @@ describe('images and volumes', () => {
 		answer('DELETE', /^\/images\/sha256(:|%3A)c+$/, engineSays(409, 'conflict', 'must be forced'));
 		const broken = engineSays(500, 'exec_failed', 'disk error');
 		for (let i = 0; i < 2; i++) answer('DELETE', /^\/images\/sha256(:|%3A)f+$/, broken);
+		for (const name of ['other', 'more'])
+			answer('GET', new RegExp(`^/images/${name}/`), { body: { Id: id('c') } });
 		const names = ['a', 'b', 'c', 'd', 'f'].map((n) => n.repeat(12));
 		await expect(callOp('docker.prune', { what: 'unusedImages', names })).resolves.toEqual({
 			ok: true,
@@ -309,6 +311,27 @@ describe('images and volumes', () => {
 		await callOp('docker.prune', { what: 'images', names });
 		await callOp('docker.prune', { what: 'unusedImages' });
 		expect(engine.asked.filter((a) => a.method !== 'GET')).toEqual([]);
+	});
+
+	// regression: a name was taken off whatever image had it by then, also a new one
+	it('leaves a name that stands for another image since the list was read', async () => {
+		const id = (n: string) => `sha256:${n.repeat(64)}`;
+		const tags = ['gone/app:1', 'mine/app:1', 'moved/app:1'];
+		answer('GET', /^\/images\/json$/, { body: [{ Id: id('a'), RepoTags: tags }] });
+		for (let i = 0; i < 2; i++) {
+			answer('GET', /^\/containers\/json$/, { body: [] });
+			answer('DELETE', /^\/images\/sha256/, engineSays(409, 'conflict', 'must be forced'));
+		}
+		answer('GET', /^\/images\/gone\//, engineSays(404, 'not_found', 'no such image'));
+		answer('GET', /^\/images\/mine\//, { body: { Id: id('a') } });
+		answer('GET', /^\/images\/moved\//, { body: { Id: id('b') } });
+		const names = ['a'.repeat(12)];
+		await expect(callOp('docker.prune', { what: 'unusedImages', names })).resolves.toMatchObject({
+			deleted: 0,
+			failed: [{ reason: expect.stringContaining('moved/app:1: another image') as string }]
+		});
+		const gone = engine.asked.filter((a) => a.method === 'DELETE').map((a) => a.path);
+		expect(gone.map((p) => decodeURIComponent(p)).slice(1)).toEqual(['/images/mine/app:1']);
 	});
 
 	it('counts the build cache nothing uses', async () => {

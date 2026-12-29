@@ -1,7 +1,7 @@
 // Databases, stacks and single containers out of an opened backup. Data is prepared first, then the
 // old container goes and its volumes are set aside; they are deleted only once the new one answers.
 import { insertStack } from '#lib/server/docker/stack-restore.js';
-import { IMAGE_TAG } from '#lib/backups.js';
+import { CONTENT_TAG_PREFIX, IMAGE_TAG, markedWith } from '#lib/backups.js';
 import { archivedBuild, putBuild } from '#lib/server/images/build-restore.js';
 import { loadSaved, SAVED_IMAGE } from '#lib/server/images/image-saved.js';
 import { putStoreLink } from '#lib/server/store/install-restore.js';
@@ -457,8 +457,11 @@ async function bringOut(ctx: RestoreContext, source: DockerSource, dir: string):
 			{ timeoutMs: 20_000 }
 		);
 		const saved = withTags(ctx.snapshots, tag, IMAGE_TAG);
-		if (saved)
-			await loadSaved(name, file.content, {
+		const content = saved ? markedWith(saved.tags, CONTENT_TAG_PREFIX) : (source.built ?? null);
+		const loaded =
+			saved &&
+			(await loadSaved(name, file.content, {
+				content,
 				agent: a,
 				emit,
 				file: `${work}/image.tar`,
@@ -473,8 +476,15 @@ async function bringOut(ctx: RestoreContext, source: DockerSource, dir: string):
 						},
 						{ timeoutMs: UNLIMITED_MS }
 					)
-			});
-		const other = await stackHooks.beforeRestore(built, file.content, emit, a, ctx.newerImages);
+			}));
+		const compose = loaded ?? file.content;
+		const other =
+			(await stackHooks.beforeRestore(built, compose, emit, a, {
+				newer: ctx.newerImages,
+				content
+			})) ??
+			loaded ??
+			null;
 		if (other !== null)
 			await a.call('fs.write', {
 				path,

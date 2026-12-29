@@ -57,6 +57,7 @@ import {
 	type BuildNotes,
 	imageHome,
 	insertImageApp,
+	imageIn,
 	notesIn,
 	saveSettings,
 	settingsSchema
@@ -64,7 +65,7 @@ import {
 import { registerImages, runImageDeploy } from '#lib/server/images/image-deploy.js';
 import { recoverImage } from '#lib/server/images/image-back.js';
 import { deploy } from '#lib/server/db/schema.js';
-import { keptImages, sealFiles } from '#lib/server/images/image-releases.js';
+import { contentHere, keptImages, sealFiles } from '#lib/server/images/image-releases.js';
 import { imageToSave, loadSaved, SAVED_IMAGE } from '#lib/server/images/image-saved.js';
 import { follow } from '#lib/server/platform/jobs.js';
 import { IMAGE_TAG } from '#lib/backups.js';
@@ -235,6 +236,8 @@ describe.skipIf(!ready)('an app built from a Dockerfile, on the real engine', ()
 		saveSettings(NAME, { ...settings('/version'), saveImage: true });
 		const image = (await imageToSave(NAME, state.db!, agent))!;
 		const id = docker('image', 'inspect', '-f', '{{.Id}}', image);
+		const content = await contentHere(image, agent);
+		expect(content).toMatch(/^[0-9a-f]{64}$/);
 		const { snapshotId } = await agent.call('restic.backup', {
 			repo: spec,
 			paths: [],
@@ -247,20 +250,53 @@ describe.skipIf(!ready)('an app built from a Dockerfile, on the real engine', ()
 		docker('rmi', '-f', image);
 		repo.files = {};
 		const file = `${base}/image.tar`;
-		await loadSaved(NAME, readFileSync(`${getStack(NAME).dir}/compose.yaml`, 'utf8'), {
-			agent,
-			emit: (l) => lines.push(l),
-			file,
-			dump: () =>
-				agent.call('restic.dump', {
-					repo: spec,
-					snapshot: snapshotId!,
-					path: `/${SAVED_IMAGE}`,
-					outFile: file
-				})
-		});
+		const dump = () =>
+			agent.call('restic.dump', {
+				repo: spec,
+				snapshot: snapshotId!,
+				path: `/${SAVED_IMAGE}`,
+				outFile: file
+			});
+		const emit = (l: string) => lines.push(l);
+		const read = () => readFileSync(`${getStack(NAME).dir}/compose.yaml`, 'utf8');
+		const back = () => loadSaved(NAME, read(), { agent, emit, file, content, dump });
+		expect(await back()).toBeNull();
 		expect(docker('image', 'inspect', '-f', '{{.Id}}', image), lines.join('\n')).toBe(id);
 		expect(existsSync(file)).toBe(false);
+
+		// regression: another image under that name passed for the one of the backup
+		docker('rmi', '-f', image);
+		docker('tag', 'busybox:1.36', image);
+		const strange = await contentHere(image, agent);
+		expect(strange).not.toBe(content);
+		const next = imageIn(NAME, (await back())!)!;
+		expect(next).not.toBe(image);
+		expect(await contentHere(next, agent), lines.join('\n')).toBe(content);
+		expect(await contentHere(image, agent)).toBe(strange);
+		// while a name is another image's nothing is tried under it
+		await dump();
+		const load = () => agent.call('docker.image.load', { path: file, tag: image, trial: true });
+		await expect(load()).rejects.toMatchObject({ code: 'conflict' });
+		docker('rmi', '-f', image, next);
+
+		// a trial on the engine itself leaves no image and no container
+		expect(await agent.call('docker.image.saved', { path: file })).toEqual({
+			tag: image,
+			content,
+			problem: null
+		});
+		await load();
+		expect(await keptImages(NAME, agent)).toEqual([]);
+		expect(docker('ps', '-aq', '-f', 'name=atc-image-trial')).toBe('');
+		// one byte of a layer turned: the lists read as before
+		const bytes = readFileSync(file);
+		bytes[Math.floor(bytes.length / 2)] ^= 0xff;
+		writeFileSync(file, bytes);
+		const hurt = await agent.call('docker.image.saved', { path: file });
+		expect(hurt.content).toBeNull();
+		await expect(load()).rejects.toMatchObject({ code: 'bad_request' });
+
+		expect(await back()).toBeNull();
 		await run('up');
 		expect(answer('version')).toBe('one again');
 	});

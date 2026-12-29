@@ -54,6 +54,8 @@ export const siteRulesSchema = z.object({
 		.regex(/^[A-Za-z0-9_-]{20,64}$/)
 		.nullable()
 		.default(null),
+	/** The key lets nobody in past this moment, the browsers it let in before neither. Null: never. */
+	gateUntil: z.iso.datetime().nullable().default(null),
 	maintenance: z
 		.object({ on: z.boolean(), message: z.string().max(2000) })
 		.default({ on: false, message: '' }),

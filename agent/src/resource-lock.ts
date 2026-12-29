@@ -164,7 +164,7 @@ export const LOCKS: LockTable = {
 	// (two containers made at once both ask): they go together, a removal waits for both
 	// never the target of a clean-up while it is made
 	'docker.image.build': (p) => [imageLock(p.tag), dockerShared],
-	'docker.image.load': (p) => [imageLock(p.tag), dockerShared],
+	'docker.image.load': (p) => [imageLock(p.tag), ...(p.as ? [imageLock(p.as)] : []), dockerShared],
 	'docker.image.pull': (p) => [imageLock(p.image, true), dockerShared],
 	'docker.network.ensure': ({ name }) => [networkLock(name, true), dockerShared],
 	'docker.image.remove': ({ id }) => image(id),

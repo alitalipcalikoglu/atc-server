@@ -198,3 +198,10 @@ export function upstreamVerifiedByDefault(upstream: string): boolean {
 /** What opens a site that is closed to everybody but its owner (`gate` of its rules). */
 export const GATE_PATH = '/.atc-open';
 export const gateLink = (url: string, key: string): string => `${url}${GATE_PATH}?key=${key}`;
+export type GateView = {
+	/** Null: its time is over, and the site is open to nobody. */
+	link: string | null;
+	until: string | null;
+	/** Without HTTPS whoever is on the way sees the link and the cookie. */
+	plain: boolean;
+};

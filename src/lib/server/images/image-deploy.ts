@@ -233,8 +233,8 @@ export function registerImages(): void {
 		await writeCompose(stack.dir, other, undefined, agent);
 		touch(stack.name, getDb());
 	};
-	stackHooks.beforeRestore = (row, compose, emit, agent, newer) =>
-		bringImage(row, compose, { agent, emit, newer });
+	stackHooks.beforeRestore = (row, compose, emit, agent, o) =>
+		bringImage(row, compose, { agent, emit, ...o });
 	stackHooks.removed = (name, emit, agent) => removeImageApp(name, emit, agent);
 }
 
