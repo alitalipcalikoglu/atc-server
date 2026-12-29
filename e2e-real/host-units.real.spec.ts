@@ -4,6 +4,7 @@
 // tasks the server has are not touched.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -38,6 +39,12 @@ const freePort = () =>
 		});
 	});
 
+// made by the installer; whichever operation came first would make it with its own mode
+if (ready && !existsSync('/etc/atc-server')) {
+	mkdirSync('/etc/atc-server');
+	chmodSync('/etc/atc-server', 0o751);
+}
+
 describe.skipIf(!ready)('a remote disk over SFTP', () => {
 	const name = `real-test-${process.pid}`;
 	const mount = `/mnt/${name}`;
@@ -45,6 +52,7 @@ describe.skipIf(!ready)('a remote disk over SFTP', () => {
 	const far = join(base, 'far');
 	let sshd: ChildProcess;
 	let port = 0;
+	let hostKeys: string[] = [];
 
 	beforeAll(async () => {
 		mkdirSync(far);
@@ -76,6 +84,9 @@ describe.skipIf(!ready)('a remote disk over SFTP', () => {
 				return false;
 			}
 		}, 'the SSH server of the test does not answer');
+		// as the panel asks for them, before anything is sent there
+		const shown = await runOp('remote.hostKeys', { host: '127.0.0.1', port });
+		hostKeys = shown.keys.map((k) => k.key);
 	});
 	afterAll(async () => {
 		await runOp('remotedisk.remove', { name }).catch(() => undefined);
@@ -94,7 +105,17 @@ describe.skipIf(!ready)('a remote disk over SFTP', () => {
 		readOnly: false,
 		uid: 0,
 		gid: 0,
-		uploadLimit: 0
+		uploadLimit: 0,
+		hostKeys
+	});
+
+	it('is refused while nobody confirmed who the server is, or when it is another', async () => {
+		const pub = readFileSync(join(base, 'client.pub'), 'utf8').split(' ').slice(0, 2).join(' ');
+		for (const keys of [undefined, [pub]])
+			await expect(
+				runOp('remotedisk.apply', { disk: { ...disk(), hostKeys: keys }, create: true })
+			).rejects.toThrow();
+		expect(existsSync(`/etc/systemd/system/atc-disk-${name}.service`)).toBe(false);
 	});
 
 	it('is refused with a key the server does not know, and leaves nothing behind', async () => {
