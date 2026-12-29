@@ -211,6 +211,12 @@ export const SHOTS = [
 		'/settings?tab=audit',
 		'ayrıntısı'
 	],
+	[
+		'ayarlar-denetim-gonder',
+		'Ayarlar › Denetim günlüğünü dışarı gönder',
+		'/settings?tab=audit',
+		'Ayarla…'
+	],
 	['ayarlar-surum-notlari', 'Ayarlar › Sürüm notları', '/settings?tab=updates', 'sürüm notları'],
 	['panel-iki-adimli', 'Panel › İki adımlı doğrulama', '/', 'Ayarla: İki adımlı doğrulama'],
 	['panel-guncellemeler', 'Panel › Güncellemeler', '/', 'Güncellemeleri aç…'],

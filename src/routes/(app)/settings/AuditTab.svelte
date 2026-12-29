@@ -8,6 +8,8 @@
 	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ListPagination from '#lib/components/app/ListPagination.svelte';
+	import type { AuditExportView } from '#lib/audit-export.js';
+	import AuditExportRow from './AuditExportRow.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowIconButton from '#lib/components/app/RowIconButton.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
@@ -45,6 +47,7 @@
 			pages: number;
 			actors: string[];
 			filter: Filter;
+			sending: AuditExportView | null;
 		};
 	} = $props();
 
@@ -124,6 +127,7 @@
 			testid="audit-export"
 		/>
 	{/snippet}
+	<AuditExportRow sending={audit.sending} />
 	<form
 		method="GET"
 		class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"

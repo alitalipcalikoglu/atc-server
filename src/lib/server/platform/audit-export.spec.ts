@@ -1,0 +1,192 @@
+// The audit log sent elsewhere, against log servers that listen here.
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer as createHttp } from 'node:http';
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer as createTls } from 'node:tls';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { encryptSecret } from '#lib/server/crypto.js';
+import { testDb } from '#lib/server/db/db-testing.js';
+import type { Db } from '#lib/server/db/index.js';
+import { notificationEvent } from '#lib/server/db/schema.js';
+import { getSetting } from '#lib/server/settings.js';
+import { audit } from './audit.js';
+import {
+	exportView,
+	sendAudit,
+	startExport,
+	stopExport,
+	TELL_AFTER_MS,
+	type AuditExport
+} from './audit-export.js';
+
+let db: Db;
+let servers: Server[] = [];
+beforeEach(() => (db = testDb()));
+afterEach(() => {
+	for (const s of servers) s.close();
+	servers = [];
+});
+const listen = async (s: Server, port = 0): Promise<number> => {
+	servers.push(s);
+	await new Promise<void>((r) => s.listen(port, '127.0.0.1', r));
+	return (s.address() as AddressInfo).port;
+};
+/** What a log server reads: the counted messages of every connection. */
+function reader() {
+	const got: string[] = [];
+	const take = (socket: Socket) => {
+		const parts: Buffer[] = [];
+		socket.on('data', (d: Buffer) => parts.push(d));
+		socket.on('error', () => {});
+		socket.on('end', () => {
+			let all = Buffer.concat(parts);
+			while (all.length) {
+				const at = all.indexOf(32);
+				const size = Number(all.subarray(0, at).toString());
+				got.push(all.subarray(at + 1, at + 1 + size).toString());
+				all = all.subarray(at + 1 + size);
+			}
+		});
+	};
+	const actions = () =>
+		got.map((l) => (JSON.parse(l.slice(l.indexOf('\ufeff') + 1)) as { action: string }).action);
+	return { got, take, actions };
+}
+const syslog = (port: number, more: Partial<AuditExport> = {}): AuditExport => ({
+	...{ kind: 'syslog', url: '', host: '127.0.0.1', port, tls: false, allowPrivate: true },
+	...{ tokenEnc: null, ca: null },
+	...more
+});
+const write = (action: string, detail?: Record<string, unknown>) =>
+	audit('admin', action, 'hedef', detail, '203.0.113.7', db);
+
+describe('sending the audit log by syslog', () => {
+	it('sends what is written from then on, once and in order', async () => {
+		const { got, take, actions } = reader();
+		const port = await listen(createServer(take));
+		write('apps.create');
+		await startExport(syslog(port), 'admin', db);
+		expect(actions()).toEqual(['settings.audit_export.test']);
+		write('apps.deploy', { ad: 'Çiçek' });
+		write('auth.login.fail');
+		await sendAudit(db);
+		await sendAudit(db);
+		expect(actions().slice(1)).toEqual(['apps.deploy', 'auth.login.fail']);
+		expect(got[1]).toMatch(/^<110>1 \d{4}-\d\d-\d\dT[\d:.]+Z \S+ atc-server - audit - \ufeff\{/);
+		expect(got[1]).toContain('Çiçek');
+		// what failed has a severity of its own
+		expect(got[2]).toMatch(/^<108>1 /);
+		expect(exportView(db)).toMatchObject({ waiting: 0, error: null });
+	});
+
+	it('sends more than one message holds', async () => {
+		const { take, actions } = reader();
+		await startExport(syslog(await listen(createServer(take))), 'admin', db);
+		for (let i = 0; i < 450; i++) write(`x.n${i}`);
+		await sendAudit(db);
+		expect(actions().slice(1)).toEqual(Array.from({ length: 450 }, (_, i) => `x.n${i}`));
+	});
+
+	it('keeps the lines while the server is away, tells of it once and goes on after it', async () => {
+		const first = reader();
+		const server = createServer(first.take);
+		const port = await listen(server);
+		await startExport(syslog(port), 'admin', db);
+		await new Promise((r) => server.close(r));
+		write('apps.stop');
+		const now = Date.now();
+		await sendAudit(db, now);
+		expect(exportView(db)).toMatchObject({
+			waiting: 1,
+			error: expect.stringMatching(/ECONNREFUSED/) as string
+		});
+		const events = () =>
+			db
+				.select()
+				.from(notificationEvent)
+				.all()
+				.map((e) => [e.kind, e.state]);
+		expect(events()).toEqual([]);
+		await sendAudit(db, now + TELL_AFTER_MS);
+		expect(events()).toEqual([['audit.export', 'firing']]);
+		const again = reader();
+		await listen(createServer(again.take), port);
+		write('apps.start');
+		await sendAudit(db, now + TELL_AFTER_MS + 60_000);
+		expect(again.actions()).toEqual(['apps.stop', 'apps.start']);
+		expect(events()).toEqual([['audit.export', 'resolved']]);
+	});
+
+	it('is not set when nobody listens, and unencrypted only inside a private network', async () => {
+		const port = await listen(createServer());
+		await new Promise((r) => servers.pop()!.close(r));
+		await expect(startExport(syslog(port), 'admin', db)).rejects.toThrow(/ECONNREFUSED/);
+		await expect(startExport(syslog(port, { allowPrivate: false }), 'admin', db)).rejects.toThrow(
+			/non-public/
+		);
+		await expect(startExport(syslog(port, { host: '1.1.1.1' }), 'admin', db)).rejects.toThrow(
+			/https required/
+		);
+		expect(getSetting('audit_export', db)).toBeUndefined();
+	});
+
+	it('trusts a server over TLS only by an authority it knows', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'atc-audit-'));
+		try {
+			const [key, cert] = [join(dir, 'k'), join(dir, 'c')];
+			execFileSync(
+				'openssl',
+				[
+					...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=log'],
+					...['-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', key, '-out', cert]
+				],
+				{ stdio: 'ignore' }
+			);
+			const { take, actions } = reader();
+			const ca = readFileSync(cert, 'utf8');
+			const port = await listen(createTls({ key: readFileSync(key), cert: ca }, take));
+			await expect(startExport(syslog(port, { tls: true }), 'admin', db)).rejects.toThrow(/self/);
+			await startExport(syslog(port, { tls: true, ca }), 'admin', db);
+			expect(actions()).toEqual(['settings.audit_export.test']);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('sending the audit log by HTTPS', () => {
+	it('posts a list with the token, and keeps the lines a server refuses', async () => {
+		const got: { token?: string; lines: { action: string; id: number }[] }[] = [];
+		let status = 204;
+		const http = createHttp((req, res) => {
+			let body = '';
+			req.on('data', (d: Buffer) => (body += d.toString()));
+			req.on('end', () => {
+				if (status < 300)
+					got.push({ token: req.headers.authorization, lines: JSON.parse(body) as [] });
+				res.writeHead(status).end();
+			});
+		});
+		const url = `http://127.0.0.1:${await listen(http)}/audit`;
+		const x = syslog(0, { kind: 'https', url, tokenEnc: encryptSecret('t-1') });
+		await startExport(x, 'admin', db);
+		write('apps.create');
+		status = 500;
+		await sendAudit(db);
+		expect(exportView(db)).toMatchObject({ waiting: 1, error: 'HTTP 500', hasToken: true });
+		expect(JSON.stringify(exportView(db))).not.toContain('tokenEnc');
+		status = 200;
+		await sendAudit(db);
+		expect(got.map((g) => [g.token, g.lines.map((l) => l.action)])).toEqual([
+			['Bearer t-1', ['settings.audit_export.test']],
+			['Bearer t-1', ['apps.create']]
+		]);
+		stopExport(db);
+		write('apps.remove');
+		await sendAudit(db);
+		expect(got).toHaveLength(2);
+	});
+});

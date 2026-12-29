@@ -43,6 +43,8 @@ import { loadUpdates } from '#lib/server/panel/update-view.js';
 import { dnsCheckAction, dnsRemoveAction, dnsSaveAction } from '#lib/server/dns/actions.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import * as m from '#lib/paraglide/messages.js';
+import { exportView } from '#lib/server/platform/audit-export.js';
+import { auditExportSave, auditExportStop } from '#lib/server/platform/audit-export-actions.js';
 import { auditActors, listAudit, parseAuditFilter } from '#lib/server/platform/audit-view.js';
 import { apiKeyCreateAction, apiKeyRevokeAction } from '#lib/server/api/actions.js';
 import { apiKeyView, listApiKeys } from '#lib/server/api/keys.js';
@@ -113,6 +115,7 @@ export const load: PageServerLoad = async (event) => {
 			? {
 					...listAudit(auditFilter),
 					actors: auditActors(),
+					sending: exportView(),
 					filter: {
 						area: auditFilter.area,
 						actor: auditFilter.actor,
@@ -165,6 +168,8 @@ export const actions = {
 		updateSource: saveSourceAction,
 		updateTokenClear: clearTokenAction,
 		updateFlag: sourceFlagAction,
+		auditExportSave,
+		auditExportStop,
 		dnsSave: dnsSaveAction,
 		dnsCheck: dnsCheckAction,
 		dnsRemove: dnsRemoveAction,

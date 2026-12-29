@@ -117,3 +117,17 @@ Tarih süzgecindeki günler, panelin saat dilimine göredir.
 - Bölüm, kim, sonuç, tarih aralığı ve arama metniyle süzülür.
 - **CSV indir** süzgeçteki kayıtları en yeni önce indirir; en çok 100.000 kayıt. Daha büyük bir günlük için süzgeci daraltın.
 - Anahtarlar, parolalar ve gizli değerler günlüğe yazılmaz. Sayfada satır içi gösterilen dosyalar yazılmaz, indirilenler yazılır.
+
+### Dışarıdaki bir günlük sunucusuna gönderme
+
+Sunucuda root yetkisi olan biri panelin veritabanındaki kayıtları silebilir. **Dışarıdaki bir günlük sunucusuna gönderme** satırındaki **Ayarla…** ile her satır, yazıldıktan hemen sonra başka bir sunucuya da gider.
+
+| Yöntem | Ne gönderilir |
+| --- | --- |
+| Syslog | RFC 5424 iletileri; her ileti kendi uzunluğuyla başlar (octet counting). TLS açıkken varsayılan port 6514'tür. rsyslog'da `imtcp`, syslog-ng'de `syslog()` kaynağı bunu okur. İletinin metni JSON'dur. |
+| HTTPS ile JSON | Satırların JSON dizisi `POST` edilir; sunucu token isterse `Authorization: Bearer` olarak gider. 200-299 dışındaki yanıt başarısız sayılır. |
+
+- Her satırda numara (`id`), zaman, sunucunun adı, kim, işlem, hedef, ayrıntı, adres ve başarısız olup olmadığı bulunur.
+- Kaydetmeden önce bir deneme satırı gönderilir; ulaşmazsa ayar değişmez. Önceki satırlar gönderilmez, onlar için CSV indirin.
+- Günlük sunucusuna ulaşılamazsa satırlar bekler, panel her dakika yeniden dener ve kaldığı yerden sırayla gönderir. On beş dakika ulaşılamazsa [bildirim](bildirimler.md) gider. Yanıtı kaybolan satırlar ikinci kez gelebilir; numaraları aynıdır.
+- TLS kapalıyken yalnız özel ağdaki bir sunucu kabul edilir. Kendi yetkilinizin imzaladığı sertifika için yetkilinin sertifikasını pencereye yapıştırın.

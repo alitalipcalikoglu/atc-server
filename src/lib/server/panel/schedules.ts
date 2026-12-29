@@ -41,6 +41,7 @@ import {
 	onBackupFinished,
 	onDeployFinished
 } from '#lib/server/notify/rules.js';
+import { sendAudit, watchAudit } from '#lib/server/platform/audit-export.js';
 import { retryQueued } from '#lib/server/platform/job-queue.js';
 import { schedule } from '#lib/server/platform/scheduler.js';
 import { readOr, runSteps } from '#lib/server/platform/steps.js';
@@ -115,6 +116,8 @@ export function startSchedules(): void {
 	);
 	// Under the E2E fakes the clock decides nothing: the fake disk is 93% full, so the five-minute
 	// check would open an alert in the middle of whichever test happens to run then.
+	watchAudit();
+	schedule('audit.export', '* * * * *', () => sendAudit(), LIGHT);
 	if (!fake()) startTimedRules();
 	deployHooks.finished.push((target, name, outcome) => onDeployFinished(target, name, outcome));
 	// an installed update marks its warning resolved at once, not at the next hourly check

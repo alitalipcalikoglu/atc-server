@@ -117,3 +117,17 @@ The days in the date filter follow the panel's time zone.
 - You filter by section, who, result, date range and search text.
 - **Download CSV** downloads the records in the filter, newest first. At most 100,000 records. For a bigger log, narrow the filter.
 - Keys, passwords and secret values are not written to the log. Files that are shown inline on a page are not written. Those that are downloaded are written.
+
+### Sending to a log server elsewhere
+
+Somebody with root rights on the server can delete the records in the panel's database. With **Set up…** in the row **Sending to a log server elsewhere**, every line also goes to another server right after it is written.
+
+| Method | What is sent |
+| --- | --- |
+| Syslog | RFC 5424 messages; each begins with its own length (octet counting). With TLS the default port is 6514. `imtcp` of rsyslog and the `syslog()` source of syslog-ng read this. The text of a message is JSON. |
+| JSON over HTTPS | A JSON array of the lines is sent with `POST`; if the server wants a token, it goes as `Authorization: Bearer`. An answer outside 200-299 counts as failed. |
+
+- Every line has its number (`id`), the time, the name of the server, who, the action, the target, the detail, the address and whether it failed.
+- A test line is sent before saving; if it does not arrive, the setting does not change. Earlier lines are not sent; download the CSV for them.
+- When the log server cannot be reached the lines wait, the panel tries again every minute and sends them in order from where it stopped. After fifteen minutes a [notification](notifications.md) goes out. Lines whose answer was lost can arrive a second time; their number is the same.
+- Without TLS only a server in a private network is accepted. For a certificate signed by your own authority, paste the certificate of the authority into the window.

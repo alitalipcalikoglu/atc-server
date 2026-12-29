@@ -8,6 +8,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 - DNS sağlayıcısı olarak Cloudflare'in yanında DigitalOcean ve Hetzner de bağlanabilir (**Ayarlar › DNS**). Site ve posta kayıtları ile joker sertifikalar üçünde de aynı şekilde çalışır; önbellek temizleme yalnız Cloudflare'dedir.
 - Panele geçiş anahtarıyla (parmak izi, yüz ya da cihaz PIN'i) girilebilir. **Ayarlar › Giriş güvenliği** sekmesinden eklenir; panelin alan adıyla ve HTTPS üzerinden açılmış olması gerekir. `sudo atc recover password` hesabın geçiş anahtarlarını da siler.
+- Denetim günlüğünün her satırı dışarıdaki bir günlük sunucusuna da gönderilebilir: syslog (TLS) ya da HTTPS ile JSON. **Ayarlar › Denetim günlüğü** sekmesinden ayarlanır; sunucuya ulaşılamazsa satırlar bekler ve sırayla gider.
 
 ## [1.92.0] - 2026-12-30
 

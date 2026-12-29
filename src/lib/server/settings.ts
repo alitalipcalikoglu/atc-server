@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { AUDIT_EXPORT_KINDS } from '#lib/audit-export.js';
 import { DNS_KINDS } from '#lib/dns-providers.js';
 import { journalStep } from '#lib/server/platform/undo-steps.js';
 import { z } from 'zod';
@@ -479,6 +480,25 @@ export const settingSchemas = {
 				found: z.array(z.string())
 			})
 		)
+	}),
+	/** The log server that gets every line of the audit log (platform/audit-export.ts). */
+	audit_export: z.object({
+		kind: z.enum(AUDIT_EXPORT_KINDS),
+		url: z.string(),
+		host: z.string(),
+		port: z.number(),
+		tls: z.boolean(),
+		allowPrivate: z.boolean(),
+		tokenEnc: z.string().nullable(),
+		/** The authority of its certificate, when it is not one everybody knows (PEM). */
+		ca: z.string().nullable()
+	}),
+	/** The last line that reached it, and since when and why the next ones wait. */
+	audit_export_state: z.object({
+		sent: z.number(),
+		at: z.string().nullable(),
+		error: z.string().nullable(),
+		since: z.string().nullable()
 	}),
 	/** Where self-updates come from. */
 	update_source: z.object({

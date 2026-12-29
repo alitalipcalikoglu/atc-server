@@ -51,6 +51,12 @@ export async function trimAudit(database: Db = getDb(), max = AUDIT_ROWS_MAX): P
 	return gone;
 }
 
+let told: (() => void) | null = null;
+/** Who is told of every new line (audit-export.ts). */
+export const onAudit = (fn: () => void): void => {
+	told = fn;
+};
+
 export function audit(
 	actor: string,
 	action: string,
@@ -79,4 +85,5 @@ export function audit(
 		);
 	// open pages (other tabs, other admins) show the change without a reload
 	publishScopes(scopesOfAction(action));
+	told?.();
 }

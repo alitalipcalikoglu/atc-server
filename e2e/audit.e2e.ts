@@ -1,5 +1,6 @@
-import { noHorizontalOverflow } from './auth';
-import { expect, hydrated, test } from './fixtures';
+import { createServer, type AddressInfo } from 'node:net';
+import { noHorizontalOverflow, withDb } from './auth';
+import { expect, hydrated, ownTest, test } from './fixtures';
 
 // Settings › Audit log: what the panel recorded, filtered through the URL, a page at a time and as CSV.
 
@@ -85,3 +86,46 @@ test(
 			expect(line.split(',')[2]).toMatch(/^(auth|setup|account)\./);
 	}
 );
+
+ownTest('the log is sent to a log server as it is written', async ({ own }) => {
+	const { page } = own;
+	const got: string[] = [];
+	const server = createServer((socket) => {
+		socket.on('data', (d: Buffer) => got.push(d.toString()));
+		socket.on('error', () => {});
+	});
+	await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+	const { port } = server.address() as AddressInfo;
+	try {
+		await page.goto('/settings?tab=audit');
+		const row = page.getByTestId('audit-export-row');
+		await row.getByRole('button', { name: 'Ayarla…' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Sunucu', { exact: true }).fill('127.0.0.1');
+		await dialog.getByLabel('Port').fill(String(port));
+		await dialog.getByRole('switch', { name: 'TLS ile şifrele' }).click();
+		// unencrypted to an address that is not said to be a private one
+		await dialog.getByRole('button', { name: 'Dene ve kaydet' }).click();
+		await expect(dialog.getByRole('alert')).toContainText('Sunucu özel ağda seçeneğini açın');
+		await dialog.getByRole('switch', { name: 'Sunucu özel ağda' }).click();
+		await dialog.getByRole('button', { name: 'Dene ve kaydet' }).click();
+		await expect(dialog).toHaveCount(0);
+		await expect(row).toContainText(`127.0.0.1:${port} adresine gönderiliyor`);
+		expect(got.join('')).toContain('settings.audit_export.test');
+		await page.setViewportSize({ width: 390, height: 844 });
+		const o = await noHorizontalOverflow(page);
+		expect(o.scroll).toBeLessThanOrEqual(o.client);
+		// the line that says so goes out by itself, a moment later
+		await expect.poll(() => got.join('')).toContain('settings.audit_export.save');
+
+		await row.getByRole('button', { name: 'Göndermeyi durdur…' }).click();
+		await page
+			.getByRole('alertdialog')
+			.getByRole('button', { name: 'Göndermeyi durdur', exact: true })
+			.click();
+		await expect(row.getByRole('button', { name: 'Göndermeyi durdur…' })).toHaveCount(0);
+	} finally {
+		server.close();
+		withDb((db) => db.prepare("delete from setting where key like 'audit_export%'").run());
+	}
+});

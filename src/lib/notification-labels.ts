@@ -95,6 +95,7 @@ export const eventKindLabels: Record<EventKind, () => string> = {
 	'backup.missed': m.notif_event_backup_missed,
 	'reboot.required': m.notif_event_reboot_required,
 	'schedule.failed': m.notif_event_schedule_failed,
+	'audit.export': m.notif_event_audit_export,
 	'login.failed': m.notif_event_login_failed,
 	test: m.notif_event_test
 };
