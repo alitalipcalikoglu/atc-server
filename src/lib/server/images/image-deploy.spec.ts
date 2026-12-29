@@ -467,7 +467,7 @@ describe('beside the stack', () => {
 
 	it('names an image anew when nobody wrote down its base images', async () => {
 		await deployNow();
-		const { bases: _, ...notes } = notesIn(host.files.get(file())!)!;
+		const notes = { ...notesIn(host.files.get(file())!)!, bases: undefined };
 		const old = host.images[0];
 		host.files.set(file(), composeOf('blog', settingsSchema.parse({ port: 3000 }), old, notes));
 		host.images.length = 0;

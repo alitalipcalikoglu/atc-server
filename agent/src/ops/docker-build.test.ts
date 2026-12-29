@@ -1,5 +1,6 @@
 // The build of an image from the files of somebody else: what root's client is told to read, and
 // where the commands of the Dockerfile run.
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,10 +15,12 @@ const host = vi.hoisted(() => ({
 }));
 vi.mock('../exec.ts', async (actual) => ({
 	...(await actual<typeof import('../exec.ts')>()),
-	exec: (_bin: string, args: string[]) =>
-		(args[0] === 'image' ? host.holds : host.kit)
-			? Promise.resolve({ stdout: args[0] === 'image' ? host.holds : 'v0.39', stderr: '' })
-			: Promise.reject(new Error("unknown command 'buildx'"))
+	exec: async (bin: string, args: string[]) =>
+		bin === 'tar'
+			? (await actual<typeof import('../exec.ts')>()).exec(bin, args)
+			: (args[0] === 'image' ? host.holds : host.kit)
+				? Promise.resolve({ stdout: args[0] === 'image' ? host.holds : 'v0.39', stderr: '' })
+				: Promise.reject(new Error("unknown command 'buildx'"))
 }));
 vi.mock('./stream.ts', async (actual) => ({
 	...(await actual<typeof import('./stream.ts')>()),
@@ -122,10 +125,31 @@ describe('docker.image.build', () => {
 });
 
 describe('docker.image.load', () => {
-	it('brings an image out of a file, and says so when the file holds another', async () => {
-		const load = () => callOp('docker.image.load', { path: '/srv/x/image.tar', tag });
+	const file = join(root, 'image.tar');
+	const load = () => callOp('docker.image.load', { path: file, tag });
+	/** A file of `docker save`, with these names in its list and in its index. */
+	const saved = (tags: string[][], names: (string | undefined)[] = [], extra: string[] = []) => {
+		const at = join(root, 'saved');
+		rmSync(at, { recursive: true, force: true });
+		mkdirSync(at);
+		writeFileSync(
+			join(at, 'manifest.json'),
+			JSON.stringify(tags.map((RepoTags) => ({ RepoTags })))
+		);
+		const manifests = names.map((name) => ({
+			annotations: {
+				...(name && { 'io.containerd.image.name': name }),
+				'org.opencontainers.image.ref.name': (name ?? tag).split(':').at(-1)
+			}
+		}));
+		writeFileSync(join(at, 'index.json'), JSON.stringify({ manifests }));
+		execFileSync('tar', ['-cf', file, '-C', at, 'manifest.json', 'index.json', ...extra]);
+	};
+
+	it('brings an image out of a file, and says so when it is not one for this server', async () => {
+		saved([[tag]], [tag]);
 		await expect(load()).resolves.toEqual({ ok: true });
-		expect(host.ran).toEqual([['load', '--input', '/srv/x/image.tar']]);
+		expect(host.ran).toEqual([['load', '--input', file]]);
 		host.holds = '';
 		await expect(load()).rejects.toMatchObject({ code: 'not_found' });
 		// a server with another processor: it is built there again
@@ -133,5 +157,19 @@ describe('docker.image.load', () => {
 		await expect(load()).rejects.toThrow('s390x');
 		host.code = 1;
 		await expect(load()).rejects.toMatchObject({ code: 'exec_failed' });
+	});
+
+	// every name in the file is given to an image, over the one that has it
+	it.each<[string, () => void]>([
+		['a second name', () => saved([[tag, 'postgres:17']], [tag])],
+		['a second image', () => saved([[tag], ['postgres:17']], [tag])],
+		['another name in the index', () => saved([[tag]], [tag, 'docker.io/library/postgres:17'])],
+		['no name of its own', () => saved([[]], [tag])],
+		['its list twice', () => saved([[tag]], [tag], ['manifest.json'])],
+		['its list under another spelling', () => saved([[tag]], [tag], ['./manifest.json'])]
+	])('loads nothing from a file with %s', async (_what, make) => {
+		make();
+		await expect(load()).rejects.toMatchObject({ code: 'bad_request' });
+		expect(host.ran).toEqual([]);
 	});
 });

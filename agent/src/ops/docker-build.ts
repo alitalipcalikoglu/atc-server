@@ -2,7 +2,8 @@
 // client reads them as root, so what it is told to read must lie in the folder itself, and the
 // commands of the Dockerfile run in containers that are held to the limits of background work.
 import { lstat, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
+import { z } from 'zod';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exec } from '../exec.ts';
 import { composeEnv } from '../registry-accounts.ts';
@@ -105,8 +106,62 @@ defineOp('docker.image.build', async ({ context, dockerfile, tag, pull, bases },
 	return { ok: true as const, image: tag, ...(kit ? { bases: Object.fromEntries(used) } : {}) };
 });
 
+const savedList = z
+	.array(z.object({ RepoTags: z.array(z.string()).nullish() }))
+	.max(50)
+	.transform((all) => all.map((i) => i.RepoTags ?? []));
+const savedIndex = z.object({
+	manifests: z.array(z.object({ annotations: z.record(z.string(), z.string()).nullish() })).max(50)
+});
+
+/**
+ * Loading gives every name in the file to an image, also one that is taken: a file with `postgres:17`
+ * in it would put its own image in the place of that one. So it must hold one image, under the name
+ * asked for. Read as the engine reads it: the list of the file, and the index a containerd store uses.
+ */
+async function holdsOnly(path: string, tag: string): Promise<void> {
+	const tar = async (...args: string[]): Promise<string> =>
+		(await exec('tar', args, { timeoutMs: 30 * 60_000, maxOutputBytes: 1024 * 1024 })).stdout;
+	const refuse = (): never => {
+		throw new AgentError('bad_request', `${path} is not a file with the image ${tag} alone`);
+	};
+	const names = (await tar('--list', '--file', path)).split('\n').filter(Boolean);
+	// a second entry of one name, or the same one spelled otherwise, would be read in its place
+	const asked = ['manifest.json', 'index.json'].filter((name) => {
+		const as = names.filter((n) => posix.normalize(n) === name);
+		if (as.length > 1 || (as.length === 1 && as[0] !== name)) refuse();
+		return as.length === 1;
+	});
+	const read = async (name: string): Promise<unknown> => {
+		const text = await tar('--extract', '--to-stdout', '--file', path, name);
+		try {
+			return JSON.parse(text) as unknown;
+		} catch {
+			return refuse();
+		}
+	};
+	if (!asked.includes('manifest.json')) refuse();
+	const list = savedList.safeParse(await read('manifest.json'));
+	if (!list.success || list.data.length !== 1 || list.data[0]?.join() !== tag) refuse();
+	if (!asked.includes('index.json')) return;
+	const index = savedIndex.safeParse(await read('index.json'));
+	const own = [tag, tag.slice(tag.lastIndexOf(':') + 1)];
+	const named = index.success
+		? index.data.manifests.flatMap(({ annotations: a }) => {
+				const name = a?.['io.containerd.image.name'];
+				const ref = a?.['org.opencontainers.image.ref.name'];
+				return [
+					...(name === undefined ? [] : [name === tag]),
+					ref === undefined || own.includes(ref)
+				];
+			})
+		: [false];
+	if (named.includes(false)) refuse();
+}
+
 /** Out of a backup: the very image that ran, not one made again from the same files. */
 defineOp('docker.image.load', async ({ path, tag }, ctx) => {
+	await holdsOnly(path, tag);
 	const code = await stream(DOCKER_BIN, ['load', '--input', path], ctx, LOAD_LIMIT_MS);
 	if (code !== 0) throw new AgentError('exec_failed', `docker load exited with ${code}`, { code });
 	const inspect = ['image', 'inspect', '--format', '{{.Architecture}}', tag];
