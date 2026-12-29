@@ -4,5 +4,9 @@
 		"Root agent": 74.7,
 		"Shared and browser code": 81.1
 	},
-	"browser": {}
+	"browser": {
+		"Panel server": 66.9,
+		"Routes": 85,
+		"Shared and browser code": 58
+	}
 }

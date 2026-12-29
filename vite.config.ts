@@ -28,7 +28,8 @@ export default defineConfig({
 		})
 	],
 	// the way back from what the server ran to the source (.github/workflows/coverage.yml)
-	build: { sourcemap: !!process.env.E2E_COVERAGE },
+	// (hidden: a line in every file that names its map would count against the budgets of the pages)
+	build: { sourcemap: process.env.E2E_COVERAGE ? 'hidden' : false },
 	test: {
 		expect: { requireAssertions: true },
 		globalSetup: ['scripts/lib/test-tmp.mjs'],

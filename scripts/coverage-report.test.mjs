@@ -1,5 +1,6 @@
 // The coverage page: which file is named where (before: nothing measured what no test ran).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { areasOf, fallen, filesOf, report } from './lib/coverage-table.mjs';
 import { joined, linesOf, summaryOf } from './lib/e2e-lines.mjs';
@@ -70,4 +71,10 @@ test('a line counts when any part of the browser tests ran it', () => {
 		'a.ts': { lines: { total: 2, covered: 1 } },
 		'b.ts': { lines: { total: 1, covered: 0 } }
 	});
+});
+
+// regression: measured, every small file of a page named its map, and two pages were over their budget
+test('a measured build keeps its maps out of the files a page loads', () => {
+	const config = readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
+	assert.match(config, /sourcemap: process\.env\.E2E_COVERAGE \? 'hidden' : false/);
 });
