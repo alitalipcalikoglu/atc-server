@@ -1,7 +1,7 @@
 // The build of an image from the files of somebody else: what root's client is told to read, and
 // where the commands of the Dockerfile run.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -155,6 +155,17 @@ describe('docker.image.load', () => {
 		symlinkSync('index.json', join(root, 'saved', name));
 		again(...new Set(['manifest.json', 'index.json', name]));
 	};
+	/** A folder of so many bytes: a reader that takes it for empty finds a second list in them. */
+	const hidden = (type: string) => {
+		saved([[tag]], [tag]);
+		const inside = readFileSync(file);
+		const head = Buffer.alloc(512);
+		head.write('blobs/', 0);
+		head.write('0000755\0', 100);
+		head.write(`${inside.length.toString(8).padStart(11, '0')}\0`, 124);
+		head.write(type, 156);
+		writeFileSync(file, Buffer.concat([head, inside, inside]));
+	};
 	/** A header for all that follows, which GNU's reader and the engine's take differently. */
 	const extended = (line: string) => {
 		saved([[tag]], [tag]);
@@ -196,6 +207,8 @@ describe('docker.image.load', () => {
 			'a key the engine reads as another',
 			() => listed(`[{"Config":"c","RepoTags":["${tag}"],"repotags":["postgres:17"]}]`)
 		],
+		['another file inside a folder', () => hidden('\0')],
+		['data under the header of a folder', () => hidden('5')],
 		['a name in an extended header', () => extended('path=manifest.json')],
 		[
 			'a key written twice',

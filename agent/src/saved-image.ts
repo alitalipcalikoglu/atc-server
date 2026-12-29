@@ -13,8 +13,6 @@ const ENTRIES_MAX = 5000;
 /** What `docker save` writes, and nothing else. */
 const NAMES =
 	/^(manifest\.json|index\.json|oci-layout|repositories|blobs\/(sha256\/([0-9a-f]{64})?)?|[0-9a-f]{64}(\.json|\/(VERSION|json|layer\.tar)?))$/;
-/** A plain file (`0`, or nothing in the oldest form) or a folder. */
-const PLAIN = ['0', '\0', '5'];
 
 const savedList = z
 	.array(
@@ -67,11 +65,14 @@ async function entriesOf(path: string): Promise<Map<string, string> | null> {
 		const type = head.toString('latin1', 156, 157);
 		// the rest of a long name
 		const prefix = head.subarray(345, 500).some((b) => b !== 0);
-		if (!NAMES.test(name) || found.has(name) || !size || !PLAIN.includes(type) || prefix)
+		// a plain file or a folder, and called like one. The oldest form, without a type, is a folder
+		// to some readers when its name ends with a slash, and what follows its header an entry
+		const folder = name.endsWith('/');
+		if (!NAMES.test(name) || found.has(name) || !size || type !== (folder ? '5' : '0') || prefix)
 			return null;
 		const bytes = parseInt(size, 8);
 		const list = name === 'manifest.json' || name === 'index.json';
-		if ((list && (type === '5' || bytes > LIST_MAX)) || (type === '5' && bytes > 0)) return null;
+		if (bytes > (folder ? 0 : list ? LIST_MAX : Infinity)) return null;
 		const text = Buffer.alloc(list ? bytes : 0);
 		if (list) await file.read(text, 0, bytes, at + BLOCK);
 		found.set(name, text.toString('utf8'));
