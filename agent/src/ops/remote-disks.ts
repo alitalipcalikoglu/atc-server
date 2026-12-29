@@ -121,23 +121,15 @@ async function prepare(d: RemoteDisk, ctx: OpContext): Promise<string[]> {
 	return [];
 }
 
-/** Host keys are learned on the first connection and kept: a changed server is refused later. */
-async function knownHosts(
-	d: Extract<RemoteDisk, { kind: 'sftp' }>,
-	previous: string | null
-): Promise<string> {
+/**
+ * The keys the server has to show: the ones the administrator confirmed. A disk from before they
+ * were asked for keeps the ones it learned on its first connection.
+ */
+function knownHosts(d: Extract<RemoteDisk, { kind: 'sftp' }>, previous: string | null): string {
 	const label = d.port === 22 ? d.host : `[${d.host}]:${d.port}`;
+	if (d.hostKeys) return d.hostKeys.map((key) => `${label} ${key}\n`).join('');
 	if (previous?.split('\n').some((l) => l.startsWith(`${label} `))) return previous;
-	const r = await exec('ssh-keyscan', ['-T', '8', '-p', String(d.port), d.host], {
-		timeoutMs: 20_000,
-		okCodes: [0, 1]
-	});
-	const keys = r.stdout
-		.split('\n')
-		.filter((l) => l && !l.startsWith('#'))
-		.join('\n');
-	if (!keys) throw new AgentError('exec_failed', `${d.host}:${d.port}: no SSH server answers`);
-	return `${keys}\n`;
+	throw new AgentError('forbidden', `${d.host}:${d.port}: its host key is not confirmed`);
 }
 
 async function writeSecrets(d: RemoteDisk, dir: string, previousHosts: string | null) {
@@ -154,7 +146,7 @@ async function writeSecrets(d: RemoteDisk, dir: string, previousHosts: string | 
 		);
 	if (isKernel(d)) return;
 	if (d.kind === 'sftp') {
-		await put('known_hosts', await knownHosts(d, previousHosts));
+		await put('known_hosts', knownHosts(d, previousHosts));
 		if (d.privateKey) await put('key', `${d.privateKey.replace(/\r/g, '').trim()}\n`);
 	}
 	const password = d.kind === 's3' ? '' : d.password;

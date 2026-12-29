@@ -361,6 +361,16 @@ describe('a call before its body is read', () => {
 		'x-hub-signature-256': sign(body, 'wrong')
 	});
 
+	// regression: a device on IPv6 has a whole /64 to itself, and every address in it counted anew
+	it('counts an IPv6 network as one address', async () => {
+		const { row } = enableHook('site', 'blog');
+		const text = push('main');
+		for (let i = 0; i < 10; i++)
+			await answerHook(row.id, request(text, bad(text)), `2001:db8:5:6::${i + 1}`);
+		const said = await answerHook(row.id, request(text, bad(text)), '2001:db8:5:6:7::9');
+		expect(said.status).toBe(429);
+	});
+
 	it('answers a locked address without reading a byte', async () => {
 		const { row } = enableHook('site', 'blog');
 		const text = push('main');

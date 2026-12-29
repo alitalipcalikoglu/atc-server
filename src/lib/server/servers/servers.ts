@@ -41,7 +41,7 @@ function lastAnswer(row: ServerRow): Answer | null {
  */
 const setupOpen = (row: ServerRow): boolean => row.setupSecret !== null && row.state === 'up';
 
-const viewOf = (row: ServerRow): ServerView => {
+const viewOf = (row: ServerRow, full: boolean): ServerView => {
 	const answer = lastAnswer(row);
 	return {
 		id: row.id,
@@ -52,13 +52,14 @@ const viewOf = (row: ServerRow): ServerView => {
 		lastAt: row.lastAt,
 		lastError: readReason(row.lastError),
 		figures: answer?.figures ?? null,
-		alerts: answer?.alerts ?? [],
+		// words of another panel: nobody here can tell which of them may be shown to everybody
+		alerts: (answer?.alerts ?? []).map((a) => (full ? a : { ...a, title: m.reader_hidden() })),
 		firstAccount: setupOpen(row)
 	};
 };
 
-/** This server first, then the others by name. */
-export async function serverViews(): Promise<ServerView[]> {
+/** This server first, then the others by name. `full`: for an administrator. */
+export async function serverViews(full = true): Promise<ServerView[]> {
 	const figures = await ownFigures();
 	const own: ServerView = {
 		id: null,
@@ -69,10 +70,10 @@ export async function serverViews(): Promise<ServerView[]> {
 		lastAt: null,
 		lastError: null,
 		figures,
-		alerts: ownAlerts(),
+		alerts: ownAlerts(full),
 		firstAccount: false
 	};
-	return [own, ...listServers().map(viewOf)];
+	return [own, ...listServers().map((row) => viewOf(row, full))];
 }
 
 /** Why a server is not taken into the list, and the field of the form that is to blame. */

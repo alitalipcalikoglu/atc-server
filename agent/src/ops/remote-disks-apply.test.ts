@@ -83,3 +83,16 @@ it('a known disk keeps its settings and the files that wait, without a unit file
 	expect(existsSync(join(host.root, waiting))).toBe(true);
 	expect(readFileSync(join(host.root, settings), 'utf8')).toBe(saved);
 });
+
+// regression: whatever key an SFTP server showed on the first connection was trusted
+it('signs in to an SFTP server with the confirmed keys only', async () => {
+	const key = `ssh-ed25519 ${'A'.repeat(60)}`;
+	const sftp = { kind: 'sftp', name: 'nas', host: '203.0.113.5', user: 'u', password: 'p' };
+	const apply = (more: object) =>
+		callOp('remotedisk.apply', { create: true, disk: remoteDisk.parse({ ...sftp, ...more }) });
+	await expect(apply({})).rejects.toMatchObject({ code: 'forbidden' });
+	expect(host.asked.some((c) => /keyscan|lsf/.test(c))).toBe(false);
+	// this one gets as far as the mount, which fails in this test
+	await expect(apply({ hostKeys: [key] })).rejects.toMatchObject({ code: 'exec_failed' });
+	expect(host.asked.some((c) => c.includes('lsf'))).toBe(true);
+});

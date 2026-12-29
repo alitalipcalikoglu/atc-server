@@ -3,7 +3,8 @@ import {
 	gitAccount,
 	notificationChannel,
 	pushSubscription,
-	registryAccount
+	registryAccount,
+	user
 } from '#lib/server/db/schema.js';
 import type { RestoreContext } from '#lib/server/backup/restore-context.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
@@ -117,6 +118,7 @@ describe('records of the panel out of a backup', () => {
 		...times,
 		...more
 	});
+	const person = (username: string) => ({ username, passwordHash: 'x', ...times });
 	const browser = (id: string) => ({
 		id,
 		endpoint: `https://push.test/${id}`,
@@ -149,6 +151,46 @@ describe('records of the panel out of a backup', () => {
 		expect(getSetting('vapid_keys_enc', here)).toBe('this-key:pair');
 		expect(getSetting('heartbeat_url_enc', here)).toBe('this-key:beat');
 		expect(here.select().from(pushSubscription).all()).toHaveLength(1);
+
+		// one of an account goes to the administrator of the same name, who has another number here
+		here = open();
+		old
+			.insert(user)
+			.values([person('ali'), person('veli')])
+			.run();
+		here
+			.insert(user)
+			.values([person('can'), person('veli')])
+			.run();
+		const ofOld = (name: string) =>
+			old
+				.select()
+				.from(user)
+				.all()
+				.find((u) => u.username === name)!;
+		old
+			.insert(pushSubscription)
+			.values([
+				{ ...browser('ali'), userId: ofOld('ali').id },
+				{ ...browser('veli'), userId: ofOld('veli').id }
+			])
+			.run();
+		await restorePanelPart(ctx(), 'notifications');
+		const veli = here
+			.select()
+			.from(user)
+			.all()
+			.find((u) => u.username === 'veli')!;
+		expect(
+			here
+				.select()
+				.from(pushSubscription)
+				.all()
+				.map((s) => [s.id, s.userId])
+		).toEqual([
+			['phone', null],
+			['veli', veli.id]
+		]);
 
 		here = open();
 		setSetting('vapid_keys_enc', 'own', here);

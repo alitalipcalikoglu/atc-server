@@ -122,7 +122,12 @@
 				{/if}
 			{:else if t === 'log'}
 				{#if data.visits}
-					<VisitsTab siteId={data.site.id} visits={data.visits} on={data.rules?.log ?? true} />
+					<VisitsTab
+						siteId={data.site.id}
+						visits={data.visits}
+						on={data.rules?.log ?? true}
+						query={data.rules?.logQuery ?? true}
+					/>
 				{/if}
 			{:else}
 				<SettingsTab

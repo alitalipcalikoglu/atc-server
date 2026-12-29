@@ -64,25 +64,31 @@ export class TerminalClient {
 	/**
 	 * Opens a new shell on a clean screen, or continues `resume`. With `orNew`, a resumed shell
 	 * that ended between the list and the attach (it was the newest one a moment ago) gives way to
-	 * a new shell instead of an empty screen.
+	 * a new shell instead of an empty screen. `take`: the shell is another account's.
 	 */
-	start(opts: ShellTarget, resume?: string, orNew = false): void {
+	start(opts: ShellTarget, resume?: string, orNew = false, take = false): void {
 		if (!this.pane) return;
 		this.pane.reset();
 		this.#instead = resume && orNew ? opts : null;
-		this.connect(this.pane.size(), resume, resume ? {} : opts);
+		this.connect(this.pane.size(), resume, resume ? {} : opts, take);
 		this.pane.focus();
 	}
 
 	/** Opens a new shell (as `user`, root by default, or inside `container`), or resumes `resume`. */
-	connect(size: { cols: number; rows: number }, resume?: string, opts: ShellTarget = {}): void {
+	connect(
+		size: { cols: number; rows: number },
+		resume?: string,
+		opts: ShellTarget = {},
+		take = false
+	): void {
 		this.disconnect();
 		this.status = 'connecting';
 		this.error = null;
 		this.exitCode = null;
 		this.sessionId = resume ?? null;
 		const url =
-			terminalSocketUrl(window.location) + (resume ? `?session=${encodeURIComponent(resume)}` : '');
+			terminalSocketUrl(window.location) +
+			(resume ? `?session=${encodeURIComponent(resume)}${take ? '&take=1' : ''}` : '');
 		const ws = new WebSocket(url);
 		this.#ws = ws;
 		ws.onopen = () => {

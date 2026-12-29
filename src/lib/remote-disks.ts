@@ -30,6 +30,8 @@ export function diskToForm(d: RemoteDisk): { form: DiskForm; secrets: SecretFiel
 	const form: DiskForm = {};
 	const secrets: SecretField[] = [];
 	for (const [key, value] of Object.entries(d)) {
+		// confirmed for one address: a changed one is asked again
+		if (key === 'hostKeys') continue;
 		if (!isSecret(key)) form[key] = String(value);
 		else if (value) secrets.push(key);
 	}

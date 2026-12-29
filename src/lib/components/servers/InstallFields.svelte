@@ -2,9 +2,8 @@
 	// Where the new server is and how to sign in there. Once its key was shown, a changed address
 	// asks for the key again: what was confirmed belongs to the address it was read from.
 	import CheckboxField from '#lib/components/app/CheckboxField.svelte';
-	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
+	import HostKeyNotice from '#lib/components/app/HostKeyNotice.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
-	import Notice from '#lib/components/app/Notice.svelte';
 	import SecretField from '#lib/components/app/SecretField.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
@@ -112,16 +111,9 @@
 {/if}
 {#if hostKey}
 	<input type="hidden" name="hostKey" value={hostKey.key} />
-	<Notice tone="info">
-		<div class="flex min-w-0 flex-col gap-2" data-testid="host-key">
-			<p class="font-medium wrap-anywhere">
-				{m.servers_install_fingerprint({ fingerprint: hostKey.fingerprint })}
-			</p>
-			<p>{m.servers_install_fingerprint_help()}</p>
-			<CommandBlock
-				command={`ssh-keygen -lf /etc/ssh/ssh_host_${file}_key.pub`}
-				label={m.servers_install_fingerprint_copy()}
-			/>
-		</div>
-	</Notice>
+	<HostKeyNotice
+		fingerprints={[hostKey.fingerprint]}
+		help={m.servers_install_fingerprint_help()}
+		command={`ssh-keygen -lf /etc/ssh/ssh_host_${file}_key.pub`}
+	/>
 {/if}

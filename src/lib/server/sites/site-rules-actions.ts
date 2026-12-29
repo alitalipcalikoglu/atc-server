@@ -355,6 +355,13 @@ export function siteRulesActions() {
 			return outcome.ok && !on ? clearLog(event, 'log.off', true) : outcome;
 		},
 
+		rulesLogQuery: async (event: RequestEvent): Promise<Outcome> => {
+			const parsed = await parseForm(event.request, z.object({ on: z.enum(['0', '1']) }).strict());
+			if (!parsed.data) return fail('logQuery');
+			const on = parsed.data.on === '1';
+			return apply(event, on ? 'logQuery.on' : 'logQuery.off', (r) => ({ ...r, logQuery: on }));
+		},
+
 		logClear: async (event: RequestEvent): Promise<Outcome> => {
 			requireSudo(event);
 			const id = getSite(event.params.id ?? '')?.id;

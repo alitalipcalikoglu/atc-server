@@ -36,6 +36,21 @@ describe('remote disk form', () => {
 		expect(ok({ ...base, auth: 'key' })).toMatchObject({ password: '', privateKey: 'K' });
 		expect(ok({ ...base, auth: 'password' })).toMatchObject({ password: 'p', privateKey: '' });
 	});
+	// regression: the key of an SFTP server was taken as it came on the first connection
+	it('keeps the confirmed keys of an SFTP server for its address alone', () => {
+		const key = `ssh-ed25519 ${'A'.repeat(60)}`;
+		const base = { kind: 'sftp', auth: 'password', name: 'a', host: 'h', user: 'u', password: 'p' };
+		const stored = ok({ ...base, hostKeys: `${key}\n${key}` });
+		expect(stored).toMatchObject({ hostKeys: [key, key] });
+		expect(ok({ ...base, readOnly: 'true' }, stored as never)).toMatchObject({
+			hostKeys: [key, key]
+		});
+		for (const moved of [{ host: 'other' }, { host: 'h', port: '2222' }])
+			expect(
+				ok({ ...base, ...(moved as Record<string, string>) }, stored as never)
+			).not.toHaveProperty('hostKeys');
+		expect(diskToForm(stored).form).not.toHaveProperty('hostKeys');
+	});
 	it('never sends a secret back', () => {
 		const { form, secrets } = diskToForm(ok(dav));
 		expect(JSON.stringify(form)).not.toContain('"p"');

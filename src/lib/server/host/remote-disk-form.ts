@@ -35,7 +35,13 @@ export function diskFromForm(
 	}
 	if (raw.kind === 'smb') raw.user ??= 'guest';
 	if (raw.kind === 'smb') raw.password ??= '';
+	if (typeof raw.hostKeys === 'string') raw.hostKeys = raw.hostKeys.split('\n');
 	const parsed = remoteDisk.safeParse(raw);
+	// the keys confirmed before belong to the address they were read from
+	if (parsed.success && parsed.data.kind === 'sftp' && stored?.kind === 'sftp') {
+		const { host, port } = parsed.data;
+		if (host === stored.host && port === stored.port) parsed.data.hostKeys ??= stored.hostKeys;
+	}
 	return parsed.success
 		? { disk: parsed.data }
 		: { wrong: [...new Set(parsed.error.issues.map((i) => String(i.path[0] ?? 'kind')))] };

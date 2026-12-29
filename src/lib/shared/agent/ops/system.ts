@@ -146,6 +146,8 @@ export const systemOps = {
 			processes: z.array(
 				z.object({
 					pid: nonNeg,
+					/** When it began, in the kernel's own count: with the pid, the one process it is. */
+					start: z.string().optional(),
 					ppid: nonNeg,
 					user: z.string(),
 					cpuPct: z.number(),
@@ -163,6 +165,11 @@ export const systemOps = {
 		params: z
 			.object({
 				pid: z.number().int().min(2),
+				/** Only this one: another process may have the number by now. */
+				start: z
+					.string()
+					.regex(/^\d{1,20}$/)
+					.optional(),
 				signal: z.enum(['TERM', 'KILL', 'HUP', 'INT']).default('TERM')
 			})
 			.strict(),

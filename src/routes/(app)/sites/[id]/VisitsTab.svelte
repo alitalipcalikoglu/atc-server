@@ -24,9 +24,22 @@
 	import { href } from '#lib/href.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.js';
+	import { RowActions } from '#lib/row-actions.svelte.js';
 	import { VISIT_FOUND, visitTone, type VisitRow, type VisitsView } from '#lib/visits.js';
 
-	let { siteId, visits, on }: { siteId: string; visits: VisitsView; on: boolean } = $props();
+	let {
+		siteId,
+		visits,
+		on,
+		query
+	}: {
+		siteId: string;
+		visits: VisitsView;
+		on: boolean;
+		/** What follows the `?` of an address is written down too. */
+		query: boolean;
+	} = $props();
+	const verbs = new RowActions();
 
 	let switching = $state(false);
 	let shown = $state<VisitRow | null>(null);
@@ -101,6 +114,16 @@
 		onchange={() => (switching = true)}
 	/>
 	{#if on}
+		<SwitchRow
+			label={m.sitelog_query_label()}
+			description={m.sitelog_query_desc()}
+			checked={query}
+			disabled={verbs.busy()}
+			onchange={() =>
+				void verbs.run('rulesLogQuery', { on: query ? '0' : '1' }, () =>
+					query ? m.sitelog_query_off() : m.sitelog_query_on()
+				)}
+		/>
 		<form
 			method="GET"
 			class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"

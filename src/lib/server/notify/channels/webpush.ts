@@ -59,7 +59,7 @@ export function vapidKeys(db: Db = getDb()): VapidKeys {
 export type SubscriptionInput = { endpoint: string; keys: { p256dh: string; auth: string } };
 export async function saveSubscription(
 	sub: SubscriptionInput,
-	userAgent: string,
+	{ userId, userAgent }: { userId: number; userAgent: string },
 	db: Db = getDb(),
 	now = new Date()
 ): Promise<{ id: string }> {
@@ -71,7 +71,13 @@ export async function saveSubscription(
 		.get();
 	if (existing) {
 		db.update(pushSubscription)
-			.set({ p256dh: sub.keys.p256dh, auth: sub.keys.auth, userAgent, lastOkAt: now.toISOString() })
+			.set({
+				p256dh: sub.keys.p256dh,
+				auth: sub.keys.auth,
+				userAgent,
+				userId,
+				lastOkAt: now.toISOString()
+			})
 			.where(eq(pushSubscription.id, existing.id))
 			.run();
 		return { id: existing.id };
@@ -80,6 +86,7 @@ export async function saveSubscription(
 	db.insert(pushSubscription)
 		.values({
 			id,
+			userId,
 			endpoint: sub.endpoint,
 			p256dh: sub.keys.p256dh,
 			auth: sub.keys.auth,

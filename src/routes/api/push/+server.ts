@@ -3,6 +3,7 @@ import type { Replies } from '#lib/api-replies.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { audit } from '#lib/server/platform/audit.js';
 import { auditedApi } from '#lib/server/platform/action-kit.js';
 import {
@@ -41,10 +42,10 @@ export const POST: RequestHandler = async (event) => {
 			'push.subscribe',
 			new URL(body.data.endpoint).hostname,
 			async () => ({
-				answer: await saveSubscription(
-					body.data,
-					event.request.headers.get('user-agent')?.slice(0, 200) ?? ''
-				)
+				answer: await saveSubscription(body.data, {
+					userId: signedIn(event).id,
+					userAgent: event.request.headers.get('user-agent')?.slice(0, 200) ?? ''
+				})
 			})
 		);
 		return json({ ok: true, id: r.id });

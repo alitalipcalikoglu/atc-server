@@ -144,7 +144,7 @@
 		bind:open={confirmOpen}
 		trigger={false}
 		action={actionUrl('kill')}
-		fields={{ pid: String(p.row.pid), signal: p.signal }}
+		fields={{ pid: String(p.row.pid), start: p.row.start ?? '', signal: p.signal }}
 		label=""
 		title={p.signal === 'TERM'
 			? m.processes_kill_title({ command: p.row.command, pid: p.row.pid })

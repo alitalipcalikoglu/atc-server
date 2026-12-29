@@ -52,6 +52,8 @@ export type SiteRulesView = {
 	purge: boolean;
 	/** Its visits are written down. */
 	log: boolean;
+	/** With what follows the `?` of an address. */
+	logQuery: boolean;
 	/** `/path 10/1m` per line. */
 	limits: string;
 	/** `skip`: the numbers of the rules left out; `open`: the paths not looked at; one per line. */

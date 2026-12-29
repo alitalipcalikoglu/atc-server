@@ -54,7 +54,8 @@ const start = (ws, agent, limits) =>
 		entry: { id: null, leftAt: 0, end: () => undefined },
 		open: new Set(),
 		shellOf: async () => ({}),
-		opened: async () => undefined,
+		opened: async () => ({ username: 'ali' }),
+		mayResume: async () => true,
 		...(limits ? { limits } : {})
 	});
 
@@ -97,7 +98,8 @@ test('a shell continued elsewhere is told to the browser, which is not told that
 		entry,
 		open,
 		shellOf: async () => ({}),
-		opened: async () => undefined
+		opened: async () => ({ username: 'ali' }),
+		mayResume: async () => true
 	});
 	await tick();
 	assert.deepEqual(ws.sent, [{ t: 'opened', id: 's1' }]);
@@ -233,4 +235,28 @@ test('the reason of a close fits in its bytes whatever the letters, and no chara
 	assert.equal(mixed, 'a'.repeat(121));
 	assert.equal(closeReason('a'.repeat(500)).length, 123);
 	assert.equal(closeReason(undefined), 'undefined');
+});
+
+// regression: another administrator's shell was gone on with, scrollback and all, and no word of it
+test('a shell the panel does not let this account go on with is not attached', async () => {
+	const agent = fakeAgent(() => new Promise(() => undefined));
+	const ws = new FakeWs();
+	const entry = { id: 's1', leftAt: 0, end: () => undefined };
+	bridge(ws, {
+		agent,
+		resumeId: 's1',
+		entry,
+		open: new Set(),
+		shellOf: async () => ({}),
+		opened: async () => ({ username: 'ali' }),
+		mayResume: async () => false
+	});
+	await tick();
+	assert.deepEqual(ws.sent, [{ t: 'gone' }]);
+	assert.equal(entry.id, null);
+	assert.deepEqual(agent.calls, []);
+	// a new one opens on the same connection, with who opens it
+	ws.emit('message', Buffer.from(JSON.stringify({ t: 'open', cols: 80, rows: 24 })));
+	await tick();
+	assert.equal(agent.calls[0].params.by, 'ali');
 });

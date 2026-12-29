@@ -7,6 +7,7 @@ import {
 	receiveHook
 } from '#lib/server/apps/deploy-hooks.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
+import { networkOf } from '#lib/server/platform/network.js';
 import { readCapped } from '#lib/server/platform/read-capped.js';
 
 /** GitHub caps push payloads at 25 MB but a push of a few commits is a few KB. */
@@ -30,14 +31,14 @@ export async function answerHook(
 	db: Db = getDb()
 ): Promise<HookReply> {
 	const large: HookReply = { status: 413, body: { error: 'payload too large' } };
-	const wait = badSignatures.blockedFor(ip);
+	const wait = badSignatures.blockedFor(networkOf(ip));
 	if (wait > 0)
 		return { status: 429, body: { error: 'too many failed attempts', retryAfter: wait } };
 	if (!getHook(id, db)) {
 		// answers like a bad signature, and like one only after the whole body came, so ids cannot
 		// be probed; none of the body is kept
 		if ((await readCapped(request, HOOK_BODY_CAP, false)) === null) return large;
-		badSignatures.fail(ip);
+		badSignatures.fail(networkOf(ip));
 		return { status: 401, body: { error: 'invalid signature' } };
 	}
 	if (held >= HOOK_BODIES_MAX)

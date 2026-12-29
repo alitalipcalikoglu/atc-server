@@ -10,6 +10,7 @@ import { ownIdentity } from '#lib/server/backup/backup-owner.js';
 import { getDb } from '#lib/server/db/index.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import { latestStats, rootDisk } from '#lib/server/host/monitor.js';
+import { eventText } from '#lib/server/notify/text.js';
 import { openAlertCount } from '#lib/server/notify/notification-view.js';
 import { updateAttention } from '#lib/server/panel/update-view.js';
 import type { ServerAlert, ServerFigures } from '#lib/servers.js';
@@ -66,11 +67,16 @@ export async function ownFigures(): Promise<ServerFigures> {
 	};
 }
 
-/** The open warnings and critical alerts, newest first, in the language notifications are sent in. */
-export const ownAlerts = (): ServerAlert[] =>
+/**
+ * The open warnings and critical alerts, newest first, in the language notifications are sent in.
+ * `full`: whoever reads them is an administrator.
+ */
+export const ownAlerts = (full = true): ServerAlert[] =>
 	getDb()
 		.select({
 			title: notificationEvent.title,
+			body: notificationEvent.body,
+			text: notificationEvent.text,
 			severity: notificationEvent.severity,
 			since: notificationEvent.firedAt
 		})
@@ -79,4 +85,7 @@ export const ownAlerts = (): ServerAlert[] =>
 		.orderBy(desc(notificationEvent.firedAt))
 		.limit(ALERTS)
 		.all()
-		.map((a) => ({ ...a, title: a.title.slice(0, TITLE) }));
+		.map(({ title, body, text, ...a }) => ({
+			...a,
+			title: (full ? title : eventText({ title, body, text }, false).title).slice(0, TITLE)
+		}));

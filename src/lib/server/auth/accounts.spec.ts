@@ -4,7 +4,7 @@ import { inviteLink, readInvite } from '#lib/accounts.js';
 import type { Role } from '#lib/access.js';
 import type { Db } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';
-import { apiKey, session, user, userInvite } from '#lib/server/db/schema.js';
+import { apiKey, pushSubscription, session, user, userInvite } from '#lib/server/db/schema.js';
 import {
 	acceptInvite,
 	ACCOUNTS_MAX,
@@ -132,6 +132,35 @@ describe('another account', () => {
 		expect(db.select().from(session).all()).toEqual([]);
 		expect(deleteAccount(ali, veli, db)).toEqual({ ok: false, why: 'gone' });
 	});
+});
+
+// regression: the browser of a deleted administrator, or of one that may only look now, went on
+// getting the alerts
+it.each([
+	['deleted', (id: number) => deleteAccount(ali, id, db)],
+	['allowed to look only', (id: number) => setRole(ali, id, 'viewer', db)]
+])('an account that is %s gets no more alerts in its browsers', (_, change) => {
+	const veli = add('veli');
+	const browser = (id: string, userId: number | null) => ({
+		id,
+		userId,
+		endpoint: `https://fcm.googleapis.com/${id}`,
+		p256dh: 'p',
+		auth: 'a',
+		createdAt: '2026-12-29T10:00:00.000Z'
+	});
+	// one from before subscriptions had an account may be veli's as well
+	db.insert(pushSubscription)
+		.values([browser('veli', veli), browser('old', null), browser('ali', ali)])
+		.run();
+	expect(change(veli).ok).toBe(true);
+	expect(
+		db
+			.select()
+			.from(pushSubscription)
+			.all()
+			.map((s) => s.id)
+	).toEqual(['ali']);
 });
 
 it('one administrator always stays', () => {

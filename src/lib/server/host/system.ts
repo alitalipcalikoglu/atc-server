@@ -81,8 +81,13 @@ export async function listProcesses(
 	return (await agent.call('system.processes', { sort, order, limit })).processes;
 }
 
-export async function killProcess(pid: number, signal: 'TERM' | 'KILL'): Promise<void> {
-	await agent.call('process.kill', { pid, signal });
+/** `start`: the process the page showed under that number. */
+export async function killProcess(
+	pid: number,
+	signal: 'TERM' | 'KILL',
+	start?: string
+): Promise<void> {
+	await agent.call('process.kill', { pid, signal, ...(start ? { start } : {}) });
 }
 
 // ---- journal -----------------------------------------------------------------------------------

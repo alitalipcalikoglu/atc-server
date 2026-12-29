@@ -1,7 +1,8 @@
 // How notification channels and browser subscriptions come back from a backup of the panel's records.
+import { eq } from 'drizzle-orm';
 import { without } from '#lib/without.js';
 import type { PanelPartOf } from '#lib/server/backup/panel-part.js';
-import { notificationChannel, pushSubscription } from '#lib/server/db/schema.js';
+import { notificationChannel, pushSubscription, user } from '#lib/server/db/schema.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 
 export const notificationsPart: PanelPartOf = {
@@ -30,8 +31,30 @@ export const notificationsPart: PanelPartOf = {
 		const keys = getSetting('vapid_keys_enc', archive.db);
 		if (keys && !getSetting('vapid_keys_enc', t)) {
 			setSetting('vapid_keys_enc', archive.secret(keys), t);
-			for (const row of archive.db.select().from(pushSubscription).all())
-				t.insert(pushSubscription).values(row).onConflictDoNothing().run();
+			// a browser belongs to an account, which has another number here
+			const names = new Map(
+				archive.db
+					.select({ id: user.id, username: user.username })
+					.from(user)
+					.all()
+					.map((u) => [u.id, u.username])
+			);
+			const here = new Map(
+				t
+					.select({ id: user.id, username: user.username })
+					.from(user)
+					.where(eq(user.role, 'admin'))
+					.all()
+					.map((u) => [u.username, u.id])
+			);
+			for (const row of archive.db.select().from(pushSubscription).all()) {
+				const userId = row.userId === null ? null : here.get(names.get(row.userId) ?? '');
+				if (userId !== undefined)
+					t.insert(pushSubscription)
+						.values({ ...row, userId })
+						.onConflictDoNothing()
+						.run();
+			}
 		}
 	}
 };

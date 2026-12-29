@@ -8203,5 +8203,16 @@
 	"server_power_force": "Cut the running work",
 	"stacks_error_unread": "Whether the services run could not be found out: {why}. Look at them on the Docker page.",
 	"store_update_silent": "The new version runs, but its page did not answer within 10 minutes.",
-	"store_update_page_error": "The new version runs, but its page answered with error {status} for 10 minutes."
+	"store_update_page_error": "The new version runs, but its page answered with error {status} for 10 minutes.",
+	"sitelog_query_label": "Write the address query down too",
+	"sitelog_query_desc": "The part of an address after the ? sign. Names known for passwords and keys are always masked. Turn it off if your site carries other secrets in its addresses; older entries stay as they are.",
+	"sitelog_query_on": "The address query is written down",
+	"sitelog_query_off": "The address query is no longer written down",
+	"terminal_resume_by": "Opened by",
+	"terminal_by_unknown": "unknown",
+	"terminal_take": "Take over…",
+	"terminal_take_title": "Take over the session of {name}?",
+	"terminal_take_desc": "Another administrator opened this session. You see what is on its screen and run commands in it; if it is open now, it closes on their screen. The takeover is written to the audit log.",
+	"terminal_take_confirm": "Take over",
+	"rdisk_host_key_help": "This is how you know that the server you connect to is really yours. Run the command below on the file server, or compare the fingerprint with the page of your provider. If they match, send the form again. If they differ, do not add the disk."
 }

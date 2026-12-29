@@ -506,14 +506,14 @@ describe('what stands in front of and behind a site', () => {
 });
 
 describe('the visits of a site', () => {
-	const logged = (log: boolean) =>
+	const logged = (log: boolean, logQuery = true) =>
 		generateCaddyConfig({ domain: 'panel.test', port: 3900, tls: true }, [
 			site({
 				id: 'shop',
 				domains: ['shop.test', '*.shop.test'],
 				kind: 'static',
 				root: '/srv/shop',
-				rules: siteRulesSchema.parse({ log })
+				rules: siteRulesSchema.parse({ log, logQuery })
 			}),
 			site({ id: 'blog', domains: ['blog.shop.test'], kind: 'static', root: '/srv/blog' })
 		]) as {
@@ -545,6 +545,30 @@ describe('the visits of a site', () => {
 				'blog.shop.test': ['site-blog']
 			}
 		});
+	});
+
+	// regression: a reset link, a session or a client secret in an address was written down as it was
+	it('hide the names known for secrets, and leave the whole query out where the owner says so', () => {
+		type Uri = { filter: string; actions?: { parameter: string }[] };
+		const uri = (query: boolean, name: string) => {
+			const logs = logged(true, query).logging.logs as unknown as Record<
+				string,
+				{ encoder: { fields: Record<string, Uri> } }
+			>;
+			return logs[name].encoder.fields['request>uri'];
+		};
+		expect(uri(true, 'site-shop').actions?.map((a) => a.parameter)).toEqual(
+			expect.arrayContaining([
+				'refresh_token',
+				'id_token',
+				'client_secret',
+				'jwt',
+				'session',
+				'otp'
+			])
+		);
+		expect(uri(false, 'site-shop')).toEqual({ filter: 'regexp', regexp: '\\?.*$', value: '' });
+		expect(uri(false, 'site-blog').filter).toBe('query');
 	});
 
 	it('are written nowhere when its log is off; the site of a name under its wildcard keeps its own', () => {

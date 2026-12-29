@@ -2,6 +2,8 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
+import { agent } from '#lib/server/agent/client.js';
+import { errText } from '#lib/server/platform/error-text.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import {
@@ -43,7 +45,8 @@ const formSchema = z
 		prefix: text(500),
 		accessKey: text(256),
 		secretKey: text(512),
-		url: text(1000)
+		url: text(1000),
+		hostKeys: text(8000)
 	})
 	.strict();
 
@@ -77,6 +80,17 @@ export async function diskSaveAction(event: RequestEvent): Promise<Outcome> {
 			Object.fromEntries(r.wrong.map((f) => [f, (FIELD_ERRORS[f] ?? m.rdisk_error_field)()]))
 		);
 	const { disk } = r;
+	// the first answer is what the server shows for itself, and only after it is confirmed does the
+	// password leave this server
+	if (disk.kind === 'sftp' && !disk.hostKeys) {
+		try {
+			const { host, port } = disk;
+			const { keys } = await agent.call('remote.hostKeys', { host, port }, { timeoutMs: 60_000 });
+			return { kind: 'save', ok: true, hostKeys: keys };
+		} catch (e) {
+			return invalid('save', m.rdisk_error_invalid(), { host: errText(e) });
+		}
+	}
 	return startAudited(
 		event,
 		AREA,

@@ -24,6 +24,8 @@ export const PTY_PAUSE_BYTES = 1024 * 1024;
 type Session = {
 	id: string;
 	user: string;
+	/** The panel account that opened it. */
+	by: string | null;
 	pty: IPty;
 	startedAt: string;
 	cwd: string;
@@ -158,7 +160,7 @@ export function asAccount(
 /** How long the file of a shell's variables stays: the shell reads it as it starts. */
 const ENV_FILE_MS = 60_000;
 
-defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path }) => {
+defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path, by }) => {
 	if (sessions.size >= MAX_SESSIONS)
 		throw new AgentError('conflict', `at most ${MAX_SESSIONS} terminal sessions`);
 	const name = user ?? 'root';
@@ -207,6 +209,7 @@ defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path }
 	const s: Session = {
 		id,
 		user: container ? `docker:${container}` : name,
+		by: by ?? null,
 		pty,
 		startedAt: new Date().toISOString(),
 		cwd: dir,
@@ -327,7 +330,8 @@ defineOp('terminal.list', () =>
 				startedAt: s.startedAt,
 				attached: s.attach !== null,
 				cwd: s.cwd,
-				user: s.user
+				user: s.user,
+				by: s.by
 			}))
 	})
 );

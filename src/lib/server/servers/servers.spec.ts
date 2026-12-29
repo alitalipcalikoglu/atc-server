@@ -5,6 +5,8 @@ import type { AddressInfo } from 'node:net';
 import { createDb } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 import { SERVERS_MAX } from '#lib/servers.js';
+import { notificationEvent } from '#lib/server/db/schema.js';
+import { say } from '#lib/server/notify/text.js';
 import { openEvents } from './servers-testing.js';
 
 const state = vi.hoisted(() => ({
@@ -94,6 +96,36 @@ describe('what one panel says to another', () => {
 	it('answers in the form the other one reads', async () => {
 		expect(figuresOut.parse(await ownFigures())).toMatchObject({ openAlerts: 0 });
 		expect(alertsOut.parse(ownAlerts())).toEqual([]);
+	});
+
+	// regression: the address of an alert, with the key in it, was shown to an account that may only look
+	it('keeps the words of an alert from an account that may only look', async () => {
+		const at = '2026-12-29T10:00:00.000Z';
+		const url = 'https://shop.test/health?key=gizli';
+		const text = JSON.stringify({ title: say('site_down', { name: url }), body: '' });
+		state
+			.db!.insert(notificationEvent)
+			.values({
+				kind: 'uptime.down',
+				key: 'shop',
+				severity: 'critical',
+				title: `${url} yanıt vermiyor`,
+				body: '',
+				text,
+				state: 'firing',
+				firedAt: at
+			})
+			.run();
+		const row = add();
+		await watchServers({ ask: () => Promise.resolve(answer) });
+		expect(getServer(row.id)?.state).toBe('up');
+		const words = async (full: boolean) => JSON.stringify(await serverViews(full));
+		expect(await words(true)).toContain('gizli');
+		expect(await words(true)).toContain('Disk 93%');
+		const shown = await words(false);
+		expect(shown).toContain('shop.test');
+		expect(shown).not.toContain('gizli');
+		expect(shown).not.toContain('Disk 93%');
 	});
 
 	it('is asked with the key and read by schema', async () => {

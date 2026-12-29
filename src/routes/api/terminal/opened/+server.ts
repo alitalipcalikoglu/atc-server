@@ -16,12 +16,13 @@ export const POST: RequestHandler = async (event) => {
 	const what = body.safeParse(await event.request.json().catch(() => null));
 	if (!what.success) error(400, { message: 'invalid' });
 	const { user, container } = what.data;
+	const { username } = signedIn(event);
 	audit(
-		signedIn(event).username,
+		username,
 		container ? 'terminal.open.container' : 'terminal.open',
 		container ?? user ?? 'root',
 		undefined,
 		event.getClientAddress()
 	);
-	return json({ ok: true });
+	return json({ ok: true, username });
 };

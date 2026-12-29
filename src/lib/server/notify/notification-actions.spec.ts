@@ -348,7 +348,7 @@ describe('notification actions', () => {
 				endpoint: 'https://fcm.googleapis.com/fcm/send/abc',
 				keys: { p256dh: 'p'.repeat(30), auth: 'a'.repeat(12) }
 			},
-			'Mozilla/5.0 Firefox/120.0',
+			{ userId: 1, userAgent: 'Mozilla/5.0 Firefox/120.0' },
 			state.db!
 		).catch(() => undefined);
 		const push = loadNotifications('browser', 'all').push!;

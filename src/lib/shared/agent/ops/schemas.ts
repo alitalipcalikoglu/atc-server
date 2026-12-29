@@ -316,6 +316,8 @@ export const remoteDisk = z.discriminatedUnion('kind', [
 		path: plain(1000).default(''),
 		password: plain(512).default(''),
 		privateKey: z.string().max(20_000).default(''),
+		/** The keys the server showed and the administrator confirmed; none: from before they were asked for. */
+		hostKeys: z.array(hostKey).min(1).max(8).optional(),
 		uploadLimit
 	}),
 	z.object({

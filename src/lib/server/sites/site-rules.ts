@@ -63,6 +63,7 @@ export function rulesView(row: Row): SiteRulesView {
 		cache: r.cache.map((c) => `${c.match.join(' ')} ${durationText(c.seconds)}`).join('\n'),
 		purge: r.purge,
 		log: r.log,
+		logQuery: r.logQuery,
 		limits: r.limits.map((l) => `${l.path} ${l.events}/${durationText(l.seconds)}`).join('\n'),
 		waf: { mode: r.waf.mode, skip: r.waf.skip.join('\n'), open: r.waf.open.join('\n') }
 	};

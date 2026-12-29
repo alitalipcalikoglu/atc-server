@@ -10,8 +10,11 @@ import {
 	parseJournalLines,
 	parsePs,
 	parseShow,
-	startedAt
+	startedAt,
+	startOf
 } from './services.ts';
+import { spawn } from 'node:child_process';
+import { callOp } from './op-call.ts';
 import { parseAptList } from '../os/apt.ts';
 
 // regression: a service that took longer to stop than the wait was reported as failed
@@ -264,4 +267,22 @@ it('reads the start time from the monotonic clock, or not at all', () => {
 	expect(startedAt({ ExecMainStartTimestamp: 'Sat 2026-12-19 17:00:00 +03' }, 1000, now)).toBe(
 		'2026-12-19T14:00:00.000Z'
 	);
+});
+
+// regression: a page left open ended whatever process had the number by then
+describe('ending a process', () => {
+	it('ends the one that was shown, never another one with its number', async () => {
+		const child = spawn('sleep', ['60']);
+		const ended = new Promise((resolve) => child.once('exit', (_, signal) => resolve(signal)));
+		const pid = child.pid!;
+		const start = (await startOf(pid))!;
+		expect(start).toMatch(/^\d+$/);
+		await expect(
+			callOp('process.kill', { pid, signal: 'KILL', start: String(Number(start) - 1) })
+		).rejects.toMatchObject({ code: 'not_found' });
+		expect(child.exitCode).toBeNull();
+		await callOp('process.kill', { pid, signal: 'KILL', start });
+		expect(await ended).toBe('SIGKILL');
+		expect(await startOf(pid)).toBeNull();
+	});
 });

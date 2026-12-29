@@ -133,6 +133,7 @@ export const ACCESS: Readonly<Record<string, Rule>> = {
 	'/api/terminal/auth': 'admin',
 	'/api/terminal/env': 'admin',
 	'/api/terminal/opened': 'admin',
+	'/api/terminal/resumed': 'admin',
 	'/api/terminal/sessions': 'admin',
 	'/api/updates/[id]': 'admin'
 };

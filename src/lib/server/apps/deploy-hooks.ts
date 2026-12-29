@@ -28,6 +28,7 @@ import {
 } from '#lib/server/apps/deploy-jobs.js';
 import { getGitAccount, hostRef } from '#lib/server/git/git-accounts.js';
 import { createPushHook, deletePushHook, type HostRef } from '#lib/server/git/git-host.js';
+import { networkOf } from '#lib/server/platform/network.js';
 import { jobHooks, JobConflictError, runningJob } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';
 import { errText } from '#lib/server/platform/error-text.js';
@@ -300,7 +301,7 @@ export function parseEvent(headers: Headers, body: Buffer): HookEvent {
 
 // ---- receiving -----------------------------------------------------------------------------------
 
-/** Wrong signatures per address: ten in ten minutes lock the address out for ten minutes. */
+/** Wrong signatures per address (`networkOf`): ten in ten minutes lock it out for ten minutes. */
 export const badSignatures = new RateLimiter(10, 10 * 60_000, 10 * 60_000);
 /**
  * Pushes per hook that would start a deploy: a runaway sender cannot start deploys without end.
@@ -421,13 +422,13 @@ export function receiveHook(
 	ip: string,
 	db: Db = getDb()
 ): HookReply {
-	const wait = badSignatures.blockedFor(ip);
+	const wait = badSignatures.blockedFor(networkOf(ip));
 	if (wait > 0)
 		return { status: 429, body: { error: 'too many failed attempts', retryAfter: wait } };
 	const row = getHook(id, db);
 	// an unknown id answers like a bad signature, so ids cannot be probed
 	if (!row || !verifySignature(body, hookSecret(row), headers)) {
-		badSignatures.fail(ip);
+		badSignatures.fail(networkOf(ip));
 		return { status: 401, body: { error: 'invalid signature' } };
 	}
 

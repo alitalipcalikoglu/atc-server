@@ -45,9 +45,13 @@ export function closeReason(message) {
  * @param {{ agent: ReturnType<typeof import('./agent.mjs').connectAgent>, resumeId: string | null,
  *   entry: { id: string | null, leftAt: number, end: () => void, drop?: () => void }, open: Set<unknown>,
  *   shellOf: (user: string) => Promise<Record<string, unknown>>,
- *   opened: (what: { user: string | null, container: string | null }) => Promise<void>, limits?: typeof WS_LIMITS }} deps
+ *   opened: (what: { user: string | null, container: string | null }) => Promise<{ username: string }>,
+ *   mayResume: (id: string) => Promise<boolean>, limits?: typeof WS_LIMITS }} deps
  */
-export function bridge(ws, { agent, resumeId, entry, open, shellOf, opened, limits = WS_LIMITS }) {
+export function bridge(
+	ws,
+	{ agent, resumeId, entry, open, shellOf, opened, mayResume, limits = WS_LIMITS }
+) {
 	let sessionId = resumeId;
 	/** An `open` under way: a second one on this connection gets no second shell. */
 	let opening = false;
@@ -120,6 +124,12 @@ export function bridge(ws, { agent, resumeId, entry, open, shellOf, opened, limi
 	agent.ready
 		.then(async () => {
 			if (sessionId) {
+				// a shell another account opened, with all it printed: asked for by name, and noted
+				if (!(await mayResume(sessionId))) {
+					sessionId = null;
+					entry.id = null;
+					return send({ t: 'gone' });
+				}
 				await attach().catch((e) => {
 					if (e.code === 'not_found') {
 						sessionId = null;
@@ -144,10 +154,14 @@ export function bridge(ws, { agent, resumeId, entry, open, shellOf, opened, limi
 				opening = true;
 				try {
 					// noted before it starts: a shell the log does not know is not opened
-					await opened({ user: m.user ?? null, container: m.container ?? null });
+					const { username } = await opened({
+						user: m.user ?? null,
+						container: m.container ?? null
+					});
 					const r = await agent.call('terminal.open', {
 						cols: m.cols,
 						rows: m.rows,
+						by: username,
 						...(m.cwd ? { cwd: m.cwd } : {}),
 						...(m.user && !m.container ? await shellOf(m.user) : {}),
 						...(m.user ? { user: m.user } : {}),

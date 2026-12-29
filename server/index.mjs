@@ -95,6 +95,18 @@ const opened = async (req, what) => {
 		body: JSON.stringify(what)
 	});
 	if (!noted) throw new Error('sign-in required');
+	return noted;
+};
+/** Whether this account goes on with a shell: its own, or another one's it asked to take over. */
+const mayResume = async (req, id) => {
+	const take = new URL(req.url, 'http://panel').searchParams.get('take') === '1';
+	const said = await ask(req, 'resumed', {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ id, take })
+	});
+	if (!said) throw new Error('sign-in required');
+	return said.ok;
 };
 /** The variables and PATH of an app's account; nothing for any other one. */
 const shellOf = async (req, user) => {
@@ -142,7 +154,8 @@ function bridgeTo(ws, req, resumeId) {
 		entry,
 		open,
 		shellOf: (user) => shellOf(req, user),
-		opened: (what) => opened(req, what)
+		opened: (what) => opened(req, what),
+		mayResume: (id) => mayResume(req, id)
 	});
 }
 

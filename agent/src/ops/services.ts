@@ -286,16 +286,41 @@ const PS_SORT_KEYS = {
 	elapsed: 'etime',
 	command: 'comm'
 } as const;
+/**
+ * When a process began, in ticks since the server started (field 22 of its `stat`): a number is given
+ * out again, this never. Null: it is gone.
+ */
+export async function startOf(pid: number): Promise<string | null> {
+	const stat = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => null);
+	// its name is in brackets and may hold spaces and brackets itself
+	return (
+		stat
+			?.slice(stat.lastIndexOf(')') + 2)
+			.split(' ')[19]
+			?.trim() ?? null
+	);
+}
 defineOp('system.processes', async ({ sort, order, limit }) => {
 	const r = await exec('ps', [
 		'-eo',
 		'pid,ppid,user:32,%cpu,%mem,rss,etime,stat,comm,args',
 		`--sort=${order === 'desc' ? '-' : ''}${PS_SORT_KEYS[sort]}`
 	]);
-	return { processes: parsePs(r.stdout).slice(0, limit) };
+	const rows = parsePs(r.stdout).slice(0, limit);
+	return {
+		processes: await Promise.all(
+			rows.map(async (p) => {
+				const start = await startOf(p.pid);
+				return start === null ? p : { ...p, start };
+			})
+		)
+	};
 });
-defineOp('process.kill', ({ pid, signal }) => {
+defineOp('process.kill', async ({ pid, signal, start }) => {
 	if (pid === process.pid) throw new AgentError('forbidden', 'refusing to kill the agent');
+	// the page may be minutes old
+	if (start !== undefined && (await startOf(pid)) !== start)
+		throw new AgentError('not_found', `no process ${pid}`);
 	try {
 		process.kill(pid, `SIG${signal}`);
 	} catch (e) {
@@ -303,7 +328,7 @@ defineOp('process.kill', ({ pid, signal }) => {
 		if (code === 'ESRCH') throw new AgentError('not_found', `no process ${pid}`);
 		throw new AgentError('exec_failed', `kill ${pid}: ${code ?? String(e)}`);
 	}
-	return Promise.resolve({ ok: true as const });
+	return { ok: true as const };
 });
 
 // ---- restarts nobody asked for -----------------------------------------------------------------

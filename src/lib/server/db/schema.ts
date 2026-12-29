@@ -806,9 +806,13 @@ export const notificationOutbox = sqliteTable(
 	]
 );
 
-/** Browser push subscriptions of the admin. */
+/**
+ * Browser push subscriptions. They go with their account; null: from before they had one
+ * (`dropPushOf`).
+ */
 export const pushSubscription = sqliteTable('push_subscription', {
 	id: text('id').primaryKey(),
+	userId: integer('user_id').references(() => user.id, { onDelete: 'cascade' }),
 	endpoint: text('endpoint').notNull().unique(),
 	p256dh: text('p256dh').notNull(),
 	auth: text('auth').notNull(),

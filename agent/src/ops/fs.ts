@@ -1,7 +1,7 @@
 // File operations as root. Paths are absolute and normalized by the schema; symlinks are reported, not followed
 // for listing. Writes are atomic (temp + rename). Archives are extracted with zip-slip checks and an expansion cap.
 import { createHash } from 'node:crypto';
-import { constants as fsConstants, createReadStream, type Dirent } from 'node:fs';
+import { constants as fsConstants, type Dirent } from 'node:fs';
 import {
 	access,
 	chmod,
@@ -38,6 +38,7 @@ import { fsError } from '../fs-error.ts';
 import { chmodTree, held, O_PATH, pinBelow, pinDir, removeIn } from '../pinned.ts';
 import { assertMayGo, entryIn, isProtected, realPathOf } from '../protected-paths.ts';
 import { runInWorker } from '../worker-process.ts';
+import { openFile } from '../open-file.ts';
 import { fileVersion, placeNew } from './fs-write.ts';
 import { defineOp, type OpContext } from './registry.ts';
 
@@ -180,12 +181,9 @@ export function isUtf8(buf: Buffer, cut = false): boolean {
 }
 
 defineOp('fs.read', async ({ path, maxBytes }) => {
-	const st = await stat(path, { bigint: true }).catch((e) => {
-		throw fsError(e, path);
-	});
-	if (!st.isFile()) throw new AgentError('bad_request', `${path}: not a regular file`);
-	const fh = await open(path, 'r');
+	const fh = await openFile(path);
 	try {
+		const st = await fh.stat({ bigint: true });
 		const size = Number(st.size);
 		const len = Math.min(size, maxBytes);
 		const buf = Buffer.alloc(len);
@@ -472,25 +470,31 @@ const CHUNK = 256 * 1024;
 const DOWNLOAD_BACKLOG = 4 * 1024 * 1024;
 
 defineOp('fs.download', async ({ path, offset, length }, ctx: OpContext) => {
-	const st = await stat(path).catch((e) => {
-		throw fsError(e, path);
-	});
-	if (!st.isFile()) throw new AgentError('bad_request', `${path}: not a regular file`);
-	const hash = createHash('sha256');
-	let sent = 0;
-	if (offset < st.size) {
-		const range =
-			length === undefined ? { start: offset } : { start: offset, end: offset + length - 1 };
-		for await (const chunk of createReadStream(path, { ...range, highWaterMark: CHUNK })) {
-			if (ctx.signal.aborted) throw new AgentError('cancelled', 'download cancelled');
-			const buf = chunk as Buffer;
-			hash.update(buf);
-			sent += buf.length;
-			ctx.emit('log', { chunk: buf.toString('base64') });
-			// the disk is faster than the connection: wait for it instead of piling chunks up here
-			if (ctx.backlog && ctx.onDrain && ctx.backlog() > DOWNLOAD_BACKLOG)
-				await new Promise<void>((go) => ctx.onDrain!(go));
+	const fh = await openFile(path);
+	try {
+		const st = await fh.stat();
+		const hash = createHash('sha256');
+		let sent = 0;
+		if (offset < st.size) {
+			const range =
+				length === undefined ? { start: offset } : { start: offset, end: offset + length - 1 };
+			for await (const chunk of fh.createReadStream({
+				...range,
+				autoClose: false,
+				highWaterMark: CHUNK
+			})) {
+				if (ctx.signal.aborted) throw new AgentError('cancelled', 'download cancelled');
+				const buf = chunk as Buffer;
+				hash.update(buf);
+				sent += buf.length;
+				ctx.emit('log', { chunk: buf.toString('base64') });
+				// the disk is faster than the connection: wait for it instead of piling chunks up here
+				if (ctx.backlog && ctx.onDrain && ctx.backlog() > DOWNLOAD_BACKLOG)
+					await new Promise<void>((go) => ctx.onDrain!(go));
+			}
 		}
+		return { size: sent, sha256: hash.digest('hex'), total: st.size };
+	} finally {
+		await fh.close();
 	}
-	return { size: sent, sha256: hash.digest('hex'), total: st.size };
 });

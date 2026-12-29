@@ -4,6 +4,7 @@
 	// The fields follow the kind; the server tries the connection first.
 	import { untrack } from 'svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
+	import HostKeyNotice from '#lib/components/app/HostKeyNotice.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import SecretField from '#lib/components/app/SecretField.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
@@ -59,6 +60,11 @@
 	};
 	let f = $state<DiskForm>(untrack(() => ({ ...EMPTY, ...disk?.form })));
 	const kind = $derived(f.kind);
+	type HostKey = { key: string; fingerprint: string };
+	/** What an SFTP server showed, for the address it was read from. */
+	let shown = $state.raw<{ at: string; keys: HostKey[] } | null>(null);
+	const address = $derived(`${f.kind} ${f.host} ${f.port}`);
+	const keys = $derived(shown?.at === address ? shown.keys : null);
 	const isSet = (s: Secret): boolean => disk !== null && disk.secrets.includes(s);
 </script>
 
@@ -70,10 +76,24 @@
 	fields={{
 		mode: disk ? 'edit' : 'create',
 		readOnly: f.readOnly,
+		...(keys ? { hostKeys: keys.map((k) => k.key).join('\n') } : {}),
 		...(disk ? { name: disk.name, kind: disk.kind } : {})
 	}}
-	submitLabel={disk ? m.rdisk_submit_edit() : m.rdisk_submit_add()}
-	onjob={(id: string) => onstarted(id, f.name)}
+	submitLabel={kind === 'sftp' && !keys && !disk
+		? m.servers_install_next()
+		: disk
+			? m.rdisk_submit_edit()
+			: m.rdisk_submit_add()}
+	keepOpen
+	onsuccess={(data: Record<string, unknown>) => {
+		// the first answer of an SFTP server is its keys; the second one started the job
+		const said = data.hostKeys as HostKey[] | undefined;
+		if (said) shown = { at: address, keys: said };
+	}}
+	onjob={(id: string) => {
+		open = false;
+		onstarted(id, f.name);
+	}}
 >
 	{#snippet children(errors: Record<string, string>)}
 		{#if !disk}
@@ -281,6 +301,13 @@
 			/>
 		{/if}
 
+		{#if keys}
+			<HostKeyNotice
+				fingerprints={keys.map((k) => k.fingerprint)}
+				help={m.rdisk_host_key_help()}
+				command="for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $f; done"
+			/>
+		{/if}
 		{#if kind !== 'nfs'}
 			<div class="grid min-w-0 gap-4 sm:grid-cols-2">
 				<NumberField

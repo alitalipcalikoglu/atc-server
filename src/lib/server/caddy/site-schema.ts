@@ -66,6 +66,8 @@ export const siteRulesSchema = z.object({
 	purge: z.boolean().default(false),
 	/** Every visit is written down (`accessLogs` in config.ts). */
 	log: z.boolean().default(true),
+	/** With what follows the `?` of an address; off for sites that carry secrets there. */
+	logQuery: z.boolean().default(true),
 	/** Requests of one visitor within a time, by path; past it the answer is 429 (shield.ts). */
 	limits: z
 		.array(

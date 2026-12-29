@@ -6602,5 +6602,16 @@
 	"server_power_force": "Süren işleri yarıda kes",
 	"stacks_error_unread": "Servislerin çalışıp çalışmadığı öğrenilemedi: {why}. Docker sayfasından bakın.",
 	"store_update_silent": "Yeni sürüm çalışıyor, ancak sayfası 10 dakika içinde yanıt vermedi.",
-	"store_update_page_error": "Yeni sürüm çalışıyor, ancak sayfası 10 dakika boyunca {status} hatası verdi."
+	"store_update_page_error": "Yeni sürüm çalışıyor, ancak sayfası 10 dakika boyunca {status} hatası verdi.",
+	"sitelog_query_label": "Adres sorgusunu da yaz",
+	"sitelog_query_desc": "Adreste ? işaretinden sonra gelen bölüm. Bilinen parola ve anahtar adları her zaman gizlenir. Siteniz adreste başka gizli bilgi taşıyorsa kapatın; eski kayıtlar değişmez.",
+	"sitelog_query_on": "Adres sorgusu yazılıyor",
+	"sitelog_query_off": "Adres sorgusu artık yazılmıyor",
+	"terminal_resume_by": "Açan",
+	"terminal_by_unknown": "bilinmiyor",
+	"terminal_take": "Devral…",
+	"terminal_take_title": "{name} hesabının oturumu devralınsın mı?",
+	"terminal_take_desc": "Bu oturumu başka bir yönetici açtı. Ekranında yazanları görürsünüz ve komutları onun oturumunda çalıştırırsınız; o anda açıksa onun ekranı kapanır. Devralma denetim günlüğüne yazılır.",
+	"terminal_take_confirm": "Devral",
+	"rdisk_host_key_help": "Bağlandığınız sunucunun gerçekten sizin olduğunu böyle anlarsınız. Aşağıdaki komutu dosya sunucusunda çalıştırın ya da parmak izini sağlayıcınızın sayfasıyla karşılaştırın. Aynıysa yeniden gönderin, farklıysa eklemeyin."
 }

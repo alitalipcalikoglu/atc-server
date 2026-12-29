@@ -125,7 +125,14 @@ export async function loadJournal(url: URL) {
 export type JournalView = Awaited<ReturnType<typeof loadJournal>>;
 
 const killSchema = z
-	.object({ pid: z.coerce.number().int().min(2), signal: z.enum(['TERM', 'KILL']) })
+	.object({
+		pid: z.coerce.number().int().min(2),
+		signal: z.enum(['TERM', 'KILL']),
+		start: z
+			.string()
+			.regex(/^\d{0,20}$/)
+			.optional()
+	})
 	.strict();
 
 export const serviceActions = {
@@ -137,10 +144,10 @@ export const serviceActions = {
 		const parsed = await parseForm(event.request, killSchema);
 		if (!parsed.data)
 			return { kind: 'kill' as const, ok: false as const, error: m.services_error_invalid() };
-		const { pid, signal } = parsed.data;
+		const { pid, signal, start } = parsed.data;
 		const actor = signedIn(event).username;
 		try {
-			await killProcess(pid, signal);
+			await killProcess(pid, signal, start);
 			audit(actor, 'process.kill', String(pid), { signal }, event.getClientAddress());
 			return { kind: 'kill' as const, ok: true as const, pid, signal };
 		} catch (err) {

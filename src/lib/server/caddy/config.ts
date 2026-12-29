@@ -570,37 +570,55 @@ const SECRET_QUERY = [
 	'access_token',
 	'api_key',
 	'apikey',
+	'assertion',
 	'auth',
+	'client_secret',
 	'code',
+	'credential',
+	'id_token',
+	'invite',
+	'jwt',
 	'key',
+	'otp',
+	'passwd',
 	'password',
+	'pwd',
+	'refresh_token',
+	'reset_token',
 	'secret',
+	'session',
+	'session_id',
+	'sessionid',
+	'sid',
 	'sig',
 	'signature',
 	'state',
+	'ticket',
 	'token'
 ];
 const HIDE_SECRETS = {
 	filter: 'query',
 	actions: SECRET_QUERY.map((parameter) => ({ type: 'replace', parameter, value: 'REDACTED' }))
 };
+/** For a site whose addresses carry secrets under names nobody can guess: the path alone. */
+const NO_QUERY = { filter: 'regexp', regexp: '\\?.*$', value: '' };
 
 /**
  * What of a request is written down. Its headers are left out: keys, cookies and the secret of a
  * push service (`X-Gitlab-Token`) are in them.
  */
-const VISIT_ENCODER = {
+const visitEncoder = (uri: Record<string, unknown> = HIDE_SECRETS) => ({
 	format: 'filter',
 	wrap: { format: 'json' },
 	fields: {
 		'request>headers': { filter: 'delete' },
 		'request>tls': { filter: 'delete' },
 		resp_headers: { filter: 'delete' },
-		'request>uri': HIDE_SECRETS,
+		'request>uri': uri,
 		// the page before is an address of this site as often as not, with its token in it
-		referer: HIDE_SECRETS
+		referer: uri
 	}
-};
+});
 
 /**
  * Where Caddy writes. Without a `default` log of its own Caddy sends every record to stderr too:
@@ -621,7 +639,7 @@ const CADDY_LOGS = {
 			roll_keep: 5,
 			roll_keep_days: 14
 		},
-		encoder: VISIT_ENCODER,
+		encoder: visitEncoder(),
 		include: ['http.log.access']
 	}
 };
@@ -635,7 +653,8 @@ const logsVisits = (s: Site): boolean => s.rules?.log ?? true;
  * (agent/src/ops/caddy-log-age.ts). Thrown away after two weeks.
  */
 function accessLogs(sites: readonly Site[], masks: boolean): Record<string, unknown> {
-	const own = sites.filter(logsVisits).map((s) => `site-${s.id}`);
+	const logged = sites.filter(logsVisits);
+	const own = logged.map((s) => `site-${s.id}`);
 	if (!sites.length) return CADDY_LOGS;
 	return {
 		...CADDY_LOGS,
@@ -645,19 +664,19 @@ function accessLogs(sites: readonly Site[], masks: boolean): Record<string, unkn
 			exclude: [NO_LOG, ...own].map((name) => `http.log.access.${name}`)
 		},
 		...Object.fromEntries(
-			own.map((name) => [
-				name,
+			logged.map((s) => [
+				`site-${s.id}`,
 				{
-					include: [`http.log.access.${name}`],
+					include: [`http.log.access.site-${s.id}`],
 					writer: {
 						output: 'file',
-						filename: `/var/log/caddy/${name}.log`,
+						filename: `/var/log/caddy/site-${s.id}.log`,
 						mode: '0600',
 						roll_size_mb: 10,
 						roll_keep: 10,
 						roll_keep_days: 14
 					},
-					encoder: VISIT_ENCODER
+					encoder: visitEncoder(s.rules?.logQuery === false ? NO_QUERY : HIDE_SECRETS)
 				}
 			])
 		)

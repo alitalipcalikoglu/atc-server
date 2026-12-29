@@ -14,6 +14,8 @@ export const terminalOps = {
 				user: unixName.optional(),
 				/** A shell inside this Docker container (`docker exec -it`) instead of a host shell. */
 				container: dockerId.optional(),
+				/** The panel account that opens it. */
+				by: z.string().max(64).optional(),
 				/** Variables for the shell, and folders that come first in its PATH. */
 				env: z
 					.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(8192))
@@ -56,7 +58,9 @@ export const terminalOps = {
 					startedAt: z.string(),
 					attached: z.boolean(),
 					cwd: z.string(),
-					user: z.string()
+					user: z.string(),
+					/** The panel account that opened it; null: an agent that did not ask. */
+					by: z.string().nullable().default(null)
 				})
 			)
 		})

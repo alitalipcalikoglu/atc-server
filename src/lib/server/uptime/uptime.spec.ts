@@ -45,6 +45,7 @@ import {
 	syncChecks,
 	urlProblem
 } from '#lib/server/uptime/checks.js';
+import { behindSite } from '#lib/server/uptime/checks.js';
 import {
 	realProbe,
 	judge,
@@ -306,6 +307,10 @@ describe('judging an answer', () => {
 				targetId: 'kapali'
 			} as unknown as Parameters<typeof realProbe>[0];
 			expect(await realProbe(row)).toMatchObject({ ok: true, status: 200 });
+			// regression: a path that begins with two slashes named the server the question went to
+			const away = { ...row, url: `${row.url}/elsewhere.test:1/x?y=1` };
+			expect(new URL(behindSite(away, state.db!)!).host).toBe(`127.0.0.1:${portOf(behind)}`);
+			expect(await realProbe(away)).toMatchObject({ ok: true, status: 200 });
 			await new Promise((r) => behind.close(r));
 			expect(await realProbe(row)).toMatchObject({ ok: false });
 		} finally {

@@ -43,8 +43,8 @@
 	}
 
 	// svelte-ignore state_referenced_locally
-	// the newest shell nobody is at: one that is open in another tab or window stays there
-	const newest = cwd ? undefined : first.sessions.find((s) => !s.attached);
+	// the newest shell of this account nobody is at: one open in another tab or window stays there
+	const newest = cwd ? undefined : first.sessions.find((s) => !s.attached && s.by === first.me);
 	// the account a *new* shell runs as; resumed shells keep their own
 	// svelte-ignore state_referenced_locally
 	let user = $state(as ?? (newest && first.users.includes(newest.user) ? newest.user : 'root'));
@@ -52,7 +52,7 @@
 	/** Continues a listed shell; the select follows it and shows the account it runs as. */
 	function resume(s: Session): void {
 		if (data.users.includes(s.user)) user = s.user;
-		client.start({}, s.id);
+		client.start({}, s.id, false, s.by !== data.me);
 	}
 
 	const verbs = new RowActions();
@@ -67,7 +67,9 @@
 			.then(refresh);
 
 	const waiting = $derived(
-		data.sessions.filter((s) => !s.attached && !(client.active && s.id === client.sessionId)).length
+		data.sessions.filter(
+			(s) => !s.attached && s.by === data.me && !(client.active && s.id === client.sessionId)
+		).length
 	);
 	const sessionState = (s: (typeof data.sessions)[number]): { tone: Tone; text: string } =>
 		client.active && s.id === client.sessionId
@@ -152,6 +154,11 @@
 						text: (s: Session) => s.user
 					},
 					{
+						label: m.terminal_resume_by(),
+						hideBelow: 'sm',
+						text: (s: Session) => s.by ?? m.terminal_by_unknown()
+					},
+					{
 						label: m.terminal_resume_id(),
 						hideBelow: 'sm',
 						mono: true,
@@ -167,7 +174,16 @@
 			>
 				{#snippet actions(s: Session)}
 					{@const state = sessionState(s)}
-					{#if state.tone !== 'ok'}
+					{#if state.tone !== 'ok' && s.by !== data.me}
+						<ConfirmButton
+							tone="default"
+							label={m.terminal_take()}
+							title={m.terminal_take_title({ name: s.by ?? m.terminal_by_unknown() })}
+							description={m.terminal_take_desc()}
+							confirmLabel={m.terminal_take_confirm()}
+							onconfirm={() => resume(s)}
+						/>
+					{:else if state.tone !== 'ok'}
 						<Button variant="secondary" class="tap" onclick={() => resume(s)}>
 							{m.terminal_resume_action()}
 						</Button>

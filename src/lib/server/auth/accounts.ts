@@ -3,12 +3,12 @@
 // knows it. Every rule that keeps the panel from losing its last administrator is checked inside the
 // transaction that writes, so two administrators at once cannot remove each other.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { and, count, eq, gt, lte, max } from 'drizzle-orm';
+import { and, count, eq, gt, isNull, lte, max, or } from 'drizzle-orm';
 import type { Role } from '#lib/access.js';
 import type { AccountView, InviteView } from '#lib/accounts.js';
 import { nameProblem, type NameProblem } from '#lib/server/auth/users.js';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
-import { apiKey, session, user, userInvite } from '#lib/server/db/schema.js';
+import { apiKey, pushSubscription, session, user, userInvite } from '#lib/server/db/schema.js';
 import { checkPasswordPolicy, hashPassword, type PasswordProblem } from '../security/password.js';
 
 export const INVITE_HOURS = 72;
@@ -149,6 +149,16 @@ const onOther = (by: number, id: number, db: Db, work: (tx: DbOrTx) => void): Ch
 		return { ok: true as const, username: row.username };
 	});
 
+/**
+ * The browsers it gets alerts in. Those from before a subscription had an account go too: one of
+ * them may be this account's, and whoever stays turns theirs on again with one press.
+ */
+const dropPushOf = (id: number, tx: DbOrTx): void =>
+	void tx
+		.delete(pushSubscription)
+		.where(or(eq(pushSubscription.userId, id), isNull(pushSubscription.userId)))
+		.run();
+
 /** Another role: open pages, streams and terminals of the account end with its sessions. */
 export const setRole = (by: number, id: number, role: Role, db: Db = getDb()): Changed =>
 	onOther(by, id, db, (tx) => {
@@ -158,6 +168,7 @@ export const setRole = (by: number, id: number, role: Role, db: Db = getDb()): C
 		// what it had made as an administrator would go on for it
 		tx.delete(apiKey).where(eq(apiKey.createdBy, id)).run();
 		tx.delete(userInvite).where(eq(userInvite.createdBy, id)).run();
+		dropPushOf(id, tx);
 	});
 
 export const endSessionsOf = (by: number, id: number, db: Db = getDb()): Changed =>
@@ -165,4 +176,7 @@ export const endSessionsOf = (by: number, id: number, db: Db = getDb()): Changed
 
 /** Its sessions, API keys and open invitations go with it; the audit log keeps what it did. */
 export const deleteAccount = (by: number, id: number, db: Db = getDb()): Changed =>
-	onOther(by, id, db, (tx) => tx.delete(user).where(eq(user.id, id)).run());
+	onOther(by, id, db, (tx) => {
+		dropPushOf(id, tx);
+		tx.delete(user).where(eq(user.id, id)).run();
+	});

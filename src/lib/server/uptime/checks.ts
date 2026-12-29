@@ -46,7 +46,11 @@ export function behindSite(
 	if (!row?.upstream || row.kind === 'static') return null;
 	const { pathname, search } = new URL(check.url);
 	const base = /^https?:\/\//.test(row.upstream) ? row.upstream : `http://${row.upstream}`;
-	return new URL(pathname + search, base).href;
+	// set on the address, not joined to it: `//elsewhere` as a path would name another server
+	const at = new URL(base);
+	at.pathname = pathname;
+	at.search = search;
+	return at.href;
 }
 
 /** The app's own port on this server; the health path when it has one. */
