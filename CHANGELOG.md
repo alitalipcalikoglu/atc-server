@@ -16,6 +16,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 - Sürümler artık amd64 ve arm64 için derlenmiş olarak yayınlanır; kurulum ve güncelleme sunucuda derleme yapmaz, bunun için bellek ve takas alanı istemez. 1.92.0'dan 1.93.0'a geçerken son kez sunucuda derlenir. Sunucuda derlemek isteyen `ATC_BUILD=1` kullanabilir.
 
+### Düzeltilenler
+
+- **Ayarlar › Bağımlılıklar** sekmesindeki sistem paketleri (PHP, nginx, curl ve benzerleri) **Güncelle…** ile güncellenemiyordu; panel "Bağımlılık geçersiz." diyordu.
+
 ## [1.92.0] - 2026-12-30
 
 ### Güvenlik

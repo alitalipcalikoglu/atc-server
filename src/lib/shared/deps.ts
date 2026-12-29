@@ -66,6 +66,8 @@ export type PackagedId = (typeof PACKAGED_IDS)[number];
 export type DependencyId = (typeof DEPENDENCY_IDS)[number] | SystemPackageId;
 export const isSystemPackage = (id: string): id is SystemPackageId =>
 	[...SYSTEM_PACKAGE_IDS, ...ON_DEMAND_PACKAGE_IDS].some((p) => p === id);
+export const isDependency = (id: string): id is DependencyId =>
+	DEPENDENCY_IDS.some((d) => d === id) || isSystemPackage(id);
 /** package: from the system's package manager; release: a binary pinned to a release; panel: ships with the panel build. */
 export type DependencySource = 'package' | 'release' | 'panel';
 export type DependencyState = 'running' | 'stopped' | 'resting' | 'installed' | 'missing';

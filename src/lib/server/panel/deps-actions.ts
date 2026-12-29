@@ -14,7 +14,7 @@ import { audit } from '#lib/server/platform/audit.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { handOver, JobConflictError, runningJob } from '#lib/server/platform/jobs.js';
-import { DEPENDENCY_IDS } from '#lib/shared/deps.js';
+import { isDependency } from '#lib/shared/deps.js';
 
 export const depsActions = {
 	depsCheck: async (event: RequestEvent) => {
@@ -39,7 +39,7 @@ export const depsActions = {
 		requireSudo(event);
 		const parsed = await parseForm(
 			event.request,
-			z.object({ id: z.enum(DEPENDENCY_IDS) }).strict()
+			z.object({ id: z.string().max(64).refine(isDependency) }).strict()
 		);
 		if (!parsed.data)
 			return { kind: 'deps' as const, ok: false as const, error: m.deps_error_invalid() };

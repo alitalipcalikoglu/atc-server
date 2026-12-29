@@ -10,14 +10,7 @@ import { DISK_JOB, installRclone, RCLONE_JOB } from '#lib/server/host/remote-dis
 import { jobHooks, runningJob, startJob, type Job } from '#lib/server/platform/jobs.js';
 import { APT_JOB, runUpgrade } from '#lib/server/host/system.js';
 import { CURRENT_VERSION, peekUpdate } from '#lib/server/panel/updates.js';
-import {
-	DEPENDENCY_IDS,
-	dependencyState,
-	hasNewer,
-	isSystemPackage,
-	type DependencyId,
-	type DependencyView
-} from '#lib/shared/deps.js';
+import { dependencyState, hasNewer, isDependency, type DependencyView } from '#lib/shared/deps.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 
 export type DependenciesData = {
@@ -30,11 +23,8 @@ type RawItem = OpResult<'deps.status'>['items'][number];
 
 export const RESTIC_JOB = 'restic.install';
 
-const isId = (id: string): id is DependencyId =>
-	(DEPENDENCY_IDS as readonly string[]).includes(id) || isSystemPackage(id);
-
 function toView(raw: RawItem): DependencyView | null {
-	if (!isId(raw.id)) return null;
+	if (!isDependency(raw.id)) return null;
 	const state = dependencyState(raw);
 	const newer = raw.installed && hasNewer(raw.version, raw.candidate);
 	return {

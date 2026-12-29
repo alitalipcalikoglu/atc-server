@@ -235,16 +235,23 @@ test(
 		await expect(caddyRow).toContainText('2.10.0');
 		await expect(caddyRow).toContainText('Güncel değil');
 
-		await caddyRow.getByRole('button', { name: 'Güncelle…' }).click();
-		const confirm = page.getByRole('alertdialog');
-		await expect(confirm).toContainText('caddy paketi 2.10.0 sürümünden 2.10.2');
-		await confirm.getByRole('button', { name: 'Güncelle', exact: true }).click();
-		const job = page.getByTestId('job-dialog');
-		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
-		await expect(caddyRow).toContainText('2.10.2');
-		await expect(caddyRow.getByRole('button', { name: 'Güncelle…' })).toHaveCount(0);
-		await expect(caddyRow).not.toContainText('Güncelleme var');
+		// regression: the action knew the pieces of the panel only, and refused every system package
+		const curlRow = page.locator('[data-testid="dependency-row"][data-id="curl"]');
+		for (const [row, from, to] of [
+			[caddyRow, 'caddy paketi 2.10.0', '2.10.2'],
+			[curlRow, 'curl paketi 1.0-1', '1.0-1ubuntu1']
+		] as const) {
+			await row.getByRole('button', { name: 'Güncelle…' }).click();
+			const confirm = page.getByRole('alertdialog');
+			await expect(confirm).toContainText(`${from} sürümünden ${to}`);
+			await confirm.getByRole('button', { name: 'Güncelle', exact: true }).click();
+			const job = page.getByTestId('job-dialog');
+			await expect(job).toContainText('Tamamlandı');
+			await job.getByRole('button', { name: 'Kapat', exact: true }).click();
+			await expect(row).toContainText(to);
+			await expect(row.getByRole('button', { name: 'Güncelle…' })).toHaveCount(0);
+			await expect(row).not.toContainText('Güncelleme var');
+		}
 		expect(auditActions()).toContain('settings.deps.upgrade');
 	}
 );

@@ -1,4 +1,5 @@
-// The panel's own dependencies on the made-up server of the browser tests: Caddy has an update.
+// The panel's own dependencies on the made-up server of the browser tests: Caddy has an update,
+// and so has curl.
 import { answering } from '#lib/server/agent/checked.js';
 import { upgradedPackages } from '#lib/server/host/system-fake.js';
 import { CURRENT_VERSION } from '#lib/server/panel/updates.js';
@@ -7,7 +8,7 @@ import { SYSTEM_PACKAGE_IDS } from '#lib/shared/deps.js';
 
 type RawItem = OpResult<'deps.status'>['items'][number];
 
-const itemsNow = (caddyUpgraded: boolean): RawItem[] => [
+const itemsNow = (upgraded: ReadonlySet<string>): RawItem[] => [
 	{
 		id: 'agent',
 		source: 'panel',
@@ -43,7 +44,7 @@ const itemsNow = (caddyUpgraded: boolean): RawItem[] => [
 		source: 'package',
 		package: 'caddy',
 		installed: true,
-		version: caddyUpgraded ? '2.10.2' : '2.10.0',
+		version: upgraded.has('caddy') ? '2.10.2' : '2.10.0',
 		candidate: '2.10.2',
 		unit: 'caddy',
 		active: true
@@ -103,7 +104,7 @@ const itemsNow = (caddyUpgraded: boolean): RawItem[] => [
 		source: 'package',
 		package: id,
 		installed: true,
-		version: '1.0-1ubuntu1',
+		version: id === 'curl' && !upgraded.has(id) ? '1.0-1' : '1.0-1ubuntu1',
 		candidate: '1.0-1ubuntu1',
 		unit: null,
 		active: null
@@ -115,7 +116,7 @@ export const fakeAgent = answering({
 		// a refresh "finds" the update again, so each run of the tests starts the same
 		if (refresh) upgradedPackages.clear();
 		return {
-			items: itemsNow(upgradedPackages.has('caddy')),
+			items: itemsNow(upgradedPackages),
 			checkedAt: new Date().toISOString()
 		};
 	}
