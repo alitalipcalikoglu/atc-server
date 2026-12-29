@@ -262,7 +262,8 @@ describe.skipIf(!ready)('apps on PHP, on a real server', () => {
 				.find((f) => part.test(f))!;
 		const parts: [string, RegExp][] = [
 			['php-fpm', /\/intl\.so$/],
-			['nginx', /\/libpcre2/]
+			// the nginx of Ubuntu 22.04 is built on the first PCRE
+			['nginx', /\/libpcre(2-8)?\.so/]
 		];
 		for (const [name, part] of parts) {
 			const was = script();
