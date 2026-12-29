@@ -1,5 +1,8 @@
 // The pictures `npm run screenshots` takes (shoot.mjs). A new page or window gets its line here.
 
+/** Taken before the mail server is installed: its page shows this window only until then. */
+export const BEFORE_MAIL = ['posta-kur'];
+
 /** File name, title in the list, address, and the window to open on that page. */
 export const SHOTS = [
 	['panel', 'Panel', '/'],

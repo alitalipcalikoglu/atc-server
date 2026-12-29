@@ -5,14 +5,28 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import sharp from 'sharp';
 import { ACCOUNT } from './account.mjs';
-import { SHOTS } from './shots.mjs';
+import { BEFORE_MAIL, SHOTS } from './shots.mjs';
 
 const BASE = process.env.BASE;
 const OUT = fileURLToPath(new URL('../../docs/ekran-goruntuleri/', import.meta.url));
 
-const only = process.argv.slice(2);
-if (only.length === 0) rmSync(OUT, { recursive: true, force: true });
+// Usage: shoot.mjs before | after | <names>   (before and after the mail server is installed)
+const asked = process.argv.slice(2);
+const names = SHOTS.map(([name]) => name);
+const only =
+	asked[0] === 'before'
+		? BEFORE_MAIL
+		: asked[0] === 'after'
+			? names.filter((n) => !BEFORE_MAIL.includes(n))
+			: asked;
+if (asked[0] === 'before') rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
+// the pictures are public: none may show the address of the computer they are made on, nor the name
+// its provider gave it (the numbers in either order, with dots or dashes)
+const trace = await (await fetch('https://1.1.1.1/cdn-cgi/trace')).text();
+const own = /^ip=(\d+)\.(\d+)\.(\d+)\.(\d+)$/m.exec(trace)?.slice(1);
+if (!own) throw new Error('the own public IPv4 address is unknown: it could not be kept out');
+const OWN = new RegExp([own, [...own].reverse()].map((x) => x.join('[.-]')).join('|'));
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, locale: 'tr-TR' });
 page.setDefaultTimeout(20_000);
@@ -34,7 +48,7 @@ const contents = await page
 
 let failed = 0;
 for (const [name, title, path, opens] of SHOTS) {
-	if (only.length > 0 && !only.includes(name)) continue;
+	if (!only.includes(name)) continue;
 	try {
 		// `contents` is the opened backup's page, with its own query after it
 		const query = path.startsWith('contents?') ? path.slice('contents?'.length) : '';
@@ -58,6 +72,14 @@ for (const [name, title, path, opens] of SHOTS) {
 		if (opens) await page.locator('[role=dialog],[role=alertdialog]').first().waitFor();
 		// live pages never go quiet: streamed parts and animations get a moment
 		await page.waitForTimeout(2500);
+		// (a DNS or score page asks servers elsewhere)
+		await page.waitForFunction(() => !document.querySelector('[data-slot=skeleton]'));
+		const shown = await page.evaluate(
+			() =>
+				document.body.innerText +
+				[...document.querySelectorAll('input,textarea')].map((f) => f.value).join('\n')
+		);
+		if (OWN.test(shown)) throw new Error('it shows the public address of this computer');
 		const png = await page.screenshot();
 		await sharp(png).webp({ quality: 82 }).toFile(`${OUT}${name}.webp`);
 	} catch (e) {

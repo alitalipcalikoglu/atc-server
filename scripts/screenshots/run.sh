@@ -10,6 +10,9 @@ if [ -z "${REUSE:-}" ]; then
 	$docker exec "$name" bash -c 'cd /src && ./install.sh --from /src --yes' >/dev/null
 	$docker exec "$name" $node /src/scripts/screenshots/seed.mjs
 fi
+shoot() { BASE="$address" node "$repo/scripts/screenshots/shoot.mjs" "$1"; }
 address=$($docker exec "$name" sed -n 's/^ORIGIN=//p' /etc/atc-server/panel.env | tr -d "\"'")
-BASE="$address" node "$repo/scripts/screenshots/shoot.mjs"
+shoot before
+$docker exec "$name" $node /src/scripts/screenshots/seed-mail.mjs
+shoot after
 [ -n "${KEEP:-}" ] || $docker rm -fv "$name" >/dev/null

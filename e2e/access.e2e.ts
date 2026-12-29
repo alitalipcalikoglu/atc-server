@@ -7,10 +7,12 @@ import { expect, ownTest, test } from './fixtures';
 // actions and every API method are asked without a cookie and with a made-up one.
 
 // /invite: the page a person without an account opens; the secret of its link is the key
+// /login/passkey: hands out a random challenge, the same for everybody who asks (no name, no key id)
 // /offline: the fixed offline screen the service worker keeps (no data)
 const PUBLIC = new Set([
 	'/login',
 	'/login/totp',
+	'/login/passkey',
 	'/setup',
 	'/theme',
 	'/api/health',
