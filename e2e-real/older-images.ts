@@ -42,34 +42,49 @@ export function olderTag(tag: string, tags: readonly string[]): string | null {
 /** Databases and caches keep their version: theirs are not what the store updates. */
 const KEPT = /(?:^|\/)(?:postgres|mariadb|mysql|redis|valkey|restic)$/;
 
+/** Asked once more after a while when the line to it does not open. */
+async function reach(url: string | URL, headers: Record<string, string> = {}): Promise<Response> {
+	const ask = () => fetch(url, { headers, signal: AbortSignal.timeout(30_000) });
+	for (let tries = 0; tries < 3; tries++)
+		try {
+			return await ask();
+		} catch {
+			await new Promise((done) => setTimeout(done, 15_000));
+		}
+	return ask();
+}
+
+/** What a registry asks for before it answers anybody; null when it gives none now. */
+async function tokenFor(refused: Response, repo: string): Promise<string | null> {
+	const said = refused.headers.get('www-authenticate') ?? '';
+	const part = (key: string) => new RegExp(`${key}="([^"]*)"`).exec(said)?.[1] ?? '';
+	const from = new URL(part('realm'));
+	from.searchParams.set('service', part('service'));
+	from.searchParams.set('scope', `repository:${repo}:pull`);
+	const res = await reach(from);
+	if (!res.ok) return null;
+	const answer = (await res.json()) as { token?: string; access_token?: string };
+	const token = answer.token ?? answer.access_token;
+	return token ? `Bearer ${token}` : null;
+}
+
 /** Every tag of a repository, over the interface all registries share. */
 async function tagsOf(host: string, repo: string): Promise<string[]> {
 	const tags: string[] = [];
 	let url: string | null = `https://${host}/v2/${repo}/tags/list?n=1000`;
 	let authorization = '';
 	for (let page = 0; url && page < 60; page++) {
-		const ask = (): Promise<Response> =>
-			fetch(url!, {
-				headers: authorization ? { authorization } : {},
-				signal: AbortSignal.timeout(30_000)
-			});
+		const ask = (): Promise<Response> => reach(url!, authorization ? { authorization } : {});
 		let res = await ask();
-		if (res.status === 401) {
-			const said = res.headers.get('www-authenticate') ?? '';
-			const part = (key: string) => new RegExp(`${key}="([^"]*)"`).exec(said)?.[1] ?? '';
-			const from = new URL(part('realm'));
-			from.searchParams.set('service', part('service'));
-			from.searchParams.set('scope', `repository:${repo}:pull`);
-			const answer = (await (await fetch(from)).json()) as {
-				token?: string;
-				access_token?: string;
-			};
-			authorization = `Bearer ${answer.token ?? answer.access_token}`;
-			res = await ask();
-		}
-		// many are asked at once from one address: told to wait, it is asked again
-		for (let wait = 15_000; res.status === 429 && wait <= 240_000; wait *= 2) {
-			await new Promise((done) => setTimeout(done, wait));
+		// many are asked at once from one address: told to wait, it is asked again. A token may run out
+		// in the meantime, or be refused once: so may the asking for one
+		let wait = 15_000;
+		for (let tries = 0; (res.status === 401 || res.status === 429) && tries < 6; tries++) {
+			if (res.status === 429 || tries > 0) {
+				await new Promise((done) => setTimeout(done, wait));
+				wait = Math.min(wait * 2, 120_000);
+			}
+			if (res.status === 401) authorization = (await tokenFor(res, repo)) ?? authorization;
 			res = await ask();
 		}
 		if (!res.ok) throw new Error(`${host}/${repo}: ${res.status}`);

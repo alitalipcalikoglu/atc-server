@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { olderTag } from './older-images.js';
+import { afterEach, expect, it, vi } from 'vitest';
+import { olderCompose, olderTag } from './older-images.js';
 
 it.each([
 	['v2.18.0', ['v2.18.0', 'v2.17.0', 'v2.17.3', '2.17.9', 'v2.17.4-rc.1', 'latest'], 'v2.17.3'],
@@ -13,4 +13,38 @@ it.each([
 	['latest', ['1.2.3'], null]
 ])('%s was before', (tag, tags, older) => {
 	expect(olderTag(tag, tags)).toBe(older);
+});
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+});
+// regression: a registry that refused the first token it gave, or was out of reach once, failed the whole test of an app
+it('asks for another token when a registry refuses the one it gave', async () => {
+	vi.useFakeTimers();
+	let given = 0;
+	const fetched = vi.fn(
+		(url: string | URL, init?: { headers?: Record<string, string> }): Promise<Response> => {
+			if (String(url).startsWith('https://auth.example.test/'))
+				return Promise.resolve(Response.json({ token: `t${++given}` }));
+			if (!given && fetched.mock.calls.length === 1)
+				return Promise.reject(new TypeError('fetch failed'));
+			return Promise.resolve(
+				init?.headers?.authorization === 'Bearer t2'
+					? Response.json({ tags: ['v2.1.0', 'v2.0.3'] })
+					: new Response('', {
+							status: 401,
+							headers: {
+								'www-authenticate': 'Bearer realm="https://auth.example.test/",service="r"'
+							}
+						})
+			);
+		}
+	);
+	vi.stubGlobal('fetch', fetched);
+	const older = olderCompose('services:\n  a:\n    image: r.example.test/x/app:v2.1.0\n');
+	await vi.runAllTimersAsync();
+	expect((await older).changed).toEqual([
+		{ from: 'r.example.test/x/app:v2.0.3', to: 'r.example.test/x/app:v2.1.0' }
+	]);
 });
