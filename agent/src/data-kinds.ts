@@ -3,8 +3,8 @@
 // (`bitnami/postgresql`, an image of one's own) or with its data elsewhere (`/config`) was copied
 // file by file while it wrote, and the backup said "ok". The files do not
 // depend on either.
-import type { Dirent } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { constants, type Dirent } from 'node:fs';
+import { open, readdir } from 'node:fs/promises';
 
 /** 'other': a store with no dump of its own here; its files are only sound while it is stopped. */
 export type DataKind = 'postgres' | 'mysql' | 'other';
@@ -70,17 +70,43 @@ const holdsStore = (entries: readonly Dirent[]): boolean =>
 				STORE_FILE.test(e.name) || /^segments_\w+$/.test(e.name)
 	);
 
+/** Files whose first bytes are read at most; a volume with more of them is not looked through. */
+export const HOLDS_FILES = 20_000;
+/** What a store writes at the start of its file, whatever the file is called: SQLite, Redis, DuckDB. */
+function startsAsStore(head: Buffer): boolean {
+	const text = head.toString('latin1');
+	return (
+		text.startsWith('SQLite format 3\0') || /^REDIS\d{4}/.test(text) || text.slice(8, 12) === 'DUCK'
+	);
+}
+/** Whether a file is a store by its first bytes; null when it could not be read. */
+async function storeInside(path: string): Promise<boolean | null> {
+	try {
+		// a link put in the file's place meanwhile leads nowhere, and a pipe does not hold the reader
+		const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+		try {
+			const { buffer, bytesRead } = await file.read(Buffer.alloc(16), 0, 16, 0);
+			return startsAsStore(buffer.subarray(0, bytesRead));
+		} finally {
+			await file.close();
+		}
+	} catch {
+		return null;
+	}
+}
+
 export type Holds = 'database' | 'unknown' | null;
 /**
  * What deleting a volume would take. 'unknown' is not "nothing": a folder that could not be read, or
- * more of them than are looked into. Null only after every folder was read and none held a store.
+ * more of them than are looked into. Null only after every folder and the start of every file was read and none held a store.
  */
 export async function volumeHolds(
 	path: string,
-	{ depth = HOLDS_DEPTH, folders = HOLDS_FOLDERS } = {}
+	{ depth = HOLDS_DEPTH, folders = HOLDS_FOLDERS, files = HOLDS_FILES } = {}
 ): Promise<Holds> {
 	let level = [path];
 	let looked = 0;
+	let opened = 0;
 	let whole = path !== '';
 	for (let at = 0; level.length > 0; at++) {
 		if (at > depth) return 'unknown';
@@ -93,7 +119,14 @@ export async function volumeHolds(
 				continue;
 			}
 			if (holdsStore(entries)) return 'database';
-			for (const e of entries) if (e.isDirectory()) next.push(`${dir}/${e.name}`);
+			for (const e of entries) {
+				if (e.isDirectory()) next.push(`${dir}/${e.name}`);
+				if (!e.isFile()) continue;
+				if (++opened > files) return 'unknown';
+				const store = await storeInside(`${dir}/${e.name}`);
+				if (store) return 'database';
+				if (store === null) whole = false;
+			}
 		}
 		level = next;
 	}

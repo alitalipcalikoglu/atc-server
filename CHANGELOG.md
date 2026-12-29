@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.87.1] - 2026-12-29
+
+### Düzeltilenler
+
+- Docker temizliği, uzantısı alışılmadık bir SQLite, Redis ya da DuckDB dosyası tutan adsız birimi siliyordu. Artık dosyaların adıyla birlikte başlangıcına da bakılır; dosyaları okunamayan ya da 20.000'den çok dosya tutan birim de korunur.
+
 ## [1.87.0] - 2026-12-29
 
 ### Güvenlik

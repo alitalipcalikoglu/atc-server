@@ -82,6 +82,23 @@ describe('what deleting a volume would take', () => {
 		expect(await volumeHolds(join(dir, 'tall'))).toBeNull();
 	});
 
+	// regression: a store under a name of its own (`app.data`, `Cookies`) was taken for a plain file
+	it('knows a store by its first bytes, whatever the file is called', async () => {
+		await touch('lite/x/', 'redis/x/', 'duck/x/', 'text/x/');
+		await writeFile(join(dir, 'lite/x/app.data'), 'SQLite format 3\0' + '\0'.repeat(100));
+		await writeFile(join(dir, 'redis/x/snapshot'), 'REDIS0012');
+		await writeFile(join(dir, 'duck/x/facts'), '\0'.repeat(8) + 'DUCK' + '\0'.repeat(20));
+		await writeFile(
+			join(dir, 'text/x/notes.txt'),
+			'SQLite format 3 is a file format; REDIS is not'
+		);
+		for (const v of ['lite', 'redis', 'duck'])
+			expect(await volumeHolds(join(dir, v)), v).toBe('database');
+		expect(await volumeHolds(join(dir, 'text'))).toBeNull();
+		await touch('many/a', 'many/b', 'many/c');
+		expect(await volumeHolds(join(dir, 'many'), { files: 2 })).toBe('unknown');
+	});
+
 	it('stays when nobody can tell what it is', () => {
 		const unnamed = 'a'.repeat(64);
 		expect(staysBehind(unnamed, 'database')).toBe(true);
