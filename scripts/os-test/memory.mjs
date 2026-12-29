@@ -38,7 +38,7 @@ const REST_EVERY_MS = 30 * 60_000;
 const GROWTH = { memoryMb: 40, processes: 20, panelFiles: 20, agentFiles: 20, walMb: 32 };
 const UNITS = ['atc-agent', 'atc-panel', 'pm2-root', 'caddy', 'docker'];
 /**
- * What a service may hold more of its own memory at the last long rest than at the first. The
+ * What a service may hold more of its own memory at the last long rest than at the one it is judged from. The
  * panel's and the agent's own work is the same in every round; pm2 and Docker hold what the test
  * makes them do (the hosted application, the image it builds) and are shown, not judged.
  */
@@ -391,10 +391,13 @@ const load = {
 							.join(', ')}`
 					);
 		}
+		// a long run is judged from its second long rest on: until then Node fills what it keeps for
+		// itself (the panel: 69, 88, 89 MB at the rests of an hour), after it only a leak goes on
+		const from = calms[calms.length > 2 ? 1 : 0];
 		const grown = Object.keys(GROWTH).map((k) => [
 			k,
 			k === 'memoryMb'
-				? calms.at(-1).memoryMb - calms[calms.length > 2 ? 1 : 0].memoryMb
+				? (calms.at(-1)?.memoryMb ?? 0) - (from?.memoryMb ?? 0)
 				: restGrowth(rests.map((r) => r[k]))
 		]);
 		const grew = grown.map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${Math.round(v)}`).join(', ');
@@ -412,7 +415,7 @@ const load = {
 		must(over.length === 0, `kept climbing: ${over.join(', ')}; ${note}`);
 		// each service by itself: the total hid which one grew, and Docker's share is this test's own work
 		if (calms.length > 1) {
-			const grewMost = unitsGrown(calms[0].units, calms.at(-1).units, UNIT_GROWTH_MB);
+			const grewMost = unitsGrown(from.units, calms.at(-1).units, UNIT_GROWTH_MB);
 			must(
 				grewMost.length === 0,
 				`${grewMost.map(([u, mb, limit]) => `${u} holds ${Math.round(mb)} MB more of its own memory (limit ${limit})`).join('; ')}; ${note}`
