@@ -266,6 +266,8 @@ describe.skipIf(!ready)('an app built from a Dockerfile, on the real engine', ()
 
 		// regression: another image under that name passed for the one of the backup
 		docker('rmi', '-f', image);
+		// the builder keeps the base of a build to itself: no image of that name is here for it
+		docker('pull', '-q', 'busybox:1.36');
 		docker('tag', 'busybox:1.36', image);
 		const strange = await contentHere(image, agent);
 		expect(strange).not.toBe(content);
