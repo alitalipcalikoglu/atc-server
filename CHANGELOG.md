@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.91.1] - 2026-12-29
+
+### Kaldırılanlar
+
+- Sürüm paketleri artık imzasız yayınlanır; `.sig` dosyası yoktur. 1.91.0 panelden her zamanki gibi güncellenir. 1.90.0 ve öncesinde kurulum komutunu bir kez çalıştırın: `curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/install.sh | sudo bash`. Ayarlar ve veriler korunur.
+
 ## [1.91.0] - 2026-12-29
 
 ### Değişenler

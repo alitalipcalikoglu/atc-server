@@ -14,7 +14,6 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-24.04
-    environment: release
     # the CI run of the commit may still be going when the tag arrives
     timeout-minutes: 100
     steps:
@@ -67,18 +66,6 @@ jobs:
           [ -n "$release" ] || { echo "caddy-filter.ts names no release"; exit 1; }
           if [ "$release" = "${{ steps.v.outputs.version }}" ]; then bash scripts/caddy-build.sh dist
           else echo "it stays the one of $release"; fi
-      # nothing of this release looks at a signature any more; the panel of the release before does,
-      # and can move to this one only with it
-      - name: Sign for the release before
-        env:
-          KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-        run: |
-          f="dist/atc-server-${{ steps.v.outputs.version }}.tar.gz"
-          (umask 077 && printf '%s\n' "$KEY" > "$RUNNER_TEMP/key")
-          ssh-keygen -Y sign -f "$RUNNER_TEMP/key" -n atc-server-release "$f"
-          rm -f "$RUNNER_TEMP/key"
-          git show v1.90.0:install/release-signing.pub > "$RUNNER_TEMP/signers"
-          ssh-keygen -Y verify -f "$RUNNER_TEMP/signers" -I atc-server-release -n atc-server-release -s "$f.sig" < "$f"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

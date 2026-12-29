@@ -221,4 +221,4 @@
 | 209 | Yalnız kurana açılan site | bitti (2026-12-29, 1.90.0) |
 | 210 | Eski yedekler ve Docker temizliği | bitti (2026-12-29, 1.90.0) |
 | 211 | Mağaza denemesi ve sürüm koruması | bitti (2026-12-29, 1.90.0) |
-| 212 | Sürüm imzasının kaldırılması | bitti (2026-12-29, 1.91.0) |
+| 212 | Sürüm imzasının kaldırılması | bitti (2026-12-29, 1.91.1) |

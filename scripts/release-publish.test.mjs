@@ -38,3 +38,11 @@ test('the upgrade check installs the last release with the install.sh of that re
 	assert.match(ci, /sudo bash "\$RUNNER_TEMP\/install-previous\.sh" --release "\$tag"/);
 	assert.doesNotMatch(ci, /sudo \.\/install\.sh --release/);
 });
+
+// the owner's decision of 2026-12-29: a release is checked by its checksum and its number
+test('a release has no signature, and its job needs no secret', () => {
+	const flow = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8');
+	assert.doesNotMatch(flow, /secrets\.|environment:|ssh-keygen/);
+	for (const f of ['install.sh', 'install/update.sh'])
+		assert.match(readFileSync(join(root, f), 'utf8'), /sha256sum -c --quiet \|\| /);
+});
