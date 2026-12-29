@@ -33,6 +33,9 @@ export default defineConfig({
 	test: {
 		expect: { requireAssertions: true },
 		globalSetup: ['scripts/lib/test-tmp.mjs'],
+		// regression: a machine of CI stood still for some seconds as programs were started, and two tests
+		// that take a fifth of a second passed the usual limit of 5 s; one that hangs still fails
+		...(process.env.CI && { testTimeout: 20_000 }),
 		projects: [
 			{
 				extends: './vite.config.ts',
