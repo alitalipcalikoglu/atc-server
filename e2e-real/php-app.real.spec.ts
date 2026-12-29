@@ -122,6 +122,7 @@ echo json_encode([
 	'said' => $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '', 'names' => implode(' ', array_keys($_SERVER)),
 	'uri' => $_SERVER['REQUEST_URI'], 'n' => $_SESSION['n'], 'https' => $_SERVER['HTTPS'] ?? '',
 	'ip' => $_SERVER['REMOTE_ADDR'], 'size' => strlen(file_get_contents('php://input')),
+	'wide' => isset($_GET['wide']) ? bin2hex(iconv('UTF-8', 'UTF-16', 'a')) : null,
 	'other' => isset($_GET['read']) ? @file_get_contents($_GET['read']) : null,
 ]);`;
 /** Code under names that are not run: sent as text, it would show the passwords in it. */
@@ -260,17 +261,37 @@ describe.skipIf(!ready)('apps on PHP, on a real server', () => {
 				.split('\n')
 				.map((l) => l.split(' ').at(-1)!)
 				.find((f) => part.test(f))!;
-		const parts: [string, RegExp][] = [
-			['php-fpm', /\/intl\.so$/],
+		/** The process that answers pages. */
+		const worker = (name: string) => sh(`pgrep -P ${under(name)} | head -1`);
+		// as dpkg does it: a new file under the name
+		const anew = (path: string) => sh(`cp -p ${path} ${path}.new && mv ${path}.new ${path}`);
+		const reinstall = () =>
+			sh(
+				`DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall --no-install-recommends php${VERSION}-intl`
+			);
+		const parts: [string, RegExp, 'package' | 'worker' | null][] = [
+			// a real update of a package
+			['php-fpm', /\/intl\.so$/, 'package'],
+			// regression: what a page alone had asked for was not looked at
+			['php-fpm', /\/gconv\/UTF-16\.so$/, 'worker'],
 			// the nginx of Ubuntu 22.04 is built on the first PCRE
-			['nginx', /\/libpcre(2-8)?\.so/]
+			['nginx', /\/libpcre(2-8)?\.so/, null]
 		];
-		for (const [name, part] of parts) {
+		for (const [name, part, how] of parts) {
 			const was = script();
-			const path = file(under(name), part);
+			if (how === 'worker') {
+				expect((await (await get(shop, '/?wide=1')).json()) as object).toMatchObject({
+					wide: expect.stringMatching(/^fffe|^feff/) as string
+				});
+				expect(file(under(name), part)).toBeUndefined();
+			}
+			const path = file(how === 'worker' ? worker(name) : under(name), part);
 			expect(path, name).toMatch(/^\/usr\//);
-			// as dpkg does it: a new file under the name
-			sh(`cp -p ${path} ${path}.new && mv ${path}.new ${path}`);
+			const said = how === 'package' ? reinstall() : anew(path);
+			expect(
+				file(how === 'worker' ? worker(name) : under(name), /\(deleted\)$/),
+				said
+			).toBeDefined();
 			// the look half an hour from now, at once
 			sh(`pkill -x sleep -P "$(pgrep -P ${was} -f php-server.sh)"`);
 			await expect.poll(script, { timeout: 40_000 }).not.toBe(was);

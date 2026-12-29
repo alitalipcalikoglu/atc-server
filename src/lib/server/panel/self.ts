@@ -14,7 +14,7 @@ import { selfSample } from '#lib/server/db/schema.js';
 import { heavyJobs } from '#lib/server/platform/heavy-jobs.js';
 import { log } from '#lib/server/log.js';
 import { fire, notify, resolve, resolveMissing } from '#lib/server/notify/events.js';
-import { say } from '#lib/server/notify/text.js';
+import { say, type Said } from '#lib/server/notify/text.js';
 import { tellMemoryEnds } from '#lib/server/notify/memory-ends.js';
 import { reapplyVpn, tellUndone } from '#lib/server/security/security-undone.js';
 import { tellLastUpdate } from '#lib/server/notify/panel-update.js';
@@ -25,6 +25,7 @@ import {
 	cacheHitRate,
 	pageTimes
 } from '#lib/server/platform/self-stats.js';
+import type { OpResult } from '#lib/shared/agent/ops.js';
 import { getSetting, type SettingValue } from '#lib/server/settings.js';
 import { scheduleStates } from '#lib/server/platform/schedule-ledger.js';
 import { lastEnds, lookForRestarts, type Watched } from '#lib/server/host/unit-restarts.js';
@@ -148,14 +149,26 @@ export function tellWorkers(state: 'limited' | 'unlimited' | 'waiting', db: Db =
 	waiting();
 }
 
-/** The same for the apps: while the system refuses their groups, one of them may take everything. */
-export function tellApps(unlimited: boolean, db: Db = getDb()): void {
-	if (!unlimited)
+type AppLimit = NonNullable<OpResult<'agent.ping'>['appLimitsMissing']>[number];
+const limitNames: Record<AppLimit, Said> = {
+	cpu: say('limit_cpu'),
+	memory: say('limit_memory'),
+	pids: say('limit_pids')
+};
+/** The same for the apps: what the system does not hold them to, one of them may take whole. */
+export function tellApps(missing: readonly AppLimit[], db: Db = getDb()): void {
+	if (!missing.length)
 		return void resolve('agent.workers', 'apps', { title: say('apps_limited') }, { db });
 	fire(
 		'agent.workers',
 		'apps',
-		{ severity: 'warning', title: say('apps_unlimited'), body: say('apps_unlimited_body') },
+		{
+			severity: 'warning',
+			title: say('apps_unlimited'),
+			body: say('apps_unlimited_body', {
+				limits: missing.map((l) => limitNames[l]).reduce((a, b) => say('listed', { a, b }))
+			})
+		},
 		{ db }
 	);
 }
@@ -224,7 +237,7 @@ export async function sampleSelf(
 ): Promise<boolean> {
 	const ping = await agent.call('agent.ping', {}, { timeoutMs: 3000 }).catch(() => null);
 	if (ping?.workers) tellWorkers(ping.workers, db);
-	if (ping?.appsUnlimited !== undefined) tellApps(ping.appsUnlimited, db);
+	if (ping?.appLimitsMissing) tellApps(ping.appLimitsMissing, db);
 	if (ping) tellFolders(ping.unsecured ?? [], db);
 	if (ping?.memoryEnds?.length) tellMemoryEnds(ping.memoryEnds, db);
 	if (ping?.undone?.length) await tellUndone(ping.undone, { db, now });

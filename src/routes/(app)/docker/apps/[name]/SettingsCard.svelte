@@ -7,6 +7,7 @@
 	import NetworkListField from '#lib/components/app/NetworkListField.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { act } from '#lib/action-url.js';
@@ -111,6 +112,13 @@
 			<!-- the networks could not be read: the ones it has are kept -->
 			<input type="hidden" name="networks" value={values.networks.join(',')} />
 		{/if}
+		<SwitchField
+			id="image-set-save"
+			name="saveImage"
+			label={m.images_field_save_image()}
+			help={m.images_field_save_image_help()}
+			bind:checked={values.saveImage}
+		/>
 		<div>
 			<LoadingButton type="submit" class="tap" loading={send.busy}>
 				{m.action_save()}

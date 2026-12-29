@@ -202,7 +202,8 @@ const settingsForm = z
 		volumes: z.string().max(5000).default(''),
 		networks: z.string().max(4000).default(''),
 		memoryMb: z.string().trim().max(10).default(''),
-		healthPath: z.string().trim().max(300).default('')
+		healthPath: z.string().trim().max(300).default(''),
+		saveImage: z.enum(['true', 'false']).default('false')
 	})
 	.strict();
 
@@ -225,7 +226,8 @@ export async function settingsImageAction(event: RequestEvent): Promise<Outcome>
 		env: vars.env,
 		networks: networks.split(',').filter(Boolean),
 		volumes: [...new Set(textareaLines(volumes).map((v) => v.replace(/\/+$/, '')))],
-		memoryMb: memoryMb === '' ? null : Number(memoryMb)
+		memoryMb: memoryMb === '' ? null : Number(memoryMb),
+		saveImage: rest.saveImage === 'true'
 	});
 	if (!next.ok) return invalid('settings', m.docker_error_invalid(), next.errors);
 	return guarded(event, AREA, 'settings', row.stack, () => {

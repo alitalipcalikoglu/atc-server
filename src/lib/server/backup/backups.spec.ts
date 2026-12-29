@@ -35,7 +35,10 @@ import type { AgentLike } from '#lib/server/agent/client.js';
 import { listRepos } from './backup-repos.js';
 import type { Db } from '#lib/server/db/index.js';
 import { listDatabases } from '#lib/server/databases/rows.js';
+import { IMAGE_TAG } from '#lib/backups.js';
+import { filesOf } from '#lib/server/backup/restore-docker-steps.js';
 import { testDb } from '#lib/server/db/db-testing.js';
+import { insertImageApp, settingsSchema } from '#lib/server/images/image-apps.js';
 
 describe('a backup', () => {
 	let db: Db;
@@ -567,7 +570,7 @@ describe('a backup', () => {
 					'docker stack:shop service:db',
 					'docker stack:shop inconsistent',
 					'forget warm',
-					'manifest'
+					'manifest incomplete'
 				]);
 				const log = lastBackup(db)?.log ?? '';
 				expect(log).toContain('time limit');
@@ -667,7 +670,8 @@ describe('a backup', () => {
 		expect(taken()).toEqual([
 			['files', true],
 			['inconsistent', ['/srv/pg']],
-			['manifest', []]
+			// a backup server does not count the time of the others from it
+			['incomplete', []]
 		]);
 	});
 
@@ -713,6 +717,39 @@ describe('a backup', () => {
 		expect(files.exclude).toEqual(expect.arrayContaining([...SENSITIVE_PATHS]));
 		const gone = await done(runBackup('manual', { db, agent, docker, copyPanel, stack: 'gone' }));
 		expect([gone.status, gone.error]).toEqual(['failed', 'stack gone not found']);
+	});
+
+	// a restore could only make the image again: from other packages, or not at all
+	it('takes the image of an app built here as well, where that is asked for', async () => {
+		const image = 'localhost/atc-build/blog:20261228-101500';
+		const calls: { op: string; params: unknown }[] = [];
+		const fake = fakeAgent(calls);
+		const agent: AgentLike = {
+			call: (op, params, options) =>
+				op === 'fs.read' && (params as { path: string }).path.endsWith('/blog/compose.yaml')
+					? Promise.resolve({ content: JSON.stringify({ services: { blog: { image } } }) } as never)
+					: fake.call(op, params, options)
+		};
+		await connectRepo(repo, '', { db, agent });
+		const git = { kind: 'git', url: 'https://git.test/acme/blog.git', branch: 'main' } as const;
+		insertImageApp('blog', git, settingsSchema.parse({ port: 80, saveImage: true }), db);
+		insertImageApp('shop', git, settingsSchema.parse({ port: 80 }), db);
+		const source = (name: string) => ({
+			kind: 'stack' as const,
+			name,
+			volumes: [],
+			databases: []
+		});
+		const docker = () => Promise.resolve([source('blog'), source('shop')]);
+		await done(runBackup('manual', { db, agent, docker }));
+		const images = calls
+			.map((c) => c.params as { tags?: string[]; stdinCommand?: string[] })
+			.filter((p) => p.stdinCommand?.includes('save'));
+		expect(images).toMatchObject([
+			{ tags: ['docker', 'stack:blog', IMAGE_TAG], stdinCommand: ['docker', 'save', image] }
+		]);
+		// no other reader takes it for the data of the app
+		expect(filesOf([{ tags: images[0].tags }] as never, source('blog'))).toBeUndefined();
 	});
 
 	// regression: the backup before a restore was one of the plan: a site the plan leaves out was

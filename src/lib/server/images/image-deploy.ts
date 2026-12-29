@@ -34,6 +34,7 @@ import {
 	type Made,
 	mirrorId
 } from '#lib/server/images/image-apps.js';
+import { dropQueued } from '#lib/server/platform/job-queue.js';
 import { jobHooks, noStopFromHere } from '#lib/server/platform/jobs.js';
 import { needRoom } from '#lib/server/platform/room.js';
 import { followContainers } from '#lib/server/sites/container-sites.js';
@@ -42,9 +43,11 @@ import { errMessage } from '#lib/shared/error-message.js';
 import { buildImage, bringImage } from '#lib/server/images/image-build.js';
 import {
 	afterJob,
+	keepTrying,
 	needHealthy,
 	putBack,
 	recoverEvent,
+	recoverKey,
 	touch
 } from '#lib/server/images/image-back.js';
 import {
@@ -105,6 +108,9 @@ export async function runImageDeploy(
 	let error: string | null = null;
 	/** The file of before, once it was replaced; null: there was none. */
 	let replaced: { compose: string | null } | null = null;
+	/** Neither the new one nor the one of before runs: why. */
+	let stuck: string | null = null;
+	let compose = '';
 	/** What the release is started with, once it proved to work. */
 	let files: string | null = null;
 	const stack = getStack(name);
@@ -127,7 +133,7 @@ export async function runImageDeploy(
 		// going back: the image with the settings it ran with, not with those of a newer one
 		const kept = back ? composeOfRelease(name, releaseDir, db) : null;
 		if (back) emit(kept ? '-- with the settings it ran with' : '-- with the settings of now');
-		const compose = kept ?? composeOf(name, saved, tag, made);
+		compose = kept ?? composeOf(name, saved, tag, made);
 		// "could not be read" is not "there is none": the app would be taken down as a first deploy
 		const old = await readCompose(stack, agent).catch((e: unknown) => {
 			if (e instanceof AgentError && e.code === 'not_found') return null;
@@ -169,7 +175,12 @@ export async function runImageDeploy(
 			});
 			if (went === null)
 				status = stopped ? 'cancelled' : replaced.compose ? 'rolled_back' : 'failed';
-			else error = m.images_error_back({ error, why: went });
+			else {
+				error = m.images_error_back({ error, why: went });
+				stuck = went;
+				// what has to come back is kept until it runs
+				files = sealFiles({ compose, previous: replaced.compose });
+			}
 		}
 		// the image nothing runs; a rollback goes to one that is kept
 		if (!back && status !== 'failed')
@@ -187,6 +198,8 @@ export async function runImageDeploy(
 		})
 		.where(eq(deploy.id, id))
 		.run();
+	if (stuck !== null) keepTrying(name, id, stuck, db);
+	else if (replaced) dropQueued(recoverKey(name), db);
 	if (status === 'ok')
 		resolve(
 			'deploy.recovery',
@@ -213,7 +226,11 @@ export function registerImages(): void {
 	// its image went (a server the backup was restored to, a clean-up by hand): made again
 	stackHooks.beforeUp = async (stack, emit, agent, signal) => {
 		const row = getImageApp(stack.name);
-		if (row) await bringImage(row, await readCompose(stack, agent), { agent, emit, signal });
+		if (!row) return;
+		const other = await bringImage(row, await readCompose(stack, agent), { agent, emit, signal });
+		if (other === null) return;
+		await writeCompose(stack.dir, other, undefined, agent);
+		touch(stack.name, getDb());
 	};
 	stackHooks.beforeRestore = (row, compose, emit, agent, newer) =>
 		bringImage(row, compose, { agent, emit, newer });

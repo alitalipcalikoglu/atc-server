@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { containerAction, dockerStatus, installDocker, listContainers, prune } from './docker.js';
+import {
+	containerAction,
+	dockerStatus,
+	installDocker,
+	listContainers,
+	listImages,
+	prune
+} from './docker.js';
 import { fakeDocker } from './docker-fake.js';
 import { getJob, resetJobs } from '#lib/server/platform/jobs.js';
 
@@ -22,7 +29,12 @@ describe('docker adapter fake seam', () => {
 		});
 		await containerAction('c0ffee000001', 'stop');
 		expect((await listContainers()).find((c) => c.id === 'c0ffee000001')?.state).toBe('exited');
-		const take = { containers: (await listContainers()).map((c) => c.id), volumes: [] };
+		const take = {
+			containers: (await listContainers()).map((c) => c.id),
+			images: [],
+			unusedImages: (await listImages()).map((i) => i.id),
+			volumes: []
+		};
 		// busybox (4 MB) and the dangling image (90 MB) have no container; the others are in use
 		expect(await prune('unusedImages', take)).toEqual({
 			reclaimedBytes: 94_000_000,

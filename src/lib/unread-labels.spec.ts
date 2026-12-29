@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { dbStateKey, dbStateTone } from './databases.js';
 import { dbStateLabel } from './databases-labels.js';
 import { pruneImpactText } from './docker-labels.js';
-import { PRUNE_KINDS } from '#lib/docker.js';
+import { PRUNE_KINDS, pruneStamp } from '#lib/docker.js';
 
 describe('the state of a database container', () => {
 	it('is unknown, not missing, when Docker did not answer', () => {
@@ -24,13 +24,20 @@ describe('the effect of a Docker clean-up', () => {
 		unusedImages: { count: 5, bytes: 4096, own: 4096 },
 		allImages: { count: 7, bytes: 8192, own: 1024 },
 		buildCache: { count: 1, bytes: 1024 },
-		containers: { count: 2, ids: ['x', 'y'] },
-		volumes: { names: ['a', 'b', 'c', 'd'], owned: 1, clusters: 0 },
-		stamps: { images: '', unusedImages: '', buildCache: '', containers: '', volumes: '', all: '' }
+		containers: { count: 2 },
+		volumes: { names: ['a', 'b', 'c', 'd'], owned: 1, clusters: 0, stamp: '' },
+		stamps: { images: '', unusedImages: '', buildCache: '', containers: '', all: '' }
 	};
 	it.each(PRUNE_KINDS)('is not worded for %s when it could not be read', (what) => {
 		expect(pruneImpactText(what, null)).toBeNull();
 		expect(pruneImpactText(what, impact)).toMatch(/\d/);
+	});
+	it('promises nothing of volumes whose content is still being read', () => {
+		const reading = { ...impact, volumes: null };
+		expect(pruneImpactText('volumes', reading)).toBeNull();
+		expect(pruneImpactText('all', reading)).toBeNull();
+		expect(pruneStamp('all', reading)).toBeNull();
+		expect(pruneImpactText('images', reading)).toMatch(/\d/);
 	});
 	// regression: layers that images share were added up as if all of them went
 	it('says what is freed for certain beside what the images add up to', () => {

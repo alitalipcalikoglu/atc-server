@@ -64,12 +64,14 @@ it('raises an alert while heavy work has no limits or is held back', () => {
 // regression: the agent gave up on the limits of the apps after five tries, and told nobody
 it('raises an alert while the apps cannot be given their limits', () => {
 	const db = testDb();
-	tellApps(false, db);
+	tellApps([], db);
 	expect(openAlertCount(db)).toBe(0);
-	tellApps(true, db);
-	tellApps(true, db);
+	tellApps(['memory'], db);
+	tellApps(['cpu', 'memory', 'pids'], db);
 	expect(openAlertCount(db)).toBe(1);
-	tellApps(false, db);
+	const [alert] = db.select().from(notificationEvent).all();
+	expect(alert.body).toContain('işlemci payı, bellek, işlem sayısı');
+	tellApps([], db);
 	expect(openAlertCount(db)).toBe(0);
 });
 

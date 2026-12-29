@@ -1,7 +1,9 @@
 // Databases, stacks and single containers out of an opened backup. Data is prepared first, then the
 // old container goes and its volumes are set aside; they are deleted only once the new one answers.
 import { insertStack } from '#lib/server/docker/stack-restore.js';
+import { IMAGE_TAG } from '#lib/backups.js';
 import { archivedBuild, putBuild } from '#lib/server/images/build-restore.js';
+import { loadSaved, SAVED_IMAGE } from '#lib/server/images/image-saved.js';
 import { putStoreLink } from '#lib/server/store/install-restore.js';
 import { dirname } from 'node:path';
 import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
@@ -454,6 +456,24 @@ async function bringOut(ctx: RestoreContext, source: DockerSource, dir: string):
 			{ path, maxBytes: MAX_COMPOSE_BYTES },
 			{ timeoutMs: 20_000 }
 		);
+		const saved = withTags(ctx.snapshots, tag, IMAGE_TAG);
+		if (saved)
+			await loadSaved(name, file.content, {
+				agent: a,
+				emit,
+				file: `${work}/image.tar`,
+				dump: () =>
+					ctx.restic.call(
+						'restic.dump',
+						{
+							repo: ctx.repo!.spec,
+							snapshot: saved.id,
+							path: `/${SAVED_IMAGE}`,
+							outFile: `${work}/image.tar`
+						},
+						{ timeoutMs: UNLIMITED_MS }
+					)
+			});
 		const other = await stackHooks.beforeRestore(built, file.content, emit, a, ctx.newerImages);
 		if (other !== null)
 			await a.call('fs.write', {

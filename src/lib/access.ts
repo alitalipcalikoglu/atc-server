@@ -101,6 +101,8 @@ export const ACCESS: Readonly<Record<string, Rule>> = {
 	'/api/docker/[id]/logs/stream': 'admin',
 	'/api/docker/image-config': 'admin',
 	'/api/docker/networks': 'admin',
+	'/api/docker/prune': 'admin',
+	'/api/docker/prune/volumes': 'admin',
 	'/api/docker/search': 'admin',
 	'/api/docker/stacks/[name]/compose': 'admin',
 	'/api/docker/stacks/[name]/data': 'admin',

@@ -23,10 +23,15 @@ import {
 	keptImages,
 	releaseOf
 } from '#lib/server/images/image-releases.js';
+import { notify } from '#lib/server/notify/events.js';
+import { say } from '#lib/server/notify/text.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import * as m from '#lib/paraglide/messages.js';
 
 type Emit = (line: string) => void;
+
+/** The build did not work with the base images of then: gone from their registry, or no BuildKit. */
+export class BasesGoneError extends Error {}
 
 /** Fetches the repository and makes the image `tag`, of `commit` or else of the newest one; the folder is removed whatever happens. */
 export async function buildImage(
@@ -65,23 +70,21 @@ export async function buildImage(
 			.call('fs.delete', { paths: [`${releaseDir}/.git`], recursive: true }, { timeoutMs: 300_000 })
 			.catch(() => undefined);
 		emit(`-- build ${dockerfile}`);
-		const build = (bases?: Made['bases']) =>
-			agent.call(
+		const pins = of?.bases && Object.keys(of.bases).length ? of.bases : undefined;
+		const { bases } = await agent
+			.call(
 				'docker.image.build',
-				{ context, dockerfile, tag, pull: true, ...(bases ? { bases } : {}) },
+				{ context, dockerfile, tag, pull: true, ...(pins ? { bases: pins } : {}) },
 				{
 					idleMs: 16 * 60_000,
 					signal,
 					onEvent: (e, data) => e === 'log' && emit((data as { line: string }).line)
 				}
-			);
-		const pins = of?.bases && Object.keys(of.bases).length ? of.bases : undefined;
-		const { bases } = await build(pins).catch((e: unknown) => {
-			if (!pins || signal?.aborted) throw e;
-			emit(`!! ${errMessage(e)}`);
-			emit('-- not with the base images of then: once more with those their names stand for now');
-			return build();
-		});
+			)
+			.catch((e: unknown) => {
+				if (!pins || signal?.aborted) throw e;
+				throw new BasesGoneError(errMessage(e), { cause: e });
+			});
 		return { commit: made, dockerfile, folder, bases };
 	} finally {
 		await agent
@@ -95,11 +98,12 @@ export async function buildImage(
 }
 
 /**
- * Makes the image a compose file names when it is not on this server, from the very commit it was
- * made from: a newer one would open the data of the backup with code the backup never ran. Where
- * that commit is not known or no longer in the repository nothing is made, unless `newer` allows
- * the newest one: that image gets a name of its own, and the file that names it and says what it was
- * made from comes back. Null: the image the file names is there.
+ * Makes the image a compose file names when it is not on this server, from the very commit and base
+ * images it was made from: a newer one would open the data of the backup with code the backup never
+ * ran. Where one of them cannot be had nothing is made, unless `newer` allows what there is now.
+ * Whatever is not known to be the same gets a name of its own, and the file that names it and says
+ * what it was made from comes back; so too an image whose base images were never written down, which
+ * needs no leave (its commit is the same). Null: the image the file names is there.
  */
 export async function bringImage(
 	row: ImageAppRow,
@@ -122,23 +126,45 @@ export async function bringImage(
 	const key = own ? await deployKeyOf(agent, account.name, account.home) : null;
 	const work = { agent, db, emit, signal };
 	/** Never under the name of the old one: it would pass for the image of that commit from then on. */
-	const standIn = async (): Promise<string> => {
+	const standIn = async (of?: Partial<Made>): Promise<string> => {
 		const newest = [tag, ...(await keptImages(name, agent))].sort().at(-1)!;
 		const dir = `${imageHome(name)}/releases/${nextReleaseName(new Date(), releaseOf(name, newest))}`;
 		const image = imageOf(name, dir);
-		emit(`-- ${tag} is not on this server: ${image} is made from the newest commit in its place`);
-		return withImage(name, compose, image, await buildImage(row, dir, image, work));
+		const from = of ? `${of.commit} on the base images of now` : 'the newest commit';
+		emit(`-- ${tag} is not on this server: ${image} is made from ${from} in its place`);
+		const made = await buildImage(row, dir, image, { ...work, of });
+		notify(
+			'deploy.recovery',
+			{
+				key: `stack:${name}`,
+				severity: 'warning',
+				title: say('image_other', { name }),
+				body: say(of ? 'image_other_bases' : 'image_other_commit')
+			},
+			{ db }
+		);
+		return withImage(name, compose, image, made);
 	};
 	try {
 		if (!commit) return await standIn();
+		// from before they were written down, or made by a builder that does not tell
+		if (!notes?.bases) return await standIn({ ...notes, commit });
 		emit(`-- ${tag} is not on this server: made again from ${commit}`);
 		return await buildImage(row, releaseDir, tag, { ...work, of: { ...notes, commit } }).then(
 			() => null,
 			(e: unknown) => {
-				if (!(e instanceof CommitGoneError)) throw e;
-				if (!o.newer) throw new Error(m.images_error_commit_gone({ name, commit }), { cause: e });
-				emit(`-- ${errMessage(e)}`);
-				return standIn();
+				const bases = e instanceof BasesGoneError;
+				if (!bases && !(e instanceof CommitGoneError)) throw e;
+				const error = errMessage(e);
+				if (!o.newer)
+					throw new Error(
+						bases
+							? m.images_error_bases_gone({ name, error })
+							: m.images_error_commit_gone({ name, commit }),
+						{ cause: e }
+					);
+				emit(`-- ${error}`);
+				return standIn(bases ? { ...notes, commit, bases: undefined } : undefined);
 			}
 		);
 	} catch (e) {

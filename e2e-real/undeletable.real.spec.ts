@@ -45,9 +45,9 @@ const restic = (...args: string[]) =>
 		}
 	});
 const listed = () =>
-	(JSON.parse(restic('snapshots', '--json')) as { id: string; tags?: string[] }[]).map((s) =>
-		s.tags?.find((t) => !t.startsWith('set:'))
-	);
+	(JSON.parse(restic('snapshots', '--json')) as { id: string; tags?: string[] }[])
+		.map((s) => s.tags?.filter((t) => !/^(set|server|only):/.test(t)))
+		.map((tags) => tags?.find((t) => t.startsWith('as:'))?.slice(3) ?? tags?.[0]);
 const ask = (method: string, path: string, body?: string) =>
 	fetch(`${repo.url}/${path}`, {
 		method,
@@ -131,8 +131,18 @@ describe.skipIf(!ready)('the backup server of the store', () => {
 		const text = (ago: number) =>
 			new Date(Date.now() - ago * day).toISOString().slice(0, 19).replace('T', ' ');
 		/** `came`: when its file reached the backup server, by the clock of that one. */
-		const save = (tag: string, ago: number, came = ago) => {
-			const out = restic('backup', '--json', '--tag', tag, '--time', text(ago), `${dir}/data`);
+		const save = (tag: string, ago: number, came = ago, host = 'web') => {
+			const out = restic(
+				'backup',
+				'--json',
+				'--host',
+				host,
+				'--tag',
+				tag,
+				'--time',
+				text(ago),
+				`${dir}/data`
+			);
 			const id = /"snapshot_id":"([0-9a-f]{64})"/.exec(out)![1];
 			const file = `/data/web1/snapshots/${id}`;
 			compose('exec', '-T', '-e', 'TZ=UTC', 'keeper', 'touch', '-d', text(came), file);
@@ -151,6 +161,7 @@ describe.skipIf(!ready)('the backup server of the store', () => {
 		);
 		// regression: the parts of a backup on the last day went one by one, its databases stayed
 		// without files or its files without databases
+		save('files', 0);
 		save('files', 30.5);
 		save('db', 30.4);
 		save('docker', 31.5);
@@ -166,10 +177,33 @@ describe.skipIf(!ready)('the backup server of the store', () => {
 		// regression: a clock set back for one backup sent it away as soon as it had come
 		save('clock', 900, 0.1);
 		save('late', 1, 900);
+		/** A backup of a panel of now: its parts, and its list last. */
+		const whole = (of: string, set: string, ago: number, more = '', host = 'web') => {
+			save(`files,as:${of},${set}`, ago, ago, host);
+			save(`manifest,as:${of}-list,${set}${more}`, ago - 0.01, ago - 0.01, host);
+		};
+		// regression: the time was counted from the newest backup of all. A server whose backups
+		// stopped lost its last ones to another one that went on
+		whole('stopped', 'server:b,set:b-1', 60, '', 'other');
+		whole('stopped-old', 'server:b,set:b-0', 100, '', 'other');
+		// so did a choice of what is saved, and backups that broke off sent the good ones away
+		whole('one-app', 'server:a,only:shop,set:a-1', 60);
+		whole('good', 'server:c,set:c-1', 60, '', 'third');
+		whole('cut-old', 'server:c,set:c-0', 50, ',incomplete', 'third');
+		whole('cut', 'server:c,set:c-2', 5, ',incomplete', 'third');
+		save('files,as:broken,server:c,set:c-3', 1, 1, 'third');
+		// old and new backups of one server side by side: the name says whose the old ones are
+		whole('now', 'server:a,set:a-2', 0.02);
 		compose('restart', '--timeout', '2', 'keeper');
 		await expect
 			.poll(() => listed().sort(), { timeout: 90_000, interval: 1000 })
-			.toEqual(['clock', 'db', 'db', 'files', 'files', 'future', 'late', 'new']);
+			.toEqual(
+				[
+					...['clock', 'db', 'db', 'files', 'files', 'files', 'future', 'late', 'new'],
+					...['stopped', 'one-app', 'good', 'cut', 'now'].flatMap((n) => [n, `${n}-list`]),
+					'broken'
+				].sort()
+			);
 		expect(compose('exec', '-T', 'keeper', 'ls', '/cache/cleaned')).toBe('/cache/cleaned');
 		restic('check', '--read-data');
 	}, 240_000);

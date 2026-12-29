@@ -99,6 +99,13 @@ describe('what deleting a volume would take', () => {
 		expect(await volumeHolds(join(dir, 'many'), { files: 2 })).toBe('unknown');
 	});
 
+	// regression: volumes with very many files held the window up for as long as they took
+	it('gives up when there is no time left, and says that it did not see everything', async () => {
+		await touch('slow/a/', 'slow/b');
+		expect(await volumeHolds(join(dir, 'slow'))).toBeNull();
+		expect(await volumeHolds(join(dir, 'slow'), { until: Date.now() - 1 })).toBe('unknown');
+	});
+
 	it('stays when nobody can tell what it is', () => {
 		const unnamed = 'a'.repeat(64);
 		expect(staysBehind(unnamed, 'database')).toBe(true);

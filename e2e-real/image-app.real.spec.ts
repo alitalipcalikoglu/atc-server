@@ -65,7 +65,9 @@ import { registerImages, runImageDeploy } from '#lib/server/images/image-deploy.
 import { recoverImage } from '#lib/server/images/image-back.js';
 import { deploy } from '#lib/server/db/schema.js';
 import { keptImages, sealFiles } from '#lib/server/images/image-releases.js';
+import { imageToSave, loadSaved, SAVED_IMAGE } from '#lib/server/images/image-saved.js';
 import { follow } from '#lib/server/platform/jobs.js';
+import { IMAGE_TAG } from '#lib/backups.js';
 
 const ready = process.getuid?.() === 0 && existsSync('/var/run/docker.sock');
 needs(ready, 'image-app.real: skipped, it needs root and Docker');
@@ -192,6 +194,75 @@ describe.skipIf(!ready)('an app built from a Dockerfile, on the real engine', ()
 		if (kit) expect(said).toContain(`${base}=docker-image://${base}@${notes().bases![base]}`);
 		expect(said).not.toContain('once more');
 		saveSettings(NAME, settings('/version'));
+	});
+
+	// regression: with a base image nobody has any more (or an engine that cannot be told which) today's
+	// was taken without a word, under the name of the old image
+	it('makes no other image in the place of one whose base images cannot be had', async () => {
+		const file = `${getStack(NAME).dir}/compose.yaml`;
+		const good = readFileSync(file, 'utf8');
+		const model = JSON.parse(good) as Record<string, Partial<BuildNotes>>;
+		const notes = Object.values(model).find((v) => v.commit)!;
+		notes.bases = { 'docker.io/library/busybox:1.36': `sha256:${'0'.repeat(64)}` };
+		const run = (verb: 'down' | 'up') =>
+			follow(stackJob(getStack(NAME), verb), (l) => lines.push(l));
+		await run('down');
+		const tags = await keptImages(NAME, agent);
+		for (const tag of tags) {
+			docker('tag', tag, `${NAME}-aside`);
+			docker('rmi', '-f', tag);
+		}
+		writeFileSync(file, JSON.stringify(model));
+		await expect(run('up')).rejects.toThrow(kit ? NAME : /BuildKit/);
+		expect(await keptImages(NAME, agent)).toEqual([]);
+		expect(readFileSync(file, 'utf8')).toBe(JSON.stringify(model));
+		writeFileSync(file, good);
+		await run('up');
+		expect(answer('version')).toBe('one again');
+		docker('rmi', `${NAME}-aside`);
+	});
+
+	// what a rebuild cannot promise: the very same image, by its id
+	it('gives the very image back out of a backup', async () => {
+		const run = (verb: 'down' | 'up') =>
+			follow(stackJob(getStack(NAME), verb), (l) => lines.push(l));
+		const spec = {
+			kind: 'local' as const,
+			path: `${base}/restic`,
+			password: 'x'.repeat(20)
+		};
+		await agent.call('restic.init', { repo: spec, ownFolder: true });
+		saveSettings(NAME, { ...settings('/version'), saveImage: true });
+		const image = (await imageToSave(NAME, state.db!, agent))!;
+		const id = docker('image', 'inspect', '-f', '{{.Id}}', image);
+		const { snapshotId } = await agent.call('restic.backup', {
+			repo: spec,
+			paths: [],
+			exclude: [],
+			tags: ['docker', `stack:${NAME}`, IMAGE_TAG],
+			stdinCommand: ['docker', 'save', image],
+			stdinFilename: SAVED_IMAGE
+		});
+		await run('down');
+		docker('rmi', '-f', image);
+		repo.files = {};
+		const file = `${base}/image.tar`;
+		await loadSaved(NAME, readFileSync(`${getStack(NAME).dir}/compose.yaml`, 'utf8'), {
+			agent,
+			emit: (l) => lines.push(l),
+			file,
+			dump: () =>
+				agent.call('restic.dump', {
+					repo: spec,
+					snapshot: snapshotId!,
+					path: `/${SAVED_IMAGE}`,
+					outFile: file
+				})
+		});
+		expect(docker('image', 'inspect', '-f', '{{.Id}}', image), lines.join('\n')).toBe(id);
+		expect(existsSync(file)).toBe(false);
+		await run('up');
+		expect(answer('version')).toBe('one again');
 	});
 
 	it('brings an app whose deploy was cut before its file was written back to nothing', async () => {

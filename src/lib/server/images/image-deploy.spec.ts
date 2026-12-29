@@ -351,7 +351,7 @@ describe('beside the stack', () => {
 			'blog',
 			settingsSchema.parse({ port: 3000 }),
 			image('20261201-080000'),
-			{ commit: COMMIT }
+			{ commit: COMMIT, bases: BASES }
 		);
 		const restore = () =>
 			stackHooks.beforeRestore(
@@ -374,7 +374,7 @@ describe('beside the stack', () => {
 		const tag = image('20261201-080000');
 		const restore = (commit: string | null, newer: boolean) => {
 			host.calls.length = 0;
-			const compose = composeOf('blog', settings, tag, { commit });
+			const compose = composeOf('blog', settings, tag, { commit, bases: BASES });
 			const row = getImageApp('blog', db)!;
 			return stackHooks.beforeRestore(row, compose, () => undefined, host.agent, newer);
 		};
@@ -431,12 +431,56 @@ describe('beside the stack', () => {
 			return host.calls.filter((c) => c.op === 'docker.image.build').map((c) => c.params);
 		};
 		expect(await start()).toMatchObject([{ dockerfile: 'Dockerfile', bases: BASES }]);
-		// a base image no registry has any more
+		// regression: with a base image no registry has any more, today's was taken without a word and
+		// the image got the name of the old one
+		const before = host.files.get(file());
 		host.bad.bases = true;
-		const [, second] = await start();
-		expect(second).toMatchObject({ dockerfile: 'Dockerfile' });
-		expect(second).not.toHaveProperty('bases');
+		await expect(start()).rejects.toThrow('docker build exited with 1');
+		expect(host.images).toEqual([]);
+		expect(host.files.get(file())).toBe(before);
+	});
+
+	it('gives an image on other base images a name of its own, and only when that was allowed', async () => {
+		const tag = image('20261201-080000');
+		const compose = composeOf('blog', settingsSchema.parse({ port: 3000 }), tag, {
+			commit: COMMIT,
+			dockerfile: 'Dockerfile',
+			folder: '',
+			bases: { 'docker.io/library/node:20': `sha256:${'b'.repeat(64)}` }
+		});
+		const restore = (newer: boolean) =>
+			stackHooks.beforeRestore(
+				getImageApp('blog', db)!,
+				compose,
+				() => undefined,
+				host.agent,
+				newer
+			);
+		host.bad.bases = true;
+		await expect(restore(false)).rejects.toThrow('docker build exited with 1');
+		const other = (await restore(true))!;
+		expect(host.images).toEqual([imageIn('blog', other)]);
+		expect(host.images[0]).not.toBe(tag);
+		expect(notesIn(other)).toMatchObject({ commit: COMMIT, bases: BASES });
+		expect(db.select().from(notificationEvent).all()).toHaveLength(1);
+	});
+
+	it('names an image anew when nobody wrote down its base images', async () => {
+		await deployNow();
+		const { bases: _, ...notes } = notesIn(host.files.get(file())!)!;
+		const old = host.images[0];
+		host.files.set(file(), composeOf('blog', settingsSchema.parse({ port: 3000 }), old, notes));
+		host.images.length = 0;
+		await stackHooks.beforeUp(
+			getStack('blog'),
+			() => undefined,
+			host.agent,
+			new AbortController().signal
+		);
 		expect(host.images).toHaveLength(1);
+		expect(host.images[0]).not.toBe(old);
+		expect(imageIn('blog', host.files.get(file())!)).toBe(host.images[0]);
+		expect(notesIn(host.files.get(file())!)).toMatchObject({ commit: COMMIT, bases: BASES });
 	});
 
 	it('takes everything of the app with it when the stack is removed', async () => {
@@ -545,6 +589,39 @@ describe('a deploy the panel left half way', () => {
 		ends('docker.stack:blog', 'failed');
 		ends('docker.stack:blog', 'ok');
 		expect(row()).toBeUndefined();
+	});
+
+	// regression: a deploy that failed and could not go back dropped the file of before; nothing tried again
+	it('goes on trying when a deploy fails and the one of before does not start either', async () => {
+		await deployNow();
+		const good = host.files.get(file())!;
+		host.bad.only = 'none';
+		const out = await deployNow();
+		expect(out.status).toBe('failed');
+		const key = 'image-recover:blog';
+		const row = () => db.select().from(jobQueue).where(eq(jobQueue.key, key)).get();
+		expect(row()).toMatchObject({ status: 'waiting', attempts: 1 });
+		expect(events()).toMatchObject([{ severity: 'critical', state: 'firing' }]);
+		// the end of the deploy itself does not end it
+		afterJob({ kind: 'deploy:stack:blog', status: 'failed', error: 'x' });
+		expect(row()).toMatchObject({ status: 'waiting', attempts: 1 });
+		host.bad.only = null;
+		const d = db.select().from(deploy).where(eq(deploy.id, out.id)).get()!;
+		await recoverImage(d, () => undefined, { agent: host.agent, db, ended: true });
+		expect(host.files.get(file())).toBe(good);
+		expect(host.runs()).toBe(imageIn('blog', good));
+		expect(status(out.id)).toBe('rolled_back');
+		expect(events()).toMatchObject([{ state: 'resolved' }]);
+	});
+
+	it('forgets the wait once a later deploy works', async () => {
+		await deployNow();
+		host.bad.only = 'none';
+		await deployNow();
+		expect(db.select().from(jobQueue).all()).toHaveLength(1);
+		host.bad.only = null;
+		expect((await deployNow()).status).toBe('ok');
+		expect(db.select().from(jobQueue).all()).toEqual([]);
 	});
 
 	it('puts back the very file it had replaced', async () => {

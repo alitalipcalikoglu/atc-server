@@ -28,6 +28,7 @@ vi.mock('#lib/server/db/index.js', async (original) => ({
 const { cleanableVolumes, stackCompose, stackSummaries } = await import('./docker-view.js');
 const { agent } = await import('#lib/server/agent/client.js');
 const { bustScope } = await import('#lib/server/platform/cache.js');
+const STAMP = expect.stringMatching(/^[0-9a-f]{32}$/) as string;
 type Row = Parameters<typeof stackCompose>[0];
 
 describe('the list of stacks', () => {
@@ -93,9 +94,15 @@ describe('the volumes a clean-up may take', () => {
 			volume('orphan'),
 			volume(unnamed)
 		]);
-		expect(r).toEqual({ names: ['old_data', 'orphan', unnamed], owned: 4, clusters: 0 });
+		expect(r).toEqual({
+			names: ['old_data', 'orphan', unnamed],
+			owned: 4,
+			clusters: 0,
+			stamp: STAMP
+		});
 	});
 
+	// a volume the agent says nothing of (removed meanwhile, not listed) is not an empty one either
 	// regression: the window named volumes as going that the agent then left alone
 	it('are not those that hold a store without a name or could not be read', async () => {
 		readCompose.mockResolvedValue('');
@@ -104,11 +111,13 @@ describe('the volumes a clean-up may take', () => {
 			volumes: [
 				{ name: cluster, holds: 'database' },
 				{ name: 'named', holds: 'database' },
-				{ name: 'unread', holds: 'unknown' }
+				{ name: 'unread', holds: 'unknown' },
+				{ name: files, holds: null }
 			]
 		} as never);
-		const all = () => cleanableVolumes([cluster, files, 'named', 'unread'].map((n) => volume(n)));
-		expect(await all()).toEqual({ names: [files, 'named'], owned: 0, clusters: 2 });
+		const all = () =>
+			cleanableVolumes([cluster, files, 'named', 'unread', 'unsaid'].map((n) => volume(n)));
+		expect(await all()).toEqual({ names: [files, 'named'], owned: 0, clusters: 3, stamp: STAMP });
 		// no answer is no leave to delete
 		call.mockRejectedValue(new Error('gone'));
 		await expect(all()).rejects.toThrow('gone');
@@ -118,6 +127,6 @@ describe('the volumes a clean-up may take', () => {
 	it('leave one made by hand alone while the file of a stack cannot be read', async () => {
 		readCompose.mockRejectedValue(new Error('gone'));
 		const r = await cleanableVolumes([volume('by-hand'), volume('old_data', 'old')]);
-		expect(r).toEqual({ names: ['old_data'], owned: 1, clusters: 0 });
+		expect(r).toEqual({ names: ['old_data'], owned: 1, clusters: 0, stamp: STAMP });
 	});
 });

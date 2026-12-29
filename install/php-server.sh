@@ -182,9 +182,14 @@ early=()
 nginx_pid=$!
 # a security fix replaces a program on the disk, an extension of PHP or a library either of them has
 # loaded, and what runs keeps the old one: once that is seen the app starts anew, at a time of its
-# own choosing within half an hour
+# own choosing within half an hour. The processes that answer are looked at too: what a page asked
+# for (a character set, a resolver of names) is loaded in those alone
 replaced() {
-	grep -Eqs ' /(usr|lib|lib64|opt)/.* \(deleted\)$' "/proc/$1/maps"
+	local pid
+	for pid in "$1" $(cat /proc/"$1"/task/*/children 2>/dev/null); do
+		grep -Eqs ' /(usr|lib|lib64|opt)/.* \(deleted\)$' "/proc/$pid/maps" && return 0
+	done
+	return 1
 }
 (
 	trap 'kill $! 2>/dev/null; exit 0' TERM INT

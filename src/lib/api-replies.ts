@@ -5,7 +5,7 @@ import type { PausePage } from '#lib/backups.js';
 import type { DataField } from '#lib/db-data.js';
 import type { DiskUse } from '#lib/disk-use.js';
 import type { ImageInfo } from '#lib/docker-image.js';
-import type { HubTag, VolumeOption } from '#lib/docker.js';
+import type { HubTag, PruneImpact, PruneVolumes, VolumeOption } from '#lib/docker.js';
 import type { RunProblem } from '#lib/backups.js';
 import type { ServerView } from '#lib/servers.js';
 import type { Place } from '#lib/files.js';
@@ -35,6 +35,8 @@ export type Replies = {
 	'disk-use': DiskUse;
 	'docker/image-config': ImageInfo;
 	'docker/networks': { networks: string[] };
+	'docker/prune': PruneImpact;
+	'docker/prune/volumes': PruneVolumes;
 	'docker/search': { images: ImageHit[] };
 	'docker/stack-compose': { compose: string };
 	'docker/stack-data': { names: string[] };

@@ -17,6 +17,7 @@ export * from './docker-containers.ts';
 export * from './docker-exec.ts';
 export * from './docker-logs.ts';
 export * from './docker-images.ts';
+export * from './docker-prune.ts';
 export * from './docker-networks.ts';
 
 // ---- status / install --------------------------------------------------------------------------

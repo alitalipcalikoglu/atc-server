@@ -163,6 +163,12 @@ export const isOriginTag = (tag: string): boolean =>
 export const serverOf = (tags: readonly string[]): string | null =>
 	tags.find((t) => t.startsWith(SERVER_TAG_PREFIX))?.slice(SERVER_TAG_PREFIX.length) ?? null;
 
+/**
+ * On the image of an app built here, saved beside its data. A colon first: no service of a compose
+ * file is called so, and an older panel takes it for the dump of a service it does not know.
+ */
+export const IMAGE_TAG = 'service::image';
+
 export function snapshotKind(tags: readonly string[]): SnapshotKind {
 	if (tags.includes('files')) return { kind: 'files' };
 	const name = tags.map(dockerName).find(Boolean);

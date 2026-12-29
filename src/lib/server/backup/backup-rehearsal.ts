@@ -15,7 +15,7 @@ import type { AgentLike } from '#lib/server/agent/client.js';
 import { VIEW_DIR } from '#lib/server/backup/archive-use.js';
 import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
 import { partsOf, WARM_TAG } from '#lib/server/backup/backup-runs.js';
-import { damagedDump, STACK_TAG_PREFIX } from '#lib/backups.js';
+import { damagedDump, IMAGE_TAG, STACK_TAG_PREFIX } from '#lib/backups.js';
 import { serviceTag } from '#lib/server/backup/backup-docker.js';
 import { PANEL_COPY } from '#lib/server/backup/backup-selection.js';
 import { ownedBy } from '#lib/server/backup/backup-owner.js';
@@ -184,6 +184,8 @@ async function rehearseDump({
 	checked: string[];
 }): Promise<void> {
 	const known = dumps
+		// an image is nothing a database server could load
+		.filter((s) => !s.tags.includes(IMAGE_TAG))
 		.flatMap((s) => {
 			const id = s.tags.find((t) => t.startsWith('db:'))?.slice(3);
 			const row = id ? getDatabase(id, db) : undefined;

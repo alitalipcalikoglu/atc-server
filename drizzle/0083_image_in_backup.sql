@@ -1,0 +1,1 @@
+ALTER TABLE `image_app` ADD `save_image` integer DEFAULT false NOT NULL;

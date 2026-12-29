@@ -35,7 +35,11 @@ export async function rerunBusy({ jobs, rerun, ended, say }) {
 		say(`attempt ${attempt}: ${why}`);
 		if (!again) return;
 		if (attempt > TRIES) return say(`given up after ${TRIES} more attempts`);
-		await rerun();
+		// started again by hand in the meantime: that one is waited for
+		await rerun().catch((e) => {
+			if (!/already running/.test(String(e))) throw e;
+			say('the run was started again already');
+		});
 		await ended(attempt + 1);
 	}
 }
@@ -49,7 +53,7 @@ async function main() {
 			headers: { authorization: `Bearer ${GITHUB_TOKEN}`, accept: 'application/vnd.github+json' },
 			signal: AbortSignal.timeout(60_000)
 		});
-		if (!r.ok) throw new Error(`${method} ${path}: HTTP ${r.status}`);
+		if (!r.ok) throw new Error(`${method} ${path}: HTTP ${r.status} ${await r.text()}`);
 		return r;
 	};
 	await rerunBusy({

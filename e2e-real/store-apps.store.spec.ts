@@ -4,10 +4,18 @@
 // tens of gigabytes. `ATC_STORE_APPS=memos,gotify` names the ones to try, `1/8` a part of them all:
 //   sudo env PATH="$PATH" ATC_STORE_APPS=1/8 npx vitest run --config vitest.real.config.ts
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	existsSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { Db } from '#lib/server/db/index.js';
 import { docker, needs, quietly, type State } from './lib.js';
@@ -148,6 +156,7 @@ async function works(t: StoreTemplate, stack: string): Promise<void> {
 	expect(before.filter((s) => !s.includes(' running '))).toEqual([]);
 }
 
+const STEPS = ['install', 'update', 'restore', 'remove'] as const;
 describe.skipIf(!ready)('the apps of the store', () => {
 	beforeAll(async () => {
 		base = mkdtempSync(join(tmpdir(), 'atc-real-test-store-'));
@@ -183,7 +192,23 @@ describe.skipIf(!ready)('the apps of the store', () => {
 		if (base) rmSync(base, { recursive: true, force: true });
 	});
 
+	/** What the app of the test came through, for the page of the run. */
+	let came: Partial<Record<(typeof STEPS)[number], string>> = {};
+	const summary = process.env.GITHUB_STEP_SUMMARY;
+	beforeAll(() => {
+		if (summary)
+			appendFileSync(
+				summary,
+				`| app (${process.arch}) | version | ${STEPS.join(' | ')} |\n|---|---|${'---|'.repeat(STEPS.length)}\n`
+			);
+	});
 	it.each(ready ? chosen() : [])('$id', async (t) => {
+		came = {};
+		onTestFinished(() => {
+			if (!summary) return;
+			const cells = STEPS.map((s) => came[s] ?? 'FAILED or not reached');
+			appendFileSync(summary, `| ${[t.id, t.version, ...cells].join(' | ')} |\n`);
+		});
 		const stack = `${TAG}-${t.id}`;
 		// as the form sends them: every question, the ones left alone with what they came with
 		const answers = Object.fromEntries(
@@ -204,6 +229,7 @@ describe.skipIf(!ready)('the apps of the store', () => {
 		await works(t, stack);
 		// no word of the notes is left open
 		expect(installed.notes).not.toContain('${');
+		came.install = 'ok';
 
 		// a file in a volume that is copied; one of a database comes back from its dump, without it
 		const mark = of(stack, 'volume')
@@ -226,6 +252,7 @@ describe.skipIf(!ready)('the apps of the store', () => {
 			expect(images).toContain(to);
 			expect(images).not.toContain(from);
 		}
+		came.update = before.changed.length > 0 ? 'ok' : 'ok, no older image found';
 
 		for (const file of mark) {
 			expect(readFileSync(file, 'utf8')).toBe(t.id);
@@ -244,11 +271,13 @@ describe.skipIf(!ready)('the apps of the store', () => {
 			);
 			expect(mark.filter((file) => !existsSync(file))).toEqual([]);
 			await works(t, stack);
-		}
+			came.restore = 'ok';
+		} else came.restore = 'keeps no data';
 
 		await run(removeInstall(getInstall(stack, db)!, true, db));
 		for (const kind of ['container', 'volume', 'network'] as const)
 			expect(of(stack, kind), kind).toEqual([]);
 		expect(getInstall(stack, db)).toBeUndefined();
+		came.remove = 'ok';
 	});
 });

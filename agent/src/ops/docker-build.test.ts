@@ -7,15 +7,16 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({
 	kit: true,
+	holds: '',
 	code: 0,
 	ran: [] as string[][],
 	says: [] as string[]
 }));
 vi.mock('../exec.ts', async (actual) => ({
 	...(await actual<typeof import('../exec.ts')>()),
-	exec: () =>
-		host.kit
-			? Promise.resolve({ stdout: 'v0.39', stderr: '' })
+	exec: (_bin: string, args: string[]) =>
+		(args[0] === 'image' ? host.holds : host.kit)
+			? Promise.resolve({ stdout: args[0] === 'image' ? host.holds : 'v0.39', stderr: '' })
 			: Promise.reject(new Error("unknown command 'buildx'"))
 }));
 vi.mock('./stream.ts', async (actual) => ({
@@ -30,6 +31,7 @@ vi.mock('./stream.ts', async (actual) => ({
 const { callOp } = await import('./op-call.ts');
 await import('./docker-build.ts');
 
+const ARCH = process.arch === 'x64' ? 'amd64' : process.arch;
 const root = mkdtempSync(join(tmpdir(), 'atc-build-'));
 const context = join(root, 'repo');
 const tag = 'localhost/atc-build/blog:20261228-101500';
@@ -40,7 +42,7 @@ beforeEach(() => {
 	rmSync(context, { recursive: true, force: true });
 	mkdirSync(join(context, 'docker'), { recursive: true });
 	writeFileSync(join(context, 'Dockerfile'), 'FROM scratch\n');
-	Object.assign(host, { kit: true, code: 0, ran: [], says: [] });
+	Object.assign(host, { kit: true, holds: ARCH, code: 0, ran: [], says: [] });
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -79,10 +81,11 @@ describe('docker.image.build', () => {
 		expect(host.ran[1]).toContain(
 			`docker.io/library/node:22=docker-image://docker.io/library/node:22@${one}`
 		);
-		// the older builder has no way to be told
+		// regression: the older builder has no way to be told, and built on others without a word
 		host.kit = false;
-		await again();
-		expect(host.ran[2]).not.toContain('--build-context');
+		await expect(again()).rejects.toThrow('BuildKit');
+		expect(host.ran).toHaveLength(2);
+		expect(await build()).not.toHaveProperty('bases');
 	});
 
 	it('says how the build ended', async () => {
@@ -115,5 +118,20 @@ describe('docker.image.build', () => {
 			})
 		).rejects.toBeDefined();
 		expect(host.ran).toEqual([]);
+	});
+});
+
+describe('docker.image.load', () => {
+	it('brings an image out of a file, and says so when the file holds another', async () => {
+		const load = () => callOp('docker.image.load', { path: '/srv/x/image.tar', tag });
+		await expect(load()).resolves.toEqual({ ok: true });
+		expect(host.ran).toEqual([['load', '--input', '/srv/x/image.tar']]);
+		host.holds = '';
+		await expect(load()).rejects.toMatchObject({ code: 'not_found' });
+		// a server with another processor: it is built there again
+		host.holds = 's390x';
+		await expect(load()).rejects.toThrow('s390x');
+		host.code = 1;
+		await expect(load()).rejects.toMatchObject({ code: 'exec_failed' });
 	});
 });

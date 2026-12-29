@@ -92,7 +92,6 @@
 
 <DockerDialogs
 	bind:active
-	impact={data.impact}
 	networks={data.tab === 'networks' ? data.networks.map((n) => n.name) : data.networkNames}
 	dnsReady={data.dnsReady}
 	accounts={data.accounts}

@@ -14,6 +14,8 @@ import { stream } from './stream.ts';
 /** As for the images of a stack (docker-compose.ts): silence ends a build, not its length. */
 const BUILD_IDLE_MS = 15 * 60_000;
 const BUILD_LIMIT_MS = 12 * 60 * 60_000;
+/** The engine says nothing while it unpacks a large layer. */
+const LOAD_LIMIT_MS = 2 * 60 * 60_000;
 
 /**
  * The Dockerfile and what Docker reads beside it by name, each a plain file of the folder: a link
@@ -57,8 +59,14 @@ export const baseIn = (line: string): [name: string, digest: string] | null => {
 defineOp('docker.image.build', async ({ context, dockerfile, tag, pull, bases }, ctx) => {
 	await ownFiles(context, dockerfile);
 	const kit = await hasBuildKit();
-	// the images it began with then, whatever their names stand for by now; only BuildKit can
-	const pins = kit ? Object.entries(bases ?? {}) : [];
+	// the images it began with then, whatever their names stand for by now. Only BuildKit can: never
+	// others in their place without a word
+	const pins = Object.entries(bases ?? {});
+	if (pins.length && !kit)
+		throw new AgentError(
+			'bad_request',
+			'this Docker has no BuildKit (the buildx plugin), and only that can begin with the base images of an earlier build'
+		);
 	const args = [
 		'build',
 		'--cgroup-parent',
@@ -93,5 +101,24 @@ defineOp('docker.image.build', async ({ context, dockerfile, tag, pull, bases },
 		idleMs: BUILD_IDLE_MS
 	});
 	if (code !== 0) throw new AgentError('exec_failed', `docker build exited with ${code}`, { code });
-	return { ok: true as const, image: tag, bases: Object.fromEntries(used) };
+	// the older builder does not tell: that is not "none"
+	return { ok: true as const, image: tag, ...(kit ? { bases: Object.fromEntries(used) } : {}) };
+});
+
+/** Out of a backup: the very image that ran, not one made again from the same files. */
+defineOp('docker.image.load', async ({ path, tag }, ctx) => {
+	const code = await stream(DOCKER_BIN, ['load', '--input', path], ctx, LOAD_LIMIT_MS);
+	if (code !== 0) throw new AgentError('exec_failed', `docker load exited with ${code}`, { code });
+	const inspect = ['image', 'inspect', '--format', '{{.Architecture}}', tag];
+	const arch = await exec(DOCKER_BIN, inspect, { timeoutMs: 30_000 }).then(
+		(r) => r.stdout.trim(),
+		() => null
+	);
+	if (arch === (process.arch === 'x64' ? 'amd64' : process.arch)) return { ok: true as const };
+	// under its name nothing would be built for this processor any more
+	await exec(DOCKER_BIN, ['image', 'rm', '--force', tag], { timeoutMs: 60_000 }).catch(() => null);
+	throw new AgentError(
+		'not_found',
+		arch === null ? `${path} does not hold ${tag}` : `${tag} was made for ${arch}, not this server`
+	);
 });

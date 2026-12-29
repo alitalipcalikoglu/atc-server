@@ -31,8 +31,8 @@ export const systemOps = {
 			workers: z.enum(['limited', 'unlimited', 'waiting']).optional(),
 			/** Whether the loop that holds the memory limits of hosted apps is running. */
 			limitsWatched: z.boolean().optional(),
-			/** The system refuses the control groups that hold the limits of hosted apps. */
-			appsUnlimited: z.boolean().optional(),
+			/** The limits hosted apps run without, because the system does not hold them. */
+			appLimitsMissing: z.array(z.enum(['cpu', 'memory', 'pids'])).optional(),
 			/** Commands the agent started since its own start (the idle budget reads the difference). */
 			spawned: nonNeg.optional(),
 			/** Apps (folder names) whose folder could not be brought to its safe layout; none: left out. */

@@ -161,6 +161,20 @@ export function noteCutImageDeploys(db: Db = getDb()): number {
 	return cut.length;
 }
 
+/** Neither the new container nor the one of before runs, and nothing else would try again. */
+export function keepTrying(name: string, deployId: number, why: string, db: Db): void {
+	enqueue(recoverKey(name), RECOVER, { name, deployId, ended: true }, db);
+	postponeQueued(recoverKey(name), why, db);
+	unrecovered(name, why, db);
+}
+const unrecovered = (name: string, body: string, db: Db): unknown =>
+	fire(
+		'deploy.recovery',
+		recoverEvent(name),
+		{ severity: 'critical', title: say('deploy_unrecovered', { name }), body },
+		{ db }
+	);
+
 /** What to put back: the file the deploy replaced. A deploy of before that was kept: the last good. */
 function replacedBy(d: Cut, db: Db): string | null {
 	const files = openFiles(d.startedWith);
@@ -200,13 +214,14 @@ async function stillCut(d: Cut, db: Db, agent: AgentLike): Promise<boolean> {
 		.some(({ dir }) => dir !== null && imageOf(name, dir) === tag);
 }
 
-type Deps = HealthDeps & { agent?: AgentLike; db?: Db };
+/** `ended`: the deploy was not cut, its way back did not work. */
+type Deps = HealthDeps & { agent?: AgentLike; db?: Db; ended?: boolean };
 /** Puts one cut deploy right; throws when the app does not work again. */
 export async function recoverImage(d: Cut, emit: Emit, deps: Deps = {}): Promise<void> {
-	const { agent = realAgent, db = getDb(), ...health } = deps;
+	const { agent = realAgent, db = getDb(), ended = false, ...health } = deps;
 	const name = d.targetId;
 	const told = { name };
-	emit(`== the deploy of ${d.startedAt} was cut short`);
+	emit(`== the deploy of ${d.startedAt} ${ended ? 'left nothing that runs' : 'was cut short'}`);
 	const switched = d.switchedAt !== null && (await stillCut(d, db, agent));
 	if (d.switchedAt !== null && !switched) emit('-- another file is in its place by now: it stays');
 	const before = switched ? replacedBy(d, db) : null;
@@ -214,12 +229,7 @@ export async function recoverImage(d: Cut, emit: Emit, deps: Deps = {}): Promise
 		const why = await putBack(name, before, { agent, emit, ...health });
 		await followContainers();
 		if (why !== null) {
-			fire(
-				'deploy.recovery',
-				recoverEvent(name),
-				{ severity: 'critical', title: say('deploy_unrecovered', told), body: why },
-				{ db }
-			);
+			unrecovered(name, why, db);
 			throw new Error(why);
 		}
 		// a try before this one may have said that it did not work
@@ -248,6 +258,8 @@ export async function recoverImage(d: Cut, emit: Emit, deps: Deps = {}): Promise
 		.set({ startedWith: null, ...(before === null ? {} : { status: 'rolled_back' as const }) })
 		.where(eq(deploy.id, d.id))
 		.run();
+	// nobody cut it: that the alert ends says that it runs again
+	if (ended) return;
 	const first = (switched || d.switchedAt === null) && !before && !currentImageRelease(name, db);
 	const what = first ? 'deploy_cut_first' : before ? 'deploy_cut_back' : 'deploy_cut_untouched';
 	notify(
@@ -303,21 +315,26 @@ export function afterJob(job: Pick<Job, 'kind' | 'status' | 'error'>): void {
 	if (!state) return;
 	const failed = job.status === 'failed';
 	if (state.status === 'running' && failed) postponeQueued(key, job.error ?? 'failed');
-	else if (state.status !== 'running' && state.error !== null && line === 'docker.stack') {
-		if (!failed) dropQueued(key);
+	else if (state.status !== 'running' && state.error !== null) {
+		// a deploy says itself what became of the container (image-deploy.ts)
+		if (!failed && line === 'docker.stack') dropQueued(key);
 	} else finishQueued(key);
 }
 
 registerQueueHandler(
 	RECOVER,
-	z.object({ name: z.string().max(100), deployId: z.number().int().optional() }),
-	({ name, deployId }): QueueOutcome => {
+	z.object({
+		name: z.string().max(100),
+		deployId: z.number().int().optional(),
+		ended: z.boolean().optional()
+	}),
+	({ name, deployId, ended }): QueueOutcome => {
 		const d = getImageApp(name) ? cutDeploy(name, deployId, getDb()) : undefined;
 		if (!d || over(d, getDb())) return 'gone';
 		// a push came first: when it does not bring a good image, what it went back to is this one
 		if (deployRunning('stack', name)) return 'wait';
 		try {
-			startJob(`${STACK_JOB}:${name}`, (emit) => recoverImage(d, emit), {
+			startJob(`${STACK_JOB}:${name}`, (emit) => recoverImage(d, emit, { ended }), {
 				exclusive: true,
 				urgent: true
 			});

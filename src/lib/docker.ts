@@ -346,15 +346,27 @@ export type PruneImpact = {
 	allImages: ImageSum;
 	/** What builds left behind and none is using now; null when the engine did not tell. */
 	buildCache: { count: number; bytes: number } | null;
-	containers: { count: number; ids: string[] };
+	containers: { count: number };
 	/**
 	 * The unused ones by name, and how many unused ones stay: `owned` by an app or a database of the
 	 * panel, `clusters` that hold a database and have no name, or whose content could not be told.
+	 * Null while that is not known: what is in them has to be read first, which can take a while.
 	 */
-	volumes: { names: string[]; owned: number; clusters: number };
-	/** Of what each choice would delete: the confirm sends the one it showed, and nothing else goes. */
-	stamps: Record<PruneKind, string>;
+	volumes: PruneVolumes | null;
+	/** Of what each choice would delete without the volumes (`pruneStamp`). */
+	stamps: Record<Exclude<PruneKind, 'volumes'>, string>;
 };
+export type PruneVolumes = { names: string[]; owned: number; clusters: number; stamp: string };
+export const takesVolumes = (what: PruneKind): boolean => what === 'volumes' || what === 'all';
+/**
+ * The mark of what a choice would delete: the confirm sends the one it showed, and nothing else
+ * goes. Null while it is not known.
+ */
+export function pruneStamp(what: PruneKind, { stamps, volumes }: PruneImpact): string | null {
+	if (takesVolumes(what) && !volumes) return null;
+	if (what === 'volumes') return volumes!.stamp;
+	return what === 'all' ? `${stamps.all}.${volumes!.stamp}` : stamps[what];
+}
 
 /** One "host:container[/udp]" line → a port mapping; null when the line is not one. */
 export function parsePortLine(

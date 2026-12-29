@@ -480,9 +480,10 @@ function prune({ what, names = [] }: OpParams<'docker.prune'>): OpResult<'docker
 	}
 	if (what === 'images' || what === 'unusedImages') {
 		const goes = (i: DockerImage) =>
-			what === 'images'
+			names.includes(i.id) &&
+			(what === 'images'
 				? i.dangling && !imageInUse(i, all)
-				: !imageInUse(i, all) && !i.tags.some((tag) => tag.startsWith(BUILT_PREFIX));
+				: !imageInUse(i, all) && !i.tags.some((tag) => tag.startsWith(BUILT_PREFIX)));
 		const list = fakeState.images.filter(goes);
 		fakeState.images = fakeState.images.filter((i) => !goes(i));
 		return gone(
@@ -503,7 +504,6 @@ function prune({ what, names = [] }: OpParams<'docker.prune'>): OpResult<'docker
 				: {})
 		};
 	}
-	if (what !== 'containers') return gone(0);
 	const list = all.filter(
 		(c) => names.includes(c.id) && c.state !== 'running' && !c.labels['atc.database']
 	);
@@ -608,6 +608,10 @@ const handlers: Handlers = {
 		await sleep(1);
 		return { ...OK, image: tag, bases: {} };
 	},
+	'docker.image.load': ({ tag }) => {
+		keepImage(tag);
+		return OK;
+	},
 	'docker.image.remove': ({ id }) => {
 		const img = fakeState.images.find((i) => i.id === id || i.tags.includes(id));
 		if (!img) throw missing(`image ${id}`);
@@ -640,7 +644,7 @@ const handlers: Handlers = {
 	'docker.image.search': ({ term }) => ({
 		images: FAKE_HITS.filter((i) => i.name.includes(term.toLowerCase()))
 	}),
-	'docker.volumeData': () => ({ volumes: [] }),
+	'docker.volumeData': ({ names }) => ({ volumes: names.map((name) => ({ name, holds: null })) }),
 	'docker.volumes': () => ({ volumes: [...fakeState.volumes] }),
 	'docker.volume.create': ({ name, stack }) => {
 		// the engine takes a name that is there for the same volume and says so with a yes

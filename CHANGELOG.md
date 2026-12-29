@@ -2,6 +2,28 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.88.0] - 2026-12-29
+
+### Eklenenler
+
+- Depodan derlenen uygulamalarda **İmajı da yedeğe koy** seçeneği var. Açıksa geri yükleme o gün çalışan imajın aynısını getirir; depo, paketler ya da taban imajlar değişmiş olsa bile.
+
+### Değişenler
+
+- Eksik imaj, kayıtlı taban imajlarıyla derlenemezse bugünkülerle eski adı altında sessizce derlenmez. Geri yükleme durur ve nedenini yazar; izin verirseniz yeni bir sürüm adıyla derlenir ve bildirilir.
+- Docker temizliği imajları tek tek, pencerede sayılan listeye göre siler. Derleme önbelleğinin tümünün gideceğini ayrıca yazar.
+- Docker temizliği penceresi hemen açılır; birimlerin içine en çok 45 saniye bakılır ve pencereyi kapatmak okumayı durdurur.
+- Barındırılan uygulamaların bellek, işlemci ve işlem sayısı sınırları ayrı ayrı denetlenir. Bildirim hangisinin uygulanamadığını yazar; biri eksikse ötekiler yine uygulanır.
+- Mağazadaki Restic Server 1.3.0: süre, her sunucunun ve her yedek türünün en yeni eksiksiz yedeğine göre sayılır. Yarım kalan yedekler ya da başka bir sunucu, son sağlam yedeği sildirmez. Mağazadan güncelleyin.
+
+### Düzeltilenler
+
+- Olağan bir Docker dağıtımında önceki sürüm geri getirilemezse yarım kalan iş unutuluyordu. Artık yeniden deneme sırasına girer.
+- Docker temizliği, Docker'ın listesinde bulamadığı bir birimi boş sayabiliyordu. Artık bilinmiyor sayılır ve silinmez.
+- Posta sunucusu kaldırılamadığında geri yazılacak DNS kayıtları, alan adına o an erişilemezse unutuluyordu; o arada elle değiştirdiğiniz bir kaydın da üzerine yazılıyordu. Artık yeniden denenir, sizin değişikliğiniz kalır ve bildirilir.
+- Posta sunucusu kaldırılırken, panelin yazdığı sanılan DMARC kuralı silinebiliyordu. Artık yalnız panelin yazdığı kesin olan kural silinir.
+- PHP uygulamaları, yalnız işçi süreçlerinin kullandığı bir kitaplık güncellendiğinde yeniden başlamıyordu.
+
 ## [1.87.1] - 2026-12-29
 
 ### Düzeltilenler

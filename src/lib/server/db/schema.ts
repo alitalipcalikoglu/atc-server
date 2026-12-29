@@ -596,6 +596,8 @@ export const imageApp = sqliteTable('image_app', {
 	memoryMb: integer('memory_mb'),
 	/** HTTP path asked after a deploy; '' = only that the container stays up. */
 	healthPath: text('health_path').notNull().default(''),
+	/** The image that runs goes into the backup as well (its size with every new version). */
+	saveImage: integer('save_image', { mode: 'boolean' }).notNull().default(false),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });

@@ -5,7 +5,7 @@ import type { OpParams } from '#lib/shared/agent/ops.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { formatBytes } from '#lib/format.js';
 import { serverOf, SET_TAG_PREFIX } from '#lib/backups.js';
-import { MANIFEST_TAG, manifestFile, manifestText } from '#lib/backup-manifest.js';
+import { INCOMPLETE_TAG, MANIFEST_TAG, manifestFile, manifestText } from '#lib/backup-manifest.js';
 import { backupRun } from '#lib/server/db/schema.js';
 import { openRepo } from '#lib/server/backup/backup-connect.js';
 import { ownerTag } from '#lib/server/backup/backup-owner.js';
@@ -122,13 +122,15 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 			null,
 			db
 		);
+		const outcome = backupOutcome(parts);
+		const whole = outcome === 'ok' || outcome === 'warning';
 		// what a restore can read back: one it could not is not written
 		let text: string;
 		try {
 			text = manifestText(
 				files,
 				rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : [])),
-				backupOutcome(parts)
+				outcome
 			);
 		} catch (e) {
 			emit(`list of parts not written: ${message(e)}`);
@@ -143,7 +145,7 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 						repo: getRepo(repo.id, db)?.spec ?? repo.spec,
 						paths: [],
 						exclude: [],
-						tags: [MANIFEST_TAG, ...origin],
+						tags: [MANIFEST_TAG, ...(whole ? [] : [INCOMPLETE_TAG]), ...origin],
 						stdinText: text,
 						stdinFilename: manifestFile(files)
 					},

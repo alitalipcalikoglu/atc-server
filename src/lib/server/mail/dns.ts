@@ -20,6 +20,7 @@ import type { MailDnsChange, MailDnsRemoval, MailDnsView, MailRecordId } from '#
 import * as m from '#lib/paraglide/messages.js';
 import { mailDnsNames, planMailDns, plainTxt, type Change, type Judged } from './dns-plan.js';
 import { planMailDnsRemoval } from './dns-removal.js';
+import { madePolicy, notePolicy } from './dns-policy.js';
 import { noteRemoval, undoRemoval } from './dns-undo.js';
 import { getMail, listDomains, mailRows } from './store.js';
 import { mtaStsId, mtaStsPolicy } from './web.js';
@@ -190,10 +191,14 @@ export async function writeMailDns(
 	return { written };
 }
 
-async function make(changes: Change[], { provider, zones }: NonNullable<Source>): Promise<void> {
+async function make(
+	changes: Change[],
+	{ provider, zones }: NonNullable<Source>,
+	db: Db
+): Promise<void> {
 	for (const c of changes) {
 		const zone = zoneOf(nameOf(c), zones)!;
-		if (c.action === 'create') await provider.create(zone, c.record);
+		if (c.action === 'create') notePolicy(await provider.create(zone, c.record), db);
 		else if (c.action === 'update') await provider.update(zone, c.id, c.record);
 		else await provider.remove(zone, c.id);
 	}
@@ -205,11 +210,18 @@ async function writeNow(domain: string, stamp: string, db: Db): Promise<number |
 	const changes = possible(plan);
 	if (stampOf(changes) !== stamp) throw new DnsError(m.mail_dns_moved());
 	if (!plan.source) return null;
-	await make(changes, plan.source);
+	await make(changes, plan.source, db);
 	return changes.length;
 }
 
-type Removal = { changes: Change[]; byHand: Change[]; source: Source; error: string | null };
+type Removal = {
+	changes: Change[];
+	byHand: Change[];
+	source: Source;
+	error: string | null;
+	/** The ids of what stands at the names now. */
+	standing: Map<string, string[]>;
+};
 async function planRemoval(db: Db): Promise<Removal> {
 	const s = getMail(db);
 	if (!s) throw new DnsError(m.mail_error_none());
@@ -225,6 +237,8 @@ async function planRemoval(db: Db): Promise<Removal> {
 	let error = noSource;
 	// the address of the mail server's name comes up for every domain
 	const all = new Map<string, Change>();
+	const standing: Removal['standing'] = new Map();
+	const madeHere = madePolicy(db);
 	for (const { domain, dkimKey } of domains) {
 		const asked = await askNames(domain, s.hostname, source);
 		error ??= asked.error;
@@ -234,13 +248,22 @@ async function planRemoval(db: Db): Promise<Removal> {
 			v4,
 			dkimKey: publicKeyOf(dkimKey),
 			taken,
+			madeHere,
 			found: asked.found
-		}))
+		})) {
 			all.set(JSON.stringify(c), c);
+			standing.set(nameOf(c), (asked.found(nameOf(c)) ?? []).map((r) => r.id).slice(0, 100));
+		}
 	}
 	const here = (c: Change) => source !== null && zoneOf(nameOf(c), source.zones) !== null;
 	const list = [...all.values()];
-	return { changes: list.filter(here), byHand: list.filter((c) => !here(c)), source, error };
+	return {
+		changes: list.filter(here),
+		byHand: list.filter((c) => !here(c)),
+		source,
+		error,
+		standing
+	};
 }
 
 /** The records that go with the mail server, for the owner to see first. */
@@ -264,16 +287,18 @@ export async function removeMailDns(
 	db: Db = getDb(),
 	emit: (line: string) => void = () => undefined
 ): Promise<MailDnsChange[]> {
-	const { changes, source, error } = await planRemoval(db);
+	const { changes, source, error, standing } = await planRemoval(db);
 	if (error !== null) throw new DnsError(error);
 	if (stampOf(changes) !== stamp) throw new DnsError(m.mail_dns_moved());
 	if (!source || !changes.length) return [];
 	noteRemoval(
-		changes.filter((c) => c.action !== 'create'),
+		changes.flatMap((c) =>
+			c.action === 'create' ? [] : [{ ...c, beside: standing.get(nameOf(c)) ?? [] }]
+		),
 		db
 	);
 	try {
-		await make(changes, source);
+		await make(changes, source, db);
 	} catch (e) {
 		await undoRemoval(db, emit).catch(() => undefined);
 		throw e;

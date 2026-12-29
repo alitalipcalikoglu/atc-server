@@ -833,11 +833,13 @@ ownTest('builds an app from the Dockerfile of a repository', async ({ own }, t) 
 	await save.click();
 	await expect(page.getByText('Her satıra kapsayıcının içindeki bir klasörün')).toBeVisible();
 	await page.getByLabel('Kalıcı klasörler').fill('/app/data');
+	await page.getByRole('switch', { name: 'İmajı da yedeğe koy' }).click();
 	await save.click();
 	await expect(page.getByText('Ayarlar kaydedildi. Sonraki dağıtımda geçerli olur.')).toBeVisible();
 	await page.reload();
 	await expect(page.getByLabel('Ortam değişkenleri')).toHaveValue('GIZLI=a$b');
 	await expect(page.getByLabel('Kalıcı klasörler')).toHaveValue('/app/data');
+	await expect(page.getByRole('switch', { name: 'İmajı da yedeğe koy' })).toBeChecked();
 
 	// a second release, and back to the first
 	await deployAgain();

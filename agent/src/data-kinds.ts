@@ -4,7 +4,10 @@
 // file by file while it wrote, and the backup said "ok". The files do not
 // depend on either.
 import { constants, type Dirent } from 'node:fs';
-import { open, readdir } from 'node:fs/promises';
+import { open, opendir, readdir } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { mapLimit } from '../../src/lib/shared/limit.ts';
+import { throwIfCancelled } from './cancel.ts';
 
 /** 'other': a store with no dump of its own here; its files are only sound while it is stopped. */
 export type DataKind = 'postgres' | 'mysql' | 'other';
@@ -96,41 +99,94 @@ async function storeInside(path: string): Promise<boolean | null> {
 }
 
 export type Holds = 'database' | 'unknown' | null;
-/**
- * What deleting a volume would take. 'unknown' is not "nothing": a folder that could not be read, or
- * more of them than are looked into. Null only after every folder and the start of every file was read and none held a store.
- */
-export async function volumeHolds(
-	path: string,
-	{ depth = HOLDS_DEPTH, folders = HOLDS_FOLDERS, files = HOLDS_FILES } = {}
-): Promise<Holds> {
+/** How long the volumes of one question are looked into, all of them together. */
+export const HOLDS_MS = 45_000;
+/** Files opened at once: a header is a wait for the disk, not work. */
+const HOLDS_AT_ONCE = 8;
+
+/** The entries of a folder, `most` of them; null when it could not be read. */
+async function entriesOf(
+	dir: string,
+	most: number
+): Promise<{ list: Dirent[]; whole: boolean } | null> {
+	const list: Dirent[] = [];
+	try {
+		// piece by piece: a folder of a million files is never in memory as a whole
+		for await (const e of await opendir(dir, { bufferSize: 256 })) {
+			if (list.length >= most) return { list, whole: false };
+			list.push(e);
+		}
+	} catch {
+		return null;
+	}
+	return { list, whole: true };
+}
+
+type Limits = { depth: number; folders: number; files: number; until: number };
+async function lookInto(path: string, limits: Limits): Promise<Holds> {
+	const { depth, folders, files, until } = limits;
 	let level = [path];
 	let looked = 0;
 	let opened = 0;
-	let whole = path !== '';
+	let whole = true;
 	for (let at = 0; level.length > 0; at++) {
 		if (at > depth) return 'unknown';
 		const next: string[] = [];
 		for (const dir of level) {
-			if (++looked > folders) return 'unknown';
-			const entries = await readdir(dir, { withFileTypes: true }).catch(() => null);
+			throwIfCancelled();
+			if (++looked > folders || Date.now() > until) return 'unknown';
+			const entries = await entriesOf(dir, files + folders);
 			if (entries === null) {
 				whole = false;
 				continue;
 			}
-			if (holdsStore(entries)) return 'database';
-			for (const e of entries) {
-				if (e.isDirectory()) next.push(`${dir}/${e.name}`);
-				if (!e.isFile()) continue;
-				if (++opened > files) return 'unknown';
-				const store = await storeInside(`${dir}/${e.name}`);
-				if (store) return 'database';
-				if (store === null) whole = false;
-			}
+			const { list } = entries;
+			if (holdsStore(list)) return 'database';
+			if (!entries.whole) return 'unknown';
+			for (const e of list) if (e.isDirectory()) next.push(`${dir}/${e.name}`);
+			const plain = list.filter((e) => e.isFile());
+			opened += plain.length;
+			if (opened > files) return 'unknown';
+			let store = false;
+			await mapLimit(plain, HOLDS_AT_ONCE, async (e) => {
+				if (store || !whole) return;
+				throwIfCancelled();
+				const inside = Date.now() > until ? null : await storeInside(`${dir}/${e.name}`);
+				if (inside) store = true;
+				else if (inside === null) whole = false;
+			});
+			if (store) return 'database';
 		}
 		level = next;
 	}
 	return whole ? null : 'unknown';
+}
+
+/**
+ * What deleting a volume would take. 'unknown' is not "nothing": a folder that could not be read,
+ * more of them than are looked into, or no time left (`until`). Null only after every folder and the
+ * start of every file was read and none held a store.
+ */
+export async function volumeHolds(
+	path: string,
+	{
+		depth = HOLDS_DEPTH,
+		folders = HOLDS_FOLDERS,
+		files = HOLDS_FILES,
+		until = Date.now() + HOLDS_MS
+	}: Partial<Limits> = {}
+): Promise<Holds> {
+	if (path === '') return 'unknown';
+	const late = new AbortController();
+	try {
+		return await Promise.race([
+			lookInto(path, { depth, folders, files, until }),
+			// a disk that does not answer at all (a network share that is gone) holds nobody up
+			sleep(Math.max(0, until - Date.now()) + 1000, 'unknown' as const, { signal: late.signal })
+		]);
+	} finally {
+		late.abort();
+	}
 }
 /** One nobody gave a name says nothing of itself: any store in it stays. Of the others, the unread. */
 export const staysBehind = (name: string, holds: Holds): boolean =>

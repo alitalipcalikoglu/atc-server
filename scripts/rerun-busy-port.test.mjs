@@ -53,6 +53,21 @@ test('stops when it passed, when something else fails, and after its tries', asy
 	assert.equal(await go([[busy()]]), TRIES);
 });
 
+// regression: a run started again by hand ended this one with an error
+test('a run that somebody started again already is waited for; another refusal is an error', async () => {
+	const go = (refusal) => {
+		let round = 0;
+		return rerunBusy({
+			jobs: () => Promise.resolve(round === 0 ? [busy()] : [good]),
+			rerun: () => Promise.reject(new Error(refusal)),
+			ended: () => Promise.resolve(void round++),
+			say: () => undefined
+		}).then(() => round);
+	};
+	assert.equal(await go('HTTP 403 {"message":"This workflow is already running"}'), 1);
+	await assert.rejects(go('HTTP 403 {"message":"Resource not accessible by integration"}'));
+});
+
 test('the workflow follows ci on main, with the code of main and no more rights than it needs', () => {
 	const flow = read('.github/workflows/rerun-busy-port.yml');
 	assert.match(flow, /workflows: \[ci\]/);

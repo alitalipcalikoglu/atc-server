@@ -14,6 +14,11 @@ export class OnOpen<T> {
 		this.#url = url;
 	}
 
+	/** Nobody waits for the answer any more: the work behind it ends too. */
+	stop(): void {
+		this.#asked.cancel();
+	}
+
 	async load(): Promise<void> {
 		try {
 			const got = await this.#asked.run((signal) => getJson<T>(this.#url, { signal }));

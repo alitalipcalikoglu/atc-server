@@ -13,7 +13,7 @@
 	import CheckboxField from '#lib/components/app/CheckboxField.svelte';
 	import { toast } from '#lib/toast.js';
 	import { act } from '#lib/action-url.js';
-	import { stackSites, type ActiveDocker, type PruneImpact, type Unpruned } from '#lib/docker.js';
+	import { stackSites, type ActiveDocker, type Unpruned } from '#lib/docker.js';
 	import { formatBytes } from '#lib/format.js';
 	import { dialogsOf } from '#lib/dialogs.js';
 	import ContainerFormDialog from './ContainerFormDialog.svelte';
@@ -29,14 +29,12 @@
 
 	let {
 		active = $bindable(null),
-		impact = null,
 		networks = ['atc'],
 		dnsReady = false,
 		accounts = [],
 		onjob
 	}: {
 		active: ActiveDocker;
-		impact?: PruneImpact | null;
 		/** Network names for the create/edit dialogs. */
 		networks?: readonly string[];
 		/** A DNS provider is connected: a new site can point its domains here. */
@@ -251,11 +249,7 @@
 		onsuccess={() => toast.success(m.docker_volume_remove_done({ name: v.name }))}
 	/>
 {:else if active?.kind === 'prune'}
-	<PruneDialog
-		bind:open={dialogs.prune.open}
-		{impact}
-		onleft={(items: Unpruned[]) => (unpruned = items)}
-	/>
+	<PruneDialog bind:open={dialogs.prune.open} onleft={(items: Unpruned[]) => (unpruned = items)} />
 {/if}
 
 {#if active?.kind === 'logs'}

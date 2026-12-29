@@ -36,6 +36,7 @@ vi.mock('./docker-engine.ts', async (actual) => ({
 const { callOp } = await import('./op-call.ts');
 await import('./docker-containers.ts');
 await import('./docker-images.ts');
+await import('./docker-prune.ts');
 await import('./docker-networks.ts');
 
 const answer = (method: string, path: RegExp, a: Answer) => engine.answers.push([method, path, a]);
@@ -263,19 +264,51 @@ describe('images and volumes', () => {
 				{ name: 'b'.repeat(12), reason: expect.stringContaining('removal in progress') as string }
 			]
 		});
-		engine.asked.length = 0;
-		// nothing to remove: the engine says null, not an empty list
-		answer('POST', /^\/images\/prune$/, { body: { ImagesDeleted: null } });
-		await expect(callOp('docker.prune', { what: 'unusedImages' })).resolves.toEqual({
+	});
+
+	// regression: the engine's own clean-up took every unused image, one that came after the look too
+	it('removes the images named and still unused, one by one', async () => {
+		const id = (n: string) => `sha256:${n.repeat(64)}`;
+		const image = (n: string, ...RepoTags: string[]) => ({ Id: id(n), RepoTags });
+		const use = { body: [{ Id: 'x', ImageID: id('b') }] };
+		for (let i = 0; i < 4; i++) answer('GET', /^\/containers\/json$/, use);
+		const list = {
+			body: [
+				image('a', 'old/app:1'),
+				image('b', 'in/use:1'),
+				image('c', 'other/name:1', 'more/name:1'),
+				image('d', 'localhost/atc-build/blog:20261228-101500'),
+				image('e', 'late/one:1'),
+				image('f', 'stuck/one:1')
+			]
+		};
+		for (let i = 0; i < 3; i++) answer('GET', /^\/images\/json$/, list);
+		answer('GET', /^\/system\/df$/, { body: { LayersSize: 1000 } });
+		answer('GET', /^\/system\/df$/, { body: { LayersSize: 900 } });
+		answer('DELETE', /^\/images\/sha256(:|%3A)c+$/, engineSays(409, 'conflict', 'must be forced'));
+		const broken = engineSays(500, 'exec_failed', 'disk error');
+		for (let i = 0; i < 2; i++) answer('DELETE', /^\/images\/sha256(:|%3A)f+$/, broken);
+		const names = ['a', 'b', 'c', 'd', 'f'].map((n) => n.repeat(12));
+		await expect(callOp('docker.prune', { what: 'unusedImages', names })).resolves.toEqual({
 			ok: true,
-			reclaimedBytes: 0,
-			deleted: 0
+			reclaimedBytes: 100,
+			deleted: 2,
+			failed: [{ name: 'stuck/one:1', reason: expect.stringContaining('disk error') as string }]
 		});
-		// the versions an app built here can go back to are kept
-		expect(JSON.parse(engine.asked[0]?.query.filters ?? '{}')).toEqual({
-			dangling: ['false'],
-			'label!': ['atc.build']
-		});
+		const gone = engine.asked.filter((a) => a.method === 'DELETE').map((a) => a.path);
+		expect(gone.map((path) => decodeURIComponent(path))).toEqual([
+			`/images/${id('a')}`,
+			`/images/${id('c')}`,
+			'/images/other/name:1',
+			'/images/more/name:1',
+			`/images/${id('f')}`,
+			`/images/${id('f')}`
+		]);
+		// untagged ones only, and nothing at all without names
+		engine.asked.length = 0;
+		await callOp('docker.prune', { what: 'images', names });
+		await callOp('docker.prune', { what: 'unusedImages' });
+		expect(engine.asked.filter((a) => a.method !== 'GET')).toEqual([]);
 	});
 
 	it('counts the build cache nothing uses', async () => {

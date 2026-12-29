@@ -1,5 +1,9 @@
 <script lang="ts">
 	// Clears what Docker does not use any more.
+	import { untrack } from 'svelte';
+	import { page } from '$app/state';
+	import type { Replies } from '#lib/api-replies.js';
+	import { OnOpen } from '#lib/on-open.svelte.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -12,6 +16,8 @@
 		type Pruned,
 		type PruneImpact,
 		type PruneKind,
+		pruneStamp,
+		takesVolumes,
 		type Unpruned
 	} from '#lib/docker.js';
 	import { formatBytes } from '#lib/format.js';
@@ -19,12 +25,9 @@
 
 	let {
 		open = $bindable(false),
-		impact = null,
 		onleft
 	}: {
 		open?: boolean;
-		/** What would go right now; null when it could not be read. */
-		impact?: PruneImpact | null;
 		/** What Docker did not delete, when there is any. */
 		onleft: (left: Unpruned[]) => void;
 	} = $props();
@@ -38,8 +41,33 @@
 		volumes: m.docker_prune_volumes,
 		all: m.docker_prune_all
 	};
+	// what would go right now. The volumes come by themselves: their files are read first, and nobody
+	// who only clears images waits for that. Closing the window ends the reading
+	const rest = new OnOpen<Replies['docker/prune']>('/api/docker/prune');
+	const volumes = new OnOpen<Replies['docker/prune/volumes']>('/api/docker/prune/volumes');
+	$effect(() => {
+		if (!open) return;
+		void page.data;
+		untrack(() => {
+			void rest.load();
+			void volumes.load();
+		});
+		return () => {
+			rest.stop();
+			volumes.stop();
+		};
+	});
+	const impact = $derived<PruneImpact | null>(
+		rest.value && { ...rest.value, volumes: volumes.value }
+	);
 	// the impact text names what disappears right now; unknown when it could not be read
 	const pruneImpact = $derived(pruneImpactText(what, impact));
+	const stamp = $derived(impact && pruneStamp(what, impact));
+	const waiting = $derived.by(() => {
+		if (rest.failed || (takesVolumes(what) && volumes.failed))
+			return m.docker_prune_impact_unknown();
+		return rest.value ? m.docker_prune_reading_volumes() : m.docker_prune_reading();
+	});
 	/** The end of a clean-up: whole, or with what stayed and why. */
 	const ended = (data: Record<string, unknown>) => {
 		const { deleted, reclaimedBytes, kept, failed } = data as unknown as Pruned;
@@ -60,19 +88,19 @@
 		toast.warning(m.docker_prune_partly({ ...counts, count: failed.length }));
 	};
 	/** The volumes this clean-up deletes, by name: a count alone does not tell whose data goes. */
-	const pruneVolumes = $derived(what === 'volumes' || what === 'all' ? impact?.volumes : undefined);
+	const pruneVolumes = $derived(takesVolumes(what) ? impact?.volumes : undefined);
 </script>
 
 <FormDialog
 	bind:open
 	danger
 	title={m.docker_prune_title()}
-	description={pruneImpact ?? m.docker_prune_impact_unknown()}
-	disabled={pruneImpact === null}
+	description={pruneImpact ?? waiting}
+	disabled={pruneImpact === null || stamp === null}
 	action={act('prune')}
 	submitLabel={m.docker_prune_submit()}
 	refresh="always"
-	fields={{ stamp: impact?.stamps[what] ?? '' }}
+	fields={{ stamp: stamp ?? '' }}
 	onsuccess={ended}
 >
 	{#snippet children(errors: Record<string, string>)}

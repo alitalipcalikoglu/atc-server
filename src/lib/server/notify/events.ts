@@ -260,7 +260,8 @@ const LASTING: EventKind[] = [
 	'mail.cert',
 	'mail.full',
 	'mail.burst',
-	'mail.queue'
+	'mail.queue',
+	'mail.dns'
 ];
 
 /** Announces again every lasting alert whose repeat time passed; returns how many. */

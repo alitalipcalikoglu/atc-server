@@ -251,11 +251,9 @@ export async function buildCacheUsage(): Promise<{ count: number; bytes: number 
 	return agent.call('docker.buildCache', {}, { timeoutMs: 130_000 });
 }
 
-/** `take`: the containers and volumes the owner was shown (`pruneImpact`); no other one goes. */
-export async function prune(
-	what: PruneWhat | 'all',
-	take: { containers: string[]; volumes: string[] }
-): Promise<Pruned> {
+/** `take`: what the owner was shown (`pruneTakes`); nothing else goes, but for the build cache. */
+export type PruneTakes = Record<'containers' | 'images' | 'unusedImages' | 'volumes', string[]>;
+export async function prune(what: PruneWhat | 'all', take: PruneTakes): Promise<Pruned> {
 	if (what === 'all') {
 		// stopped containers first, so that their images count as unused; the images with a tag no
 		// container uses go as well, then the untagged ones that are left
@@ -279,8 +277,8 @@ export async function prune(
 			failed: parts.flatMap((p) => p.failed)
 		};
 	}
-	const names = what === 'volumes' || what === 'containers' ? take[what] : undefined;
-	const r = await agent.call('docker.prune', names ? { what, names } : { what }, {
+	const params = what === 'buildCache' ? { what } : { what, names: take[what] };
+	const r = await agent.call('docker.prune', params, {
 		timeoutMs: 600_000
 	});
 	return {

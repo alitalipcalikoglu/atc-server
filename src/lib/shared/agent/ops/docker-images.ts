@@ -25,12 +25,17 @@ export const dockerImageOps = {
 				tag: z.string().regex(BUILT_IMAGE),
 				/** Asks the registries for newer base images. */
 				pull: z.boolean().default(true),
-				/** The images of an earlier build of it, to begin with those again. */
+				/** The images of an earlier build of it, to begin with those again; fails where it cannot. */
 				bases: baseImages.optional()
 			})
 			.strict(),
-		/** `bases`: the images it began with; empty where the builder does not tell. */
+		/** `bases`: the images it began with; missing where the builder does not tell. */
 		result: z.object({ ok: z.literal(true), image: z.string(), bases: baseImages.optional() })
+	},
+	'docker.image.load': {
+		// Job: an image out of a file of `docker save`, under the name it was saved with.
+		params: z.object({ path: absPath, tag: z.string().regex(BUILT_IMAGE) }).strict(),
+		result: z.object({ ok: z.literal(true) })
 	},
 	'docker.images': {
 		/** `shared`: also how much of each other images use too, which the engine has to work out. */

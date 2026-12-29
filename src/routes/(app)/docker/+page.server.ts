@@ -24,7 +24,6 @@ import {
 	containerSummaries,
 	imageSummaries,
 	networkSummaries,
-	pruneImpact,
 	stackSummaries,
 	volumeSummaries
 } from '#lib/server/docker/docker-view.js';
@@ -75,8 +74,7 @@ export const load: PageServerLoad = async (event) => {
 		images: ready && tab === 'images' ? await guard(imageSummaries(), []) : [],
 		volumes: ready && tab === 'volumes' ? await guard(volumeSummaries(), []) : [],
 		networks: ready && tab === 'networks' ? await guard(networkSummaries(), []) : [],
-		stacks: ready && tab === 'stacks' ? await guard(stackSummaries(), []) : [],
-		impact: ready && tab === 'settings' ? await guard(pruneImpact(), null) : null
+		stacks: ready && tab === 'stacks' ? await guard(stackSummaries(), []) : []
 	};
 	return forReader(event, {
 		tab,

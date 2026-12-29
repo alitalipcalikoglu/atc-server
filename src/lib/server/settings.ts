@@ -100,10 +100,23 @@ export const settingSchemas = {
 					content: z.string(),
 					proxied: z.boolean(),
 					priority: z.number().optional()
-				})
+				}),
+				/** What an update wrote; a note from before 1.88.0 has neither. */
+				record: z
+					.object({
+						type: z.enum(['A', 'AAAA', 'TXT', 'CNAME', 'MX']),
+						name: z.string(),
+						content: z.string(),
+						proxied: z.boolean().optional(),
+						priority: z.number().optional()
+					})
+					.optional(),
+				beside: z.array(z.string()).optional()
 			})
 		)
 		.max(10_000),
+	/** The DMARC policies the panel made, as it wrote them (mail/dns-policy.ts). */
+	mail_dmarc_made: z.array(z.object({ id: z.string(), text: z.string() })).max(1000),
 	/** The newest end for want of memory that was told (memory-ends.ts). */
 	memory_ends_told: z.string().max(40),
 	/** The last end of the panel and of the agent that nobody asked for. */

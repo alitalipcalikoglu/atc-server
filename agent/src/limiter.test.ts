@@ -157,6 +157,7 @@ describe('changes while old workers run', () => {
 					'events.follow',
 					'images',
 					'buildCache',
+					'image.load',
 					'image.pull',
 					'image.build',
 					'image.tags',

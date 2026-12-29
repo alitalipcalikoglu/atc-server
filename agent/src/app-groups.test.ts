@@ -2,7 +2,13 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { APP_PROCESSES, appsUnlimited, placeApps, watchApps } from './app-groups.ts';
+import {
+	APP_PROCESSES,
+	appLimitsMissing,
+	missingLimits,
+	placeApps,
+	watchApps
+} from './app-groups.ts';
 import { runningApps } from './memory-watch.ts';
 
 vi.mock('./exec.ts', async (actual) => ({
@@ -25,6 +31,7 @@ beforeEach(() => {
 	proc = join(base, 'proc');
 	mkdirSync(group, { recursive: true });
 	writeFileSync(join(group, 'cgroup.subtree_control'), '');
+	writeFileSync(join(group, 'cgroup.controllers'), 'cpu io pids\n');
 });
 afterEach(() => rmSync(base, { recursive: true, force: true }));
 
@@ -62,6 +69,7 @@ it('moves what pm2 started since, and leaves pm2 where it is', async () => {
 	expect(procs('app-490')).toBe('21');
 	expect(readdirSync(group).sort()).toEqual([
 		'app-490',
+		'cgroup.controllers',
 		'cgroup.procs',
 		'cgroup.subtree_control',
 		'daemon'
@@ -120,31 +128,118 @@ it('limits the processes to what the unit says', () => {
 	expect(unit).toMatch(/\nDelegate=cpu memory pids\n/);
 });
 
+const realTimeout = globalThis.setTimeout;
+/** Time goes by in steps, with a moment for the files that are read in each look. */
+async function pass(ms: number): Promise<void> {
+	for (let at = 0; at < ms; at += 10_000) {
+		await vi.advanceTimersByTimeAsync(10_000);
+		await new Promise((r) => realTimeout(r, 15));
+	}
+}
+const delegated = () => Promise.resolve(true);
+/** A group of an app that runs, with what the kernel says of its limits; '' has no such file. */
+function limits(name: string, of: { cpu: string; memory: string; pids: string }): void {
+	mkdirSync(join(group, name), { recursive: true });
+	writeFileSync(join(group, name, 'cgroup.procs'), '20\n');
+	const files = { cpu: 'cpu.weight', memory: 'memory.max', pids: 'pids.max' };
+	for (const [limit, file] of Object.entries(files)) {
+		rmSync(join(group, name, file), { force: true });
+		const value = of[limit as keyof typeof of];
+		if (value) writeFileSync(join(group, name, file), `${value}\n`);
+	}
+}
+
+it('hands on what the kernel has, memory by itself', async () => {
+	writeFileSync(join(group, 'cgroup.controllers'), 'memory pids\n');
+	process(10, 0);
+	writeFileSync(join(group, 'cgroup.procs'), '10\n');
+	await placeApps({ group, proc, limit: () => Promise.resolve() });
+	expect(readFileSync(join(group, 'cgroup.subtree_control'), 'utf8')).toBe('+memory +pids');
+});
+
+// regression: a limit the kernel does not have was written nowhere, and that counted as held
+it('names each limit that is not held, and only where an app runs', async () => {
+	limits('app-490', { cpu: '100', memory: '', pids: '2048' });
+	expect(await missingLimits(group)).toEqual(['memory']);
+	limits('app-491', { cpu: '100', memory: '1000', pids: 'max' });
+	expect(await missingLimits(group)).toEqual(['memory', 'pids']);
+	for (const name of ['app-490', 'app-491']) writeFileSync(join(group, name, 'cgroup.procs'), '');
+	expect(await missingLimits(group)).toEqual([]);
+	expect(await missingLimits(join(base, 'none'))).toEqual([]);
+});
+
+it('tells of one missing limit without giving up on the others', async () => {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+	try {
+		limits('app-490', { cpu: '100', memory: '', pids: '2048' });
+		const hold = vi.fn(() => Promise.resolve());
+		let looks = 0;
+		await watchApps(hold, { place: () => Promise.resolve(looks++ * 0), delegated, group, proc });
+		// a moment without it is no news
+		expect(appLimitsMissing()).toEqual([]);
+		await pass(60_000);
+		expect(appLimitsMissing()).toEqual(['memory']);
+		const [asked, seen] = [hold.mock.calls.length, looks];
+		await pass(60_000);
+		// what is started is still moved at once, pm2 is not asked each time
+		expect(looks).toBe(seen + 6);
+		expect(hold.mock.calls.length).toBe(asked);
+		limits('app-490', { cpu: '100', memory: '1000', pids: '2048' });
+		await pass(10_000);
+		expect(appLimitsMissing()).toEqual([]);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+// regression: with a unit systemd keeps to itself nothing was looked at again, and nobody was told
+it('says so when the groups are not left to it, and begins once they are', async () => {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+	try {
+		let yes = false;
+		const place = vi.fn(() => Promise.resolve(0));
+		const watch = { place, delegated: () => Promise.resolve(yes), group, proc };
+		process(10, 0);
+		process(20, 490);
+		writeFileSync(join(group, 'cgroup.procs'), '10\n20\n');
+		await watchApps(() => Promise.resolve(), watch);
+		expect(appLimitsMissing()).toEqual(['cpu', 'memory', 'pids']);
+		expect(place).not.toHaveBeenCalled();
+		yes = true;
+		await pass(5 * 60_000);
+		expect(place).toHaveBeenCalled();
+		expect(appLimitsMissing()).toEqual([]);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
 // regression: five failed looks and it never looked again, until the agent was started anew
 it('goes on looking when the system refuses the groups, says so, and holds the limits again', async () => {
-	vi.useFakeTimers();
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 	try {
 		let refused = true;
 		let looks = 0;
 		const hold = vi.fn(() => Promise.resolve());
+		limits('app-490', { cpu: '100', memory: '1000', pids: '2048' });
 		const place = () => {
 			looks++;
 			return refused ? Promise.reject(new Error('EROFS')) : Promise.resolve(0);
 		};
-		await watchApps(hold, place);
-		expect(appsUnlimited()).toBe(false);
-		await vi.advanceTimersByTimeAsync(40_000);
+		await watchApps(hold, { place, delegated, group, proc });
+		expect(appLimitsMissing()).toEqual([]);
+		await pass(40_000);
 		expect(looks).toBe(5);
-		expect(appsUnlimited()).toBe(true);
+		expect(appLimitsMissing()).toEqual(['cpu', 'memory', 'pids']);
 		// rarely from now on
-		await vi.advanceTimersByTimeAsync(60_000);
+		await pass(60_000);
 		expect(looks).toBe(5);
 		refused = false;
-		await vi.advanceTimersByTimeAsync(5 * 60_000);
-		expect(appsUnlimited()).toBe(false);
+		await pass(5 * 60_000);
+		expect(appLimitsMissing()).toEqual([]);
 		expect(hold).toHaveBeenCalled();
 		const seen = looks;
-		await vi.advanceTimersByTimeAsync(20_000);
+		await pass(20_000);
 		expect(looks).toBe(seen + 2);
 	} finally {
 		vi.useRealTimers();

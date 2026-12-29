@@ -24,13 +24,18 @@ services:
       - sh
       - -c
       - |
-        # The ids of the backups past their time. The parts of one backup carry a common mark (set:)
-        # and go together, once the last of them is past it. The time is counted from the newest
-        # backup, so that nothing is removed once backups stop coming; one dated in the future does
-        # not count, or a single such backup would send away all the others. Two clocks have to agree:
-        # the date a backup says it has, and the time its file came in here. One clock that is wrong,
-        # on either server, removes nothing. The parts of a backup without the mark are not known:
-        # databases and containers are saved after the files, and stay a day longer.
+        # The ids of the backups past their time. Each server that sends its backups here, and each
+        # choice of what it saves (only:), is a series of its own with its own time, counted from the
+        # newest whole backup of the series: nothing is removed once whole backups stop coming, and
+        # one that broke off does not send the good ones away; those are counted from the newest of
+        # any kind. Whole is a backup whose list of parts came last (manifest) and does not say that
+        # something is missing (incomplete). One dated in
+        # the future does not count, or a single such backup would send away all the others. The parts
+        # of one backup carry a common mark (set:) and go together, once the last of them is past its
+        # time. Two clocks have to agree: the date a backup says it has, and the time its file came in
+        # here. One clock that is wrong, on either server, removes nothing. Backups from before the
+        # mark: the files stand for a whole one, and databases and containers, saved after the files,
+        # stay a day longer. Those from before servers had a mark (server:) go by the name of the server.
         expired() {
           find "$$RESTIC_REPOSITORY/snapshots" -type f -exec stat -c '%n %Y' {} + > /tmp/came || return
           restic snapshots --json | jq -r --argjson now "$$(date +%s)" --argjson days "$$KEEP_DAYS" \
@@ -40,22 +45,55 @@ services:
                   ((.z[1:3] | tonumber) * 3600 + (.z[4:6] | tonumber) * 60)
                   * (if .z[0:1] == "-" then -1 else 1 end) end);
             def newest: map(select(. <= $$now + 300)) | max;
+            def tag($$start): map(select(startswith($$start))) | first;
             ($$came | split("\n") | map(select(. != "") | split(" ")
               | {key: (.[0] | split("/") | last), value: (.[1] | tonumber)}) | from_entries) as $$arrived
             | map((.tags // []) as $$tags | {
                 id,
-                set: ($$tags | map(select(startswith("set:"))) | first),
+                host: (.hostname // ""),
+                server: ($$tags | tag("server:")),
+                only: ($$tags | tag("only:")),
+                set: ($$tags | tag("set:")),
                 files: ($$tags | index("files") != null),
+                list: ($$tags | index("manifest") != null),
+                cut: ($$tags | index("incomplete") != null),
                 at: (.time | seconds),
                 came: ($$arrived[.id] // $$now)
               })
-            | (map(.at) | newest) as $$at
-            | (map(.came) | newest) as $$in
-            | group_by(.set // .id)[]
-            | (($$days + (if .[0].set or .[0].files then 0 else 1 end)) * 86400) as $$keep
-            | select($$at != null and (map(.at) | max) < $$at - $$keep)
-            | select($$in != null and (map(.came) | max) < $$in - $$keep)
-            | .[].id'
+            | (map(select(.server)) | group_by(.host)
+              | map({key: .[0].host, value: (map(.server) | unique)}) | from_entries) as $$known
+            | map(.host as $$host | .server //= (($$known[$$host] // []) as $$ids
+                | if ($$ids | length) == 1 then $$ids[0] else "host:" + $$host end))
+            | group_by(.server)[]
+            | any(.[]; .files or .set != null) as $$ours
+            | group_by(.set // .id)
+            | map({
+                ids: map(.id),
+                only: (map(.only) | map(select(.)) | first // ""),
+                set: (.[0].set != null),
+                files: any(.[]; .files),
+                at: (map(.at) | max),
+                came: (map(.came) | max),
+                whole: (if .[0].set then any(.[]; .list) and (any(.[]; .cut) | not)
+                  elif $$ours then any(.[]; .files) else true end)
+              })
+            | (group_by(.only) | map({
+                only: .[0].only,
+                old: any(.[]; .files and (.set | not)),
+                good: (map(select(.whole)) | {at: (map(.at) | newest), in: (map(.came) | newest)}),
+                any: {at: (map(.at) | newest), in: (map(.came) | newest)}
+              })) as $$series
+            | .[]
+            | . as $$one
+            | (.set or .files or ($$ours | not)) as $$tied
+            # which choice an old part was of is not known: it waits for all that may have it
+            | (if $$tied then $$series | map(select(.only == $$one.only) | if $$one.whole then .good else .any end)
+              else $$series | (map(select(.old).good) as $$old | if $$old == [] then map(.any) else $$old end)
+              end) as $$by
+            | select($$by | length > 0 and all(.[]; .at != null and .in != null))
+            | (($$days + (if .set or .files then 0 else 1 end)) * 86400) as $$keep
+            | select(.at < ($$by | map(.at) | min) - $$keep and .came < ($$by | map(.in) | min) - $$keep)
+            | .ids[]'
         }
         clean() {
           restic unlock || return

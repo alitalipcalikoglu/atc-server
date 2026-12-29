@@ -28,8 +28,8 @@ import {
 } from './docker-actions.js';
 import { listContainers, listImages, listVolumes } from './docker.js';
 import { fakeDocker } from './docker-fake.js';
-import { pruneImpact } from './docker-view.js';
-import type { PruneKind } from '#lib/docker.js';
+import { cleanableVolumes, pruneImpact } from './docker-view.js';
+import { pruneStamp, type PruneKind } from '#lib/docker.js';
 import { getJob, resetJobs, startAnyJob as startJob } from '#lib/server/platform/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
 import { jobsEnded } from '#lib/server/platform/jobs-testing.js';
@@ -145,8 +145,12 @@ describe('docker actions', () => {
 	});
 
 	/** As the window sends it: the choice, and the mark of what it showed for it. */
+	const shown = async () => ({
+		...(await pruneImpact()).impact,
+		volumes: await cleanableVolumes()
+	});
 	const clean = async (what: PruneKind) =>
-		pruneAction(event({ what, stamp: (await pruneImpact()).stamps[what] }));
+		pruneAction(event({ what, stamp: pruneStamp(what, await shown())! }));
 
 	it('prunes with the reclaimed size and rejects unknown kinds', async () => {
 		expect(await pruneAction(event({ what: 'networks' }))).toMatchObject({ ok: false });
@@ -158,10 +162,10 @@ describe('docker actions', () => {
 	// regression: the agent could clean the build cache, but no cleanup of the panel asked
 	// for it: gigabytes that only a command line gave back
 	it('cleans the build cache, alone and with everything else', async () => {
-		expect((await pruneImpact()).buildCache).toEqual({ count: 3, bytes: 420_000_000 });
+		expect((await shown()).buildCache).toEqual({ count: 3, bytes: 420_000_000 });
 		const r = await clean('buildCache');
 		expect(r).toMatchObject({ ok: true, deleted: 3, reclaimedBytes: 420_000_000 });
-		expect((await pruneImpact()).buildCache).toEqual({ count: 0, bytes: 0 });
+		expect((await shown()).buildCache).toEqual({ count: 0, bytes: 0 });
 		fakeDocker().buildCache = { count: 2, bytes: 1000 };
 		const all = (await clean('all')) as { reclaimedBytes?: number };
 		expect(all.reclaimedBytes).toBeGreaterThanOrEqual(1000);
@@ -180,14 +184,14 @@ describe('docker actions', () => {
 		});
 		const kept = image('aaaaaaaaaaa3', ['localhost/atc-build/blog:20261228-101500']);
 		fakeDocker().images.push(image('aaaaaaaaaaa1', ['old/app:1']), image('aaaaaaaaaaa2', []), kept);
-		const impact = await pruneImpact();
+		const impact = await shown();
 		expect(impact.allImages.count).toBeGreaterThan(impact.images.count);
 		const before = fakeDocker().images.length;
 		await clean('all');
 		expect(before - fakeDocker().images.length).toBe(impact.allImages.count);
 		// what an app of the panel goes back to
 		expect(fakeDocker().images).toContainEqual(kept);
-		expect(await pruneImpact()).toMatchObject({
+		expect(await shown()).toMatchObject({
 			images: { count: 0 },
 			unusedImages: { count: 0 },
 			allImages: { count: 0 },
@@ -199,7 +203,7 @@ describe('docker actions', () => {
 
 	// regression: what came to be unused after the window opened went with the rest
 	it('deletes nothing when what would go is not what was shown', async () => {
-		const { stamps } = await pruneImpact();
+		const before = await shown();
 		fakeDocker().volumes.push({
 			...fakeDocker().volumes[0],
 			name: 'late',
@@ -208,12 +212,26 @@ describe('docker actions', () => {
 		});
 		const all = fakeDocker().volumes.length;
 		for (const what of ['volumes', 'all'] as const)
-			expect(await pruneAction(event({ what, stamp: stamps[what] }))).toMatchObject({
+			expect(await pruneAction(event({ what, stamp: pruneStamp(what, before)! }))).toMatchObject({
 				ok: false,
 				error: m.docker_prune_moved()
 			});
 		expect(fakeDocker().volumes).toHaveLength(all);
 		expect(await clean('volumes')).toMatchObject({ ok: true, failed: [] });
+		// a name an image got since is one the owner did not see go
+		const image = fakeDocker().images.find((i) => i.id === 'aaaaaaaaaaa9') ?? {
+			...fakeDocker().images[0],
+			id: 'aaaaaaaaaaa9',
+			tags: ['old/two:1'],
+			dangling: false
+		};
+		fakeDocker().images.push(image);
+		const { unusedImages } = (await shown()).stamps;
+		image.tags = ['old/two:1', 'kept/two:1'];
+		expect(await pruneAction(event({ what: 'unusedImages', stamp: unusedImages }))).toMatchObject({
+			error: m.docker_prune_moved()
+		});
+		expect(await clean('unusedImages')).toMatchObject({ ok: true });
 	});
 
 	// regression: a volume the engine did not delete was left out of the count, and nothing said so

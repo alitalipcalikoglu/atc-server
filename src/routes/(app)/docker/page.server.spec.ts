@@ -4,8 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const docker = vi.hoisted(() => ({
 	status: vi.fn(),
-	containers: vi.fn(),
-	impact: vi.fn()
+	containers: vi.fn()
 }));
 vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: vi.fn() }));
 vi.mock('#lib/server/dns/provider.js', () => ({ dnsSettings: () => null }));
@@ -20,7 +19,6 @@ vi.mock('#lib/server/docker/docker-view.js', () => ({
 	containerSummaries: docker.containers,
 	imageSummaries: () => Promise.resolve([]),
 	networkSummaries: () => Promise.resolve([]),
-	pruneImpact: docker.impact,
 	stackSummaries: () => Promise.resolve([]),
 	volumeSummaries: () => Promise.resolve([])
 }));
@@ -41,7 +39,6 @@ const run = async (tab = 'containers') =>
 beforeEach(() => {
 	docker.status.mockResolvedValue({ installed: true, running: true });
 	docker.containers.mockResolvedValue([{ id: 'c1' }]);
-	docker.impact.mockResolvedValue({ images: { count: 1, bytes: 1 } });
 });
 
 describe('the Docker page', () => {
@@ -64,13 +61,5 @@ describe('the Docker page', () => {
 		expect(data.containers).toEqual([]);
 		expect(data.listUnread).toBe(true);
 		expect(data.unread).toContain('timed out');
-	});
-
-	it('has no effect to confirm when the clean-up could not be measured', async () => {
-		docker.impact.mockRejectedValue(new Error('timeout'));
-		const data = await run('settings');
-		expect(data.impact).toBeNull();
-		expect(data.listUnread).toBe(true);
-		expect(data.unread).toContain('timeout');
 	});
 });

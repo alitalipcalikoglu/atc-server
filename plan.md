@@ -535,3 +535,5 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 193 | Docker temizliği ve derlenen imajlar | Temizlik yalnız gösterileni siler, bilinmeyeni korur; imaj kendi commit ve taban imajlarıyla yeniden derlenir, yarım dağıtım unutulmaz. |
 | 194 | Posta DNS kayıtları, PHP ve mağaza parolaları | DNS kaldırma geri alınabilir ve yalnız bu sunucuya ait olanı siler; PHP her güncellenen kitaplıkta yeniden başlar. |
 | 195 | Yedek sunucusu ve uygulama sınırları | Yedeğin parçaları birlikte silinir; uygulanamayan sınır bildirilir. |
+| 196 | Docker imajı ve temizliği | İmaj yedeğe konabilir; taban imajlar sessizce değişmez; imajlar onaylanan listeyle silinir, birim okuması sürelidir. |
+| 197 | Yedek saklama, posta DNS ve sınırlar | Her sunucunun son eksiksiz yedeği korunur; yöneticinin DNS değişikliği kalır; sınırlar ayrı ayrı denetlenir; PHP işçileri de izlenir. |

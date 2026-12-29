@@ -2,7 +2,7 @@ import { AsyncResource } from 'node:async_hooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { type Db } from '#lib/server/db/index.js';
-import { mailDomain, site } from '#lib/server/db/schema.js';
+import { mailDomain, notificationEvent, site } from '#lib/server/db/schema.js';
 
 const state = vi.hoisted(() => ({ db: null as Db | null, applied: 0, refuse: 0 }));
 vi.mock('#lib/server/db/index.js', async (orig) => ({
@@ -24,6 +24,8 @@ vi.mock('#lib/server/host/server-identity.js', async (orig) => ({
 
 // a provider that refuses every deletion after so many
 const refusing = vi.hoisted(() => ({ after: Infinity }));
+// a provider that does not list the zone just now
+const away = vi.hoisted(() => ({ zones: false }));
 vi.mock('#lib/server/dns/fake.js', async (orig) => {
 	const real = await orig<typeof import('#lib/server/dns/fake.js')>();
 	return {
@@ -32,6 +34,7 @@ vi.mock('#lib/server/dns/fake.js', async (orig) => {
 			const provider = real.fakeDns(token);
 			return {
 				...provider,
+				zones: () => (away.zones ? Promise.resolve([]) : provider.zones()),
 				remove: (...of: Parameters<typeof provider.remove>) =>
 					refusing.after-- > 0 ? provider.remove(...of) : Promise.reject(new Error('refused'))
 			};
@@ -194,13 +197,14 @@ describe('the encryption policy', () => {
 });
 
 describe('the records that go with the mail server', () => {
-	const going = (records: DnsRecord[], taken: string[] = []) =>
+	const going = (records: DnsRecord[], taken: string[] = [], madeHere = true) =>
 		planMailDnsRemoval({
 			domain: DOMAIN,
 			hostname: HOST,
 			v4: HERE,
 			dkimKey: KEY,
 			taken: new Set(taken),
+			madeHere: () => madeHere,
 			found: (name) => records.filter((r) => r.name === name)
 		});
 	const reports = `rua=mailto:mailreports@${DOMAIN}`;
@@ -219,6 +223,12 @@ describe('the records that go with the mail server', () => {
 		const changes = going(ours);
 		expect(changes).toHaveLength(9);
 		expect(changes.every((c) => c.action === 'remove')).toBe(true);
+	});
+	// regression: a policy of the owner that read like the panel's went with the mail server
+	it('leave a DMARC policy nobody knows to be the panel’s', () => {
+		expect(going([ours[4]], [], false)).toMatchObject([
+			{ action: 'update', record: { content: '"v=DMARC1; p=quarantine"' } }
+		]);
 	});
 	it('are none of another provider, and none of another purpose', () => {
 		expect(
@@ -285,6 +295,7 @@ describe('removing one mail server of several', () => {
 			v4: HERE,
 			dkimKey: KEY,
 			taken: new Set(),
+			madeHere: () => true,
 			found: (name) => records.filter((r) => r.name === name)
 		});
 		expect(changes).toMatchObject([
@@ -428,6 +439,74 @@ describe('writing the records', () => {
 		await settleRemoval(state.db!);
 		expect(now()).toEqual([]);
 		expect(getSetting('mail_dns_undo', state.db!)).toBeUndefined();
+	});
+
+	const cut = async () => {
+		await saveToken('t');
+		await writeMailDns(DOMAIN, (await mailDns(DOMAIN)).stamp);
+		await removeMailDns((await mailDnsRemoval()).stamp);
+	};
+	const told = () =>
+		state
+			.db!.select()
+			.from(notificationEvent)
+			.where(eq(notificationEvent.kind, 'mail.dns'))
+			.all()
+			.map((e) => [e.key, e.state]);
+
+	// regression: a zone the provider did not list just then ended the way back, and nobody was told
+	it('goes on wanting the records while their zone cannot be reached, and says so', async () => {
+		await cut();
+		away.zones = true;
+		await settleRemoval(state.db!);
+		await settleRemoval(state.db!);
+		expect(getSetting('mail_dns_undo', state.db!)).toHaveLength(9);
+		expect(told()).toEqual([['undo', 'firing']]);
+		away.zones = false;
+		await settleRemoval(state.db!);
+		expect(fakeRecords()).toHaveLength(9);
+		expect(getSetting('mail_dns_undo', state.db!)).toBeUndefined();
+		expect(told()).toEqual([['undo', 'resolved']]);
+	});
+
+	// regression: the way back wrote over what somebody had set in between
+	it('leaves what somebody else changed meanwhile, and names it', async () => {
+		await saveToken('t');
+		await fakeDns('t').create(ZONE, {
+			type: 'TXT',
+			name: DOMAIN,
+			content: '"v=spf1 include:other.test ~all"'
+		});
+		await cut();
+		const spf = fakeRecords().find((r) => r.content.includes('v=spf1'))!;
+		await fakeDns('t').update(ZONE, spf.id, {
+			type: 'TXT',
+			name: DOMAIN,
+			content: '"v=spf1 include:new.test -all"'
+		});
+		await fakeDns('t').create(ZONE, {
+			type: 'MX',
+			name: DOMAIN,
+			content: 'mx.other.test',
+			priority: 5
+		});
+		await settleRemoval(state.db!);
+		const now = fakeRecords().map((r) => plainTxt(r.content));
+		expect(now).toContain('v=spf1 include:new.test -all');
+		expect(fakeRecords().filter((r) => r.type === 'MX')).toMatchObject([
+			{ content: 'mx.other.test' }
+		]);
+		// the seven nobody touched are back
+		expect(now).toHaveLength(9);
+		expect(told()).toEqual([['theirs', 'oneshot']]);
+		expect(getSetting('mail_dns_undo', state.db!)).toBeUndefined();
+	});
+
+	it('knows its own policy again after it was put back', async () => {
+		await cut();
+		await settleRemoval(state.db!);
+		const going = (await mailDnsRemoval()).changes;
+		expect(going.find((c) => c.name.startsWith('_dmarc.'))).toMatchObject({ action: 'remove' });
 	});
 
 	it('leaves a name to the site of the owner that has it', () => {

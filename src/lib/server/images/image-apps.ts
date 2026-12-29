@@ -62,7 +62,8 @@ export const settingsSchema = z.object({
 				.max(300)
 				.regex(/^\/[\x21-\x7e]*$/)
 		])
-		.default('')
+		.default(''),
+	saveImage: z.boolean().default(false)
 });
 export type ImageSettings = z.output<typeof settingsSchema>;
 
@@ -82,7 +83,8 @@ export function imageSettings(row: ImageAppRow): ImageSettings {
 		volumes: read(row.volumes),
 		networks: read(row.networks),
 		memoryMb: row.memoryMb,
-		healthPath: row.healthPath
+		healthPath: row.healthPath,
+		saveImage: row.saveImage
 	});
 }
 
@@ -94,7 +96,8 @@ const columns = (s: ImageSettings) => ({
 	volumes: JSON.stringify(s.volumes),
 	networks: JSON.stringify(s.networks),
 	memoryMb: s.memoryMb,
-	healthPath: s.healthPath
+	healthPath: s.healthPath,
+	saveImage: s.saveImage
 });
 
 export function saveSettings(name: string, s: ImageSettings, db: Db = getDb()): void {
@@ -229,7 +232,8 @@ export function withImage(name: string, compose: string, image: string, made: Ma
 		[NOTES]?: object;
 		services: Record<string, object>;
 	};
-	model[NOTES] = { ...model[NOTES], ...made };
+	// what is not known of this one is not what was known of the other
+	model[NOTES] = { ...model[NOTES], ...made, bases: made.bases };
 	model.services[name] = { ...model.services[name], image };
 	return `${JSON.stringify(model, null, 2)}\n`;
 }

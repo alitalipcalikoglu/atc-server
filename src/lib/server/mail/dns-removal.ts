@@ -12,6 +12,8 @@ export type RemovalInput = {
 	dkimKey: string;
 	/** Names the panel or a site answers to: their address records stay. */
 	taken: ReadonlySet<string>;
+	/** Whether the panel made this DMARC policy, and nobody changed it since (dns-policy.ts). */
+	madeHere: (r: DnsRecord) => boolean;
 	/** The records of a name, or null when nobody answered. */
 	found: (name: string) => readonly DnsRecord[] | null;
 };
@@ -95,9 +97,8 @@ export function planMailDnsRemoval(o: RemovalInput): Change[] {
 		texts(id, start).flatMap(({ r, text }): Change[] => {
 			const left = reportsWithout(text, address);
 			if (left === text) return [];
-			// the policy as the panel wrote it goes with the mail it was for
-			const ours = /^v=dmarc1;\s*p=(none|quarantine)$/i.test(left ?? '') && !othersSend;
-			return left === null || ours
+			// a policy the panel made goes with the mail it was for; any other is the domain's own
+			return left === null || (o.madeHere(r) && !othersSend)
 				? [remove(r)]
 				: [
 						{

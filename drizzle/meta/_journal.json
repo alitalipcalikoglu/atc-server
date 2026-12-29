@@ -582,6 +582,13 @@
       "when": 1798478728362,
       "tag": "0082_usage_time_index",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "6",
+      "when": 1798509953695,
+      "tag": "0083_image_in_backup",
+      "breakpoints": true
     }
   ]
 }

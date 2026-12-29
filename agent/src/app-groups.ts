@@ -23,8 +23,9 @@ const EVERY_MS = 10_000;
 const REFUSED = 5;
 const REFUSED_MS = 5 * 60_000;
 let failures = 0;
-/** Whether the system refuses the groups that hold the limits of the apps (agent.ping). */
-export const appsUnlimited = (): boolean => failures >= REFUSED;
+let lacking: AppLimit[] = [];
+/** The limits the apps run without, as far as that is no passing thing (agent.ping). */
+export const appLimitsMissing = (): AppLimit[] => lacking;
 /** As in install/pm2-root.service, for a pm2 that was started before that file had it. */
 export const APP_PROCESSES = 2048;
 
@@ -99,14 +100,14 @@ export async function placeApps({
 	const names: string[] = await readdir(group).catch(() => []);
 	if (!names.includes(DAEMON)) return moved;
 	const given = (await text(`${group}/cgroup.subtree_control`)).trim().split(/\s+/);
-	if (!given.includes('cpu') || !given.includes('pids')) {
-		await writeFile(`${group}/cgroup.subtree_control`, '+cpu +pids');
+	// what the kernel of this server has: one that does not count memory keeps the other two
+	const has = (await text(`${group}/cgroup.controllers`)).trim().split(/\s+/);
+	const next = ALL.filter((c) => has.includes(c) && !given.includes(c));
+	if (next.length) {
+		await writeFile(`${group}/cgroup.subtree_control`, next.map((c) => `+${c}`).join(' '));
 		// those made before the group could be given a limit
 		for (const name of names) if (name.startsWith('app-')) await cap(`${group}/${name}`);
 	}
-	// by itself: a server whose kernel does not count memory keeps the other two
-	if (!given.includes('memory') && /\bmemory\b/.test(await text(`${group}/cgroup.controllers`)))
-		await writeFile(`${group}/cgroup.subtree_control`, '+memory');
 	if (moved > 0) await dropEmpty(group);
 	return moved;
 }
@@ -124,45 +125,109 @@ async function dropEmpty(group: string): Promise<void> {
 		if (name.startsWith('app-')) await rmdir(`${group}/${name}`).catch(() => undefined);
 }
 
+/** The limits an app is held to, each by a controller of the kernel of its own. */
+const LIMITS = { cpu: 'cpu.weight', memory: 'memory.max', pids: 'pids.max' } as const;
+export type AppLimit = keyof typeof LIMITS;
+const ALL = Object.keys(LIMITS) as AppLimit[];
+
 /**
- * Looks every ten seconds. Not at all where systemd was not told to leave the groups below the
- * unit alone. While the system refuses them (a container without the controller, a control group
- * that was mounted read-only) it looks every five minutes, and the panel tells the administrator.
- * `hold` writes the memory limits (ops/pm2.ts: they are those pm2 was given).
+ * Which limits the groups of the apps do not have, read back from the kernel: a controller it does
+ * not have, or that the unit was not handed, takes the file with it, and writing to it said nothing.
+ * Empty while no app runs.
+ */
+export async function missingLimits(group = APPS_GROUP): Promise<AppLimit[]> {
+	const missing = new Set<AppLimit>();
+	for (const name of await readdir(group).catch(() => [] as string[])) {
+		if (!name.startsWith('app-') || !(await pidsIn(`${group}/${name}`)).length) continue;
+		for (const limit of ALL) {
+			const value = (await text(`${group}/${name}/${LIMITS[limit]}`)).trim();
+			// it may have ended since: a group that is gone is no group without limits
+			if ((value === '' || value === 'max') && (await pidsIn(`${group}/${name}`)).length)
+				missing.add(limit);
+		}
+	}
+	return ALL.filter((l) => missing.has(l));
+}
+
+/** Whether anything but pm2 itself runs in the group of the unit, or right below it. */
+async function appsRun(group: string, proc: string): Promise<boolean> {
+	for (const pid of await pidsIn(group)) if ((await uidOf(pid, proc)) !== 0) return true;
+	return false;
+}
+
+const delegatedNow = async (): Promise<boolean> =>
+	(
+		await exec('systemctl', ['show', UNIT, '-p', 'Delegate', '--value'], { timeoutMs: 15_000 })
+	).stdout.trim() === 'yes';
+
+type Watch = {
+	place?: () => Promise<number>;
+	delegated?: () => Promise<boolean>;
+	group?: string;
+	proc?: string;
+};
+
+/**
+ * Looks every ten seconds. While the system refuses the groups (a container without the controller, a
+ * control group that was mounted read-only, a unit systemd was not told to leave alone) it looks
+ * every five minutes, and the panel tells the administrator, as it does of a single limit the
+ * kernel does not hold. `hold` writes the memory limits (ops/pm2.ts: they are those pm2 was given).
  */
 export async function watchApps(
 	hold: () => Promise<unknown>,
-	place: () => Promise<number> = placeApps
+	{ place = placeApps, delegated = delegatedNow, group = APPS_GROUP, proc = '/proc' }: Watch = {}
 ): Promise<void> {
-	const { stdout } = await exec('systemctl', ['show', UNIT, '-p', 'Delegate', '--value'], {
-		timeoutMs: 15_000
-	});
-	if (stdout.trim() !== 'yes') return;
-	let busy = false;
+	let ours = false;
 	/** The groups have their limits: written at the first look, and when something was started. */
 	let held = false;
+	let heldAt = 0;
+	/** Looks in a row that found a limit missing. */
+	let short = 0;
+	/** What the unit is not allowed to do itself; true when there is nothing more to do for now. */
+	const notOurs = async (): Promise<boolean> => {
+		if (ours) return false;
+		// pm2 does not run, or never did
+		if (!(await readdir(group).catch(() => null))) return true;
+		ours = await delegated();
+		if (ours) return false;
+		const running = await appsRun(group, proc);
+		if (running && !lacking.length)
+			log.warn('systemd keeps the groups of the apps to itself (Delegate=): they have no limits');
+		lacking = running ? ALL : [];
+		failures = running ? REFUSED : 0;
+		return true;
+	};
 	const look = async (): Promise<void> => {
-		if (busy) return;
-		busy = true;
+		if (await notOurs()) return;
+		if ((await place()) > 0) held = false;
+		if (!held || (short >= REFUSED && Date.now() - heldAt > REFUSED_MS)) {
+			await hold();
+			held = true;
+			heldAt = Date.now();
+		}
+		await noteKills(group);
+		const missing = await missingLimits(group);
+		short = missing.length ? short + 1 : 0;
+		// written once more; an app that is just being started has none for a moment
+		if (missing.length && short < REFUSED) held = false;
+		if (short === REFUSED)
+			log.warn({ missing }, 'the kernel does not hold every limit of the apps');
+		if (failures >= REFUSED) log.info('the apps have groups of their own again');
+		failures = 0;
+		lacking = short >= REFUSED ? missing : [];
+	};
+	const turn = async (): Promise<void> => {
 		try {
-			if ((await place()) > 0) held = false;
-			if (!held) {
-				await hold();
-				held = true;
-			}
-			await noteKills(APPS_GROUP);
-			if (failures >= REFUSED) log.info('the apps have groups of their own again');
-			failures = 0;
+			await look();
 		} catch (err) {
 			// what was written before it failed may not have been all
 			held = false;
 			// pm2 may have been stopped in the middle of a look
 			if (++failures === REFUSED)
 				log.warn({ err }, 'the apps share the processor without groups of their own');
-		} finally {
-			busy = false;
-			setTimeout(() => void look(), failures < REFUSED ? EVERY_MS : REFUSED_MS).unref();
+			if (failures >= REFUSED) lacking = ALL;
 		}
+		setTimeout(() => void turn(), failures < REFUSED ? EVERY_MS : REFUSED_MS).unref();
 	};
-	await look();
+	await turn();
 }

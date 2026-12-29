@@ -205,3 +205,5 @@
 | 193 | Docker temizliği ve derlenen imajlar | bitti (2026-12-29, 1.87.0) |
 | 194 | Posta DNS kayıtları, PHP ve mağaza parolaları | bitti (2026-12-29, 1.87.0) |
 | 195 | Yedek sunucusu ve uygulama sınırları | bitti (2026-12-29, 1.87.0) |
+| 196 | Docker imajı ve temizliği | bitti (2026-12-29, 1.88.0) |
+| 197 | Yedek saklama, posta DNS ve sınırlar | bitti (2026-12-29, 1.88.0) |

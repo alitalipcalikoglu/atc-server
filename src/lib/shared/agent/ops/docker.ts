@@ -175,7 +175,10 @@ export const dockerOps = {
 	'docker.volumeData': {
 		params: z.object({ names: z.array(z.string().min(1).max(255)).max(10_000) }).strict(),
 		result: z.object({
-			volumes: z.array(z.object({ name: z.string(), holds: z.enum(['database', 'unknown']) }))
+			/** Every volume asked for; null: looked through, and nothing in it matters. */
+			volumes: z.array(
+				z.object({ name: z.string(), holds: z.enum(['database', 'unknown']).nullable() })
+			)
 		})
 	},
 	'docker.volumes': {
@@ -264,10 +267,10 @@ export const dockerOps = {
 		// `images` removes untagged (dangling) images only; `unusedImages` every image no container uses.
 		params: z
 			.object({
-				what: z.enum(['containers', 'images', 'unusedImages', 'volumes', 'buildCache', 'networks']),
+				what: z.enum(['containers', 'images', 'unusedImages', 'volumes', 'buildCache']),
 				/**
-				 * `volumes` and `containers` (short ids): the ones to remove. Never all: the panel knows
-				 * whose data an unused one is, and what the owner was shown.
+				 * The ones to remove (containers and images by their short ids), of all but the build cache.
+				 * Never all: the panel knows whose data an unused one is, and what the owner was shown.
 				 */
 				names: z.array(z.string().min(1).max(255)).max(10_000).optional()
 			})

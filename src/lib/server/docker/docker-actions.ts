@@ -38,7 +38,7 @@ import {
 } from '#lib/server/docker/docker.js';
 import { withDatabase } from '#lib/server/databases/holds.js';
 import { storeWorkRunning } from '#lib/server/store/store.js';
-import { pruneImpact } from '#lib/server/docker/docker-view.js';
+import { cleanableVolumes, pruneImpact } from '#lib/server/docker/docker-view.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { clearLogs } from '#lib/server/panel/log-maintenance.js';
 import {
@@ -50,6 +50,8 @@ import {
 	parsePortLine,
 	parseVolumeLine,
 	PRUNE_KINDS,
+	pruneStamp,
+	takesVolumes,
 	RESTART_POLICIES,
 	textareaLines
 } from '#lib/docker.js';
@@ -214,16 +216,25 @@ export const pruneAction = readingFirst('prune', async (event: RequestEvent): Pr
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
-		z.object({ what: z.enum(PRUNE_KINDS), stamp: z.string().max(64) }).strict()
+		z.object({ what: z.enum(PRUNE_KINDS), stamp: z.string().max(80) }).strict()
 	);
 	if (!parsed.data)
 		return invalid('prune', m.docker_error_invalid(), { what: m.docker_error_invalid() });
 	const { what, stamp } = parsed.data;
 	// only what the window showed: what came to be unused since then was never agreed to
-	const now = await preRead('docker.images', pruneImpact());
-	if (now.stamps[what] !== stamp) return invalid('prune', m.docker_prune_moved());
+	const { impact, take } = await preRead('docker.images', pruneImpact());
+	const volumes = takesVolumes(what)
+		? await preRead('docker.volumes', cleanableVolumes(undefined, event.request.signal))
+		: null;
+	if (pruneStamp(what, { ...impact, volumes }) !== stamp)
+		return invalid('prune', m.docker_prune_moved());
 	return guarded(event, AREA, 'prune', what, async () => {
-		const r = await prune(what, { containers: now.containers.ids, volumes: now.volumes.names });
+		const r = await prune(what, {
+			...take,
+			// the images of the containers that go with everything are unused by then
+			unusedImages: what === 'all' ? take.allImages : take.unusedImages,
+			volumes: volumes?.names ?? []
+		});
 		return { what, ...r };
 	});
 });

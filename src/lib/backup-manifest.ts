@@ -5,6 +5,8 @@
 import { z } from 'zod';
 
 export const MANIFEST_TAG = 'manifest';
+/** On the list of a backup that is not whole: a backup server does not count its time from that one. */
+export const INCOMPLETE_TAG = 'incomplete';
 /** The name lists written before 1.45.0 have; they are found by their time. */
 export const MANIFEST_FILE = 'atc-backup-manifest.json';
 /** Enough of an id to tell snapshots apart. */

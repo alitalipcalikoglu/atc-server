@@ -207,7 +207,9 @@ Sunucuyu ele geçiren biri, sunucunun bağlı olduğu diskteki yedekleri de sile
 Böyle bir depoda:
 
 - Plandaki saklama kuralı işlemez, anlık görüntü silme ve onarma da yoktur; bunlar yedek sunucusunda yapılır.
-- Restic Server uygulaması günde bir kez, seçtiğiniz günden eski yedekleri siler. Süre en yeni yedeğe göre sayılır: yedekler durursa eskiler silinmez. Tarihi gelecekte olan yedek hesaba katılmaz. Bir yedeğin dosyaları, veritabanları ve kapsayıcıları birlikte silinir; süre en son yazılan parçasına göre sayılır. Silmek için hem yedeğin tarihi hem de yedek sunucusuna geldiği an eski olmalıdır; iki sunucudan birinin saatinin yanlış olması yedek sildirmez. 1.87.0'dan önce alınan yedeklerin parçaları işaretli değildir, onların veritabanları ve kapsayıcıları dosyalarından bir gün sonra silinir.
+- Restic Server uygulaması günde bir kez, seçtiğiniz günden eski yedekleri siler. Süre, aynı sunucunun aynı türdeki en yeni **eksiksiz** yedeğine göre sayılır: yedekler durursa, yarıda kalırsa ya da başka bir sunucu depoya yazmayı sürdürürse son sağlam yedek silinmez. Bütün sunucunun yedeği ile tek uygulamanın yedeği ayrı türdür. Tarihi gelecekte olan yedek hesaba katılmaz.
+- Bir yedeğin dosyaları, veritabanları ve kapsayıcıları birlikte silinir; süre en son yazılan parçasına göre sayılır. Silmek için hem yedeğin tarihi hem de yedek sunucusuna geldiği an eski olmalıdır; iki sunucudan birinin saatinin yanlış olması yedek sildirmez.
+- **1.87.0'dan önce alınan yedeklerin bütünlüğü güvence altında değildir.** Parçaları işaretli olmadığından hangi yedeğe ait oldukları bilinemez; veritabanları ve kapsayıcıları dosyalarından bir gün sonra silinir, bu yüzden süresi dolan eski bir yedek bir gün eksik durabilir.
 - Uygulama üç gün boyunca temizlik yapamazsa ya da diskin %95'i dolarsa kapsayıcısı **sağlıksız** olur; o makinedeki ATC Server bunu bildirir. Depoya ayrı bir boyut sınırı konmaz; diski, saklama süresine göre seçin.
 - Panel her yedekten önce yeniden sorar. Sunucu silmeye izin vermeye başlarsa depo **Artık silinebilir** olur ve ana sayfada uyarı çıkar.
 - Her sunucu için ayrı bir Restic Server kurun; her kurulum tek bir kullanıcıya hizmet eder.

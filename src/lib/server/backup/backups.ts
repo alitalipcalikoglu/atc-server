@@ -80,6 +80,7 @@ import {
 	pruneRuns
 } from '#lib/server/backup/backup-runs.js';
 import {
+	takeImages,
 	takeSource,
 	forgetWarm,
 	warmCopy,
@@ -285,6 +286,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 		noteMissing(run, writer);
 		for (const source of run.docker)
 			if (!from.held.docker.includes(source)) await takeSource(run, writer, source);
+		await takeImages(run, writer);
 		await writer.writeManifest();
 		const waiting = await waitForUploads(repo, run, writer);
 		const outcome = backupOutcome(parts);

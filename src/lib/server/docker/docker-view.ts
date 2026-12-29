@@ -34,6 +34,7 @@ import {
 	type ImageSummary,
 	type NetworkSummary,
 	type PruneImpact,
+	type PruneVolumes,
 	type StackSummary,
 	type VolumeSummary
 } from '#lib/docker.js';
@@ -172,8 +173,9 @@ export async function builtSummary(name: string): Promise<StackSummary> {
  * them count as unused while no container is there, and a clean-up deleted their data for good.
  */
 export async function cleanableVolumes(
-	known?: readonly DockerVolume[]
-): Promise<PruneImpact['volumes']> {
+	known?: readonly DockerVolume[],
+	signal?: AbortSignal
+): Promise<PruneVolumes> {
 	const db = getDb();
 	const stacks = listStacks(db);
 	const projects = new Set([
@@ -204,19 +206,32 @@ export async function cleanableVolumes(
 		return databases.has(v.name) || isPanelVolume(v.name) || named.has(v.name);
 	};
 	const free = unused.filter((v) => !owned(v));
-	const names = await looseVolumes(free.map((v) => v.name));
-	return { names, owned: unused.length - free.length, clusters: free.length - names.length };
+	const names = await looseVolumes(
+		free.map((v) => v.name),
+		signal
+	);
+	return {
+		names,
+		owned: unused.length - free.length,
+		clusters: free.length - names.length,
+		stamp: stampOf(names)
+	};
 }
 /**
  * Without those the agent leaves alone, whoever asks: a store without a name, and what could not be
  * read. No answer is no leave to delete: then none may go.
  */
-async function looseVolumes(names: string[]): Promise<string[]> {
+async function looseVolumes(names: string[], signal?: AbortSignal): Promise<string[]> {
 	if (!names.length) return [];
-	const { volumes } = await agent.call('docker.volumeData', { names }, { timeoutMs: 120_000 });
+	const { volumes } = await agent.call(
+		'docker.volumeData',
+		{ names },
+		{ timeoutMs: 120_000, signal }
+	);
 	const holds = new Map(volumes.map((v) => [v.name, v.holds]));
 	return names.filter((name) => {
-		const h = holds.get(name);
+		// one it says nothing of was not looked into
+		const h = holds.has(name) ? holds.get(name) : 'unknown';
 		return h !== 'unknown' && !(h === 'database' && /^[0-9a-f]{64}$/.test(name));
 	});
 }
@@ -227,12 +242,17 @@ const stampOf = (...lists: string[][]): string =>
 		.digest('hex')
 		.slice(0, 32);
 
-/** What each prune would remove right now; shown in the confirm so the impact is concrete. */
-export async function pruneImpact(): Promise<PruneImpact> {
-	const [images, containers, volumes, buildCache] = await Promise.all([
+/**
+ * What each clean-up would remove right now, but for the volumes (`cleanableVolumes`): shown in the
+ * confirm so the impact is concrete. `take`: the same by id.
+ */
+export async function pruneImpact(): Promise<{
+	impact: PruneImpact;
+	take: Record<'containers' | 'images' | 'unusedImages' | 'allImages', string[]>;
+}> {
+	const [images, containers, buildCache] = await Promise.all([
 		listImages(true),
 		listContainers(true),
-		listVolumes(),
 		// an engine too old to tell, or one that takes long: the cleanup is still offered
 		buildCacheUsage().catch(() => null)
 	]);
@@ -254,24 +274,32 @@ export async function pruneImpact(): Promise<PruneImpact> {
 		unusedImages: unusedBy(containers),
 		allImages: unusedBy(containers.filter((c) => !stopped.includes(c)))
 	};
-	const cleanable = await cleanableVolumes(volumes);
 	const boxes = stopped.map((c) => c.id);
 	const ids = (list: DockerImage[]) => list.map((i) => i.id);
+	// with their names: a name given or taken since then makes it another choice
+	const named = (list: DockerImage[]) => list.map((i) => [i.id, ...[...i.tags].sort()].join(' '));
 	return {
-		images: sum(loose.images),
-		unusedImages: sum(loose.unusedImages),
-		allImages: sum(loose.allImages),
-		buildCache,
-		containers: { count: boxes.length, ids: boxes },
-		volumes: cleanable,
-		stamps: {
-			images: stampOf(ids(loose.images)),
-			unusedImages: stampOf(ids(loose.unusedImages)),
-			// what builds left names nothing the owner could know
-			buildCache: stampOf([]),
-			containers: stampOf(boxes),
-			volumes: stampOf(cleanable.names),
-			all: stampOf(boxes, ids(loose.allImages), cleanable.names)
+		impact: {
+			images: sum(loose.images),
+			unusedImages: sum(loose.unusedImages),
+			allImages: sum(loose.allImages),
+			buildCache,
+			containers: { count: boxes.length },
+			volumes: null,
+			stamps: {
+				images: stampOf(named(loose.images)),
+				unusedImages: stampOf(named(loose.unusedImages)),
+				// what builds left names nothing the owner could know
+				buildCache: stampOf([]),
+				containers: stampOf(boxes),
+				all: stampOf(boxes, named(loose.allImages))
+			}
+		},
+		take: {
+			containers: boxes,
+			images: ids(loose.images),
+			unusedImages: ids(loose.unusedImages),
+			allImages: ids(loose.allImages)
 		}
 	};
 }
