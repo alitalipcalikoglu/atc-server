@@ -1,9 +1,10 @@
 // Runs inside a throw-away system (run.sh): asks the installed agent for every change that depends on
 // the operating system and looks at the result. Never run it on a server in use.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { call as ask, guardPorts } from './agent.mjs';
-import { must, sh, sleep, until } from './kit.mjs';
+import { must, sh, until } from './kit.mjs';
 import { fromHere, fromOutside } from './outside.mjs';
 
 if (!existsSync('/.dockerenv'))

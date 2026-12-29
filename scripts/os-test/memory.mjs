@@ -5,6 +5,7 @@
 // have gone on answering, and what is held at rest between the rounds must not climb: memory,
 // processes, open files, the write-ahead log. `memory.mjs update` then updates the panel as the agent
 // does, to the same source under the next version: the build runs inside the limit, beside all that.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -14,7 +15,7 @@ import { PROXY_HEADER, proxyToken } from '../../server/client-address.mjs';
 import { nodeHeap } from './node-heap.mjs';
 import { restGrowth } from '../lib/heap-floor.mjs';
 import { anonOf, held, unitsGrown } from '../lib/held-memory.mjs';
-import { must, sh, sleep, until } from './kit.mjs';
+import { must, sh, until } from './kit.mjs';
 import { ORIGIN, action, job, page, run, shows, upload, visit } from './panel.mjs';
 
 const PASSWORD = 'Os-test-2026-panel';
