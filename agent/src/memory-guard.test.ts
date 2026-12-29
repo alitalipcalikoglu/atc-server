@@ -64,6 +64,8 @@ it('does not begin an update of the panel on a server at its limit', async () =>
 	// swap counts; the installer makes some where it may; going back builds nothing
 	await guardMemory('panel.update.start', update, server({ swapFreeBytes: 2 * GB }));
 	await guardMemory('panel.update.start', update, server({ limited: false }));
+	const built = { source: { ...(update as { source: object }).source, prebuilt: true } } as never;
+	await guardMemory('panel.update.start', built, server({}));
 	const back = { source: { kind: 'release', path: '/opt/atc-server/releases/1' } } as never;
 	await guardMemory('panel.update.start', back, server({ availableBytes: 0 }));
 });

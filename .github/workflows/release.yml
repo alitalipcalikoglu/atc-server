@@ -12,7 +12,30 @@ permissions:
   actions: read
 
 jobs:
+  # the release with its packages and its build inside, once for each processor (scripts/prebuilt.sh)
+  prebuilt:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - id: node
+        run: echo "version=$(sed -n 's/^NODE_VERSION="${ATC_NODE_VERSION:-v\([0-9.]*\)}"$/\1/p' install.sh)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      - run: bash scripts/prebuilt.sh dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: prebuilt-${{ runner.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
   release:
+    needs: prebuilt
     runs-on: ubuntu-24.04
     # the CI run of the commit may still be going when the tag arrives
     timeout-minutes: 100
@@ -58,6 +81,13 @@ jobs:
           # the archive's checksum and would refuse the update
           git show HEAD:install.sh > dist/install.sh
           (cd dist && sha256sum "$name" > "$name.sha256" && sha256sum install.sh > install.sh.sha256sum)
+      - name: The archives built for each processor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for arch in X64 ARM64; do gh run download "$GITHUB_RUN_ID" -n "prebuilt-$arch" -D dist; done
+          (cd dist && sha256sum -c atc-server-*.tgz.sha256sum)
+          [ "$(ls dist/*.tgz | wc -l)" = 2 ]
       # the panel's own build of Caddy belongs to the release that caddy-filter.ts names; servers check
       # it against the sums that came with their release
       - name: Caddy with the request limit and the firewall

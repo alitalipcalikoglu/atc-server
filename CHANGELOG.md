@@ -9,6 +9,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - DNS sağlayıcısı olarak Cloudflare'in yanında DigitalOcean ve Hetzner de bağlanabilir (**Ayarlar › DNS**). Site ve posta kayıtları ile joker sertifikalar üçünde de aynı şekilde çalışır; önbellek temizleme yalnız Cloudflare'dedir.
 - Panele geçiş anahtarıyla (parmak izi, yüz ya da cihaz PIN'i) girilebilir. **Ayarlar › Giriş güvenliği** sekmesinden eklenir; panelin alan adıyla ve HTTPS üzerinden açılmış olması gerekir. `sudo atc recover password` hesabın geçiş anahtarlarını da siler.
 - Denetim günlüğünün her satırı dışarıdaki bir günlük sunucusuna da gönderilebilir: syslog (TLS) ya da HTTPS ile JSON. **Ayarlar › Denetim günlüğü** sekmesinden ayarlanır; sunucuya ulaşılamazsa satırlar bekler ve sırayla gider.
+- Dockerfile'ı olmayan Python ve Go projeleri de kurulabilir (**Docker › Yığınlar › Depodan oluştur…**): Dockerfile'ı panel yazar. Django, FastAPI, Flask ve benzerleri kendiliğinden tanınır; başka bir başlatma komutu `Procfile` ile verilir.
+- **Yalnız oturmuş sürümleri öner** (**Ayarlar › Güncellemeler**): bir sürüm, yayınlanmasının üstünden yedi gün geçince önerilir; güvenlik düzeltmesi içerenler hemen önerilir.
+
+### Değişenler
+
+- Sürümler artık amd64 ve arm64 için derlenmiş olarak yayınlanır; kurulum ve güncelleme sunucuda derleme yapmaz, bunun için bellek ve takas alanı istemez. 1.92.0'dan 1.93.0'a geçerken son kez sunucuda derlenir. Sunucuda derlemek isteyen `ATC_BUILD=1` kullanabilir.
 
 ## [1.92.0] - 2026-12-30
 

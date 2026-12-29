@@ -24,6 +24,7 @@ import {
 	settingsSchema
 } from './image-apps.js';
 import { afterJob, noteCutImageDeploys, recoverImage } from './image-back.js';
+import { bringImage } from './image-build.js';
 import { registerImages, runImageDeploy } from './image-deploy.js';
 import { currentImageRelease, keptImages, sealFiles } from './image-releases.js';
 
@@ -60,6 +61,7 @@ const source = { kind: 'git', url: 'https://git.test/acme/blog.git', branch: 'ma
 const COMMIT = 'c0ffee'.padEnd(40, '0');
 const BASES = { 'docker.io/library/node:22': `sha256:${'a'.repeat(64)}` };
 const file = () => `${getStack('blog').dir}/compose.yaml`;
+const composeFile = file;
 const image = (release: string) => `localhost/atc-build/blog:${release}`;
 
 /** A server with files, images and one container, which starts unless its image is a bad one. */
@@ -75,7 +77,9 @@ function server() {
 		/** The newest commit; the one of the backup by itself. */
 		clones: null as string | null,
 		only: null as string | null,
-		links: {} as Record<string, string>
+		links: {} as Record<string, string>,
+		/** What the folder of the repository holds, as look-inside.ts prints it. */
+		inside: ['F Dockerfile']
 	};
 	let runs: string | null = null;
 	const answers: Record<string, (p: Record<string, unknown>) => unknown> = {
@@ -138,6 +142,9 @@ function server() {
 			calls.push({ op, params });
 			if (op === 'job.runSteps')
 				for (const { name } of params.steps as { name: string }[]) {
+					if (name === 'look')
+						for (const line of bad.inside)
+							(o?.onEvent as (e: string, d: unknown) => void)('log', { stream: 'out', line });
 					const line =
 						name === 'commit'
 							? (bad.clones ?? COMMIT)
@@ -181,6 +188,38 @@ beforeEach(() => {
 	minute = 0;
 	insertImageApp('blog', source, settingsSchema.parse({ port: 3000 }), db);
 	registerImages();
+});
+
+describe('a repository without a Dockerfile', () => {
+	const b64 = (text: string) => Buffer.from(text).toString('base64');
+	const file = (name: string, text: string) => [`F ${name}`, `C ${b64(name)} ${b64(text)}`];
+	const written = () => host.calls.find((c) => c.op === 'fs.write' && c.params.createOnly);
+
+	it('is built with one the panel wrote, and made again with the very same', async () => {
+		host.bad.inside = [...file('requirements.txt', 'flask'), ...file('app.py', 'x = Flask()')];
+		const out = await deployNow();
+		expect(out, out.error ?? '').toMatchObject({ status: 'ok' });
+		expect(written()!.params.path).toBe(`${out.releaseDir}/Dockerfile`);
+		const text = written()!.params.content;
+		expect(text).toContain('app:x');
+		expect(notesIn(host.files.get(composeFile())!)!.written).toBe(text);
+		expect(listDeploys('blog', 5, db, 'stack')[0].log).toContain('Flask, app:x');
+		// from a backup, without its image: nothing is looked at, a newer panel might write another
+		host.images.length = 0;
+		host.calls.length = 0;
+		host.bad.inside = [];
+		const row = getImageApp('blog', db)!;
+		const compose = host.files.get(composeFile())!;
+		await bringImage(row, compose, { agent: host.agent, emit: () => undefined });
+		expect(written()!.params.content).toBe(text);
+		expect(host.images).toHaveLength(1);
+	});
+	it('is refused with a reason when it is of another kind', async () => {
+		host.bad.inside = ['F package.json'];
+		const out = await deployNow();
+		expect(out).toMatchObject({ status: 'failed', error: m.images_error_no_dockerfile() });
+		expect(host.images).toEqual([]);
+	});
 });
 
 describe('a deploy', () => {

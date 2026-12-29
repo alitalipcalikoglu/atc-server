@@ -42,12 +42,14 @@ export type ReleaseInfo = {
 	/** Release asset (tar.gz) or GitHub's tarball endpoint. */
 	downloadUrl: string;
 	sha256: string | null;
+	/** Built for servers of this kind: nothing is built here. */
+	prebuilt?: boolean;
 	htmlUrl: string;
 };
 
 export const CURRENT_VERSION: string = pkg.version;
 export const DEFAULT_SOURCE: UpdateSource = settingSchemas.update_source.parse({});
-/** 20 releases with their notes; GitHub allows 125,000 characters of notes each. */
+/** Up to 100 releases with their notes, a few KB each; GitHub allows 125,000 characters of notes each. */
 const RELEASES_CAP = 8 * 1024 * 1024;
 
 // ---- versions ----------------------------------------------------------------------------------
@@ -74,7 +76,13 @@ export const isNewer = (candidate: string, current = CURRENT_VERSION) =>
 export const getSource = (db: Db = getDb()): UpdateSource =>
 	getSetting('update_source', db) ?? DEFAULT_SOURCE;
 export function setSource(
-	input: { repo: string; token?: string | null; includePrerelease: boolean; autoCheck: boolean },
+	input: {
+		repo: string;
+		token?: string | null;
+		includePrerelease: boolean;
+		settled?: boolean;
+		autoCheck: boolean;
+	},
 	db: Db = getDb()
 ): UpdateSource {
 	const current = getSource(db);
@@ -88,6 +96,7 @@ export function setSource(
 		repo: input.repo,
 		tokenEnc,
 		includePrerelease: input.includePrerelease,
+		settled: input.settled ?? current.settled,
 		autoCheck: input.autoCheck
 	};
 	setSetting('update_source', next, db);
@@ -95,7 +104,8 @@ export function setSource(
 	if (
 		current.repo !== next.repo ||
 		current.tokenEnc !== next.tokenEnc ||
-		current.includePrerelease !== next.includePrerelease
+		current.includePrerelease !== next.includePrerelease ||
+		current.settled !== next.settled
 	)
 		resetUpdateCache({ db });
 	return next;
@@ -103,6 +113,7 @@ export function setSource(
 const token = (s: UpdateSource) => (s.tokenEnc ? decryptSecret(s.tokenEnc) : null);
 
 // ---- GitHub ------------------------------------------------------------------------------------
+type GhAsset = GhRelease['assets'][number];
 export type GhRelease = {
 	tag_name: string;
 	name: string | null;
@@ -115,8 +126,22 @@ export type GhRelease = {
 	assets: { name: string; url: string; browser_download_url: string; size: number }[];
 };
 
-export function pickRelease(list: GhRelease[], includePrerelease: boolean): GhRelease | null {
-	const candidates = list.filter((r) => !r.draft && (includePrerelease || !r.prerelease));
+/** How long a release has to be out before a panel that waits for settled ones is offered it. */
+export const SETTLED_DAYS = 7;
+/** A release whose notes have a security section is not waited for. */
+const isSecurity = (r: GhRelease): boolean => /^### (Güvenlik|Security)\s*$/m.test(r.body ?? '');
+export function pickRelease(
+	list: GhRelease[],
+	{ includePrerelease, settled }: Pick<UpdateSource, 'includePrerelease' | 'settled'>,
+	now = Date.now()
+): GhRelease | null {
+	const since = now - SETTLED_DAYS * 24 * 3600_000;
+	const candidates = list.filter(
+		(r) =>
+			!r.draft &&
+			(includePrerelease || !r.prerelease) &&
+			(!settled || Date.parse(r.published_at) <= since || isSecurity(r))
+	);
 	candidates.sort((a, b) => compareVersions(b.tag_name, a.tag_name));
 	return candidates[0] ?? null;
 }
@@ -125,11 +150,24 @@ export function pickRelease(list: GhRelease[], includePrerelease: boolean): GhRe
  * nowhere else); without one at its public address: the API answers an address without a token 60
  * times an hour, shared by everybody behind it, and an update took several of those.
  */
-export const assetUrl = (a: GhRelease['assets'][number], withToken: boolean): string =>
+export const assetUrl = (a: GhAsset, withToken: boolean): string =>
 	withToken || !a.browser_download_url ? a.url : a.browser_download_url;
 
-export function toReleaseInfo(r: GhRelease, withToken = true): ReleaseInfo {
+/** The archive built for this processor, if the release has one with its checksum; else the source. */
+function archiveOf(r: GhRelease): { asset?: GhAsset; sum?: GhAsset; prebuilt: boolean } {
+	const named = (name: string) => r.assets.find((a) => a.name === name);
 	const asset = r.assets.find((a) => /\.tar\.gz$/.test(a.name));
+	if (!asset) return { prebuilt: false };
+	const built = asset.name.replace(/\.tar\.gz$/, `-linux-${process.arch}.tgz`);
+	const [file, sum] = [named(built), named(`${built}.sha256sum`)];
+	if (file && sum) return { asset: file, sum, prebuilt: true };
+	// its own checksum: a release also carries install.sh with one, which is not the archive's
+	return { asset, sum: named(`${asset.name}.sha256`), prebuilt: false };
+}
+export const checksumAsset = (r: GhRelease): GhAsset | null => archiveOf(r).sum ?? null;
+
+export function toReleaseInfo(r: GhRelease, withToken = true): ReleaseInfo {
+	const { asset, prebuilt } = archiveOf(r);
 	return {
 		version: r.tag_name.replace(/^v/, ''),
 		tag: r.tag_name,
@@ -139,17 +177,9 @@ export function toReleaseInfo(r: GhRelease, withToken = true): ReleaseInfo {
 		prerelease: r.prerelease,
 		downloadUrl: asset ? assetUrl(asset, withToken) : r.tarball_url,
 		sha256: null,
+		prebuilt,
 		htmlUrl: r.html_url
 	};
-}
-
-/**
- * The archive's own `<asset>.sha256`: a release also carries install.sh with its checksum, which is
- * not the archive's.
- */
-export function checksumAsset(r: GhRelease): GhRelease['assets'][number] | null {
-	const asset = r.assets.find((a) => /\.tar\.gz$/.test(a.name));
-	return (asset && r.assets.find((a) => a.name === `${asset.name}.sha256`)) ?? null;
 }
 
 /** Where GitHub keeps release files; the API answers with a redirect to one of these. */
@@ -257,7 +287,7 @@ export async function checkForUpdate(
 	if (t) headers.authorization = `Bearer ${t}`;
 	try {
 		const res = await safeFetch(
-			`https://api.github.com/repos/${source.repo}/releases?per_page=20`,
+			`https://api.github.com/repos/${source.repo}/releases?per_page=${source.settled ? 100 : 20}`,
 			{ method: 'GET', headers, timeoutMs: 15_000, maxBytes: RELEASES_CAP },
 			{ hostSuffixes: ['api.github.com'] }
 		);
@@ -275,9 +305,9 @@ export async function checkForUpdate(
 		if (res.status === 401 || res.status === 403)
 			throw new Error(`GitHub refused the request (${res.status})`);
 		if (res.status !== 200) throw new Error(`GitHub API ${res.status}`);
-		const picked = pickRelease(jsonBody<GhRelease[]>(res), source.includePrerelease);
+		const picked = pickRelease(jsonBody<GhRelease[]>(res), source);
 		const info = picked ? toReleaseInfo(picked, Boolean(t)) : null;
-		// optional "<asset>.sha256" sidecar
+		// the file with its checksum beside it
 		if (info && picked) {
 			const side = checksumAsset(picked);
 			if (side) {
@@ -419,7 +449,8 @@ export async function startUpdate(
 					url: target.downloadUrl,
 					sha256: target.sha256,
 					token: token(source) ?? undefined,
-					version: target.version
+					version: target.version,
+					prebuilt: target.prebuilt
 				}
 			},
 			{ timeoutMs: 60_000 }

@@ -199,7 +199,7 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 
 1. Sürüm numarasını `package.json` ve `package-lock.json` içinde yükseltin, `CHANGELOG.md` dosyasına aynı sürümün başlığını ekleyin. `### Güvenlik` bölümü varsa "Güncelleyin." demelidir.
 2. `main` dalına gönderin ve `ci.yml` ile `webkit.yml` bitene kadar bekleyin.
-3. `scripts/release.sh --publish` etiketi gönderir. Paketi GitHub derler ve SHA-256 özetiyle yayınlar; testleri geçmemiş commit yayınlanmaz.
+3. `scripts/release.sh --publish` etiketi gönderir. GitHub kaynağı ve iki işlemci için derlenmiş paketi (`scripts/prebuilt.sh`) SHA-256 özetleriyle yayınlar; testleri geçmemiş commit yayınlanmaz.
 
 Zarar veren bir sürüm çıktıysa sunuculara önerilmesini durdurmak için onu ön sürüm yapın:
 

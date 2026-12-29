@@ -65,6 +65,7 @@ import {
 	removeRelease,
 	resetUpdateCache,
 	runScheduledCheck,
+	type GhRelease,
 	pickRelease,
 	setSource,
 	startUpdate,
@@ -106,14 +107,29 @@ describe('updates', () => {
 			assets: [],
 			...extra
 		});
+		const plain = { includePrerelease: false, settled: false };
 		const list = [
 			rel('v1.0.0'),
 			rel('v1.1.0-beta.1', { prerelease: true }),
 			rel('v1.0.5'),
 			rel('v2.0.0', { draft: true })
 		];
-		expect(pickRelease(list, false)?.tag_name).toBe('v1.0.5');
-		expect(pickRelease(list, true)?.tag_name).toBe('v1.1.0-beta.1');
+		expect(pickRelease(list, plain)?.tag_name).toBe('v1.0.5');
+		expect(pickRelease(list, { ...plain, includePrerelease: true })?.tag_name).toBe(
+			'v1.1.0-beta.1'
+		);
+		// settled ones only: a week old, or with a security fix
+		const now = Date.parse('2026-12-22T00:00:00Z');
+		const young = { published_at: '2026-12-21T00:00:00Z' };
+		const settled = (...more: GhRelease[]) =>
+			pickRelease([...list, ...more], { ...plain, settled: true }, now)?.tag_name;
+		expect(settled(rel('v1.0.7', young))).toBe('v1.0.5');
+		expect(
+			settled(
+				rel('v1.0.6', { ...young, body: '### Güvenlik\r\n\n- x' }),
+				rel('v1.0.7', { ...young, body: 'Güvenlik' })
+			)
+		).toBe('v1.0.6');
 		const info = toReleaseInfo(
 			rel('v1.0.5', {
 				assets: [
@@ -162,6 +178,20 @@ describe('updates', () => {
 				})
 			)?.url
 		).toBe('https://api.github.com/repos/x/y/releases/assets/2');
+		// built for this processor: taken with its own checksum, and only when it has one
+		const built = `atc-server-1.0.9-linux-${process.arch}.tgz`;
+		const both = [asset('atc-server-1.0.9.tar.gz', 1), asset('atc-server-1.0.9.tar.gz.sha256', 2)];
+		const whole = rel('v1.0.9', {
+			assets: [asset(built, 6), asset(`${built}.sha256sum`, 7), ...both]
+		});
+		expect(toReleaseInfo(whole, false)).toMatchObject({
+			prebuilt: true,
+			downloadUrl: expect.stringContaining(built) as string
+		});
+		expect(checksumAsset(whole)?.name).toBe(`${built}.sha256sum`);
+		const bare = rel('v1.0.9', { assets: [asset(built, 6), ...both] });
+		expect(toReleaseInfo(bare)).toMatchObject({ prebuilt: false });
+		expect(checksumAsset(bare)?.name).toBe('atc-server-1.0.9.tar.gz.sha256');
 		expect(checksumAsset(rel('v1.0.8', { assets: [asset('install.sh.sha256', 5)] }))).toBeNull();
 	});
 

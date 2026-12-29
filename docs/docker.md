@@ -37,7 +37,21 @@ Yığın, bir Docker Compose dosyasıyla tanımlanan bir ya da daha çok kapsay�
 
 ## Depodan uygulama
 
-Kökünde ya da bir alt klasöründe `Dockerfile` bulunan bir Git deposundan uygulama kurabilirsiniz. **Yığınlar** sekmesindeki dal simgesi **Depodan oluştur…** penceresini açar: ad, depo, Dockerfile'ın yeri ve uygulamanın dinlediği port yeter. Panel depoyu indirir, imajı bu sunucuda derler ve kapsayıcıyı başlatır. Node ile yazılmış bir projeyi Dockerfile olmadan çalıştırmak için [Uygulamalar](uygulamalar.md) sayfasını kullanın.
+Kökünde ya da bir alt klasöründe `Dockerfile` bulunan bir Git deposundan uygulama kurabilirsiniz. **Yığınlar** sekmesindeki dal simgesi **Depodan oluştur…** penceresini açar: ad, depo, Dockerfile'ın yeri ve uygulamanın dinlediği port yeter. Panel depoyu indirir, imajı bu sunucuda derler ve kapsayıcıyı başlatır. Node ya da PHP ile yazılmış bir projeyi Dockerfile olmadan çalıştırmak için [Uygulamalar](uygulamalar.md) sayfasını kullanın.
+
+### Python ve Go: Dockerfile gerekmez
+
+Dockerfile'ı olmayan bir Python ya da Go projesi için panel bir tane yazar. Yazdığı dosya dağıtım günlüğünde görünür; değiştirmek isterseniz oradan depoya kopyalayın. Depoda `Dockerfile` varsa her zaman o kullanılır.
+
+| | Nasıl tanınır | Nasıl kurulur ve başlatılır |
+| --- | --- | --- |
+| Python | `requirements.txt`, `pyproject.toml`, `Pipfile` ya da `manage.py` | Paketler projenin aracıyla kurulur (pip, uv, Poetry, Pipenv). `Procfile` içindeki `web:` satırı varsa o çalışır; yoksa Django, FastAPI, Starlette, Litestar, Quart, Flask ve Streamlit tanınır, hiçbiri değilse kökteki `main.py` ya da `app.py` çalıştırılır. Django'da her başlangıçta önce `migrate` çalışır. |
+| Go | `go.mod` | Kökteki program, yoksa `cmd/` içindeki derlenir. |
+
+- Uygulama `PORT` değişkenindeki portu ve `0.0.0.0` adresini dinlemelidir. Tanınan çatılar için panel bunu kendisi ayarlar.
+- Python sürümü `.python-version`, `runtime.txt` ya da projenin istediği aralıktan alınır; hiçbiri yoksa 3.13 kullanılır.
+- Program kapsayıcıda root olarak değil, kendi hesabıyla çalışır; kalıcı klasörlere yazabilir. SQLite dosyası gibi verileri kalıcı bir klasöre koyun.
+- `cmd/` içinde birden çok Go programı varsa modülün adını taşıyan, o da yoksa `server`, `web`, `api` ya da `app` adlı olan seçilir.
 
 Uygulama yığınlar listesinde görünür; adına basınca kendi sayfası açılır.
 

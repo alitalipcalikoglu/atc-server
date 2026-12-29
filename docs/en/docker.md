@@ -37,7 +37,21 @@ A stack is one or more containers defined by a Docker Compose file. You paste th
 
 ## App from a repository
 
-You can install an app from a Git repository that has a `Dockerfile` in its root or in a subfolder. The branch icon in the **Stacks** tab opens the **Create from repository…** window. The name, the repository, the place of the Dockerfile and the port the app listens on are enough. The panel downloads the repository, builds the image on this server and starts the container. To run a project written with Node without a Dockerfile, use the [Apps](apps.md) page.
+You can install an app from a Git repository that has a `Dockerfile` in its root or in a subfolder. The branch icon in the **Stacks** tab opens the **Create from repository…** window. The name, the repository, the place of the Dockerfile and the port the app listens on are enough. The panel downloads the repository, builds the image on this server and starts the container. To run a project written with Node or PHP without a Dockerfile, use the [Apps](apps.md) page.
+
+### Python and Go: no Dockerfile needed
+
+For a Python or Go project without a Dockerfile the panel writes one. The file it wrote is shown in the deploy log. To change it, copy it from there into the repository. If the repository has a `Dockerfile`, that one is always used.
+
+| | How it is recognised | How it is installed and started |
+| --- | --- | --- |
+| Python | `requirements.txt`, `pyproject.toml`, `Pipfile` or `manage.py` | The packages are installed with the tool of the project (pip, uv, Poetry, Pipenv). If a `Procfile` has a `web:` line, that runs. If not, Django, FastAPI, Starlette, Litestar, Quart, Flask and Streamlit are recognised. If it is none of them, `main.py` or `app.py` at the top is run. With Django, `migrate` runs first at every start. |
+| Go | `go.mod` | The program at the top is built, or else the one in `cmd/`. |
+
+- The app must listen on the port in the variable `PORT` and on the address `0.0.0.0`. For the frameworks it recognises, the panel sets this itself.
+- The Python version comes from `.python-version`, `runtime.txt` or the range the project asks for. If there is none, 3.13 is used.
+- The program does not run as root in the container but with an account of its own, and it can write to the kept folders. Put data such as an SQLite file into a kept folder.
+- If there is more than one Go program in `cmd/`, the one with the name of the module is chosen, or else the one named `server`, `web`, `api` or `app`.
 
 The app appears in the stacks list. When you press its name, its own page opens.
 

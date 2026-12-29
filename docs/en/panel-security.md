@@ -25,7 +25,7 @@ The agent checks the form of every request, and it does not do some actions at a
 
 ### Building the release
 
-Installation and updating build the panel on the server. The build and the installation of packages run with the `atc-build` account, which owns no file: it cannot read the panel's keys, the database or your sites. Of the packages, only two that have parts written in C (`argon2`, `node-pty`) may run their own script during installation.
+A published release is built on GitHub and downloaded already built. A package whose SHA-256 digest does not match is not installed. If you want to build it on the server, add `ATC_BUILD=1` to the installation command (`… | sudo ATC_BUILD=1 bash`). A build on the server and the installation of packages run with the `atc-build` account, which owns no file: it cannot read the panel's keys, the database or your sites. Of the packages, only two that have parts written in C (`argon2`, `node-pty`) may run their own script during installation.
 
 ### How hosted apps are kept apart
 

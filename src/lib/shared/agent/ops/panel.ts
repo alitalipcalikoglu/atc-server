@@ -39,7 +39,9 @@ export const panelOps = {
 						/** Sent as `Authorization: Bearer` from a root-only file, never on argv. */
 						token: z.string().max(500).optional(),
 						/** The release the archive has to be: another one is not installed. */
-						version: z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/)
+						version: z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/),
+						/** Built for servers of this kind: the update builds nothing and needs no memory for it. */
+						prebuilt: z.boolean().optional()
 					}),
 					// an installed release, by its own folder: nothing else is switched to
 					z.object({

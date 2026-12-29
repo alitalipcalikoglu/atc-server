@@ -39,6 +39,14 @@
 
 	const toggles = $derived([
 		{
+			flag: 'settled' as const,
+			label: m.selfupdate_settled_label(),
+			description: m.selfupdate_settled_desc(),
+			value: source.settled,
+			on: m.selfupdate_settled_on(),
+			off: m.selfupdate_settled_off()
+		},
+		{
 			flag: 'includePrerelease' as const,
 			label: m.selfupdate_prerelease_label(),
 			description: m.selfupdate_prerelease_desc(),

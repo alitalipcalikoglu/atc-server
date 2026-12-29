@@ -74,6 +74,8 @@ const RUNS: Partial<Record<string, Run>> = {
 		leave.renameLink(args[1], args[2]);
 		return [];
 	},
+	/** The folder an image is made of: it has a Dockerfile. */
+	look: () => ['F Dockerfile'],
 	probe: (args) => repositoryAnswers(args[3], args[5]),
 	writes: (_args, cwd) =>
 		holdsUploads(cwd) ? ['a.png', 'b.png', 'c.png'].map((f) => `./uploads/${f}`) : [],

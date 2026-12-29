@@ -422,9 +422,12 @@ const load = {
 	}
 };
 
-/** The same source as the next release: what an update builds on the server. */
-function nextRelease(dir) {
-	sh(`rm -rf ${dir} && cp -a /src ${dir}`);
+/**
+ * The same source as the next release: what an update builds on the server. `built`: as it comes from
+ * GitHub, with its packages and its build (here those of the release that runs).
+ */
+function nextRelease(dir, built) {
+	sh(`rm -rf ${dir} && cp -a ${built ? '/opt/atc-server/current/.' : '/src'} ${dir}`);
 	const was = JSON.parse(readFileSync(`${dir}/package.json`, 'utf8')).version;
 	const [major, minor, patch] = was.split('.').map((n) => parseInt(n, 10));
 	const next = `${major}.${minor}.${patch + 1}`;
@@ -440,17 +443,23 @@ function nextRelease(dir) {
 		);
 		writeFileSync(`${dir}/${file}`, text);
 	}
+	if (built) {
+		// the build says its version itself
+		sh(`grep -rlF '${was}' ${dir}/build ${dir}/build-agent | xargs sed -i 's/${was}/${next}/g'`);
+		const { version, arch } = process;
+		writeFileSync(`${dir}/.prebuilt`, `${next} ${version} ${arch}\n`);
+	}
 	return next;
 }
 
 /** An update to the next version of the same source, started as the agent starts it. */
-async function updated(id) {
+async function updated(id, built = false) {
 	await until(() => page('/').then((p) => p.username), 'the panel does not answer', 180_000);
 	await shows('hosted.test', 'hosted', '/', 180_000);
 	const runs = () =>
 		JSON.parse(readFileSync('/opt/atc-server/current/package.json', 'utf8')).version;
 	const was = runs();
-	const next = nextRelease('/root/os-update');
+	const next = nextRelease('/root/os-update', built);
 	const kills = event('oom_kill');
 	const reached = event('max');
 	const were = restarts();
@@ -501,6 +510,14 @@ const tight = {
 			`not said why:\n${u.log}`
 		);
 		return `${u.killed} of the build ended by the kernel; ${u.note}`;
+	},
+	// what servers get since releases come built: no room for a build is needed
+	'an update to a release that came built, in 1 GB without swap': async () => {
+		const u = await updated('osbuilt', true);
+		must(u.state.status === 'done', `the update ended as ${u.state.status}; ${u.note}\n${u.log}`);
+		must(u.runs === u.next, `${u.runs} runs, not ${u.next}`);
+		must(u.killed === 0, `the kernel ended something; ${u.note}`);
+		return u.note;
 	}
 };
 

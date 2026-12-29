@@ -509,6 +509,8 @@ export const settingSchemas = {
 		/** Encrypted GitHub token for private repositories; null = public access. */
 		tokenEnc: z.string().nullable().default(null),
 		includePrerelease: z.boolean().default(false),
+		/** Only releases that have been out for a while, and security ones at once. */
+		settled: z.boolean().default(false),
 		autoCheck: z.boolean().default(true)
 	}),
 	/** The last self-update job, so the UI can show it after the panel restarted. */
@@ -533,6 +535,7 @@ export const settingSchemas = {
 					prerelease: z.boolean(),
 					downloadUrl: z.string(),
 					sha256: z.string().nullable(),
+					prebuilt: z.boolean().optional(),
 					htmlUrl: z.string()
 				})
 				.nullable(),

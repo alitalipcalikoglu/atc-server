@@ -29,7 +29,7 @@ Her uygulamanın kendi yetkisiz hesabı vardır; öteki uygulamaların dosyalar�
 
 ### Sürümün derlenmesi
 
-Kurulum ve güncelleme paneli sunucuda derler. Derleme ve paketlerin kurulumu, hiçbir dosyanın sahibi olmayan `atc-build` hesabıyla yapılır: panelin anahtarlarını, veritabanını ve sitelerinizi okuyamaz. Paketlerden yalnız C ile yazılmış parçası olan ikisi (`argon2`, `node-pty`) kurulurken kendi betiğini çalıştırabilir.
+Yayınlanan sürüm GitHub'da derlenir ve derlenmiş olarak iner; SHA-256 özeti tutmayan paket kurulmaz. Sunucuda derlemek isterseniz kurulum komutuna `ATC_BUILD=1` ekleyin (`… | sudo ATC_BUILD=1 bash`). Sunucuda yapılan derleme ve paketlerin kurulumu, hiçbir dosyanın sahibi olmayan `atc-build` hesabıyla yapılır: panelin anahtarlarını, veritabanını ve sitelerinizi okuyamaz. Paketlerden yalnız C ile yazılmış parçası olan ikisi (`argon2`, `node-pty`) kurulurken kendi betiğini çalıştırabilir.
 
 ### API anahtarları
 

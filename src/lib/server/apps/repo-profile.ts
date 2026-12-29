@@ -2,6 +2,7 @@
 // for, the variables its example env file lists and the paths that have to outlive a release. Pure:
 // it gets the file list and the contents of the few files `PROFILE_FILES` names, so every rule is
 // a unit test. Rules are general; none knows a particular project.
+import { languageOf } from '#lib/server/apps/dockerfile-made.js';
 import { RESERVED_ENV } from '#lib/server/apps/apps.js';
 import { isLoaderName, parseEnv } from '#lib/env-text.js';
 
@@ -46,6 +47,8 @@ export type RepoProfile = {
 	folders: string[];
 	/** A Node project at all: without package.json the app has nothing to run. */
 	isNode: boolean;
+	/** Written in a language that Docker › Create from a repository builds without a Dockerfile. */
+	builtAs: 'python' | 'go' | null;
 };
 
 const SECRET_KEY = /(SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE|SALT|(^|_)KEY$|(^|_)KEYS$)/i;
@@ -282,6 +285,7 @@ export function profileRepo(
 		env,
 		sharedPaths: sharedOf(paths, files, env),
 		folders: rootDir ? [] : foldersOf(list, files),
-		isNode: 'package.json' in files
+		isNode: 'package.json' in files,
+		builtAs: languageOf(paths)
 	};
 }

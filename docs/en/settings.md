@@ -82,6 +82,7 @@ The panel's own release. The operating system's packages are not here. They are 
 - **Update** restarts the panel. The panel cannot be reached for about a minute, and open terminal sessions are cut. Sites, apps and containers keep running. If the new release cannot pass the health check, the previous release comes back by itself. If a backup, a deploy or another job is running at that time, the window shows them, and the update waits for these jobs to end. If you start it without waiting, the jobs are cut off halfway.
 - **Installed releases**: the last 3 releases stay on the disk, and you can go back to one. Your settings and data are kept.
 - **Update source**: the GitHub repository where new releases are searched for. An access key is needed only for a private repository. While automatic checks are on, the panel looks every day, and if it finds a new release, it sends a notification. It does not install it by itself.
+- With **Offer settled releases only** on, a release is offered seven days after it came out, so most mistakes in it have been found by then. Releases with a security fix are offered at once.
 
 Updating from the command line: [Installation](installation.md#9-updating-and-reinstalling).
 

@@ -17,6 +17,8 @@ export function repositoryAnswers(
 	// `monorepo` in the address has its projects in folders
 	if (url.includes('monorepo') && !root)
 		return listed(['apps/api/package.json', 'apps/web/package.json']);
+	// `python` in the address is a project the panel builds as an image
+	if (url.includes('python')) return listed(['requirements.txt', 'app.py']);
 	// `php-<version>` in the address is a project for that version of PHP
 	const php = /php-(\d\.\d)/.exec(url)?.[1];
 	if (php)

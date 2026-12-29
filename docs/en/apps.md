@@ -1,6 +1,6 @@
 # Apps
 
-The **Apps** page runs your own code: apps written with Node or PHP, programs that start with their own command, and built sites. For ready-made apps such as WordPress or n8n, see the [App store](store.md). For containers and repositories that have a Dockerfile, see the [Docker](docker.md) page.
+The **Apps** page runs your own code: apps written with Node or PHP, programs that start with their own command, and built sites. For ready-made apps such as WordPress or n8n, see the [App store](store.md). For containers, Python and Go projects and repositories that have a Dockerfile, see the [Docker](docker.md) page.
 
 ## Apps
 

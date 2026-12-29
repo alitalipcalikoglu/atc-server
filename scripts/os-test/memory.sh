@@ -21,8 +21,9 @@ if $docker exec "$name" bash -c 'cd /src && ./install.sh --from /src --yes' >/tm
 	[ -n "$failed" ] || step load
 	[ -n "$failed" ] || step tight
 	# the swap file the installer makes for the build on a server short of memory; a container cannot
-	# make its own, so this one is given as much swap as that file would be
-	$docker update --memory "$limit" --memory-swap 2g "$name" >/dev/null || failed=1
+	# make its own, and the installer begins there only with 1792 MB free (UPDATE_MIN_MB), which is
+	# more than it makes a server up to: 1 GB of swap beside what runs is not enough for it
+	$docker update --memory "$limit" --memory-swap 2560m "$name" >/dev/null || failed=1
 	[ -n "$failed" ] || step update
 else
 	echo "FAIL install"; tail -15 /tmp/atc-os-memory.log; failed=1

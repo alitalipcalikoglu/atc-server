@@ -7,7 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { docker, needs, quietly, type State } from './lib.js';
 
@@ -39,7 +39,10 @@ vi.mock('#lib/server/apps/deploy-release.js', async (importActual) => ({
 		onCommit: (c: string) => void
 	) => {
 		mkdirSync(dir, { recursive: true });
-		for (const [name, text] of Object.entries(repo.files)) writeFileSync(join(dir, name), text);
+		for (const [name, text] of Object.entries(repo.files)) {
+			mkdirSync(dirname(join(dir, name)), { recursive: true });
+			writeFileSync(join(dir, name), text);
+		}
 		onCommit('a'.repeat(40));
 		return Promise.resolve();
 	}
@@ -339,4 +342,123 @@ describe.skipIf(!ready)('an app built from a Dockerfile, on the real engine', ()
 		expect(docker('volume', 'ls', '-q', '-f', `name=${NAME}`)).toBe('');
 		expect(existsSync(imageHome(NAME))).toBe(false);
 	});
+});
+
+// The files the panel writes for a repository without a Dockerfile, built and started for real.
+const HELLO = 'def hello(request):\n    return HttpResponse("django")\n';
+const PROJECTS: [string, Record<string, string>][] = [
+	[
+		'flask',
+		{
+			'requirements.txt': 'flask\n',
+			'app.py': `import os
+from flask import Flask
+site = Flask(__name__)
+@site.get("/")
+def home():
+    open("/data/seen", "w").write("x")
+    return "flask"
+`
+		}
+	],
+	[
+		'fastapi',
+		{
+			'pyproject.toml':
+				'[project]\nname = "x"\nversion = "1"\nrequires-python = ">=3.11"\ndependencies = ["fastapi"]\n',
+			'app/__init__.py': '',
+			'app/main.py':
+				'from fastapi import FastAPI\napp = FastAPI()\n@app.get("/")\ndef home():\n    open("/data/seen", "w").write("x")\n    return "fastapi"\n'
+		}
+	],
+	[
+		'django',
+		{
+			'requirements.txt': 'django\n',
+			'manage.py': `import os, sys
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "shop.settings")
+from django.core.management import execute_from_command_line
+execute_from_command_line(sys.argv)
+`,
+			'shop/__init__.py': '',
+			'shop/settings.py': `SECRET_KEY = "x"
+ALLOWED_HOSTS = ["*"]
+ROOT_URLCONF = "shop.urls"
+INSTALLED_APPS = ["django.contrib.contenttypes", "django.contrib.auth"]
+DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": "/data/db.sqlite3"}}
+`,
+			'shop/urls.py': `from django.http import HttpResponse\nfrom django.urls import path\n${HELLO}urlpatterns = [path("", hello)]\n`,
+			'shop/wsgi.py':
+				'import os\nfrom django.core.wsgi import get_wsgi_application\nos.environ.setdefault("DJANGO_SETTINGS_MODULE", "shop.settings")\napplication = get_wsgi_application()\n'
+		}
+	],
+	[
+		'go',
+		{
+			'go.mod': 'module example.test/shop\n\ngo 1.22\n',
+			'word.txt': 'go',
+			'cmd/shop/main.go': `package main
+
+import (
+	"net/http"
+	"os"
+	"time"
+)
+
+func main() {
+	if _, err := time.LoadLocation("Europe/Istanbul"); err != nil {
+		panic(err)
+	}
+	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		word, _ := os.ReadFile("word.txt")
+		if err := os.WriteFile("/data/seen", word, 0o644); err != nil {
+			word = []byte(err.Error())
+		}
+		w.Write(word)
+	})
+	panic(http.ListenAndServe(":"+os.Getenv("PORT"), nil))
+}
+`
+		}
+	]
+];
+describe.skipIf(!ready)('a repository without a Dockerfile, on the real engine', () => {
+	let base = '';
+	const names = PROJECTS.map(([kind]) => `${NAME}-${kind}`);
+	beforeAll(() => {
+		base = mkdtempSync(join(tmpdir(), `${NAME}-`));
+		const db = createDb(`${base}/panel.db`);
+		runMigrations(db);
+		Object.assign(state, { dataDir: base, appKey: randomBytes(32).toString('base64'), db });
+		registerImages();
+	});
+	afterAll(async () => {
+		for (const name of names)
+			await follow(deleteStack(getStack(name), true), () => undefined).catch(() => undefined);
+		rmSync(base, { recursive: true, force: true });
+	});
+	it.each(PROJECTS)(
+		'%s is built, answers and keeps its data',
+		{ timeout: 900_000 },
+		async (kind, files) => {
+			const name = `${NAME}-${kind}`;
+			repo.files = files;
+			insertImageApp(name, source, settings('/'));
+			const said: string[] = [];
+			const out = await runImageDeploy(
+				name,
+				{ kind: 'git', actor: 'test', emit: (l: string) => said.push(l) },
+				{ healthMs: 60_000 }
+			);
+			expect(out, said.join('\n')).toMatchObject({ status: 'ok' });
+			const ip = docker(
+				...['inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'],
+				`${name}-${name}-1`
+			);
+			const res = await fetch(`http://${ip}:8080/`);
+			expect(await res.text(), said.join('\n')).toContain(kind);
+			expect(docker('exec', `${name}-${name}-1`, 'id', '-un')).toBe('app');
+			expect(docker('exec', `${name}-${name}-1`, 'ls', '/data')).not.toBe('');
+		}
+	);
 });

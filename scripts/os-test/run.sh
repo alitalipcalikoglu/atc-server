@@ -18,13 +18,13 @@ for base in "$@"; do
 	start_system "$base" "$name" "$name" || { bad=1; continue; }
 	if $docker exec "$name" bash -c 'cd /src && ./install.sh --from /src --yes' >"$logs/$name.log" 2>&1; then
 		echo "OK   install"
+		# the administrator's first check finds nothing on a system that was just installed
+		$docker exec "$name" atc doctor >"$logs/$name.doctor.log" 2>&1 || { grep -v '^OK' "$logs/$name.doctor.log"; failed=1; }
 		[ ${#cases[@]} -gt 0 ] || $docker exec "$name" $node /src/scripts/os-test/exercise.mjs || failed=1
 		$docker exec "$name" $node /src/scripts/os-test/features.mjs before "${cases[@]}" || failed=1
 		$docker restart "$name" >/dev/null; booted "$name"
 		$docker exec "$name" $node /src/scripts/os-test/features.mjs after "${cases[@]}" || failed=1
 		$docker exec "$name" $node /opt/atc-server/current/build-agent/agent.mjs --check-os | grep -v '^OK' && failed=1
-		# the administrator's first check finds nothing on a system that was just installed
-		$docker exec "$name" atc doctor >"$logs/$name.doctor.log" 2>&1 || { grep -v '^OK' "$logs/$name.doctor.log"; failed=1; }
 	else
 		echo "FAIL install (log: $logs/$name.log)"; tail -15 "$logs/$name.log"; failed=1
 	fi

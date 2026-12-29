@@ -23,6 +23,8 @@ import {
 	nextImage,
 	releaseOf
 } from '#lib/server/images/image-releases.js';
+import { makeDockerfile } from '#lib/server/apps/dockerfile-made.js';
+import { lookInside } from '#lib/server/images/look-inside.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { errMessage } from '#lib/shared/error-message.js';
@@ -32,6 +34,38 @@ type Emit = (line: string) => void;
 
 /** The build did not work with the base images of then: gone from their registry, or no BuildKit. */
 export class BasesGoneError extends Error {}
+
+/**
+ * Writes a Dockerfile where the repository has none and the panel knows how such a project is built;
+ * `before`: the one an earlier build of the same commit was given. Undefined: the repository has its own.
+ */
+async function dockerfileFor(
+	o: { context: string; dockerfile: string; folders: readonly string[]; before?: string },
+	{
+		agent,
+		user,
+		emit,
+		signal
+	}: { agent: AgentLike; user: string; emit: Emit; signal?: AbortSignal }
+): Promise<string | undefined> {
+	const path = `${o.context}/${o.dockerfile}`;
+	const put = async (content: string) => {
+		await agent.call('fs.write', {
+			...{ path, content, encoding: 'utf8', createOnly: true, mode: 0o644 }
+		});
+		return content;
+	};
+	if (o.before !== undefined) return put(o.before);
+	// one that was asked for by another name has to be there
+	if (o.dockerfile !== 'Dockerfile') return undefined;
+	const inside = await lookInside(o.context, user, agent, signal);
+	if (inside.list.has(o.dockerfile)) return undefined;
+	const made = makeDockerfile(inside, o.folders);
+	if (!made) throw new Error(m.images_error_no_dockerfile());
+	emit(`-- no Dockerfile in the repository, made one for ${made.about}:`);
+	for (const line of made.text.trimEnd().split('\n')) emit(`   ${line}`);
+	return put(made.text);
+}
 
 /** Fetches the repository and makes the image `tag`, of `commit` or else of the newest one; the folder is removed whatever happens. */
 export async function buildImage(
@@ -69,6 +103,10 @@ export async function buildImage(
 		await agent
 			.call('fs.delete', { paths: [`${releaseDir}/.git`], recursive: true }, { timeoutMs: 300_000 })
 			.catch(() => undefined);
+		const written = await dockerfileFor(
+			{ context, dockerfile, folders: saved.volumes, before: of?.written },
+			{ agent, user, emit, signal }
+		);
 		emit(`-- build ${dockerfile}`);
 		const pins = of?.bases && Object.keys(of.bases).length ? of.bases : undefined;
 		const { bases } = await agent
@@ -85,7 +123,7 @@ export async function buildImage(
 				if (!pins || signal?.aborted) throw e;
 				throw new BasesGoneError(errMessage(e), { cause: e });
 			});
-		return { commit: made, dockerfile, folder, bases };
+		return { commit: made, dockerfile, folder, bases, written };
 	} finally {
 		await agent
 			.call(

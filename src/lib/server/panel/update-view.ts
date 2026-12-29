@@ -25,7 +25,13 @@ export type ReleaseView = {
 };
 export type UpdatesData = {
 	current: string;
-	source: { repo: string; hasToken: boolean; includePrerelease: boolean; autoCheck: boolean };
+	source: {
+		repo: string;
+		hasToken: boolean;
+		includePrerelease: boolean;
+		settled: boolean;
+		autoCheck: boolean;
+	};
 	check: {
 		checkedAt: string | null;
 		available: boolean;
@@ -106,6 +112,7 @@ export async function loadUpdates(): Promise<UpdatesData> {
 			repo: source.repo,
 			hasToken: source.tokenEnc !== null,
 			includePrerelease: source.includePrerelease,
+			settled: source.settled,
 			autoCheck: source.autoCheck
 		},
 		check: {

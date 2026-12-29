@@ -199,7 +199,7 @@ In the phone view, the layout files, notifications and the VPN run in full, and 
 
 1. Raise the release number in `package.json` and `package-lock.json`, and add the heading of the same release to `CHANGELOG.md`. If there is a `### Security` section, it must say "Update."
 2. Push to the `main` branch and wait until `ci.yml` and `webkit.yml` end.
-3. `scripts/release.sh --publish` pushes the tag. GitHub builds the package and publishes it with its SHA-256 digest. A commit that has not passed the tests is not published.
+3. `scripts/release.sh --publish` pushes the tag. GitHub publishes the source and the package built for the two processors (`scripts/prebuilt.sh`) with their SHA-256 digests. A commit that has not passed the tests is not published.
 
 If a release that does harm came out, make it a pre-release to stop it from being offered to servers:
 

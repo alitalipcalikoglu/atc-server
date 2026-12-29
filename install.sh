@@ -357,8 +357,10 @@ SCRATCH+=("$stage")
 if [ -n "$FROM" ]; then
 	[ -f "$FROM/package.json" ] || die "--from dizininde package.json yok: $FROM" "no package.json in the --from folder: $FROM"
 	log "Kaynak kopyalanıyor: $FROM" "Copying the source: $FROM"
-	rsync -a --exclude node_modules --exclude .runtime --exclude .svelte-kit --exclude build --exclude build-agent \
-		--exclude test-results --exclude playwright-report --exclude .git "$FROM/" "$stage/"
+	leave=(--exclude .runtime --exclude .svelte-kit --exclude test-results --exclude playwright-report --exclude .git)
+	# (a release that was built for servers of this kind brings its packages and its build)
+	[ -f "$FROM/.prebuilt" ] || leave+=(--exclude node_modules --exclude build --exclude build-agent)
+	rsync -a "${leave[@]}" "$FROM/" "$stage/"
 else
 	# beside the releases, where the clearing of earlier runs finds it (a token is in it)
 	hdr=$(mktemp "$APP_DIR/releases/.token.XXXXXX"); chmod 600 "$hdr"
@@ -371,13 +373,18 @@ else
 		|| die "sürüm bilgisi alınamadı: $api (özel depo ya da GitHub istek sınırı (403) için --token-file verin)." "the release could not be read: $api (for a private repository or GitHub's request limit (403), give --token-file)."
 	# without a token the files come from their public address: the API answers an address without one
 	# 60 times an hour, shared by everybody behind it. A private repository needs the API and a token.
-	urls=$(printf '%s' "$meta" | ATC_WITH_TOKEN="${TOKEN:+1}" node -e '
+	# the archive built for this processor when the release has one (scripts/prebuilt.sh), else the source
+	urls=$(printf '%s' "$meta" | ATC_WITH_TOKEN="${TOKEN:+1}" ATC_ARCH="$NODE_ARCH" ATC_BUILD="${ATC_BUILD:-}" node -e '
 		const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
 		const at = (x) => (process.env.ATC_WITH_TOKEN ? x?.url : x?.browser_download_url) ?? "";
+		const named = (name) => (r.assets ?? []).find((x) => x.name === name);
 		const a = (r.assets ?? []).find((x) => /^atc-server-.*\.tar\.gz$/.test(x.name));
 		if (!a) process.exit(2);
-		const side = (ext) => at((r.assets ?? []).find((x) => x.name === a.name + ext));
-		process.stdout.write([at(a), side(".sha256"), r.tag_name].join("\n"));' ) \
+		const built = a.name.replace(/\.tar\.gz$/, "-linux-" + process.env.ATC_ARCH + ".tgz");
+		const sum = named(built + ".sha256sum");
+		const take = !process.env.ATC_BUILD && named(built) && sum;
+		const files = take ? [at(named(built)), at(sum)] : [at(a), at(named(a.name + ".sha256"))];
+		process.stdout.write([...files, r.tag_name].join("\n"));' ) \
 		|| die "sürümde atc-server-<sürüm>.tar.gz dosyası yok." "the release has no atc-server-<version>.tar.gz file."
 	tar_url=$(printf '%s' "$urls" | sed -n 1p)
 	sha_url=$(printf '%s' "$urls" | sed -n 2p)
@@ -525,8 +532,24 @@ build_release() {
 		'read -r _ _ _ _ group _ < /proc/self/stat; echo "$group" > "$BUILD_GROUP"; "$@"' build "${as[@]}" bash -c \
 		'npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm rebuild argon2 node-pty --loglevel=error && npm run build --silent && npm prune --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error'
 }
-log "Derleme ($version)" "Build ($version)"
-build_swap "$APP_DIR/.build-swap"
+# A release that came built is taken as it is when it was built for this Node and this processor and
+# its modules load here; anything else is built from the source in the same archive. ATC_BUILD=1
+# builds in any case.
+came_built() { # came_built <release dir>
+	[ -z "${ATC_BUILD:-}" ] && [ "$(cat "$1/.prebuilt" 2>/dev/null)" = "$version $NODE_VERSION $NODE_ARCH" ] &&
+		[ -f "$1/build/handler.js" ] && [ -f "$1/build-agent/agent.mjs" ] &&
+		(cd "$1" && node -e 'require("argon2"); require("node-pty")') >/dev/null 2>&1
+}
+if came_built "$stage"; then
+	log "Sürüm derlenmiş geldi ($version)" "The release came built ($version)"
+	build_release() { :; }
+else
+	rm -rf "$stage/node_modules" "$stage/build" "$stage/build-agent"
+	log "Derleme ($version)" "Build ($version)"
+	build_swap "$APP_DIR/.build-swap"
+fi
+# (a copy of this folder that somebody changes is no release that came built)
+rm -f "$stage/.prebuilt"
 kills="$(oom_kills)"
 built=0
 BUILD_GROUP="$(mktemp "$APP_DIR/.build-group.XXXXXX")"

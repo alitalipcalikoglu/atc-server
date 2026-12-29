@@ -27,9 +27,16 @@ export const startBytes = (total: number): number => share(total, 0.04, 48, 320)
 type Needs = {
 	[N in OpName]?: (p: OpParams<N>, memory: ServerMemory) => number;
 };
+/**
+ * A release built for servers of this kind (scripts/prebuilt.sh) builds nothing. Where it does not
+ * run after all, install.sh asks for the memory itself before it builds.
+ */
+const cameBuilt = (s: OpParams<'panel.update.start'>['source']): boolean =>
+	s.kind === 'url' && s.prebuilt === true;
 export const HUNGRY: Needs = {
 	// a server that may have swap gets a swap file for the build from the installer
-	'panel.update.start': (p, m) => (p.source.kind !== 'release' && m.limited ? UPDATE_BYTES : 0),
+	'panel.update.start': (p, m) =>
+		p.source.kind === 'release' || cameBuilt(p.source) || !m.limited ? 0 : UPDATE_BYTES,
 	// the firewall's rules stay in Caddy's memory
 	'caddy.filter.install': () => FILTER_BYTES,
 	// a rollback runs the same operation without these steps

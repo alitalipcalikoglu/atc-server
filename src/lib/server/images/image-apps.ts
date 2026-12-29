@@ -221,11 +221,13 @@ const notesSchema = z.object({
 		.optional()
 		.catch(undefined),
 	bases: baseImages.optional().catch(undefined),
+	/** The Dockerfile the panel made, for a repository without one. */
+	written: z.string().max(20_000).optional().catch(undefined),
 	port: z.number().int(),
 	healthPath: z.string()
 });
 export type BuildNotes = z.infer<typeof notesSchema>;
-export type Made = Pick<BuildNotes, 'commit' | 'dockerfile' | 'folder' | 'bases'>;
+export type Made = Pick<BuildNotes, 'commit' | 'dockerfile' | 'folder' | 'bases' | 'written'>;
 /**
  * The file with another image in it, and what that one was made from; without `made` it is the image
  * the file named, under another name.
@@ -236,7 +238,7 @@ export function withImage(name: string, compose: string, image: string, made?: M
 		services: Record<string, object>;
 	};
 	// what is not known of this one is not what was known of the other
-	if (made) model[NOTES] = { ...model[NOTES], ...made, bases: made.bases };
+	if (made) model[NOTES] = { ...model[NOTES], ...made, bases: made.bases, written: made.written };
 	model.services[name] = { ...model.services[name], image };
 	return `${JSON.stringify(model, null, 2)}\n`;
 }

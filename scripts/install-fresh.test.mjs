@@ -80,9 +80,10 @@ test('install.sh installs a release that lacks the files newer ones brought', ()
 // an install stopped with 403 halfway: each file was one more request to the API, which answers an
 // address without a token 60 times an hour
 test('install.sh takes the files of a public release from outside the API', () => {
-	const code = /urls=\$\(printf '%s' "\$meta" \| ATC_WITH_TOKEN=\S+ node -e '([^']+)'/.exec(
-		install
-	);
+	const code =
+		/urls=\$\(printf '%s' "\$meta" \| ATC_WITH_TOKEN=\S+ ATC_ARCH=\S+ ATC_BUILD=\S+ node -e '([^']+)'/.exec(
+			install
+		);
 	assert.ok(code);
 	const name = 'atc-server-1.0.0.tar.gz';
 	const input = JSON.stringify({

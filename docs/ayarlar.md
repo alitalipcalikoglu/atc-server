@@ -82,6 +82,7 @@ Panelin kendi sürümü. İşletim sisteminin paketleri burada değil, **Sunucu 
 - **Güncelleme** paneli yeniden başlatır; panel yaklaşık bir dakika erişilemez, açık terminal oturumları kopar. Siteler, uygulamalar ve kapsayıcılar çalışmayı sürdürür. Yeni sürüm sağlık denetiminden geçemezse önceki sürüm kendiliğinden geri gelir. O sırada süren bir yedek, dağıtım ya da başka bir iş varsa pencere bunları gösterir; güncelleme bu işlerin bitmesini bekler. Beklemeden başlatırsanız işler yarıda kesilir.
 - **Kurulu sürümler**: son 3 sürüm diskte durur, birine dönebilirsiniz. Ayarlarınız ve verileriniz korunur.
 - **Güncelleme kaynağı**: yeni sürümlerin arandığı GitHub deposu. Erişim anahtarı yalnız özel depo için gerekir. Otomatik denetim açıkken panel her gün bakar ve yeni sürüm bulursa bildirim gönderir; kendiliğinden kurmaz.
+- **Yalnız oturmuş sürümleri öner** açıkken bir sürüm, yayınlanmasının üstünden yedi gün geçince önerilir. Böylece içindeki hataların çoğu o güne dek bulunmuş olur. Güvenlik düzeltmesi içeren sürümler beklemeden önerilir.
 
 Komut satırından güncelleme: [Kurulum](KURULUM.md#9-güncelleme-ve-yeniden-kurulum).
 

@@ -5,6 +5,7 @@
 	// and stays editable; nothing is saved before the form is.
 	import type { AppValues } from '#lib/apps.js';
 	import { generatePassword, randomBase64 } from '#lib/backups.js';
+	import { href } from '#lib/href.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import type { RepoProfile } from '#lib/server/apps/repo-profile.js';
 	import CheckboxList from '#lib/components/app/CheckboxList.svelte';
@@ -154,7 +155,17 @@
 					}
 				/>
 			{/if}
-			{#if !p.isNode && !p.php && !p.folders.length}
+			{#if !p.isNode && !p.php && p.builtAs}
+				<Notice
+					tone="warn"
+					title={m.apps_inspect_built_as({ language: p.builtAs === 'go' ? 'Go' : 'Python' })}
+					testid="inspect-built-as"
+				>
+					<a href={href('/docker?tab=stacks')} class="underline underline-offset-4">
+						{m.apps_inspect_built_open()}
+					</a>
+				</Notice>
+			{:else if !p.isNode && !p.php && !p.folders.length}
 				<Notice tone="warn" title={m.apps_inspect_not_node()} />
 			{/if}
 			{#if found.php}
@@ -166,7 +177,7 @@
 							? m.apps_inspect_php({ version: php.version, source: php.source })
 							: m.apps_inspect_php_install({ version: php.version, source: php.source })}
 				</p>
-			{:else}
+			{:else if p.isNode || !p.builtAs}
 				<p class="text-sm" data-testid="inspect-node">
 					{#if found.node?.version}
 						{found.node.installed

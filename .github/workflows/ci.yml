@@ -103,7 +103,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 26
+          node-version: 26.15.1 # the one of install.sh: the build is taken only for that
           cache: npm
       - run: npm ci
       # the pages of every manual are indexed anew after each package: half a minute nobody reads
@@ -143,8 +143,15 @@ jobs:
       # an update asks nothing and keeps every answer: the configuration is the same file after it
       - name: The configuration before the update
         run: sudo sha256sum /etc/atc-server/panel.env /etc/atc-server/agent.env | tee "$RUNNER_TEMP/conf-before"
+      # as a server gets it: built once for its processor, and not built there again. The other jobs
+      # install the source, which is built on the server
       - name: Update to this commit
-        run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
+        run: |
+          bash scripts/prebuilt.sh "$RUNNER_TEMP/prebuilt"
+          mkdir "$RUNNER_TEMP/release"
+          tar -xzf "$RUNNER_TEMP"/prebuilt/*.tgz -C "$RUNNER_TEMP/release" --strip-components=1
+          sudo "$RUNNER_TEMP/release/install.sh" --from "$RUNNER_TEMP/release" --yes | tee "$RUNNER_TEMP/update.log"
+          grep -q 'derlenmiş geldi' "$RUNNER_TEMP/update.log"
       - name: The update changed no line of the configuration
         run: sudo sha256sum /etc/atc-server/panel.env /etc/atc-server/agent.env | diff "$RUNNER_TEMP/conf-before" -
       - name: Health

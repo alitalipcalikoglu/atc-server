@@ -1127,9 +1127,16 @@ ownTest(
 		await inspect.click();
 		await expect(dialog.getByText('sunucunun SSH anahtarıyla okunur')).toBeVisible();
 
+		const found = dialog.getByTestId('repo-suggestions');
+		// a language this page does not run: where it is installed instead
+		await dialog.getByLabel('Depo adresi').fill('https://github.com/acme/python.git');
+		await inspect.click();
+		await expect(found.getByTestId('inspect-built-as')).toContainText('Bu bir Python projesi');
+		await expect(found.getByRole('link', { name: 'Docker sayfasını aç' })).toBeVisible();
+		await expect(found.getByTestId('inspect-node')).toHaveCount(0);
+
 		await dialog.getByLabel('Depo adresi').fill('https://github.com/acme/web.git');
 		await inspect.click();
-		const found = dialog.getByTestId('repo-suggestions');
 		await expect(found.getByTestId('inspect-node')).toHaveText(
 			'Depo Node 22 istiyor (.nvmrc). v22.11.0 seçildi; ilk dağıtımda indirilir.'
 		);
