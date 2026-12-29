@@ -43,6 +43,10 @@ vi.mock('../exec.ts', async () => {
 		}
 	};
 });
+vi.mock('../pm2-saved.ts', async (actual) => ({
+	...(await actual<typeof import('../pm2-saved.ts')>()),
+	saveList: () => Promise.resolve()
+}));
 vi.mock('./quota.ts', () => ({ dropQuota: () => Promise.resolve(true) }));
 vi.mock('./ssh.ts', () => ({ keepSomebodyIn: () => Promise.resolve() }));
 vi.mock('node:module', async (actual) => {
@@ -66,7 +70,9 @@ vi.mock('node:module', async (actual) => {
 		disconnect: () => undefined,
 		list: (done: Done) => done(null, host.procs),
 		describe: (name: string, done: Done) => done(null, of(name)),
-		dump: (...args: unknown[]) => (args.at(-1) as Done)(null),
+		Client: {
+			executeRemote: (_m: string, _p: object, done: Done) => done(null, host.procs)
+		},
 		stop: act(to('stopped', 0)),
 		restart: act(to('online', 4242)),
 		reload: act(to('online', 4242)),

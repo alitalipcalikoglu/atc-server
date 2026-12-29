@@ -290,7 +290,8 @@ ownTest(
 		await expect(dialog.getByTestId('diff-view')).toBeVisible();
 		await noHorizontalOverflow(page);
 		await dialog.getByRole('button', { name: 'Güncelle', exact: true }).click();
-		await expect(job).toContainText('docker compose -p e2e-store-kept up');
+		// its page is asked first, and the address of a stand-in may not even refuse
+		await expect(job).toContainText('docker compose -p e2e-store-kept up', { timeout: 20_000 });
 		await expect(job).toContainText('Tamamlandı');
 		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		// the file is the panel's own again: the next update asks nothing
