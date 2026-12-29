@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.93.0] - 2026-12-30
+
+### Eklenenler
+
+- DNS sağlayıcısı olarak Cloudflare'in yanında DigitalOcean ve Hetzner de bağlanabilir (**Ayarlar › DNS**). Site ve posta kayıtları ile joker sertifikalar üçünde de aynı şekilde çalışır; önbellek temizleme yalnız Cloudflare'dedir.
+
 ## [1.92.0] - 2026-12-30
 
 ### Güvenlik

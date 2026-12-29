@@ -1,10 +1,10 @@
 // Which DMARC policies the panel made itself. A policy speaks for the whole domain, and one that reads
 // like the panel's may be the owner's own: only a record the panel is known to have made, and that
 // still says what it said, goes with the mail server.
+import { plainTxt } from '#lib/server/dns/txt.js';
 import type { Db } from '#lib/server/db/index.js';
 import type { DnsRecord } from '#lib/server/dns/types.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
-import { plainTxt } from './dns-plan.js';
 
 const DMARC = /^v=dmarc1/i;
 const made = (db: Db) => getSetting('mail_dmarc_made', db) ?? [];

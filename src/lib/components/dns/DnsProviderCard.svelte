@@ -15,10 +15,22 @@
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import type { DnsSettings } from '#lib/server/dns/types.js';
+	import { DNS_KINDS, DNS_NAMES, type DnsKind } from '#lib/dns-providers.js';
+	import { Edited } from '#lib/edited.svelte.js';
+	import SelectField from '#lib/components/app/SelectField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let { dns }: { dns: DnsSettings | null } = $props();
 
+	const HOW: Record<DnsKind, (() => string)[]> = {
+		cloudflare: [m.dns_howto_1, m.dns_howto_2, m.dns_howto_3],
+		digitalocean: [m.dns_howto_do_1, m.dns_howto_do_2, m.dns_howto_do_3],
+		hetzner: [m.dns_howto_hz_1, m.dns_howto_hz_2, m.dns_howto_hz_3]
+	};
+	const options = DNS_KINDS.map((value) => ({ value, label: DNS_NAMES[value] }));
+	const chosen = new Edited<string>(() => dns?.kind ?? 'cloudflare');
+	const kind = $derived(DNS_KINDS.find((k) => k === chosen.value) ?? 'cloudflare');
+	const other = $derived(dns !== null && dns.kind !== kind);
 	let token = $state('');
 	let saved = $state(false);
 	const send = new FormSubmit({
@@ -26,6 +38,7 @@
 		onok: () => {
 			saved = true;
 			token = '';
+			chosen.settle(kind);
 		}
 	});
 	const verbs = new RowActions();
@@ -44,18 +57,11 @@
 	contentClass="flex min-w-0 flex-col gap-4"
 	data-testid="dns-provider"
 >
-	<div class="flex min-w-0 flex-col gap-1 text-sm">
-		<p class="font-medium">{m.dns_howto_title()}</p>
-		<ol class="list-decimal space-y-1 pl-5 text-muted-foreground">
-			<li>{m.dns_howto_1()}</li>
-			<li>{m.dns_howto_2()}</li>
-			<li>{m.dns_howto_3()}</li>
-		</ol>
-	</div>
 	{#if dns}
 		<div class="flex min-w-0 flex-col gap-2" data-testid="dns-zones">
 			<div class="flex flex-wrap items-center gap-2 text-sm">
 				<StatusBadge tone="ok" text={m.dns_connected({ count: dns.zones.length })} />
+				<span>{DNS_NAMES[dns.kind]}</span>
 				<Muted as="span">{m.dns_checked_at({ time: formatDateTime(dns.checkedAt) })}</Muted>
 			</div>
 			<div class="flex flex-wrap gap-1.5">
@@ -75,13 +81,32 @@
 		{#if saved}
 			<Notice tone="ok" title={m.dns_saved()} />
 		{/if}
+		<SelectField
+			id="dns-kind"
+			name="kind"
+			label={m.dns_kind()}
+			help={m.dns_kind_help()}
+			{options}
+			bind:value={chosen.value}
+		/>
+		<div class="flex min-w-0 flex-col gap-1 text-sm">
+			<p class="font-medium">{m.dns_howto_title()}</p>
+			<ol class="list-decimal space-y-1 pl-5 text-muted-foreground">
+				{#each HOW[kind] as step (step)}
+					<li>{step()}</li>
+				{/each}
+			</ol>
+		</div>
+		{#if other && dns}
+			<Notice tone="warn" title={m.dns_kind_change({ provider: DNS_NAMES[dns.kind] })} />
+		{/if}
 		<SecretField
 			id="dns-token"
 			name="token"
-			label={m.dns_token()}
+			label={m.dns_token({ provider: DNS_NAMES[kind] })}
 			help={m.dns_token_help()}
 			error={send.fieldErrors.token}
-			isSet={dns !== null}
+			isSet={dns !== null && !other}
 			bind:value={token}
 		/>
 		<div class="flex flex-wrap items-center gap-2">

@@ -73,7 +73,7 @@ describe('wildcard certificates', () => {
 	});
 
 	it('gets one through the DNS provider: the TXT record comes and goes, the key is stored encrypted', async () => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		let applied = 0;
 		const job = startWildcardJob(NAME, () => Promise.resolve(applied++));
 		await finish(job.id);
@@ -93,7 +93,7 @@ describe('wildcard certificates', () => {
 	});
 
 	it('records a failure, tells about it, and does not try again for a while', async () => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		const job = startWildcardJob(NAME, () => Promise.reject(new Error('caddy refused')));
 		await settled(job.id, 10_000);
 		expect(getJob(job.id)!.status).toBe('failed');
@@ -117,7 +117,7 @@ describe('wildcard certificates', () => {
 
 	it('starts nothing without a DNS provider and forgets the certificate of a removed name', async () => {
 		expect(ensureWildcards(() => Promise.resolve())).toEqual([]);
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		const [started] = ensureWildcards(() => Promise.resolve());
 		expect(started).toBe(NAME);
 		await finish(runningJob(`dns.cert:${NAME}`)!.id);
@@ -174,7 +174,7 @@ describe('a validation record that outlives its order', () => {
 	const txt = () => fakeRecords().filter((r) => r.type === 'TXT' && r.name === RECORD);
 	/** An order whose record is not removed: the provider refuses, as when the panel ends first. */
 	async function orderThatLeavesItsRecord(): Promise<string> {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		const real = currentProvider()!;
 		const refusing: DnsProvider = {
 			...real,

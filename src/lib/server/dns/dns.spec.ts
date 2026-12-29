@@ -38,7 +38,8 @@ vi.mock('#lib/server/platform/safe-fetch.js', async (importActual) => ({
 }));
 
 import { getSetting } from '../settings.js';
-import { again, cloudflare } from './cloudflare.js';
+import { again } from './ask.js';
+import { cloudflare } from './cloudflare.js';
 import { auditLog, site } from '../db/schema.js';
 import { getSite } from '#lib/server/sites/sites.js';
 import { purgeAfterDeploy, purgeSite } from './purge.js';
@@ -76,7 +77,7 @@ describe('clearing the cache of a site', () => {
 	const zones = () => ok([{ id: 'z1', name: 'example.com' }], { page: 1, total_pages: 1 });
 	const connect = async () => {
 		state.answers.push(zones(), ok([]));
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		state.calls.length = 0;
 	};
 
@@ -205,11 +206,11 @@ describe('cloudflare', () => {
 describe('provider settings', () => {
 	it('stores a working token encrypted with its zones, never one that sees nothing', async () => {
 		state.answers.push(ok([]));
-		await expect(saveToken('empty')).rejects.toThrow(DnsError);
+		await expect(saveToken('cloudflare', 'empty')).rejects.toThrow(DnsError);
 		expect(dnsSettings()).toBeNull();
 
 		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]), ok([]));
-		expect(await saveToken('secret-token')).toMatchObject({ zones: ['example.com'] });
+		expect(await saveToken('cloudflare', 'secret-token')).toMatchObject({ zones: ['example.com'] });
 		const stored = getSetting('dns_provider')!;
 		expect(JSON.stringify(stored)).not.toContain('secret-token');
 		expect(dnsSettings()).toEqual({
@@ -224,7 +225,7 @@ describe('provider settings', () => {
 	// a token removed while the zones were being listed again came back when the listing ended
 	it('does not bring back a token removed while its zones were listed again', async () => {
 		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]), ok([]));
-		await saveToken('secret-token');
+		await saveToken('cloudflare', 'secret-token');
 		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]), ok([]));
 		const listing = recheck();
 		removeToken();
@@ -240,7 +241,7 @@ describe('provider settings', () => {
 			body: { success: false, errors: [{ code: 10000, message: 'Authentication error' }] }
 		};
 		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]), denied);
-		await expect(saveToken('zone-read-only')).rejects.toThrow(
+		await expect(saveToken('cloudflare', 'zone-read-only')).rejects.toThrow(
 			'The token lists the zones but cannot read their DNS records (Authentication error): give it Zone › DNS › Edit on the zones.'
 		);
 		expect(dnsSettings()).toBeNull();
@@ -253,7 +254,7 @@ describe('provider settings', () => {
 			denied,
 			ok([])
 		);
-		expect(await saveToken('one-zone')).toMatchObject({ zones: ['shop.io'] });
+		expect(await saveToken('cloudflare', 'one-zone')).toMatchObject({ zones: ['shop.io'] });
 		expect(state.calls.at(-1)!.url).toBe(
 			'https://api.cloudflare.com/client/v4/zones/z2/dns_records?name=shop.io&per_page=100&page=1'
 		);

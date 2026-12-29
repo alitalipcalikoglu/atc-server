@@ -1,9 +1,10 @@
 // Which DNS records lead to the mail server or speak for it, and so have no meaning once it is
 // removed. Only those: a record that names another server, another sender in SPF and a name that a
 // site uses stay as they are. Nothing here asks or writes.
+import { plainTxt, quotedTxt } from '#lib/server/dns/txt.js';
 import type { DnsRecord } from '#lib/server/dns/types.js';
 import { MAIL_REPORTS_NAME, type MailRecordId } from '#lib/mail.js';
-import { hostOf, mailDnsNames, plainTxt, quotedTxt, tagsOf, type Change } from './dns-plan.js';
+import { hostOf, mailDnsNames, tagsOf, type Change } from './dns-plan.js';
 
 export type RemovalInput = {
 	domain: string;

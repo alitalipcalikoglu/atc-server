@@ -224,8 +224,8 @@
 | 212 | Sürüm imzasının kaldırılması | bitti (2026-12-29, 1.91.1) |
 | 213 | Uzun testler, Caddy ve bağımlılıklar | sürüyor |
 | 214 | MongoDB replica set | bitti (2026-12-30, 1.92.0) |
-| 215 | Başka DNS sağlayıcıları | bekliyor |
-| 216 | Geçiş anahtarıyla giriş | bekliyor |
+| 215 | Başka DNS sağlayıcıları | bitti (2026-12-30, 1.93.0) |
+| 216 | Geçiş anahtarıyla giriş | sürüyor |
 | 217 | Denetim günlüğünün dışarı aktarılması | bekliyor |
 | 218 | Python ve Go uygulamaları | bekliyor |
 | 219 | Kararlı sürüm kanalı ve hazır paket | bekliyor |

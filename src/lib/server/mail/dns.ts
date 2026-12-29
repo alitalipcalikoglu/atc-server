@@ -1,5 +1,6 @@
 // The DNS records of the mail domains: read at the DNS provider of the panel (or from public DNS for a
 // zone it does not have), held against what mail needs, and written there once the owner said so.
+import { plainTxt } from '#lib/server/dns/txt.js';
 import { inMailTurn, mailHeld } from './turn.js';
 import { createHash, createPublicKey } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -18,7 +19,7 @@ import { listSites, parseDomains } from '#lib/server/sites/site-rows.js';
 import { applyCaddy, caddyLater } from '#lib/server/caddy/load.js';
 import type { MailDnsChange, MailDnsRemoval, MailDnsView, MailRecordId } from '#lib/mail.js';
 import * as m from '#lib/paraglide/messages.js';
-import { mailDnsNames, planMailDns, plainTxt, type Change, type Judged } from './dns-plan.js';
+import { mailDnsNames, planMailDns, type Change, type Judged } from './dns-plan.js';
 import { planMailDnsRemoval } from './dns-removal.js';
 import { madePolicy, notePolicy } from './dns-policy.js';
 import { forgetWrite, noteChanges, noteMade, RecordsLeft, undoRemoval } from './dns-undo.js';

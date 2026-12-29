@@ -78,10 +78,19 @@ Updating from the command line: [Installation](installation.md#9-updating-and-re
 
 ## DNS
 
-When a Cloudflare API token is added to the **Settings › DNS** tab, the panel opens the sites' DNS records itself and gets wildcard certificates such as `*.example.com`.
+When an API token of your DNS provider is added to the **Settings › DNS** tab, the panel opens the sites' DNS records itself and gets wildcard certificates such as `*.example.com`.
 
-1. In Cloudflare, with **My Profile › API Tokens › Create Token**, give these permissions: **Zone › Zone › Read** and **Zone › DNS › Edit**. Choose only the zones that are needed. If you want to clear the Cloudflare cache of sites from the panel, also add the **Zone › Cache Purge › Purge** permission.
+1. Choose the provider and make a token there:
+
+| Provider | Where the token is made and what it may do |
+|---|---|
+| Cloudflare | **My Profile › API Tokens › Create Token**, permissions **Zone › Zone › Read** and **Zone › DNS › Edit**. Choose only the zones that are needed. If you want to clear the Cloudflare cache of sites from the panel, also add the **Zone › Cache Purge › Purge** permission. |
+| DigitalOcean | **API › Tokens › Generate New Token**, under **Custom Scopes** the scopes `read`, `create`, `update` and `delete` of `domain`. |
+| Hetzner | In Hetzner Console, in the project of the domains, **Security › API Tokens** with **Read & Write**. The token can also manage the servers of that project, so keep the domains in a project of their own. Tokens of the old DNS Console do not work. |
+
 2. Paste the token into the panel. The panel tests access to every zone's records and uses only those it can reach.
+
+Only one provider is connected at a time: saving another takes the place of the one before. Only Cloudflare has a cache to clear.
 
 If the token is removed, existing records and certificates stay, but wildcard certificates cannot be renewed. Details of certificates: [Sites and certificates](sites.md#certificates).
 

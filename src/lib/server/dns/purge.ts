@@ -21,7 +21,7 @@ import * as m from '#lib/paraglide/messages.js';
 /** Clears the names that are in a zone of the token; says which. Throws when there is none. */
 export async function purgeSite(row: SiteRow, db: Db = getDb()): Promise<string[]> {
 	const provider = currentProvider(db);
-	if (!provider) throw new DnsError(m.dns_error_no_provider());
+	if (!provider?.purge) throw new DnsError(m.sitecache_purge_no_provider());
 	const zones = await provider.zones();
 	const byZone = new Map<string, { zone: DnsZone; hosts: string[] }>();
 	// a wildcard is no name the provider can clear, and clearing the whole zone would hit other sites

@@ -123,7 +123,10 @@ export const load: PageServerLoad = async (event) => {
 		gate,
 		doors: gate ? await pastGate(row) : [],
 		targets: tab === 'settings' ? await containerTargets() : [],
-		dnsReady: (tab === 'settings' || tab === 'cache') && dnsSettings() !== null,
+		dnsReady:
+			(tab === 'settings' && dnsSettings() !== null) ||
+			// only Cloudflare keeps copies of a site
+			(tab === 'cache' && dnsSettings()?.kind === 'cloudflare'),
 		source: sourceView(source) ?? (source ? { kind: 'archive' as const } : null),
 		accounts: tab === 'deploy' ? accountOptions() : [],
 		current: currentSiteRelease(row.id),

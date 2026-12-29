@@ -40,6 +40,16 @@ ownTest(
 		await page.getByRole('button', { name: 'Bağlantıyı dene' }).click();
 		await expect(page.getByText('Bağlantı çalışıyor: 1 bölge görünüyor')).toBeVisible();
 
+		// another provider: its own steps and token, and it takes the place of this one
+		await card.getByRole('combobox', { name: 'Sağlayıcı' }).click();
+		await page.getByRole('option', { name: 'Hetzner' }).click();
+		await expect(card).toContainText('Read & Write');
+		await expect(card).toContainText('Cloudflare bağlantısının yerine geçer');
+		await page.getByLabel('Hetzner API token').fill(SECRET);
+		await page.getByRole('button', { name: "Token'ı kaydet" }).click();
+		await expect(page.getByTestId('dns-zones')).toContainText('Hetzner');
+		await expect(card).not.toContainText('bağlantısının yerine geçer');
+
 		await page.getByRole('button', { name: "Token'ı kaldır…" }).click();
 		const confirm = page.getByRole('alertdialog');
 		await expect(confirm).toContainText('mevcut kayıtlar ve sertifikalar olduğu gibi kalır');

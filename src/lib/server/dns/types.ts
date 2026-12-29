@@ -1,4 +1,6 @@
 // Shared shapes of the DNS provider modules.
+import type { DnsKind } from '#lib/dns-providers.js';
+
 export type DnsZone = { id: string; name: string };
 export type DnsRecordType = 'A' | 'AAAA' | 'TXT' | 'CNAME' | 'MX';
 export type DnsRecord = {
@@ -27,12 +29,12 @@ export interface DnsProvider {
 	create(zone: DnsZone, record: NewRecord): Promise<DnsRecord>;
 	update(zone: DnsZone, id: string, record: NewRecord): Promise<DnsRecord>;
 	remove(zone: DnsZone, id: string): Promise<void>;
-	/** Clears what the provider's proxy keeps of these names (no wildcards). */
-	purge(zone: DnsZone, hosts: readonly string[]): Promise<void>;
+	/** Clears what the provider's proxy keeps of these names (no wildcards); only where it has one. */
+	purge?(zone: DnsZone, hosts: readonly string[]): Promise<void>;
 }
 
 /** A provider answer that is the user's to fix (bad token, missing permission), in its words. */
 export class DnsError extends Error {}
 
 /** What the UI may know of the provider: never the token. */
-export type DnsSettings = { kind: 'cloudflare'; zones: string[]; checkedAt: string };
+export type DnsSettings = { kind: DnsKind; zones: string[]; checkedAt: string };

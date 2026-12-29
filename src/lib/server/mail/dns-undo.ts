@@ -2,6 +2,7 @@
 // of a domain. What is about to change is written down first; while the mail server is still there, the
 // records are put back as they were: after a provider that refused half way, after a container that
 // could not be removed, and after a panel that stopped in between (the hourly look finds the note). What somebody else changed since is never written over.
+import { plainTxt } from '#lib/server/dns/txt.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { currentProvider, zoneOf } from '#lib/server/dns/provider.js';
 import type { DnsProvider, DnsRecord, DnsZone, NewRecord } from '#lib/server/dns/types.js';
@@ -11,7 +12,7 @@ import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { fire, notify, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
-import { hostOf, plainTxt, type Change } from './dns-plan.js';
+import { hostOf, type Change } from './dns-plan.js';
 import { movePolicy } from './dns-policy.js';
 import { getMail } from './store.js';
 import { inMailTurnOrNot, MAIL_JOB } from './turn.js';
@@ -126,10 +127,12 @@ async function back(
 	if (!zone) throw new Error(`the DNS provider does not list the zone of ${c.from.name}`);
 	const there = await provider.records(zone, c.from.name);
 	if (there.some((r) => same(r, c.from))) return 'there';
-	const now = there.find((r) => r.id === c.id);
+	// (where records have no number of their own, a changed one is known by what it says now)
+	const { record } = c;
+	const now = there.find((r) => r.id === c.id) ?? there.find((r) => record && same(r, record));
 	if (c.action === 'update' || now) {
 		if (!now || !c.record || !same(now, c.record)) return 'theirs';
-		await provider.update(zone, c.id, asWas(c.from));
+		await provider.update(zone, now.id, asWas(c.from));
 		return 'back';
 	}
 	const ours = (r: DnsRecord) =>

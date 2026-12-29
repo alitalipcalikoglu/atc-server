@@ -183,7 +183,7 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 		await expect(page.getByRole('status', { name: 'DNS kayıtları soruluyor' })).toBeVisible();
 		answer();
 		await expect(record('dkim')).toHaveAttribute('data-state', 'missing');
-		await page.getByRole('button', { name: "Kayıtları Cloudflare'e yaz…" }).click();
+		await page.getByRole('button', { name: "Kayıtları DNS'e yaz…" }).click();
 		await expect(page.getByTestId('mail-dns-changes')).toContainText('MX example.test');
 		await dialog.getByRole('button', { name: 'Kayıtları yaz', exact: true }).click();
 		await saved('DNS kayıtları yazıldı');
@@ -199,7 +199,7 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 			'autoconfig'
 		])
 			await expect(record(id)).toHaveAttribute('data-state', 'ok');
-		await expect(page.getByRole('button', { name: "Kayıtları Cloudflare'e yaz…" })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: "Kayıtları DNS'e yaz…" })).toHaveCount(0);
 	});
 
 	await ownTest.step('the score', async () => {

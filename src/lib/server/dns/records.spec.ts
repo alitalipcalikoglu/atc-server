@@ -76,14 +76,14 @@ describe('pointing a domain here', () => {
 		expect(await siteDns(['a.example.test'])).toEqual({ kind: 'none' });
 		// regression: the reasons reached the Turkish panel in English
 		await expect(pointAtServer('a.example.test')).rejects.toThrow('Bağlı bir DNS sağlayıcı yok');
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		await expect(pointAtServer('shop.example.org')).rejects.toThrow(
 			'shop.example.org alan adı bağlı DNS hesabında değil'
 		);
 	});
 
 	it('opens a missing record, replaces other addresses and leaves an alias alone', async () => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		const fake = fakeDns('t');
 		await fake.create(ZONE, { type: 'A', name: 'old.example.test', content: '198.51.100.1' });
 		await fake.create(ZONE, { type: 'AAAA', name: 'old.example.test', content: '2001:db8::1' });
@@ -145,7 +145,7 @@ describe('pointing a domain here', () => {
 
 	// regression: the IPv6 record of the server itself was deleted, and an old address was written
 	it('asks for the address again and keeps one right record per family', async () => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		const fake = fakeDns('t');
 		const name = 'two.example.test';
 		const now = () =>

@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { DNS_KINDS } from '#lib/dns-providers.js';
 import { journalStep } from '#lib/server/platform/undo-steps.js';
 import { z } from 'zod';
 import { log } from '#lib/server/log.js';
@@ -172,7 +173,7 @@ export const settingSchemas = {
 	}),
 	/** The DNS provider the panel opens records with (Settings › DNS): the token encrypted. */
 	dns_provider: z.object({
-		kind: z.literal('cloudflare'),
+		kind: z.enum(DNS_KINDS),
 		tokenEnc: z.string(),
 		/** The zones the token could see at the last check. */
 		zones: z.array(z.string()).default([]),

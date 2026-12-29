@@ -1,6 +1,7 @@
 // The DNS records a mail domain needs, held against the ones it has. Nothing here asks or writes: it
 // says what is right, what is wrong and what would have to be done. What the owner has on purpose
 // stays: other senders in SPF, a DMARC policy of their own, an alias to another service.
+import { plainTxt, quotedTxt } from '#lib/server/dns/txt.js';
 import type { MailRecordId, MailRecordState, MailRecordView } from '#lib/mail.js';
 import type { DnsRecord, NewRecord } from '#lib/server/dns/types.js';
 import { MAIL_REPORTS_NAME } from '#lib/mail.js';
@@ -37,17 +38,6 @@ export const mailDnsNames = (domain: string, hostname: string): Record<MailRecor
 	tlsRpt: `_smtp._tls.${domain}`,
 	autoconfig: `autoconfig.${domain}`
 });
-
-/** TXT content as one text: a provider may give it quoted and in pieces of 255 characters. */
-export function plainTxt(content: string): string {
-	const pieces = content.trim().match(/"(?:[^"\\]|\\.)*"/g);
-	return pieces
-		? pieces.map((p) => p.slice(1, -1).replace(/\\(.)/g, '$1')).join('')
-		: content.trim();
-}
-/** The other way: quoted, in pieces no longer than a DNS string may be. */
-export const quotedTxt = (text: string): string =>
-	(text.match(/.{1,255}/g) ?? ['']).map((p) => `"${p.replace(/(["\\])/g, '\\$1')}"`).join(' ');
 
 export const hostOf = (v: string): string => v.toLowerCase().replace(/\.$/, '');
 export const tagsOf = (txt: string): Map<string, string> =>

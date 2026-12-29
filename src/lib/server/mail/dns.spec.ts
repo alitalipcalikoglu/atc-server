@@ -1,3 +1,4 @@
+import { plainTxt, quotedTxt } from '#lib/server/dns/txt.js';
 import { AsyncResource } from 'node:async_hooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
@@ -26,12 +27,25 @@ vi.mock('#lib/server/host/server-identity.js', async (orig) => ({
 const refusing = vi.hoisted(() => ({ after: Infinity, makingAfter: Infinity }));
 // a provider that does not list the zone just now, or is gone after so many writes
 const away = vi.hoisted(() => ({ zones: false, after: Infinity }));
+// a provider without numbers for its records: one is known by what it says, as at Hetzner
+const nameless = vi.hoisted(() => ({ on: false }));
 vi.mock('#lib/server/dns/fake.js', async (orig) => {
 	const real = await orig<typeof import('#lib/server/dns/fake.js')>();
 	return {
 		...real,
 		fakeDns: (token: string) => {
-			const provider = real.fakeDns(token);
+			const numbered = real.fakeDns(token);
+			const by = (r: DnsRecord) =>
+				nameless.on ? { ...r, id: `${r.name} ${r.type} ${r.content}` } : r;
+			const numberOf = (id: string) =>
+				real.fakeRecords().find((r) => r.id === id || by(r).id === id)?.id ?? id;
+			const provider: DnsProvider = {
+				...numbered,
+				records: async (...of) => (await numbered.records(...of)).map(by),
+				create: async (...of) => by(await numbered.create(...of)),
+				update: async (zone, id, r) => by(await numbered.update(zone, numberOf(id), r)),
+				remove: (zone, id) => numbered.remove(zone, numberOf(id))
+			};
 			/** Counts a write; past the last one the provider is gone, for the way back as well. */
 			const goes = <T>(write: () => Promise<T>): Promise<T> => {
 				if (away.after-- > 0) return write();
@@ -55,7 +69,7 @@ vi.mock('#lib/server/dns/fake.js', async (orig) => {
 
 import { fakeDns, fakeRecords } from '#lib/server/dns/fake.js';
 import { saveToken } from '#lib/server/dns/provider.js';
-import type { DnsRecord } from '#lib/server/dns/types.js';
+import type { DnsProvider, DnsRecord } from '#lib/server/dns/types.js';
 import { buildCaddyConfig } from '#lib/server/caddy/load.js';
 import { domainConflicts, servedNames } from '#lib/server/sites/names.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
@@ -63,7 +77,7 @@ import { settleRemoval } from './dns-undo.js';
 import { policyTurn } from './policy-watch.js';
 import { mailDns, mailDnsRemoval, removeMailDns, writeMailDns } from './dns.js';
 import { planMailDnsRemoval, reportsWithout, spfWithout } from './dns-removal.js';
-import { mergeSpf, planMailDns, plainTxt, quotedTxt } from './dns-plan.js';
+import { mergeSpf, planMailDns } from './dns-plan.js';
 import { changeMail, getMail, setUpMail } from './store.js';
 import { holdMail } from './turn.js';
 import { mtaStsId, mtaStsPolicy } from './web.js';
@@ -340,7 +354,7 @@ describe('writing the records', () => {
 	});
 
 	it('writes what was shown, once, and Caddy answers for the new names', async () => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		await fakeDns('t').create(ZONE, { type: 'TXT', name: DOMAIN, content: 'keep=me' });
 		const v = await mailDns(DOMAIN);
 		expect(v.changes).toHaveLength(9);
@@ -361,7 +375,7 @@ describe('writing the records', () => {
 
 	// regression: a provider that refused one left the domain between two setups
 	it('takes back what it wrote when the provider refuses the next one', async () => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		await fakeDns('t').create(ZONE, { type: 'TXT', name: DOMAIN, content: 'v=spf1 mx -all' });
 		const before = structuredClone(fakeRecords());
 		const v = await mailDns(DOMAIN);
@@ -373,7 +387,7 @@ describe('writing the records', () => {
 
 	// regression: senders kept to the policy of before for a week, its number in DNS was the old one
 	it('writes the new number of the policy when the certificate changes it', async () => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		const cert = (source: 'authority' | 'self') =>
 			changeMail({ cert: { source, notAfter: '2030-01-01T00:00:00Z' } }, state.db!);
 		const inDns = () => fakeRecords().find((r) => r.name === `_mta-sts.${DOMAIN}`)?.content;
@@ -405,7 +419,7 @@ describe('writing the records', () => {
 
 	// regression: the names were saved, Caddy never heard of them, and no later look told it again
 	it('tells Caddy of the new names again when it did not take them', async () => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		state.refuse = 1;
 		const v = await mailDns(DOMAIN);
 		await writeMailDns(DOMAIN, v.stamp);
@@ -414,7 +428,7 @@ describe('writing the records', () => {
 	}, 15_000);
 
 	it('writes nothing when the records moved on since they were shown', async () => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		const v = await mailDns(DOMAIN);
 		await fakeDns('t').create(ZONE, {
 			type: 'MX',
@@ -428,7 +442,7 @@ describe('writing the records', () => {
 
 	// regression: records worked out before a restore were written after it
 	it('writes for the mail server that is there: before a restore, or not at all', async () => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		const v = await mailDns(DOMAIN);
 		const seen: number[] = [];
 		const writing = writeMailDns(DOMAIN, v.stamp);
@@ -450,7 +464,7 @@ describe('writing the records', () => {
 	});
 
 	it('removes what was shown, and nothing when the records moved on', async () => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		await fakeDns('t').create(ZONE, { type: 'TXT', name: DOMAIN, content: 'keep=me' });
 		await writeMailDns(DOMAIN, (await mailDns(DOMAIN)).stamp);
 		const shown = await mailDnsRemoval();
@@ -466,7 +480,7 @@ describe('writing the records', () => {
 	// regression: a provider that refused half way left the running mail server without some of its
 	// records, and so did a removal the panel's own stop cut short
 	it('comes back whole when a removal does not get to its end', async () => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		await writeMailDns(DOMAIN, (await mailDns(DOMAIN)).stamp);
 		const now = () =>
 			fakeRecords()
@@ -504,7 +518,7 @@ describe('writing the records', () => {
 			.sort();
 	/** A write whose panel stopped after `made` records: neither the rest nor the way back ran. */
 	const cutWrite = async (made: number) => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		await fakeDns('t').create(ZONE, own);
 		const before = texts();
 		away.after = made;
@@ -527,6 +541,19 @@ describe('writing the records', () => {
 		expect(texts()).toEqual(before);
 		expect(getSetting('mail_dns_undo', state.db!)).toBeUndefined();
 		expect(told()).toEqual([['undo', 'resolved']]);
+	});
+
+	// regression: a changed record was looked for by the id it had before, and taken for another's
+	it('takes it back too where a record is known only by what it says', async () => {
+		nameless.on = true;
+		try {
+			const before = await cutWrite(8);
+			await settleRemoval(state.db!);
+			expect(texts()).toEqual(before);
+			expect(getSetting('mail_dns_undo', state.db!)).toBeUndefined();
+		} finally {
+			nameless.on = false;
+		}
 	});
 
 	it('goes on from where a write was cut when the owner asks again', async () => {
@@ -571,7 +598,7 @@ describe('writing the records', () => {
 	});
 
 	const cut = async () => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		await writeMailDns(DOMAIN, (await mailDns(DOMAIN)).stamp);
 		await removeMailDns((await mailDnsRemoval()).stamp);
 	};
@@ -600,7 +627,7 @@ describe('writing the records', () => {
 
 	// regression: the way back wrote over what somebody had set in between
 	it('leaves what somebody else changed meanwhile, and names it', async () => {
-		await saveToken('t');
+		await saveToken('cloudflare', 't');
 		await fakeDns('t').create(ZONE, {
 			type: 'TXT',
 			name: DOMAIN,

@@ -1,8 +1,7 @@
 // Cloudflare's DNS API (v4) with an API token. Requests go only to api.cloudflare.com, through the
 // SSRF-checked fetch. The token needs Zone › Zone › Read and Zone › DNS › Edit; clearing
 // the cache also needs Zone › Cache Purge › Purge.
-import { setTimeout as sleep } from 'node:timers/promises';
-import { jsonBody, safeFetch } from '#lib/server/platform/safe-fetch.js';
+import { answerOf, askApi, type Method } from './ask.js';
 import {
 	DnsError,
 	type DnsProvider,
@@ -15,12 +14,6 @@ const API = 'https://api.cloudflare.com/client/v4';
 /** The largest pages Cloudflare gives of zones and of records. */
 const PAGE = { zones: 50, records: 100 };
 const PAGES = 200;
-/** How often a question is asked again, and the longest it waits for that (`Retry-After`). */
-export const again = { times: 3, waitMs: 1000, maxMs: 20_000 };
-/** Too many requests: nothing was done. An error of its server: only what may be done twice. */
-const mayAskAgain = (status: number, method: string): boolean =>
-	status === 429 || (status >= 500 && (method === 'GET' || method === 'PUT'));
-
 type Envelope<T> = {
 	success: boolean;
 	errors?: { code: number; message: string }[];
@@ -46,38 +39,9 @@ const toRecord = (r: CfRecord): DnsRecord => ({
 });
 
 export function cloudflare(token: string): DnsProvider {
-	async function call<T>(
-		method: 'GET' | 'POST' | 'PUT' | 'DELETE',
-		path: string,
-		body?: unknown
-	): Promise<Envelope<T>> {
-		const ask = () =>
-			safeFetch(`${API}${path}`, {
-				method,
-				headers: {
-					authorization: `Bearer ${token}`,
-					...(body ? { 'content-type': 'application/json' } : {})
-				},
-				body: body ? JSON.stringify(body) : undefined,
-				timeoutMs: 15_000,
-				maxBytes: 1024 * 1024
-			});
-		let res = await ask();
-		for (let n = 0; n < again.times && mayAskAgain(res.status, method); n++) {
-			const said = Number(res.headers.get('retry-after')) * 1000;
-			// longer than somebody waits for a page: the refusal is told instead
-			if (said > again.maxMs) break;
-			await sleep(Math.max(said || 0, again.waitMs * 2 ** n));
-			res = await ask();
-		}
-		let parsed: Envelope<T>;
-		try {
-			parsed = jsonBody<Envelope<T>>(res);
-		} catch {
-			throw new Error(`Cloudflare answered ${res.status}`);
-		}
-		if (typeof parsed !== 'object' || parsed === null)
-			throw new Error(`Cloudflare answered ${res.status}`);
+	async function call<T>(method: Method, path: string, body?: unknown): Promise<Envelope<T>> {
+		const res = await askApi(`${API}${path}`, token, method, body);
+		const parsed = answerOf<Envelope<T>>(res, 'Cloudflare');
 		if (!parsed.success) {
 			const msg = parsed.errors?.map((e) => e.message).join('; ') || `HTTP ${res.status}`;
 			// 401/403: the token or its permissions; the user fixes these

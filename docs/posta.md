@@ -50,7 +50,7 @@ Değişiklikler birkaç saniyede, sunucu yeniden başlamadan uygulanır. Tek ist
 
 ## DNS
 
-**DNS** sekmesi her alan adı için gereken kayıtları, şu anki durumlarını ve değerlerini gösterir. Alan adınız panele bağlı Cloudflare hesabındaysa **Kayıtları Cloudflare'e yaz…** önce yapılacak değişiklikleri listeler, onaylayınca yazar. Biri reddedilirse yazılanlar geri alınır. Değişiklikler yazılmadan önce kaydedilir: sağlayıcı yarıda yanıt vermez olursa ya da panel kapanırsa eski kayıtlar bir saat içinde kendiliğinden geri konur, konamazsa panel adlarını söyler ve her saat yeniden dener. Bu arada başka birinin değiştirdiği kayda dokunulmaz; o da bildirilir. Başka bir sağlayıcıdaysa değerleri kopyalayıp elle eklersiniz.
+**DNS** sekmesi her alan adı için gereken kayıtları, şu anki durumlarını ve değerlerini gösterir. Alan adınız panele bağlı DNS hesabındaysa **Kayıtları DNS'e yaz…** önce yapılacak değişiklikleri listeler, onaylayınca yazar. Biri reddedilirse yazılanlar geri alınır. Değişiklikler yazılmadan önce kaydedilir: sağlayıcı yarıda yanıt vermez olursa ya da panel kapanırsa eski kayıtlar bir saat içinde kendiliğinden geri konur, konamazsa panel adlarını söyler ve her saat yeniden dener. Bu arada başka birinin değiştirdiği kayda dokunulmaz; o da bildirilir. Başka bir sağlayıcıdaysa değerleri kopyalayıp elle eklersiniz.
 
 | Kayıt | Ne işe yarar |
 | --- | --- |
@@ -102,7 +102,7 @@ Kartın anahtarı web postayı kapatır ve açar; kutular ve posta programları 
 ### Kapatma ve kaldırma
 
 - **Kapatmak** kapsayıcıyı kaldırır ve portları kapatır. Kutular ve postalar durur. Gönderen sunucular postayı birkaç gün yeniden dener.
-- **Kaldırmak** ayarları da siler. Kutuları ve postaları saklayabilir ya da birlikte silebilirsiniz; saklananlar yeniden kurunca geri gelir. Pencere, bu sunucuyu gösteren DNS kayıtlarını (adres, MX, SPF, DKIM, DMARC, şifreleme kuralı ve raporu, otomatik ayar) listeler ve onayınızla Cloudflare'den siler. Başka bir sağlayıcıyı gösteren kayıtlara, SPF'teki diğer göndericilere ve bir sitenizin kullandığı adlara dokunulmaz. DMARC ve şifreleme raporu başka adreslere de gidiyorsa ya da kuralı panelin yazdığı kesin değilse yalnız bu sunucunun rapor adresi çıkarılır, kural kalır. 1.88.0'dan önce yazılan kuralların sahibi bilinmediğinden onlar da kalır. Sağlayıcı bir kaydı silmeyi reddederse ya da posta sunucusu kaldırılamazsa silinen kayıtlar geri yazılır; bu sırada panel kapanırsa ya da alan adına erişilemezse panel saatte bir yeniden dener. Kaydı o arada siz ya da başka biri değiştirdiyse sizinki kalır ve panel hangi kayıt olduğunu bildirir. Panelin erişemediği bir alan adındaki kayıtları elle silmeniz için gösterir.
+- **Kaldırmak** ayarları da siler. Kutuları ve postaları saklayabilir ya da birlikte silebilirsiniz; saklananlar yeniden kurunca geri gelir. Pencere, bu sunucuyu gösteren DNS kayıtlarını (adres, MX, SPF, DKIM, DMARC, şifreleme kuralı ve raporu, otomatik ayar) listeler ve onayınızla DNS sağlayıcısından siler. Başka bir sağlayıcıyı gösteren kayıtlara, SPF'teki diğer göndericilere ve bir sitenizin kullandığı adlara dokunulmaz. DMARC ve şifreleme raporu başka adreslere de gidiyorsa ya da kuralı panelin yazdığı kesin değilse yalnız bu sunucunun rapor adresi çıkarılır, kural kalır. 1.88.0'dan önce yazılan kuralların sahibi bilinmediğinden onlar da kalır. Sağlayıcı bir kaydı silmeyi reddederse ya da posta sunucusu kaldırılamazsa silinen kayıtlar geri yazılır; bu sırada panel kapanırsa ya da alan adına erişilemezse panel saatte bir yeniden dener. Kaydı o arada siz ya da başka biri değiştirdiyse sizinki kalır ve panel hangi kayıt olduğunu bildirir. Panelin erişemediği bir alan adındaki kayıtları elle silmeniz için gösterir.
 
 Posta sunucusunun yığını (`atc-mail`) Docker sayfasında görünür, ama yalnız Posta sayfasından değiştirilir.
 
@@ -119,7 +119,7 @@ Panel on dakikada bir bakar ve şunları bildirir:
 
 - Posta sunucusu açık olması gerekirken çalışmıyor ya da çalıştığı hâlde sağlık kontrolünden geçmiyor (art arda iki bakışta). "Yeniden çalışıyor" bildirimi ancak sağlık kontrolü geçince gelir.
 - Sertifikanın bitmesine 7 günden az kaldı.
-- Şifreleme politikası (MTA-STS) değişti. Politika sertifikayla birlikte değişir; alan adı bağlı Cloudflare hesabındaysa panel DNS'teki numarayı da yeniler. Yenileyemezse bildirim kritiktir ve kayda yazacağınız değeri söyler: gönderen sunucular numara değişmeden yeni politikayı okumaz.
+- Şifreleme politikası (MTA-STS) değişti. Politika sertifikayla birlikte değişir; alan adı bağlı DNS hesabındaysa panel DNS'teki numarayı da yeniler. Yenileyemezse bildirim kritiktir ve kayda yazacağınız değeri söyler: gönderen sunucular numara değişmeden yeni politikayı okumaz.
 - Boyut sınırı olan bir kutu %90 doldu.
 - Bir kutu son bir saatte 200 ya da daha çok alıcıya posta gönderdi. Bunu siz yapmadıysanız parolası çalınmış olabilir: parolayı değiştirin, **Gönderim** sekmesinden bekleyen postaları silin.
 

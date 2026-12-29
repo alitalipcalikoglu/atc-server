@@ -78,10 +78,19 @@ Komut satırından güncelleme: [Kurulum](KURULUM.md#9-güncelleme-ve-yeniden-ku
 
 ## DNS
 
-**Ayarlar › DNS** sekmesine bir Cloudflare API token'ı eklenince panel, sitelerin DNS kayıtlarını kendisi açar ve `*.ornek.com` gibi joker sertifikaları alır.
+**Ayarlar › DNS** sekmesine DNS sağlayıcınızın API token'ı eklenince panel, sitelerin DNS kayıtlarını kendisi açar ve `*.ornek.com` gibi joker sertifikaları alır.
 
-1. Cloudflare'de **My Profile › API Tokens › Create Token** ile şu izinleri verin: **Zone › Zone › Read** ve **Zone › DNS › Edit**; yalnız gereken bölgeleri seçin. Sitelerin Cloudflare önbelleğini panelden temizlemek isterseniz **Zone › Cache Purge › Purge** iznini de ekleyin.
+1. Sağlayıcıyı seçin ve orada bir token oluşturun:
+
+| Sağlayıcı | Token nerede oluşturulur, hangi izinler verilir |
+|---|---|
+| Cloudflare | **My Profile › API Tokens › Create Token**, izinler **Zone › Zone › Read** ve **Zone › DNS › Edit**; yalnız gereken bölgeleri seçin. Sitelerin Cloudflare önbelleğini panelden temizlemek isterseniz **Zone › Cache Purge › Purge** iznini de ekleyin. |
+| DigitalOcean | **API › Tokens › Generate New Token**, **Custom Scopes** altında `domain` için `read`, `create`, `update` ve `delete`. |
+| Hetzner | Hetzner Console'da alan adlarının projesinde **Security › API Tokens**, izin **Read & Write**. Token aynı projedeki sunucuları da yönetebilir; alan adlarını ayrı bir projede tutun. Eski DNS Console'un token'ları çalışmaz. |
+
 2. Token'ı panele yapıştırın. Panel her bölgenin kayıtlarına erişimi dener ve yalnız erişebildiklerini kullanır.
+
+Aynı anda tek sağlayıcı bağlıdır; başka birini kaydetmek öncekinin yerine geçer. Önbellek temizleme yalnız Cloudflare'dedir.
 
 Token kaldırılırsa var olan kayıtlar ve sertifikalar durur, ama joker sertifikalar yenilenemez. Sertifikaların ayrıntıları: [Siteler ve sertifikalar](siteler.md#sertifikalar).
 
