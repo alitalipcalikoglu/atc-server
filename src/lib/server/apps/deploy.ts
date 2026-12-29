@@ -413,7 +413,8 @@ async function bringBack(r: Run, previous: string, stopped: boolean): Promise<vo
 			{ ...saved({ ...r, settings: null }), nodeVersion, php },
 			previous,
 			d,
-			emit
+			emit,
+			{ variables: true }
 		);
 		r.row = { ...r.row, nodeVersion, php, ...r.settings };
 		r.nodeBin = nodeBinFor(r.row, d.arch, d.nodeExec);
@@ -432,8 +433,7 @@ async function bringBack(r: Run, previous: string, stopped: boolean): Promise<vo
 			r.ownWorks = true;
 		}
 		keepSettings(r, previous);
-		if (r.settings)
-			r.error = `${r.error}; the Node version and start settings of the previous release are back`;
+		if (r.settings) r.error = `${r.error}; the settings the previous release ran with are back`;
 		if (!stopped) r.status = 'rolled_back';
 		emit('-- rollback done');
 	} catch (re) {

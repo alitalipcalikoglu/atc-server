@@ -183,6 +183,8 @@ Yeni sürüm geçişten sonra başlamazsa, hemen çökerse ya da sağlık deneti
 - Geri dönülen sürüm de **aynı denetimlerden** geçer: süreç ayakta kalmalı ve sağlık denetimi geçmeli.
   - İkisi de geçerse dağıtımın sonucu "Geri alındı" olur.
   - Önceki sürüm de sağlıklı açılmazsa sonuç "Başarısız" olur ve hata ayrıntısında "the previous release did not come back healthy either" yazar. Bu durumda uygulama büyük olasılıkla yanıt vermiyordur; günlüğe bakın.
+- Önceki sürüm, dağıtımdan önce çalıştığı ayarlarla ve **ortam değişkenleriyle** başlar. Sonradan kaydettiğiniz değişkenler silinmez; günlükte adları yazar ve bir sonraki dağıtımda ya da yeniden başlatmada kullanılırlar. Hatalı olan onlardan biriyse önce onu düzeltin.
+- **Geri al…** ile eski bir sürüme kendiniz dönerseniz ortam değişkenleri bugünküler kalır, çünkü eskilerin içinde sonradan yenilenmiş bir parola olabilir.
 - Uygulama dağıtımdan önce durmuşsa geri dönüşten sonra da durur.
 - İlk dağıtım başarısız olursa dönülecek sürüm yoktur: çalışmayan süreç ve `current` bağlantısı kaldırılır.
 - Başarısız bir dağıtımın klasörü silinir.

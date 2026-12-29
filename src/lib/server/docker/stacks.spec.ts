@@ -474,6 +474,29 @@ describe('the services of a stack after a start', () => {
 		expect(r.lines.join('\n')).toContain('web: it ended and is started again');
 	});
 
+	// regression: a state that could not be read once counted as "all of them run"
+	it('asks again when the state cannot be read, and fails when it never can', async () => {
+		Object.assign(stackWatch, { ms: 40, blindMs: 60, everyMs: 10 });
+		const until = (reads: number) => {
+			let n = 0;
+			const via = {
+				call: ((op: string, p: { verb?: string }) => {
+					if (op !== 'docker.compose' || p.verb !== 'ps')
+						return Promise.resolve({ ok: true, output: '', lines: [] });
+					if (n++ < reads) return Promise.reject(new Error('compose ps: no answer'));
+					return Promise.resolve({
+						ok: true,
+						output: '',
+						services: [sv('web', { state: 'exited', exitCode: 1 })]
+					});
+				}) as never
+			};
+			return follow(stackJob(row, 'up', false, via), () => undefined);
+		};
+		await expect(until(1)).rejects.toThrow('web');
+		await expect(until(Infinity)).rejects.toThrow('compose ps: no answer');
+	});
+
 	it('waits for a health check to settle, but not for ever', async () => {
 		fast();
 		const r = start([{ db: { state: 'running', health: 'starting' } }]);

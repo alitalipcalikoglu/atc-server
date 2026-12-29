@@ -1651,7 +1651,7 @@
 	"apps_recipe_save": "Adımları kaydet",
 	"apps_recipe_saved": "Dağıtım adımları kaydedildi",
 	"apps_rollback_title": "{name} eski sürüme döndürülsün mü?",
-	"apps_rollback_desc": "Uygulama hemen {release} sürümüyle yeniden başlar; şu anki sürüm yayından kalkar ama diskte durur. Dosyalar silinmez. Yeni sürümün dağıtım adımlarında çalışan veritabanı değişiklikleri (migration) geri alınmaz: eski sürüm, yeni şemayla çalışabiliyorsa sorunsuz açılır.",
+	"apps_rollback_desc": "Uygulama hemen {release} sürümüyle yeniden başlar; şu anki sürüm yayından kalkar ama diskte durur. Dosyalar silinmez, ortam değişkenleri bugünküler kalır. Yeni sürümün dağıtım adımlarında çalışan veritabanı değişiklikleri (migration) geri alınmaz: eski sürüm, yeni şemayla çalışabiliyorsa sorunsuz açılır.",
 	"apps_rollback_db_title": "Veritabanı bu sürüme dönmez",
 	"apps_rollback_db_saved": "Bu sürümden sonraki dağıtımlar veritabanını değiştirmiş olabilir. Geri alma yalnızca uygulamanın dosyalarını değiştirir; veriler bugünkü haliyle kalır. Eski sürüm bu verilerle açılmazsa dağıtımdan önce alınan yedekleri kendiniz geri yükleyebilirsiniz.",
 	"apps_rollback_db_unsaved": "Bu sürümden sonraki dağıtımlar veritabanını değiştirmiş olabilir ve öncesinde yedek alınmamış. Geri alma yalnızca uygulamanın dosyalarını değiştirir; eski sürüm bugünkü verilerle açılmayabilir.",
@@ -1753,7 +1753,7 @@
 	"docker_tab_networks": "Ağlar",
 	"docker_tab_stacks": "Yığınlar",
 	"docker_edit_title": "{name} kapsayıcısını düzenle",
-	"docker_edit_desc": "Kapsayıcı aynı adla yeniden oluşturulur: önce durdurulup silinir, sonra yeni ayarlarla başlatılır. Adlandırılmış birimler korunur; yazılabilir katmandaki veriler kaybolur.",
+	"docker_edit_desc": "Kapsayıcı aynı adla yeniden oluşturulur: önce durdurulup silinir, sonra yeni ayarlarla başlatılır. İmaj adını değiştirmezseniz bugünkü imajıyla devam eder. Adlandırılmış birimler korunur; yazılabilir katmandaki veriler kaybolur.",
 	"docker_edit_submit": "Yeniden oluştur",
 	"docker_job_edit": "{name} kapsayıcısı yeniden oluşturuluyor",
 	"docker_field_restart": "Yeniden başlatma kuralı",
@@ -6599,5 +6599,8 @@
 	"event_docker_swap_ended": "{name} kapsayıcısının yarım kalan değişimi düzeltildi",
 	"server_power_cuts": "Şu anda süren işler var: {jobs}. Devam ederseniz yarıda kesilir.",
 	"server_power_reboot_anyway": "İşleri kesip yeniden başlat",
-	"server_power_force": "Süren işleri yarıda kes"
+	"server_power_force": "Süren işleri yarıda kes",
+	"stacks_error_unread": "Servislerin çalışıp çalışmadığı öğrenilemedi: {why}. Docker sayfasından bakın.",
+	"store_update_silent": "Yeni sürüm çalışıyor, ancak sayfası 10 dakika içinde yanıt vermedi.",
+	"store_update_page_error": "Yeni sürüm çalışıyor, ancak sayfası 10 dakika boyunca {status} hatası verdi."
 }

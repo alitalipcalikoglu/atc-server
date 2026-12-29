@@ -21,6 +21,7 @@ import {
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { database } from '#lib/server/db/schema.js';
+import { bringPublicImage, imageAsRun } from '#lib/server/docker/image-local.js';
 import { swapContainer } from '#lib/server/docker/container-swap.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { log } from '#lib/server/log.js';
@@ -36,21 +37,7 @@ export async function pullWithProgress(
 	emit: (line: string) => void
 ): Promise<void> {
 	emit(`pulling ${image}`);
-	let last = '';
-	await a.call(
-		'docker.image.pull',
-		{ image },
-		{
-			timeoutMs: 30 * 60_000,
-			onEvent: (event, data) => {
-				if (event !== 'progress') return;
-				const p = data as { status: string; id?: string };
-				const line = p.id ? `${p.id}: ${p.status}` : p.status;
-				if (line !== last) emit(line);
-				last = line;
-			}
-		}
-	);
+	await bringPublicImage(image, emit, { via: a });
 }
 
 /** Creates (and starts) the container of a database on its volume; `path` is where its data is. */
@@ -351,19 +338,8 @@ export async function recreateContainer(
 	// A change of port, of names or of the password is no update. The tag may name a newer image by
 	// now (pulled for another stack, or by an update that failed at its dump): made from the tag, the
 	// database would start on that one without a dump, and MariaDB upgrades its files by itself.
-	let image: string | undefined;
-	if (!opts.newImage && current.imageId) {
-		const tagged = await a
-			.call('docker.image.config', { image: next.image, local: true }, { timeoutMs: 20_000 })
-			.then(
-				(c) => c.id ?? null,
-				() => null
-			);
-		if (tagged !== current.imageId) {
-			image = current.imageId;
-			emit(`-- ${next.image} names another image by now; the one in use stays`);
-		}
-	}
+	const runs = opts.newImage ? next.image : await imageAsRun(next.image, current.imageId, emit, a);
+	const image = runs === next.image ? undefined : runs;
 	const create = () =>
 		createContainerOf(a, { ...next, volume }, secrets, path, {
 			appendonly: opts.appendonly,

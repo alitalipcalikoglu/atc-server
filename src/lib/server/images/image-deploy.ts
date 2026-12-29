@@ -182,8 +182,9 @@ export async function runImageDeploy(
 				files = sealFiles({ compose, previous: replaced.compose });
 			}
 		}
-		// the image nothing runs; a rollback goes to one that is kept
-		if (!back && status !== 'failed')
+		// the image nothing runs, a failed first deploy's too; a rollback goes to one that is kept. When
+		// the one before could not be brought back, this one may still be what there is
+		if (!back && stuck === null)
 			await agent.call('docker.image.remove', { id: tag }).catch(() => undefined);
 	}
 	if (replaced) await followContainers();

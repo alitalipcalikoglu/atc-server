@@ -208,3 +208,6 @@
 | 196 | Docker imajı ve temizliği | bitti (2026-12-29, 1.88.0) |
 | 197 | Yedek saklama, posta DNS ve sınırlar | bitti (2026-12-29, 1.88.0) |
 | 198 | Bekçi, yabancı WireGuard, kurucu ve dökümler | bitti (2026-12-29, 1.88.1) |
+| 199 | Yedekler: eski kopya, ortak depo ve imaj denemesi | bitti (2026-12-29, 1.88.2) |
+| 200 | Kararlılık: pm2 listesi, kapsayıcı değişimi, kuyruk | bitti (2026-12-29, 1.88.2) |
+| 201 | Dağıtım ve Docker | bitti (2026-12-29, 1.88.2) |

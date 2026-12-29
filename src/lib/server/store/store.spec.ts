@@ -23,6 +23,7 @@ import {
 } from '#lib/server/store/templates.js';
 import { checkStoreUpdates, composeImages } from '#lib/server/store/image-check.js';
 import { editedByHand, fileHash, storeWorkRunning, getInstall } from '#lib/server/store/store.js';
+import { pageWait } from '#lib/server/store/page-answers.js';
 import { recoverStoreUpdates, updateInstall, type UpdateSteps } from '#lib/server/store/update.js';
 import { generateSecret, envFile, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -507,6 +508,28 @@ describe('image updates', () => {
 			expect(did[1]).toBe('keep ghost:5');
 			expect(did[2]).toMatch(/^write /);
 			expect(did.slice(3)).toEqual(['up']);
+		});
+
+		// regression: a new version that ran and answered every page with an error counted as installed
+		it('goes back when the page answered before the update and does not after', async () => {
+			Object.assign(pageWait, { ms: 20, everyMs: 5 });
+			const page = (...codes: number[]) => {
+				let n = 0;
+				return () => {
+					const status = codes[Math.min(n++, codes.length - 1)];
+					return Promise.resolve({ ok: status < 500, status });
+				};
+			};
+			resetJobs();
+			const bad = steps({ answers: page(200, 502) });
+			await expect(end(updateInstall(install(), false, db, bad.s))).rejects.toThrow('502');
+			expect(bad.did.filter((d) => d === 'up')).toHaveLength(2);
+			expect(saved().version).toBe('0.1.0');
+			// one that did not answer before says nothing about the new version
+			resetJobs();
+			const mute = steps({ answers: page(502) });
+			await end(updateInstall(saved(), false, db, mute.s, { overwrite: true }));
+			expect(saved().version).not.toBe('0.1.0');
 		});
 
 		// a failed update left the new compose file and half-pulled images behind

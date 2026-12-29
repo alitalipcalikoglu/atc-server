@@ -236,6 +236,8 @@ describe('a deploy', () => {
 		expect(out).toMatchObject({ status: 'failed', releaseDir: null });
 		expect(host.runs()).toBeNull();
 		expect(host.files.has(file())).toBe(false);
+		// regression: each failed try before the first success left its image on the disk
+		expect(host.images).toEqual([]);
 	});
 
 	it('does not build a folder that a link of the repository leads out of', async () => {

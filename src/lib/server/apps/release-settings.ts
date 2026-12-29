@@ -1,7 +1,7 @@
 // What a release runs with: its Node version and what starts it. They are settings of the app, and a
 // release that is gone back to was started with those of the newer one: the wrong Node, or a file it
 // does not have.
-import type { AppRow } from '#lib/server/apps/apps.js';
+import { appEnv, type AppRow } from '#lib/server/apps/apps.js';
 import { type DeployDeps, nodeBinFor } from '#lib/server/apps/deploy-context.js';
 import { phpOf } from '#lib/server/apps/php-settings.js';
 import type { Db } from '#lib/server/db/index.js';
@@ -19,7 +19,9 @@ const schema = z.object({
 	/** JSON, as in the row of the app. */
 	args: z.string(),
 	/** JSON too; releases of before apps could run on PHP have none. */
-	php: z.string().nullable().default(null)
+	php: z.string().nullable().default(null),
+	/** The variables, encrypted as in the row of the app; releases of before 1.88.2 have none. */
+	envEnc: z.string().optional()
 });
 export type ReleaseSettings = z.infer<typeof schema>;
 
@@ -29,7 +31,8 @@ const settingsOf = (row: AppRow): ReleaseSettings => ({
 	startCommand: row.startCommand,
 	staticDir: row.staticDir,
 	args: row.args,
-	php: row.php
+	php: row.php,
+	envEnc: row.envEnc
 });
 
 const made = (appId: string, releaseDir: string) =>
@@ -65,10 +68,16 @@ export function settingsOfRelease(
 	}
 }
 
-/** The settings of a release become those of the app: its next restart starts it with them too. */
+/**
+ * The settings of a release become those of the app: its next restart starts it with them too. Not
+ * its variables: those saved since stay as they were typed, for the next deploy (a new one the code
+ * needs would be gone after a deploy that failed for another reason).
+ */
 export function saveSettings(appId: string, settings: ReleaseSettings, db: Db): void {
+	const rest = { ...settings };
+	delete rest.envEnc;
 	db.update(app)
-		.set({ ...settings, updatedAt: new Date().toISOString() })
+		.set({ ...rest, updatedAt: new Date().toISOString() })
 		.where(eq(app.id, appId))
 		.run();
 }
@@ -114,15 +123,28 @@ export async function havePhp(
 	emit(`-- PHP ${release} installed`);
 }
 
+/** The names whose values are not the same in both. Null: one of them does not read. */
+function otherVars(was: string, now: string): string[] | null {
+	try {
+		const [a, b] = [appEnv({ envEnc: was }), appEnv({ envEnc: now })];
+		return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]).sort();
+	} catch {
+		return null;
+	}
+}
+
 /**
  * What to start a release that is gone back to with, where that is not what the app has now. Its
- * Node version may be gone and not to be had: it is started with the one there is.
+ * Node version may be gone and not to be had: it is started with the one there is. `variables`: with
+ * those it ran with too, for the release that ran a moment ago. One of long ago gets those of now:
+ * its own may name a password that was renewed since.
  */
 export async function settingsToGoBackTo(
 	row: AppRow,
 	releaseDir: string,
 	d: DeployDeps,
-	emit: (line: string) => void
+	emit: (line: string) => void,
+	{ variables = false }: { variables?: boolean } = {}
 ): Promise<ReleaseSettings | null> {
 	const was = settingsOfRelease(row.id, releaseDir, d.db);
 	const now = settingsOf(row);
@@ -138,9 +160,15 @@ export async function settingsToGoBackTo(
 			if (now.php) was.php = now.php;
 			else throw e;
 		});
-	const keys = Object.keys(now) as (keyof ReleaseSettings)[];
+	const vars = variables && was.envEnc ? otherVars(was.envEnc, row.envEnc) : null;
+	if (vars?.length)
+		emit(
+			`-- it starts with the variables it ran with before; other values are saved for: ${vars.join(', ')}. They count from the next deploy or restart on`
+		);
+	else delete was.envEnc;
+	const keys = (Object.keys(now) as (keyof ReleaseSettings)[]).filter((k) => k !== 'envEnc');
 	const changed = keys.filter((k) => was[k] !== now[k]);
-	if (!changed.length) return null;
+	if (!changed.length) return vars?.length ? was : null;
 	const said = (v: string | null) => v || 'none';
 	emit(
 		`-- the settings this release ran with come back: ${changed.map((k) => `${k} ${said(was[k])} (was ${said(now[k])})`).join(', ')}`

@@ -2,6 +2,33 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.88.2] - 2026-12-29
+
+### Değişenler
+
+- Sunucuyu yeniden başlatırken ya da kapatırken bir yedek, geri yükleme, paket yükseltmesi veya dağıtım sürüyorsa pencere onu adıyla söyler ve yarıda kesmek için ayrıca onay ister.
+- Bir kapsayıcının belleğini, portunu ya da başka bir ayarını düzenlemek imajını artık güncellemez; imaj deposuna erişilemese de ayar kaydedilir. Yeni imaj için **Güncellemeleri indir ve uygula…** kullanılır.
+- **Tümünü sil…** ile bir öğenin yedekleri silinirken yalnız bu sunucunun aldığı yedekler gider. Aynı depoyu kullanan öteki sunucuların yedekleri kalır ve pencere onların sayısını yazar.
+- Haftalık yedek denemesi, yedeğe konmuş imajları da açıp denetler.
+- Mağaza güncellemesi, daha önce yanıt veren sayfa 10 dakika içinde yanıt vermezse önceki sürüme döner.
+
+### Düzeltilenler
+
+- Başarısız bir dağıtımdan sonra önceki sürüm, hatalı ortam değişkenleriyle başlatılıyordu. Artık çalıştığı değişkenlerle başlar; sonradan kaydettikleriniz silinmez ve günlükte adları yazar.
+- `package.json` dosyasının yerine bir boru (FIFO) koyan uygulama bütün uygulamaları yöneten pm2'yi durdurabiliyordu.
+- pm2'nin uygulama listesi elektrik kesintisinde yarım kalabiliyordu ve uygulamalar açılışta gelmiyordu. Artık bütün olarak yazılır; okunamayan liste boş sayılmaz.
+- Bir kapsayıcı değiştirilirken Docker yanıt vermez olursa eski kapsayıcı ancak panel yeniden başlayınca geliyordu. Artık artan aralıklarla yeniden denenir ve bildirilir.
+- Yığın başlatıldıktan sonra servislerin durumu okunamazsa iş başarılı sayılıyordu.
+- Geri alınan bir güvenlik duvarı ya da SSH ayarının kaydı dolu diskte kalabiliyor ve sonraki bir ayarın üzerine yazılabiliyordu.
+- Kuyruktaki bir dağıtım, veritabanı bir an yazmayı reddederse panel yeniden başlayana kadar bekliyordu.
+- Yüklenen dosya, "tamam" denmeden önce diske yazılır.
+- `atc restore` ile dönülen eski kopyadaki yarım işler (dağıtım, güncelleme, taşıma) yeni durumun üzerinde sürdürülmez.
+- Aynı depoya yedekleyen birkaç sunucuda `atc restore` başka sunucunun panel kopyasını seçebiliyordu. Artık hangi sunucunun olduğu gösterilir.
+- Tarihi ileride olan bir yedek, güncel yedeklerin saklama süresinden önce silinmesine yol açmıyor.
+- Yedek deposunun onarımı önce dizini onarır; eksik dizin yüzünden sağlam yedekler silinmez.
+- Başarısız ilk Dockerfile dağıtımları diskte imaj bırakmaz.
+- Yavaş hatta 30 dakikadan uzun süren imaj indirmeleri, ilerleme sürdükçe kesilmez.
+
 ## [1.88.1] - 2026-12-29
 
 ### Düzeltilenler

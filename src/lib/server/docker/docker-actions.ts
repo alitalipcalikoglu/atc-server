@@ -423,7 +423,7 @@ export const updateContainerAction = readingFirst(
 			AREA,
 			'container.update',
 			row.name,
-			() => recreateContainer({ id: row.id, name: row.name }, input),
+			() => recreateContainer({ id: row.id, name: row.name }, input, { newImage: true }),
 			m.docker_error_create_running(),
 			{ image: form.image }
 		);

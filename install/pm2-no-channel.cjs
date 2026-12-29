@@ -11,8 +11,43 @@
 'use strict';
 const childProcess = require('node:child_process');
 const fs = require('node:fs');
+const path = require('node:path');
 
 const spawn = childProcess.spawn;
+
+// pm2 reads the package.json of an app at each start for its version, as root and in the one thread
+// that serves all apps. A pipe an app put in its place was waited for without end, and pm2 with it.
+const LARGEST = 1024 * 1024;
+function readPlain(file) {
+	let fd;
+	try {
+		// (does not wait for the other end of a pipe)
+		fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOCTTY);
+		const st = fs.fstatSync(fd);
+		return st.isFile() && st.size <= LARGEST ? fs.readFileSync(fd, 'utf8') : null;
+	} catch {
+		return null;
+	} finally {
+		if (fd !== undefined) fs.closeSync(fd);
+	}
+}
+/** As pm2 looks for it: the nearest package.json that reads, from the program upwards. */
+function versionOf(from) {
+	for (let at = path.resolve(String(from)); ; at = path.dirname(at)) {
+		const text = readPlain(path.join(at, 'package.json'));
+		try {
+			if (text) return JSON.parse(text.replace(/^\uFEFF/, '')).version;
+		} catch {
+			// the next one up
+		}
+		if (at === path.dirname(at)) return 'N/A';
+	}
+}
+try {
+	require('pm2/lib/Utility.js').findPackageVersion = versionOf;
+} catch {
+	// not beside pm2 (the tests of this file)
+}
 
 const GROUP = process.env.ATC_APPS_GROUP || '/sys/fs/cgroup/system.slice/pm2-root.service';
 /** The agent makes the group; until it did, and where it cannot, the app starts where pm2 is. */

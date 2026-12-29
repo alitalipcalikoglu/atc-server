@@ -105,7 +105,7 @@ Sunucunun ayarları üç bölümdedir: **Genel**, **Güncellemeler** ve **Bellek
 | Takas alanı | Belleği az sunucularda güncelleme ve derleme için gerekir. |
 | Bellek bitince koruma | Açık gelir. Boş bellek sunucunun belleğinin %4'üne inince (en az 48 MB, en çok 400 MB; boş takas alanı da sayılır) son bir dakikada en çok büyüyen kapsayıcı ya da uygulama sonlandırılır. Docker ya da pm2 onu yeniden başlatır; büyüyüp duran aynı kapsayıcı 10 dakikada üçüncü kez sonlandırılırsa durdurulur; durduğu denetlenir, durdurulamadıysa bildirim bunu söyler. Veritabanlarına (panelin yönettiklerine ve MySQL, PostgreSQL, MongoDB, Redis gibi imajlardan açılanlara) yalnızca başka bir şey kalmadığında dokunulur. Her sonlandırma bildirilir. |
 | Otomatik güvenlik güncellemeleri | İşletim sisteminin kendi düzeneğini açar; panelin güncellemesinden ayrıdır. |
-| Yeniden başlatma, kapatma | Kapatılan sunucuyu panel açamaz; sağlayıcınızın paneli gerekir. |
+| Yeniden başlatma, kapatma | Süren bir iş varsa (yedek, geri yükleme, paket yükseltmesi, dağıtım) pencere onu adıyla söyler ve yarıda kesmek için ayrıca onay ister. Kapatılan sunucuyu panel açamaz; sağlayıcınızın paneli gerekir. |
 
 ### Bellek neden biter, ne yapmalı
 

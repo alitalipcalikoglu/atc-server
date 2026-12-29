@@ -2095,7 +2095,7 @@
 	"apps_recipe_save": "Save steps",
 	"apps_recipe_saved": "Deploy steps saved",
 	"apps_rollback_title": "Roll {name} back to an older release?",
-	"apps_rollback_desc": "The app restarts right away with release {release}; the current release goes offline but stays on disk. No files are deleted. Database changes (migrations) the newer release's deploy steps ran are not undone: the older release opens fine only if it works with the newer schema.",
+	"apps_rollback_desc": "The app restarts right away with release {release}; the current release goes offline but stays on disk. No files are deleted, and the environment variables stay as they are now. Database changes (migrations) the newer release's deploy steps ran are not undone: the older release opens fine only if it works with the newer schema.",
 	"apps_rollback_db_title": "The database does not go back",
 	"apps_rollback_db_saved": "The deploys after this release may have changed the database. A rollback changes only the app's files; the data stays as it is today. If the old release does not work with it, you can restore the copies taken before those deploys yourself.",
 	"apps_rollback_db_unsaved": "The deploys after this release may have changed the database and no copy was taken before them. A rollback changes only the app's files; the old release may not work with today's data.",
@@ -2224,7 +2224,7 @@
 	"docker_tab_networks": "Networks",
 	"docker_tab_stacks": "Stacks",
 	"docker_edit_title": "Edit container {name}",
-	"docker_edit_desc": "The container is recreated under the same name: stopped and removed first, then started with the new settings. Named volumes are kept; data in the writable layer is lost.",
+	"docker_edit_desc": "The container is made again under the same name: it is stopped and removed, then started with the new settings. It goes on with the image it has unless you change the image name. Named volumes are kept; data in the writable layer is lost.",
 	"docker_edit_submit": "Recreate",
 	"docker_job_edit": "Recreating container {name}",
 	"docker_field_restart": "Restart policy",
@@ -8200,5 +8200,8 @@
 	"event_docker_swap_ended": "The unfinished replacement of the container {name} was put right",
 	"server_power_cuts": "Work is going on right now: {jobs}. It is cut in the middle if you go on.",
 	"server_power_reboot_anyway": "Cut the work and restart",
-	"server_power_force": "Cut the running work"
+	"server_power_force": "Cut the running work",
+	"stacks_error_unread": "Whether the services run could not be found out: {why}. Look at them on the Docker page.",
+	"store_update_silent": "The new version runs, but its page did not answer within 10 minutes.",
+	"store_update_page_error": "The new version runs, but its page answered with error {status} for 10 minutes."
 }

@@ -3,6 +3,7 @@
 import { stripVTControlCharacters } from 'node:util';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { errMessage } from '#lib/shared/error-message.js';
+import { bringPublicImage, imageAsRun } from '#lib/server/docker/image-local.js';
 import { swapContainer } from '#lib/server/docker/container-swap.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import { agentHooks } from '#lib/server/agent/hooks.js';
@@ -340,22 +341,7 @@ export function createContainer(input: ContainerCreateInput): Job {
 		async (emit, signal) => {
 			await agent.call('docker.network.ensure', { name: 'atc' }, { timeoutMs: 60_000 });
 			emit(`Pulling ${input.image}`);
-			let last = '';
-			await agent.call(
-				'docker.image.pull',
-				{ image: input.image },
-				{
-					timeoutMs: 30 * 60_000,
-					signal,
-					onEvent: (event, data) => {
-						if (event !== 'progress') return;
-						const p = data as { id?: string; status: string };
-						const line = p.id ? `${p.id}: ${p.status}` : p.status;
-						if (line !== last) emit(line);
-						last = line;
-					}
-				}
-			);
+			await bringPublicImage(input.image, emit, { signal });
 			// the image is here: from now on a container is being made
 			noStopFromHere(signal);
 			emit(`Creating ${input.name}`);
@@ -390,30 +376,34 @@ export function withUnnamedVolumes(
  */
 export function recreateContainer(
 	current: { id: string; name: string },
-	input: ContainerCreateInput
+	input: ContainerCreateInput,
+	/** Asks the registry for a newer image under the same name. */
+	{ newImage = false }: { newImage?: boolean } = {}
 ): Job {
 	return startJob(
 		`${DOCKER_RECREATE_JOB}:${current.name}`,
 		async (emit, signal) => {
-			emit(`Pulling ${input.image}`);
-			await agent.call(
-				'docker.image.pull',
-				{ image: input.image },
-				{ timeoutMs: 30 * 60_000, signal }
-			);
-			// the image is here: from now on the container is being replaced
-			noStopFromHere(signal);
-			const { state, mounts } = await agent.call(
+			const { state, mounts, image, imageId } = await agent.call(
 				'docker.container.inspect',
 				{ id: current.id },
 				{ timeoutMs: 20_000 }
 			);
+			// other memory or another port is no update, and needs no registry that answers
+			const same = !newImage && input.image === image;
+			if (!same) {
+				emit(`Pulling ${input.image}`);
+				await bringPublicImage(input.image, emit, { signal });
+			}
+			// the image is here: from now on the container is being replaced
+			noStopFromHere(signal);
+			const from = same ? await imageAsRun(image, imageId, emit) : input.image;
 			const r = await swapContainer(
 				agent,
 				{ name: current.name, state },
 				() =>
 					placeContainer({
 						...input,
+						image: from,
 						name: current.name,
 						volumes: withUnnamedVolumes(input.volumes, mounts)
 					}),
@@ -429,26 +419,7 @@ export function recreateContainer(
 export function pullImage(image: string): Job {
 	return startJob(
 		`${DOCKER_PULL_JOB}:${image}`,
-		async (emit, signal) => {
-			let last = '';
-			return agent.call(
-				'docker.image.pull',
-				{ image },
-				{
-					timeoutMs: 30 * 60_000,
-					signal,
-					onEvent: (event, data) => {
-						if (event !== 'progress') return;
-						const p = data as { status: string; id?: string; current?: number; total?: number };
-						const line = p.id
-							? `${p.id}: ${p.status}${p.total ? ` ${Math.round(((p.current ?? 0) / p.total) * 100)}%` : ''}`
-							: p.status;
-						if (line !== last) emit(line);
-						last = line;
-					}
-				}
-			);
-		},
+		(emit, signal) => bringPublicImage(image, emit, { signal }),
 		{ cancellable: true }
 	);
 }

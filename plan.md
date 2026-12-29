@@ -538,3 +538,6 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 196 | Docker imajı ve temizliği | İmaj yedeğe konabilir; taban imajlar sessizce değişmez; imajlar onaylanan listeyle silinir, birim okuması sürelidir. |
 | 197 | Yedek saklama, posta DNS ve sınırlar | Her sunucunun son eksiksiz yedeği korunur; yöneticinin DNS değişikliği kalır; sınırlar ayrı ayrı denetlenir; PHP işçileri de izlenir. |
 | 198 | Bekçi, yabancı WireGuard, kurucu ve dökümler | Bekçi kurulu sunucuda gerçekten denetler; yöneticinin WireGuard'ı ve güvenlik duvarı paketi korunur; `atc restore` sonrası dökümler silinmez. |
+| 199 | Yedekler: eski kopya, ortak depo ve imaj denemesi | Eski kopyadan dönüşte yarım işler sürmez; ortak depoda her sunucunun yedeği kendinindir; imajlar da denenir. |
+| 200 | Kararlılık: pm2 listesi, kapsayıcı değişimi, kuyruk | Kesinti ve dolu disk sonrası uygulamalar geri gelir; yeniden başlatma süren işi sorar. |
+| 201 | Dağıtım ve Docker | Geri dönüş çalıştığı değişkenlerle olur; mağaza güncellemesi sayfayı da denetler; düzenleme imajı güncellemez. |

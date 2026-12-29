@@ -9,7 +9,7 @@ If you will install a ready-made app, the [App store](store.md) needs less work.
 All the containers on the server are listed. The ones the panel manages carry a label. When you press a container, its logs, environment variables, connected sites and console open.
 
 - **Create container…** downloads the image if needed and starts the container in the panel's `atc` network. Published ports can be reached only from the server itself (`127.0.0.1`). To open one to the outside, connect a domain name with **Add site…** from the menu.
-- **Edit…** creates the container again with the same name. **Download and apply updates…** does the same with the current version of the image. In both, the data in volumes is kept, and what was written inside the container itself is deleted. For this reason, always keep persistent data in a volume.
+- **Edit…** creates the container again with the same name, and with the image it runs unless you change the image name. **Download and apply updates…** does the same with the current version of the image. In both, the data in volumes is kept, and what was written inside the container itself is deleted. For this reason, always keep persistent data in a volume.
 - If the **Memory limit** is empty, there is no limit. The system kills a container that goes over the limit.
 - Database containers are managed from the **Databases** page.
 

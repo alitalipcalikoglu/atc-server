@@ -491,7 +491,14 @@ async function runStack(
  * How long the services must stay up after a start, how long one that ends and is started again may
  * take to get there, and how long a health check may take to settle.
  */
-export const stackWatch = { ms: 10_000, againMs: 45_000, healthMs: 120_000, everyMs: 1000 };
+export const stackWatch = {
+	ms: 10_000,
+	againMs: 45_000,
+	healthMs: 120_000,
+	/** How long the state of the services may stay unreadable. */
+	blindMs: 60_000,
+	everyMs: 1000
+};
 
 type ServiceState = NonNullable<
 	Awaited<ReturnType<typeof agent.call<'docker.compose'>>>['services']
@@ -523,6 +530,7 @@ async function watchServices(
 	/** Since when every service is up without a new start, and when one was first started again. */
 	let steady = began;
 	let again: number | null = null;
+	let blind: { since: number; why: string } | null = null;
 	for (;;) {
 		const services = await via
 			.call(
@@ -531,15 +539,22 @@ async function watchServices(
 				{ timeoutMs: 60_000 }
 			)
 			.then(
-				(r) => r.services ?? null,
-				(e: unknown) => {
-					emit(`-- the state of the services could not be read: ${errMessage(e)}`);
-					return null;
-				}
+				(r) => r.services ?? [],
+				(e: unknown) => ({ error: errMessage(e) })
 			);
-		// nothing to watch: no container, or nothing known about them
-		if (services === null || services.length === 0) return;
 		const now = Date.now();
+		if (!Array.isArray(services)) {
+			const why = services.error;
+			if (!blind) emit(`-- the state of the services could not be read, asked again: ${why}`);
+			blind ??= { since: now, why };
+			// not known is not "they run": a new version that had ended was recorded as installed
+			if (now - blind.since >= stackWatch.blindMs) throw new Error(m.stacks_error_unread({ why }));
+			await sleep(stackWatch.everyMs);
+			continue;
+		}
+		blind = null;
+		// nothing to watch: it has no container
+		if (services.length === 0) return;
 		for (const s of services) {
 			const restarted =
 				s.state === 'restarting' || s.restarts > (restarts.get(s.name) ?? s.restarts);

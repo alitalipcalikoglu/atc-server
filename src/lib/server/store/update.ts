@@ -52,6 +52,7 @@ import {
 	type PinnedLine,
 	unpinned
 } from '#lib/server/store/compose-import.js';
+import { type Answer, pageAnswers, pageBack } from '#lib/server/store/page-answers.js';
 import {
 	editedByHand,
 	fileHash,
@@ -102,9 +103,16 @@ export type UpdateSteps = {
 	run: (verb: 'update' | 'up', within?: AbortSignal) => Job;
 	/** The image of each service of the written file as compose resolves it; null: not known. */
 	resolved: () => Promise<Record<string, string | null> | null>;
+	/** Whether the web page of the app answers now; null: it has none. Left out: not looked at. */
+	answers?: () => Promise<Answer | null>;
 };
 
-function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): UpdateSteps {
+function defaultSteps(
+	row: InstallRow,
+	stackRow: StackRow,
+	db: Db,
+	web: StoreTemplate['web'] = undefined
+): UpdateSteps {
 	const read = (path: string) =>
 		agent
 			.call('fs.read', { path, maxBytes: MAX_COMPOSE_BYTES }, { timeoutMs: 20_000 })
@@ -127,7 +135,8 @@ function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): UpdateSteps 
 		keep: (compose, env) => keepPrevious(stackRow, compose, env),
 		write: (compose, env) => updateStack(stackRow, compose, env),
 		run: (verb, within) => stackJob(stackRow, verb, false, agent, within),
-		resolved: () => stackImages(stackRow)
+		resolved: () => stackImages(stackRow),
+		answers: () => pageAnswers(row.stack, web)
 	};
 }
 
@@ -219,7 +228,7 @@ export function updateInstall(
 	const found = findTemplate(templateRef(row.source as StoreSource, row.templateId), db);
 	if (!found) throw new StoreError('not_found', 'template not found');
 	const t = found.template;
-	const s = steps ?? defaultSteps(row, getStack(row.stack), db);
+	const s = steps ?? defaultSteps(row, getStack(row.stack), db, t.web);
 	const set = (values: Partial<InstallRow>): void => {
 		db.update(storeInstall).set(values).where(eq(storeInstall.stack, row.stack)).run();
 	};
@@ -277,6 +286,8 @@ export function updateInstall(
 			emit(`== ${t.name} ${row.version} → ${t.version}`);
 			if (rewrite) await s.prepare(t.compose, env, emit, signal);
 			stopped();
+			// a page that did not answer before says nothing about the new version
+			const answered = (await s.answers?.().catch(() => null))?.ok === true;
 			set({ pendingUpdate: encryptSecret(JSON.stringify(journal)) });
 			// the way back has to outlive a power cut from here on
 			await onDisk(db);
@@ -294,6 +305,7 @@ export function updateInstall(
 					}
 					await follow(s.run('update', signal), emit);
 				}
+				if (answered) await pageBack(s.answers, emit);
 			} catch (e) {
 				// given up while the images came: nothing was changed but the pins taken out
 				if (signal.aborted) {

@@ -72,3 +72,31 @@ child.on('close', (code) => console.log(JSON.stringify({ pid: child.pid, code })
 	assert.equal(code, 0);
 	assert.equal(readFileSync(procs, 'utf8'), String(pid));
 });
+
+// regression: an app that put a pipe in the place of its package.json and ended stopped pm2 for good:
+// the daemon read it, as root, and waited for somebody to write into it
+test('the version of an app is read from a plain file only', async () => {
+	const at = mkdtempSync(join(tmpdir(), 'atc-version-'));
+	mkdirSync(join(at, 'app/src'), { recursive: true });
+	writeFileSync(join(at, 'package.json'), '{"version":"1.2.3"}');
+	const ask = async () =>
+		(
+			await promisify(execFile)(
+				process.execPath,
+				[
+					'--require',
+					GUARD,
+					'-e',
+					`console.log(require('pm2/lib/Utility.js').findPackageVersion(${JSON.stringify(join(at, 'app/src/index.js'))}))`
+				],
+				{ cwd: fileURLToPath(new URL('..', import.meta.url)), timeout: 20_000 }
+			)
+		).stdout.trim();
+	assert.equal(await ask(), '1.2.3');
+	await promisify(execFile)('mkfifo', [join(at, 'app/package.json')]);
+	assert.equal(await ask(), '1.2.3');
+	// both places of pm2 that read it ask through this one name
+	const god = readFileSync(new URL('../node_modules/pm2/lib/God.js', import.meta.url), 'utf8');
+	assert.equal(god.match(/Utility\.findPackageVersion\(/g)?.length, 2);
+	assert.doesNotMatch(god, /find-package-json/);
+});

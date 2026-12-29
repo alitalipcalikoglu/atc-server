@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { appInput, createApp, getApp } from '#lib/server/apps/apps.js';
+import { encryptSecret } from '#lib/server/crypto.js';
+import { appEnv, appInput, createApp, getApp } from '#lib/server/apps/apps.js';
 import { fakeAgent, okFetch } from '#lib/server/apps/deploy-testing.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';
 import { settingsOfRelease } from '#lib/server/apps/release-settings.js';
@@ -9,14 +10,15 @@ import { app } from '#lib/server/db/schema.js';
 
 // regression: a release gone back to was started with the Node version and the start file of the newer
 describe('the settings of a release', () => {
-	const setup = async () => {
+	const setup = async (env: Record<string, string> = {}) => {
 		const db = testDb();
 		const input = appInput.parse({
 			name: 'Shop',
 			source: { kind: 'git', url: 'https://github.com/acme/shop.git', branch: 'main' },
 			script: 'old.js',
 			nodeVersion: 'v22.1.0',
-			healthPath: null
+			healthPath: null,
+			env
 		});
 		createApp(input, db);
 		const run = (
@@ -68,7 +70,29 @@ describe('the settings of a release', () => {
 		expect(started).toContain('node-v22.1.0-linux-x64');
 		expect(getApp('shop', db)).toMatchObject({ nodeVersion: 'v22.1.0', script: 'old.js' });
 		expect(lines.join('\n')).toContain('nodeVersion v22.1.0 (was v24.2.0)');
-		expect(out.error).toContain('start settings of the previous release are back');
+		expect(out.error).toContain('settings the previous release ran with are back');
+	});
+
+	// regression: a wrong variable was given to the release gone back to as well, and it failed too
+	it('come back with the variables it ran with, and leave those saved since alone', async () => {
+		const { db, run, first } = await setup({ DB_URL: 'right' });
+		const save = (env: Record<string, string>) =>
+			db
+				.update(app)
+				.set({ envEnc: encryptSecret(JSON.stringify(env)) })
+				.run();
+		save({ DB_URL: 'wrong', NEW_KEY: 'x' });
+		const failed = await run(11, { crash: true });
+		expect(failed.out.status).toBe('rolled_back');
+		expect(failed.started).toContain('right');
+		expect(failed.started).not.toContain('NEW_KEY');
+		expect(failed.lines.join('\n')).toContain('other values are saved for: DB_URL, NEW_KEY');
+		expect(appEnv(getApp('shop', db)!)).toEqual({ DB_URL: 'wrong', NEW_KEY: 'x' });
+		// one gone back to by hand gets those of now: its own may name a password renewed since
+		await run(12);
+		const back = await run(13, { releaseDir: first });
+		expect(back.out.status).toBe('ok');
+		expect(back.started).toContain('wrong');
 	});
 
 	it('come back with it in a rollback, and not when that fails', async () => {

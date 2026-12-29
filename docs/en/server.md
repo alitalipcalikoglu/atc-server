@@ -105,7 +105,7 @@ The server's settings are in three views: **General**, **Updates** and **Memory 
 | Swap space | Needed for updates and builds on servers with little memory. |
 | Protection when memory runs out | On by default. When free memory falls to 4% of the server's memory (at least 48 MB, at most 400 MB; free swap space is counted too), the container or app that grew the most in the last minute is terminated. Docker or pm2 restarts it. If the same container keeps growing and is terminated for the third time in 10 minutes, it is stopped. It is checked that it has stopped. If it could not be stopped, the notification says so. Databases (those the panel manages, and those opened from images such as MySQL, PostgreSQL, MongoDB and Redis) are touched only when nothing else is left. Every termination is reported. |
 | Automatic security updates | Turns on the operating system's own mechanism. It is separate from the panel's update. |
-| Reboot, shut down | The panel cannot turn on a server that has been shut down. You need your provider's panel. |
+| Reboot, shut down | If work is going on (a backup, a restore, a package upgrade, a deploy), the window names it and asks separately before it cuts it. The panel cannot turn on a server that has been shut down. You need your provider's panel. |
 
 ### Why memory runs out and what to do
 

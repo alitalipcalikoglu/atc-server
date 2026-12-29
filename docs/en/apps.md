@@ -183,6 +183,8 @@ If the new release does not start after the switch, crashes at once or cannot pa
 - The release that is returned to goes through **the same checks**: the process must stay up and the health check must pass.
   - If both pass, the result of the deploy is "Rolled back".
   - If the previous release does not start healthy either, the result is "Failed", and the error detail says "the previous release did not come back healthy either". In this case the app is probably not answering. Look at the log.
+- The previous release starts with the settings and the **environment variables** it ran with before the deploy. Variables you saved since are not deleted: the log names them, and they are used by the next deploy or restart. If one of them is the wrong one, correct it first.
+- If you go back to an older release yourself with **Roll back…**, the environment variables stay as they are now, because the old ones may hold a password that was renewed since.
 - If the app was stopped before the deploy, it is stopped after the return too.
 - If the first deploy fails, there is no release to return to: the process that is not working and the `current` link are removed.
 - The folder of a failed deploy is deleted.

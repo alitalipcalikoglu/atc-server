@@ -9,7 +9,7 @@ Hazır bir uygulama kuracaksanız [Uygulama mağazası](magaza.md), PostgreSQL, 
 Sunucudaki bütün kapsayıcılar listelenir; panelin yönettikleri etiketlidir. Kapsayıcıya basınca günlükleri, ortam değişkenleri, bağlı siteler ve konsol açılır.
 
 - **Kapsayıcı oluştur…** imajı gerekirse indirir ve kapsayıcıyı panelin `atc` ağında başlatır. Yayınlanan portlar yalnız sunucunun kendisinden (`127.0.0.1`) erişilir; dışarı açmak için menüden **Site ekle…** ile bir alan adı bağlayın.
-- **Düzenle…** kapsayıcıyı aynı adla yeniden oluşturur. **Güncellemeleri indir ve uygula…** da aynısını imajın güncel hâliyle yapar. İkisinde de birimlerdeki veriler korunur, kapsayıcının kendi içine yazılanlar silinir; bu yüzden kalıcı veriyi her zaman bir birimde tutun.
+- **Düzenle…** kapsayıcıyı aynı adla ve imaj adını değiştirmediyseniz çalışan imajıyla yeniden oluşturur. **Güncellemeleri indir ve uygula…** da aynısını imajın güncel hâliyle yapar. İkisinde de birimlerdeki veriler korunur, kapsayıcının kendi içine yazılanlar silinir; bu yüzden kalıcı veriyi her zaman bir birimde tutun.
 - **Bellek sınırı** boşsa sınırsızdır. Sınırı aşan kapsayıcıyı sistem kapatır.
 - Veritabanı kapsayıcıları **Veritabanları** sayfasından yönetilir.
 
