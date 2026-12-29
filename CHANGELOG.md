@@ -2,6 +2,23 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.92.0] - 2026-12-30
+
+### Güvenlik
+
+- İstek sınırı ve WAF için kullanılan Caddy derlemesinin kitaplıklarında bilinen dört açık kapatıldı. Güncelleyin; bu korumalar açıksa ardından **Ayarlar › Bağımlılıklar** sekmesinde Caddy'yi de güncelleyin.
+- E-posta bildirimlerini gönderen kitaplık, kötü niyetli bir posta sunucusunun paneli uzun süre meşgul edebildiği bir açığı gideren sürüme yükseltildi. Güncelleyin.
+
+### Eklenenler
+
+- MongoDB artık tek üyeli bir replica set olarak kurulur: transaction ve change stream isteyen uygulamalar (Prisma gibi) çalışır. Daha önce kurulan veritabanlarında **Ayarlar › Replica set** ile açılır; açmadan önce uygulamaların bağlantı dizesine `&directConnection=true` ekleyin.
+
+### Düzeltilenler
+
+- Diski katmanlı dosya sistemi (overlay) olan bir sunucuda Docker Compose yığını oluşturulamıyordu (`mknod exited with 1`).
+- `atc recover` komutları art arda çalıştırılınca systemd paneli yeniden başlatmayı reddedebiliyor, panel kapalı kalıyordu.
+- Sertifika listesindeki geçerlilik tarihleri telefonda tirelerden bölünüyordu.
+
 ## [1.91.1] - 2026-12-29
 
 ### Kaldırılanlar

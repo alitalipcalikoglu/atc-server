@@ -343,7 +343,7 @@ describe('managed databases', () => {
 		const docs = createDatabase(databaseInput.parse({ name: 'Docs', engine: 'mongodb' }), db);
 		// the account is of the server, not of the database
 		expect(connectionInfo(docs, { password: 'x' }).urlDocker).toBe(
-			'mongodb://docs:x@atc-db-docs:27017/docs?authSource=admin'
+			'mongodb://docs:x@atc-db-docs:27017/docs?authSource=admin&directConnection=true'
 		);
 		const kv = createDatabase(
 			databaseInput.parse({ name: 'Cache', engine: 'redis', expose: false }),
@@ -538,6 +538,7 @@ describe('database settings patch', () => {
 		rootPasswordEnc: null,
 		pending: null,
 		memoryMb: null,
+		replicaSet: false,
 		made: true,
 		createdAt: '2026-01-01T00:00:00.000Z',
 		updatedAt: '2026-01-01T00:00:00.000Z'
@@ -555,6 +556,25 @@ describe('database settings patch', () => {
 		const renamed = applyPatch(row, { name: 'Shop', dbUser: 'owner', expose: true }, [5433]);
 		expect(renamed).toMatchObject({ renames: true, rebuild: true });
 		expect(renamed.next.dbUser).toBe('owner');
+	});
+	it('makes a new MongoDB a replica set of one and leaves an older one as it is', () => {
+		const old = { ...row, engine: 'mongodb' as const };
+		// a change that says nothing of it does not turn it on: the apps' addresses would break
+		expect(applyPatch(old, { name: 'Store', expose: true }, []).rebuild).toBe(false);
+		const turned = applyPatch(old, { name: 'Shop', expose: true, replicaSet: true }, []);
+		expect(turned).toMatchObject({ renames: false, rebuild: true });
+		const of = (r: Parameters<typeof applyPatch>[0]) =>
+			engineOf(r).container(r, { password: 'x', rootPassword: null });
+		expect(of(old).cmd).toBeUndefined();
+		expect(of(turned.next).cmd?.at(-1)).toContain('--replSet rs0');
+		// healthy only once it takes writes
+		expect(of(turned.next).healthcheck.test.at(-1)).toContain('/data/configdb/ready');
+		expect(of(old).healthcheck.test.at(-1)).not.toContain('ready');
+		const made = createDatabase(
+			databaseInput.parse({ name: 'Docs', engine: 'mongodb', expose: false }),
+			testDb()
+		);
+		expect(made.replicaSet).toBe(true);
 	});
 	it('sets the new password as the user itself on postgres, as root on mariadb, and not at all on redis', () => {
 		const pg = engineOf(row).setPassword(row, { password: 'old', rootPassword: null }, 'new');

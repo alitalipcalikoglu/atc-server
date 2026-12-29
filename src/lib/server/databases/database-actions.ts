@@ -338,7 +338,9 @@ const updateForm = z
 				z.coerce.number().int().min(1).max(DB_MEMORY_MAX_MB)
 			])
 			// not sent: the limit it has stays
-			.optional()
+			.optional(),
+		// MongoDB only; not sent: it stays as it is
+		replicaSet: z.enum(['true', 'false']).optional()
 	})
 	.strict();
 
@@ -374,7 +376,8 @@ export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome
 		dbName: hasUsers ? f.dbName : undefined,
 		dbUser: hasUsers ? f.dbUser : undefined,
 		expose: f.expose === 'true',
-		memoryMb: f.memoryMb
+		memoryMb: f.memoryMb,
+		replicaSet: row.engine === 'mongodb' && f.replicaSet ? f.replicaSet === 'true' : undefined
 	};
 	const recorded = recordedPorts();
 	// only a database that is about to get a port needs to know which ones are somebody else's
@@ -401,7 +404,8 @@ export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome
 			dbName: patch.dbName ?? null,
 			dbUser: patch.dbUser ?? null,
 			expose: patch.expose,
-			memoryMb: patch.memoryMb
+			memoryMb: patch.memoryMb,
+			...(patch.replicaSet === undefined ? {} : { replicaSet: patch.replicaSet })
 		}
 	);
 }

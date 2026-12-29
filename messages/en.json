@@ -1394,7 +1394,7 @@
 			}
 		}
 	],
-	"certs_dates": "{issuer} · {from} – {to}",
+	"certs_dates": "{from} – {to}",
 	"certs_renews": "· renews around {date}",
 	"certs_waiting_desc": "The domain must point to this server, with ports 80 and 443 reachable from outside.",
 	"certs_wildcard_desc": "A wildcard certificate is obtained through the DNS provider (Settings › DNS); it shows here once issued.",
@@ -8253,5 +8253,9 @@
 	"backup_unmarked_title": "Some backups are in the older form",
 	"backup_unmarked_desc": "The parts labelled “Older form” were saved before 1.87.0 and do not carry which backup they belong to. The panel puts them together by the written list of the backup or, without a list, by their dates; Restic Server goes by the dates alone. When you restore such a backup, compare the dates of the files and of the databases. Those without a list are not removed one by one: they go together once all of them are past their time.",
 	"restore_stack_image_saved": "The very image in the backup comes back",
-	"restore_stack_image_built": "The image is not in the backup; if the server does not have it either, it is built again and may not be exactly the same"
+	"restore_stack_image_built": "The image is not in the backup; if the server does not have it either, it is built again and may not be exactly the same",
+	"db_field_replica": "Replica set",
+	"db_field_replica_help": "MongoDB runs as a replica set of one member, for apps that need transactions or change streams (such as Prisma). The history of writes takes at most 1 GB of disk.",
+	"db_replica_url_title": "Check the address in the connected apps",
+	"db_replica_url_desc": "If the connection string in the apps that use this database lacks directConnection=true, add &directConnection=true to its end. Without it they cannot connect. The connection string on the Overview tab has it."
 }

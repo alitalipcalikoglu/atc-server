@@ -114,6 +114,8 @@ export type DatabaseSummary = {
 	dbUser?: string | null;
 	/** Memory limit of the container in MiB; null: none. */
 	memoryMb?: number | null;
+	/** MongoDB: it runs as a replica set of one. */
+	replicaSet?: boolean;
 };
 
 /** The account a load into a MongoDB works with while it runs (`mongo-load.ts`). */

@@ -27,6 +27,7 @@ import { askPanel, panelAt } from './lib/panel-http.mjs';
 import { localCopies } from './lib/panel-copies.mjs';
 import { changeKey, keyChangePending, resealCopies } from './lib/rekey-core.mjs';
 import { say } from './lib/lang.mjs';
+import { bringUp } from './lib/units.mjs';
 
 const USAGE = say(
 	`Kullanım (root olarak):
@@ -227,7 +228,7 @@ try {
 		said = say('Giriş kilitleri kaldırıldı.', 'The sign-in locks were removed.');
 	}
 	db.close();
-	execFileSync('systemctl', ['restart', 'atc-panel']);
+	bringUp('restart', ['atc-panel']);
 	console.log(said);
 	if (!(await healthy()))
 		throw new Error(
@@ -240,8 +241,8 @@ try {
 		const door = await panelDoor({
 			status: doorStatus,
 			agentActive: () => spawnSync('systemctl', ['is-active', '--quiet', 'atc-agent']).status === 0,
-			restartAgent: () => execFileSync('systemctl', ['restart', 'atc-agent']),
-			restartPanel: () => execFileSync('systemctl', ['restart', 'atc-panel']),
+			restartAgent: () => bringUp('restart', ['atc-agent']),
+			restartPanel: () => bringUp('restart', ['atc-panel']),
 			wait: (ms) => sleep(ms)
 		});
 		if (door === 'closed')
@@ -271,5 +272,5 @@ try {
 				'The change of the key stopped half way; the panel was not started. Run the same command (atc recover new-key) again: it goes on where it stopped.'
 			)
 		);
-	else if (stopped) execFileSync('systemctl', ['start', 'atc-panel']);
+	else if (stopped) bringUp('start', ['atc-panel']);
 }

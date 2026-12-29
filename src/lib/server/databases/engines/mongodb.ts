@@ -3,13 +3,16 @@
 import { MONGO_MARK } from '#lib/shared/db-data-marks.js';
 import { MONGO_DUMP, MONGO_LOAD, mongoCommand } from '#lib/server/databases/mongo-load.js';
 import type { DatabaseEngine, Names } from './types.js';
+import { MONGO_READY, MONGO_REPLICA } from '#lib/server/databases/mongo-replica.js';
 
 const userOf = (row: Names): string => row.dbUser ?? 'app';
 const dbOf = (row: Names): string => row.dbName ?? 'app';
 
 export const mongodb: DatabaseEngine = {
 	scheme: 'mongodb',
-	urlOptions: 'authSource=admin',
+	// A client told nothing else asks the server for the members of its replica set and connects to
+	// their addresses, which mean the inside of the container; a server that is none takes it as well.
+	urlOptions: 'authSource=admin&directConnection=true',
 	// Since version 5 it needs AVX on Intel and AMD and ARMv8.2 on Arm: on an older processor, or a
 	// virtual one that hides them, the server ends at its first instruction of that kind.
 	runsOn(cpuinfo) {
@@ -24,13 +27,18 @@ export const mongodb: DatabaseEngine = {
 			MONGO_INITDB_ROOT_USERNAME: userOf(row),
 			MONGO_INITDB_ROOT_PASSWORD: secrets.password
 		},
-		// for the parts of a cluster
+		...(row.replicaSet ? { cmd: ['sh', '-c', MONGO_REPLICA] } : {}),
+		// for the parts of a cluster; of a replica set of one, its key and the sign that it takes writes
 		scratch: ['/data/configdb'],
 		healthcheck: {
 			// Whether it takes a connection: its own shell needs a second and 150 MB for each check.
 			// On the address of the container: while the image makes the account, it listens on
 			// 127.0.0.1 only.
-			test: ['bash', '-c', 'exec 3<>"/dev/tcp/$(hostname)/27017"'],
+			test: [
+				'bash',
+				'-c',
+				`${row.replicaSet ? `[ -e ${MONGO_READY} ] && ` : ''}exec 3<>"/dev/tcp/$(hostname)/27017"`
+			],
 			intervalSec: 10,
 			retries: 5
 		}

@@ -32,7 +32,7 @@ export type DatabaseEngine = {
 	names(row: Names): { user: string | null; dbName: string | null };
 	/** Environment and command for the official image (init variables apply once). */
 	container(
-		row: Names & { memoryMb?: number | null },
+		row: Names & { memoryMb?: number | null; replicaSet?: boolean },
 		secrets: Secrets,
 		/** `appendonly: false` starts a key/value store without AOF so it reads dump.rdb. */
 		opts?: { appendonly?: boolean }

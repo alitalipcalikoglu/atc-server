@@ -77,7 +77,8 @@ export const load: PageServerLoad = async (event) => {
 			imageUpdate: container?.imageUpdate ?? false,
 			dbName: row.dbName,
 			dbUser: row.dbUser,
-			memoryMb: row.memoryMb
+			memoryMb: row.memoryMb,
+			replicaSet: row.replicaSet
 		},
 		// what the settings form offers as a memory limit
 		memorySuggestMb: suggestedDbMemoryMb(totalmem()),

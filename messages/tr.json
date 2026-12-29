@@ -1037,7 +1037,7 @@
 	"certs_state_waiting": "Sertifika bekleniyor",
 	"certs_state_expired": "Süresi doldu",
 	"certs_state_days": "{days} gün kaldı",
-	"certs_dates": "{issuer} · {from} – {to}",
+	"certs_dates": "{from} – {to}",
 	"certs_renews": "· yaklaşık {date} tarihinde yenilenir",
 	"certs_waiting_desc": "Alan adı bu sunucuyu göstermeli, 80 ve 443 portları dışarıya açık olmalı.",
 	"certs_wildcard_desc": "Joker sertifika DNS sağlayıcısı üzerinden alınır (Ayarlar › DNS); alındığında burada görünür.",
@@ -6652,5 +6652,9 @@
 	"backup_unmarked_title": "Bazı yedekler eski biçimde",
 	"backup_unmarked_desc": "“Eski biçim” etiketli parçalar 1.87.0’dan önce alındı ve hangi yedeğe ait olduklarını üzerlerinde taşımaz. Panel onları yedeğin yazılı listesiyle, liste yoksa tarihlerine bakarak birleştirir; Restic Server yalnız tarihe bakar. Böyle bir yedeği geri yüklerken dosyaların ve veritabanlarının tarihlerini karşılaştırın. Listesi olmayanlar tek tek silinmez: hepsi süresini doldurunca birlikte gider.",
 	"restore_stack_image_saved": "Yedekteki imajın aynısı gelir",
-	"restore_stack_image_built": "İmaj yedekte yok, sunucuda da yoksa yeniden derlenir ve birebir aynı olmayabilir"
+	"restore_stack_image_built": "İmaj yedekte yok, sunucuda da yoksa yeniden derlenir ve birebir aynı olmayabilir",
+	"db_field_replica": "Replica set",
+	"db_field_replica_help": "Transaction ve change stream isteyen uygulamalar (Prisma gibi) için MongoDB tek üyeli bir replica set olarak çalışır. Yazma geçmişi diskte en çok 1 GB yer tutar.",
+	"db_replica_url_title": "Bağlanan uygulamaların adresine bakın",
+	"db_replica_url_desc": "Bu veritabanına bağlanan uygulamaların bağlantı dizesinde directConnection=true yoksa sonuna &directConnection=true ekleyin. Yoksa uygulamalar bağlanamaz. Genel bakış sekmesindeki bağlantı dizesi bunu içerir."
 }

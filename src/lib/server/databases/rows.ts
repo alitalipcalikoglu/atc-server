@@ -157,6 +157,7 @@ export function createDatabase(
 		rootPasswordEnc: rootPassword ? encryptSecret(rootPassword) : null,
 		pending: null,
 		memoryMb: null,
+		replicaSet: input.engine === 'mongodb',
 		made: false,
 		createdAt: now,
 		updatedAt: now

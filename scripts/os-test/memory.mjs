@@ -487,14 +487,19 @@ async function updated(id) {
 	return { state, log, note, was, next, runs: runs(), killed: event('oom_kill') - kills };
 }
 
-// with no swap the build does not fit (about 700 MB beside what runs): the kernel must end the
-// build and nothing else, the installer must say why, and the release that runs must stay
+// with no swap the build does not fit (about 700 MB beside what runs): the installer must say so
+// before it begins, or the kernel end the build and nothing else; the release that runs must stay
 const tight = {
 	'an update that does not fit in 1 GB harms nothing': async () => {
 		const u = await updated('ostight');
 		must(u.state.status === 'failed', `ended as ${u.state.status}; ${u.note}\n${u.log}`);
 		must(u.runs === u.was, `${u.runs} runs, not ${u.was}`);
-		must(/derleme bellek yetmediği için sonlandırıldı/.test(u.log), `not said why:\n${u.log}`);
+		must(
+			/güncelleme başlatılmadı: \d+ MB bellek boş|derleme bellek yetmediği için sonlandırıldı/.test(
+				u.log
+			),
+			`not said why:\n${u.log}`
+		);
 		return `${u.killed} of the build ended by the kernel; ${u.note}`;
 	}
 };

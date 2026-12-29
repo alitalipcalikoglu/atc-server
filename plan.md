@@ -552,3 +552,10 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 210 | Eski yedekler ve Docker temizliği | Eski biçimdeki yedekler ayrı gösterilir ve birlikte silinir; temizlik etiketin hâlâ aynı imaj olduğuna bakar. |
 | 211 | Mağaza denemesi ve sürüm koruması | Deneme raporu gerçek sürüm geçişini yazar; sürüm betiği GitHub ayarlarını denetler. |
 | 212 | Sürüm imzasının kaldırılması | İmza anahtarları, betikleri, belgesi ve denetimi kalkar; paket SHA-256 özetiyle ve sürüm numarasıyla denetlenir. |
+| 213 | Uzun testler, Caddy ve bağımlılıklar | Beş sistemin ve gece testlerinin bulduğu hatalar giderilir; Caddy derlemesinde bilinen açık kalmaz; ana sürümü geride kalan paketler yükselir; resimler yenilenir. |
+| 214 | MongoDB replica set | Yeni MongoDB transaction ve change stream destekler; var olanda ayarla açılır. |
+| 215 | Başka DNS sağlayıcıları | Cloudflare'in yanında DigitalOcean ve Hetzner ile de kayıtlar ve joker sertifikalar yönetilir. |
+| 216 | Geçiş anahtarıyla giriş | Panele parola yazmadan, cihazın kilidiyle girilir. |
+| 217 | Denetim günlüğünün dışarı aktarılması | Her satır, sunucunun dışındaki bir günlük sunucusuna da gönderilir. |
+| 218 | Python ve Go uygulamaları | Dockerfile'ı olmayan Python ve Go depoları tanınır ve çalıştırılır. |
+| 219 | Kararlı sürüm kanalı ve hazır paket | Panel yalnız kararlı sürümleri önerebilir; güncellemede sunucuda derleme yapılmaz. |

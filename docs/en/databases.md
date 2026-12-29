@@ -15,7 +15,7 @@ The connection string and the password are in the connection card in the **Overv
 The differences between the engines that you need to know:
 
 - **MySQL and MariaDB** work with the same clients, but one cannot always load the other's backup. If your app does not specifically want MySQL, either of the two will do. MariaDB uses less memory.
-- **A MongoDB** account belongs to the whole server, so the connection string ends with `?authSource=admin`. It is installed as a single node: features that need a replica set (transactions, change streams; Prisma also uses them) do not work. It needs AVX on Intel and AMD processors, and ARMv8.2 on Arm processors. If it is missing, the panel says so before the installation starts.
+- **A MongoDB** account belongs to the whole server, so the connection string has `authSource=admin` in it. It is installed as a replica set of one member: apps that need transactions and change streams (such as Prisma) work. Do not delete `directConnection=true` from the connection string, or the app cannot connect. On a database that you installed before 1.92.0, turn this on with **Settings › Replica set**. First add `&directConnection=true` to the connection string in your apps. It needs AVX on Intel and AMD processors, and ARMv8.2 on Arm processors. If it is missing, the panel says so before the installation starts.
 
 ## Data
 

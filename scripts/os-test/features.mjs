@@ -220,7 +220,11 @@ const before = {
 			zip('/root/os-test/locked', { 'index.html': 'behind the password' })
 		);
 		await shows('locked-site.test', 'behind the password');
-		await action(`/sites/${id}?/rulesAuth`, { user: 'guest', password: SITE_PASSWORD });
+		await action(`/sites/${id}?/rulesAuth`, {
+			user: 'guest',
+			password: SITE_PASSWORD,
+			confirm: SITE_PASSWORD
+		});
 		const ask = (password, headers = {}) =>
 			visit('locked-site.test', '/?page=2', {
 				...(password === null ? {} : { authorization: basic(password) }),
@@ -580,8 +584,11 @@ const before = {
 		sh('chown -R 1001:1001 /opt/atc-server/runtimes/node-* /opt/atc-server/runtime/node-*');
 	}
 };
-/** What under the installation is not root's; nothing when all is. */
-const notRoots = () => sh('find /opt/atc-server -xdev ! -user root -print | head -5');
+/** What under the installation is not root's; nothing when all is. The build works in a folder of its own account. */
+const notRoots = () =>
+	sh(
+		'find /opt/atc-server -xdev -path /opt/atc-server/.build-home -prune -o ! -user root -print | head -5'
+	);
 
 const after = {
 	'panel after a restart': async () => {

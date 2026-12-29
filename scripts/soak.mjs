@@ -150,7 +150,7 @@ const PAGES = [
 	'/store',
 	'/store?q=a',
 	'/store?category=analytics',
-	'/servers',
+	'/security',
 	'/uptime',
 	'/backups',
 	'/settings',

@@ -15,6 +15,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
+import { bringUp } from './lib/units.mjs';
 import { askPanel, panelAt } from './lib/panel-http.mjs';
 import {
 	DEFAULT_REPO,
@@ -103,7 +104,7 @@ const deps = {
 	backupDir: BACKUP_DIR,
 	Database,
 	stop: () => execFileSync('systemctl', ['stop', 'atc-panel']),
-	start: () => execFileSync('systemctl', ['start', 'atc-panel']),
+	start: () => bringUp('start', ['atc-panel']),
 	owner: (file) => execFileSync('chown', ['atc-panel:atc-panel', file]),
 	note: (line) => console.log(line),
 	async healthy() {

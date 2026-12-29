@@ -74,7 +74,11 @@ export class HeldProject {
 			throw new AgentError('not_found', `${dir}: ${errMessage(e)}`);
 		});
 		const top = await pinDir(root);
-		const folder = await mkdtemp(join(tmpdir(), 'atc-compose-'));
+		// In memory, where a system with systemd has /run: a system whose own disk is an overlay (one in
+		// a container) refuses the sign for "nothing here" on it, and no stack could be made there.
+		const folder = await mkdtemp('/run/atc-compose-').catch(() =>
+			mkdtemp(join(tmpdir(), 'atc-compose-'))
+		);
 		// as open as the folder it stands for: root's own folder around it keeps everybody out
 		await mkdir(join(folder, 'layer'), { mode: (await top.stat()).mode & 0o777 });
 		await mkdir(join(folder, 'below'));

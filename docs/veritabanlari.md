@@ -15,7 +15,7 @@ Bağlantı dizesi ve parola **Genel bakış** sekmesindeki bağlantı kartındad
 Motorların bilinmesi gereken farkları:
 
 - **MySQL ve MariaDB** aynı istemcilerle çalışır, ama biri öbürünün yedeğini her zaman yükleyemez. Uygulamanız özellikle MySQL istemiyorsa ikisinden biri olur; MariaDB daha az bellek kullanır.
-- **MongoDB** hesabı sunucunun tamamına aittir; bağlantı dizesi bu yüzden `?authSource=admin` ile biter. Tek düğüm olarak kurulur: replica set isteyen özellikler (transaction, change stream; Prisma da bunları kullanır) çalışmaz. Intel ve AMD işlemcide AVX, Arm işlemcide ARMv8.2 gerekir; yoksa kurulum başlamadan söylenir.
+- **MongoDB** hesabı sunucunun tamamına aittir; bağlantı dizesinde bu yüzden `authSource=admin` vardır. Tek üyeli bir replica set olarak kurulur: transaction ve change stream isteyen uygulamalar (Prisma gibi) çalışır. Bağlantı dizesindeki `directConnection=true` silinmemelidir, yoksa uygulama bağlanamaz. 1.92.0'dan önce kurduğunuz bir veritabanında bunu **Ayarlar › Replica set** ile açın; önce uygulamaların bağlantı dizesine `&directConnection=true` ekleyin. Intel ve AMD işlemcide AVX, Arm işlemcide ARMv8.2 gerekir; yoksa kurulum başlamadan söylenir.
 
 ## Veri
 

@@ -4,12 +4,12 @@
 // which came with the release. .github/workflows/release.yml attaches the files to `release`.
 export const CADDY_FILTER = {
 	/** Of Caddy itself, and which build of it. A new build: both sums, the number and `release`. */
-	version: '2.11.9-2',
+	version: '2.11.9-3',
 	/** The release of the panel the files are attached to; it stays while the build stays. */
-	release: '1.84.1',
+	release: '1.92.0',
 	sha256: {
-		amd64: 'dac2ce188709b03c639ab53b753bbfe0df19b821289e3a3b207debb3042d99fe',
-		arm64: '44926c2eef958ea957cda3a48a40a2abd0e937cbec450aa42a7864f5e68ebc84'
+		amd64: '16ac6820cc022c2ce81e8d97dc217624cab411e2847d381cb2220a2f057ac8b3',
+		arm64: 'fd2407999f53257dee578916b8480a319176ffbf9d32858ee019d9ae8b7ebba8'
 	}
 } as const;
 

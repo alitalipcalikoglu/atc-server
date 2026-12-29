@@ -34,14 +34,18 @@
 	const dbUser = new Edited(() => database.dbUser ?? '');
 	const expose = new Edited(() => database.port !== null);
 	const memory = new Edited(() => (database.memoryMb ? String(database.memoryMb) : ''));
+	const replicaSet = new Edited(() => database.replicaSet === true);
 	const settled = () => {
 		for (const field of [name, dbName, dbUser, memory]) field.settle(field.value);
-		expose.settle(expose.value);
+		for (const field of [expose, replicaSet]) field.settle(field.value);
 	};
 	let jobId = $state<string | null>(null);
 	let jobTitle = $state(m.db_job_update());
 	const rebuilds = $derived(
-		(hasUsers && (dbName.changed || dbUser.changed)) || expose.changed || memory.changed
+		(hasUsers && (dbName.changed || dbUser.changed)) ||
+			expose.changed ||
+			memory.changed ||
+			replicaSet.changed
 	);
 
 	const send = new FormSubmit({
@@ -106,6 +110,20 @@
 			description={m.db_field_expose_help()}
 			bind:checked={expose.value}
 		/>
+		{#if database.engine === 'mongodb'}
+			<SwitchRow
+				id="db-settings-replica"
+				name="replicaSet"
+				label={m.db_field_replica()}
+				description={m.db_field_replica_help()}
+				bind:checked={replicaSet.value}
+			/>
+			{#if replicaSet.changed && replicaSet.value}
+				<Notice tone="info" title={m.db_replica_url_title()}>
+					{m.db_replica_url_desc()}
+				</Notice>
+			{/if}
+		{/if}
 		<NumberField
 			id="db-settings-memory"
 			name="memoryMb"

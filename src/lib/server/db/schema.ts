@@ -630,6 +630,8 @@ export const database = sqliteTable('database', {
 	pending: text('pending'),
 	/** Memory limit of the container in MiB; null = none. */
 	memoryMb: integer('memory_mb'),
+	/** MongoDB: a replica set of one, which transactions and change streams need. */
+	replicaSet: integer('replica_set', { mode: 'boolean' }).notNull().default(false),
 	/**
 	 * Its container was started once, so its volume holds data. False from the moment it is asked
 	 * for until then: an image that did not come can be asked for again.

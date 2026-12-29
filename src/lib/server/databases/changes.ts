@@ -38,6 +38,8 @@ export type DatabasePatch = {
 	expose: boolean;
 	/** Memory limit in MiB, null for none; undefined keeps the current one. */
 	memoryMb?: number | null;
+	/** MongoDB: a replica set of one; undefined keeps it as it is. */
+	replicaSet?: boolean;
 };
 
 /** The row after a patch; `changed` says which parts need a container rebuild or SQL renames. */
@@ -54,8 +56,10 @@ export function applyPatch(
 		? (row.port ?? allocateDbPort(usedPorts.filter((p) => p !== row.port)))
 		: null;
 	const memoryMb = patch.memoryMb === undefined ? row.memoryMb : patch.memoryMb;
+	const replicaSet = patch.replicaSet ?? row.replicaSet;
 	const renames = dbName !== row.dbName || dbUser !== row.dbUser;
-	const rebuild = renames || port !== row.port || memoryMb !== row.memoryMb;
+	const rebuild =
+		renames || port !== row.port || memoryMb !== row.memoryMb || replicaSet !== row.replicaSet;
 	return {
 		next: {
 			...row,
@@ -64,6 +68,7 @@ export function applyPatch(
 			dbUser,
 			port,
 			memoryMb,
+			replicaSet,
 			updatedAt: now.toISOString()
 		},
 		renames,
@@ -299,6 +304,7 @@ function updateJob(
 					dbUser: next.dbUser,
 					port: next.port,
 					memoryMb: next.memoryMb,
+					replicaSet: next.replicaSet,
 					updatedAt: next.updatedAt
 				})
 				.where(eq(database.id, row.id))

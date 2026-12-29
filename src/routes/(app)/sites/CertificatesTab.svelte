@@ -99,11 +99,10 @@
 	</RowTitle>
 	<div class="text-sm break-words text-muted-foreground">
 		{#if c.notBefore && c.notAfter}
-			{m.certs_dates({
-				issuer: c.issuer ?? '',
-				from: formatDate(c.notBefore),
-				to: formatDate(c.notAfter)
-			})}
+			{#if c.issuer}{c.issuer} ·{/if}
+			<span class="whitespace-nowrap">
+				{m.certs_dates({ from: formatDate(c.notBefore), to: formatDate(c.notAfter) })}
+			</span>
 			{#if c.uploaded}
 				{m.certs_uploaded_note()}
 			{:else if c.used && c.renewsAt}

@@ -1,0 +1,1 @@
+ALTER TABLE `database` ADD `replica_set` integer DEFAULT false NOT NULL;
