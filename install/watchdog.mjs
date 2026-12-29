@@ -10,7 +10,7 @@
 // before it listens, which may take long), and one that is not running was stopped by somebody.
 // Node's own modules only: this file runs as it is, from the release folder.
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { createConnection } from 'node:net';
@@ -25,7 +25,7 @@ export const ANSWER_MS = 10_000;
 export const SETTLE_SEC = 120;
 
 /**
- * 'answered', 'silent' (taken, no answer in time) or 'closed' (not listening, refused, gone).
+ * 'answered', 'silent' (listens, no answer in time) or 'closed' (not listening, refused, gone).
  * @typedef {'answered' | 'silent' | 'closed'} Answer
  * @typedef {{ active: boolean, uptimeSec: number }} UnitLook
  * @typedef {{ unit: string, ask: () => Promise<Answer> }} Target
@@ -39,12 +39,20 @@ export const SETTLE_SEC = 120;
  */
 
 /**
+ * What a connection that failed says. The queue of a listening socket is full when its process
+ * accepts nothing any more (EAGAIN on a Unix socket, no answer at all over TCP): that is the hang
+ * under traffic, and it was taken for "not listening".
+ * @param {NodeJS.ErrnoException} err
+ * @returns {Answer}
+ */
+const failed = (err) => (err.code === 'EAGAIN' || err.code === 'ETIMEDOUT' ? 'silent' : 'closed');
+
+/**
  * @param {string} socketPath
  * @returns {Promise<Answer>}
  */
 export function askAgent(socketPath, ms = ANSWER_MS) {
 	return new Promise((resolve) => {
-		let taken = false;
 		/** @param {Answer} result */
 		const done = (result) => {
 			clearTimeout(timer);
@@ -52,14 +60,13 @@ export function askAgent(socketPath, ms = ANSWER_MS) {
 			resolve(result);
 		};
 		const sock = createConnection(socketPath);
-		const timer = setTimeout(() => done(taken ? 'silent' : 'closed'), ms);
+		const timer = setTimeout(() => done('silent'), ms);
 		sock.once('connect', () => {
-			taken = true;
 			sock.write(`${JSON.stringify({ id: 'watchdog', op: 'agent.ping', params: {} })}\n`);
 		});
 		// any line is an answer: it is the event loop that is asked, not the op
 		sock.once('data', () => done('answered'));
-		sock.once('error', () => done('closed'));
+		sock.once('error', (err) => done(failed(err)));
 		sock.once('close', () => done('closed'));
 	});
 }
@@ -90,12 +97,12 @@ export function askPanel(at, ms = ANSWER_MS) {
 				done('answered');
 			}
 		);
-		const timer = setTimeout(() => done(taken ? 'silent' : 'closed'), ms);
+		const timer = setTimeout(() => done('silent'), ms);
 		req.once('socket', (socket) => {
 			if (socket.connecting) socket.once('connect', () => (taken = true));
 			else taken = true;
 		});
-		req.once('error', () => done(taken ? 'silent' : 'closed'));
+		req.once('error', (err) => done(taken ? 'silent' : failed(err)));
 	});
 }
 
@@ -230,4 +237,7 @@ async function main() {
 	);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+// the unit starts it through the link `current`, and Node names a module by where it really is:
+// compared as given the two never matched, and no round was ever made
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
+	await main();

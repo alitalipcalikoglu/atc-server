@@ -9,6 +9,7 @@ import {
 	dnsmasqConf,
 	parseDump,
 	RESOLV_FILES,
+	SERVER_CONF_MARK,
 	serverConf,
 	VPN_INTERFACE
 } from '../../../src/lib/shared/vpn.ts';
@@ -45,6 +46,20 @@ async function writeSecretFile(path: string, content: string, mode: number): Pro
 
 async function linkUp(): Promise<boolean> {
 	return (await exec('ip', ['link', 'show', VPN_INTERFACE], { okCodes: [0, 1] })).code === 0;
+}
+
+/**
+ * A wg0 the panel did not make: a configuration without its mark, or an interface with none. It is
+ * the administrator's own tunnel, maybe the only way to this server: never stopped, never written
+ * over. The panel took whatever it found under this name for the rest of a setup cut short, and at
+ * every start deleted it with its private key.
+ */
+async function foreignLink(): Promise<boolean> {
+	const conf = await readFile(WG_CONF, 'utf8').catch((e: NodeJS.ErrnoException) => {
+		if (e.code === 'ENOENT') return null;
+		throw e;
+	});
+	return conf === null ? linkUp() : !conf.startsWith(SERVER_CONF_MARK);
 }
 
 /**
@@ -131,11 +146,14 @@ defineOp('vpn.peers', async () => {
 
 defineOp('vpn.status', async () => {
 	const installed = (await hasProgram('wg')) && (await hasProgram('dnsmasq'));
-	const active = installed && (await linkUp());
+	const foreign = await foreignLink();
+	const active = installed && !foreign && (await linkUp());
 	const dnsActive =
 		(await exec('systemctl', ['is-active', DNS_UNIT], { okCodes: [0, 3, 4] })).code === 0;
 	const configured =
-		active || dnsActive || (await firstExisting([WG_CONF, DNS_UNIT_FILE])) !== null;
+		active ||
+		dnsActive ||
+		(await firstExisting(foreign ? [DNS_UNIT_FILE] : [WG_CONF, DNS_UNIT_FILE])) !== null;
 	// the guards stand with the VPN off too: a VPN-only port stays closed then, it never opens
 	const faults = await guardFaults();
 	const ports = (list: readonly Guard[]) => list.map((g) => ({ port: g.port, proto: g.proto }));
@@ -146,7 +164,7 @@ defineOp('vpn.status', async () => {
 		guardsKnown: faults.known
 	};
 	if (!active)
-		return { installed, active, configured, dnsActive, port: null, peers: [], ...guards };
+		return { installed, active, configured, foreign, dnsActive, port: null, peers: [], ...guards };
 	const dump = (await exec('wg', ['show', VPN_INTERFACE, 'dump'], { timeoutMs: 10_000 })).stdout;
 	// the first line holds the interface's private key: only its port is read
 	const port = Number(dump.split('\n')[0]?.split('\t')[2]) || null;
@@ -155,6 +173,7 @@ defineOp('vpn.status', async () => {
 		installed,
 		active,
 		configured,
+		foreign,
 		dnsActive,
 		port,
 		portPackets: packets,
@@ -195,6 +214,11 @@ export function addsGuard(
 
 defineOp('vpn.apply', async (p) => {
 	if (!(await hasProgram('wg'))) throw new AgentError('not_found', 'WireGuard is not installed');
+	const foreign = await foreignLink();
+	if (p.enabled && foreign)
+		throw new AgentError('conflict', `${VPN_INTERFACE} was not made by the panel`, {
+			reason: 'vpn_foreign'
+		});
 	if (p.enabled) {
 		await mkdir(WG_DIR, { recursive: true, mode: 0o700 });
 		const before = await readFile(WG_CONF, 'utf8').catch(() => '');
@@ -208,7 +232,7 @@ defineOp('vpn.apply', async (p) => {
 			await forgetStarts(WG_UNIT);
 			await systemctl(['restart', WG_UNIT]);
 		}
-	} else await stopLink();
+	} else if (!foreign) await stopLink();
 
 	if (p.enabled && p.dns.enabled) {
 		// systemd-resolved's list is only there where it runs: dnsmasq refuses to start on a missing file
@@ -259,11 +283,12 @@ defineOp('vpn.apply', async (p) => {
 
 defineOp('vpn.remove', async () => {
 	// both down before a file goes: what still runs keeps its configuration, to be stopped by
+	const foreign = await foreignLink();
 	await stopUnit(DNS_UNIT);
-	await stopLink();
+	if (!foreign) await stopLink();
 	await rm(DNS_UNIT_FILE, { force: true });
 	await rm(DNS_CONF, { force: true });
-	await rm(WG_CONF, { force: true });
+	if (!foreign) await rm(WG_CONF, { force: true });
 	await systemctl(['daemon-reload']);
 	await applyDockerGuards([]);
 	keeper?.stop();

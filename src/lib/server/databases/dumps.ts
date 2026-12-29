@@ -48,26 +48,27 @@ const UPLOADED = '-upload-';
 export const isUploaded = (dump: Pick<DumpRow, 'path'>): boolean =>
 	basename(dump.path).includes(UPLOADED);
 /** Records a dump file that was uploaded (already on disk) as a finished dump. */
-export function registerUploadedDump(
+export const registerUploadedDump = (
 	row: Pick<DatabaseRow, 'id'>,
 	path: string,
 	size: number,
 	db: Db = getDb(),
 	now = new Date()
+): number => adoptDump(row, path, { size, mtime: now.toISOString() }, db);
+
+/** Records a whole dump file that is on the disk already. */
+export function adoptDump(
+	row: Pick<DatabaseRow, 'id'>,
+	path: string,
+	{ size, mtime }: { size: number; mtime: string },
+	db: Db
 ): number {
-	const [inserted] = db
+	const at = new Date(mtime).toISOString();
+	return db
 		.insert(dbDump)
-		.values({
-			databaseId: row.id,
-			path,
-			size,
-			status: 'ok',
-			createdAt: now.toISOString(),
-			finishedAt: now.toISOString()
-		})
+		.values({ databaseId: row.id, path, size, status: 'ok', createdAt: at, finishedAt: at })
 		.returning({ id: dbDump.id })
-		.all();
-	return inserted.id;
+		.get().id;
 }
 
 export const countDumps = (databaseId: string, db: Db = getDb()): number =>

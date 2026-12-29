@@ -92,10 +92,11 @@ This way protects you against a modified download, a connection that someone has
 
 When you download the script and run it from a file (`sudo bash install.sh`) and you do not give `--yes`, it holds a short conversation at the end (Enter = default): panel port, domain name, SSL, time of the nightly backup. In the form `curl … | sudo bash` it asks nothing. Every value you do not give is installed with its default.
 
-On a first installation, before it changes anything, the script checks two things:
+On a first installation, before it changes anything, the script checks three things:
 
 - **Are 80 and 443 free?** If another program (nginx, Apache, a Docker container) is listening, it names the program and stops. Stop that program and disable it at boot (`sudo systemctl disable --now nginx`), then try again.
 - **Is there a Caddy with its own configuration?** The panel runs Caddy with its own configuration. The sites in `/etc/caddy/Caddyfile` go offline, and the file is not deleted. If you will add the sites again in the panel, run the command with `--replace-caddy`.
+- **Does `iptables-persistent` manage the firewall?** The panel uses ufw, and the two cannot be installed together. The script stops and does not touch your rules. Save them (`sudo sh -c 'iptables-save > /root/iptables.txt'`), remove the package (`sudo apt-get remove iptables-persistent netfilter-persistent`) and try again. After the installation, open the ports you need in the **Security** section of the panel.
 
 The script does the following, in order:
 

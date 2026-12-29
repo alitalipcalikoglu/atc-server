@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import http from 'node:http';
-import { createServer } from 'node:net';
+import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { askAgent, askPanel, decide, MISSES, round, SETTLE_SEC } from '../install/watchdog.mjs';
 
 const running = { active: true, uptimeSec: SETTLE_SEC + 60 };
@@ -136,6 +138,65 @@ test('a round counts between its runs, ends only the silent unit and notes when'
 		});
 		assert.equal(asked, 0);
 	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+// regression: the unit starts the script through the link `current`; it took itself for an import
+// and ended without a question, in every release that had it
+test('started through a link, as the unit does, it makes its round', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'wd-'));
+	try {
+		symlinkSync(fileURLToPath(new URL('..', import.meta.url)), join(dir, 'current'));
+		const state = join(dir, 'misses.json');
+		const r = spawnSync(process.execPath, [join(dir, 'current/install/watchdog.mjs')], {
+			encoding: 'utf8',
+			env: {
+				PATH: process.env.PATH,
+				ATC_PANEL_ENV: join(dir, 'none.env'),
+				ATC_PANEL_SOCKET: join(dir, 'p.sock'),
+				ATC_AGENT_SOCKET: join(dir, 'a.sock'),
+				ATC_AGENT_UNIT: 'atc-test-none-a.service',
+				ATC_PANEL_UNIT: 'atc-test-none-p.service',
+				ATC_WATCHDOG_STATE: state,
+				ATC_WATCHDOG_LAST: join(dir, 'last.json')
+			}
+		});
+		assert.equal(r.status, 0, r.stderr);
+		assert.deepEqual(JSON.parse(readFileSync(state, 'utf8')), {});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+// regression: a process that hangs under traffic has its queue of connections full; the question
+// was refused at the door and counted as "not listening", so the hang was never ended
+test('a process whose queue of connections is full is silent, not gone', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'wd-'));
+	const path = join(dir, 'full.sock');
+	const child = spawn(
+		process.execPath,
+		[
+			'-e',
+			`require('net').createServer().listen({ path: ${JSON.stringify(path)}, backlog: 1 }, () => { process.stdout.write('up'); setTimeout(() => { for (;;); }, 50); })`
+		],
+		{ stdio: ['ignore', 'pipe', 'inherit'] }
+	);
+	const waiting = [];
+	try {
+		await new Promise((done) => child.stdout.once('data', done));
+		await new Promise((done) => setTimeout(done, 200));
+		for (let i = 0; i < 8; i++) {
+			const sock = createConnection(path);
+			sock.on('error', () => undefined);
+			waiting.push(sock);
+		}
+		await new Promise((done) => setTimeout(done, 200));
+		assert.equal(await askAgent(path, 500), 'silent');
+		assert.equal(await askPanel(path, 500), 'silent');
+	} finally {
+		for (const sock of waiting) sock.destroy();
+		child.kill('SIGKILL');
 		rmSync(dir, { recursive: true, force: true });
 	}
 });

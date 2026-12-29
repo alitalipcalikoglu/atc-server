@@ -20,6 +20,8 @@ Panel, sunucuya WireGuard tüneli kurar ve cihazlarını yönetir. VPN'i **Sunuc
 
 Bu işlemlerin hepsi denetim günlüğüne yazılır; anahtarlar yazılmaz.
 
+Sunucuda panelin kurmadığı bir `wg0` bağlantısı varsa panel ona dokunmaz ve VPN kurmaz; sekme bunu söyler. Panelin kendi dosyası `# Written by ATC Server` satırıyla başlar. Panelin VPN'ini kullanmak için var olan bağlantıyı başka bir ada taşıyın ya da kaldırın.
+
 ## Cihazlar
 
 Telefon ya da bilgisayar bir cihazdır.

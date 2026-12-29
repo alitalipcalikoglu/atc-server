@@ -29,6 +29,8 @@
 
 {#if vpn.agentDown}
 	<Notice tone="err" title={m.vpn_agent_down_title()}>{m.vpn_agent_down()}</Notice>
+{:else if !vpn.settings && vpn.foreign}
+	<Notice tone="warn" title={m.vpn_foreign_title()}>{m.vpn_error_foreign()}</Notice>
 {:else if !vpn.settings && !vpn.installed}
 	<SectionCard
 		title={m.vpn_install_title()}

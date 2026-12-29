@@ -140,8 +140,8 @@ export const LEFTOVERS: readonly Step[] = [
 	step(
 		sweepBackupLeftovers,
 		'backup: leftovers of a cut run not removed',
-		'backup: leftovers of a cut run removed',
-		(gone) => (gone.length > 0 ? { gone } : null)
+		'backup: dumps and leftovers of a cut run put in order',
+		(r) => (r.removed.length + r.adopted.length > 0 ? r : null)
 	),
 	// a database of before 1.33.1 may have its data in another volume than its record names
 	step(

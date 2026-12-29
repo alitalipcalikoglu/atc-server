@@ -1,6 +1,6 @@
 // The operations on a backup repository, each a run of restic (restic-run.ts).
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, readdir, rename, rm, rmdir, stat } from 'node:fs/promises';
+import { chmod, mkdir, open, readdir, rename, rm, rmdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
 	OpParams,
@@ -13,6 +13,7 @@ import { reserveOf, type Room, roomsAt } from '../../../src/lib/shared/disk-room
 import { exec } from '../exec.ts';
 import { mountOf, mountPoints, REMOTE_DISK_CACHE } from '../mounts.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
+import { partOf, putInPlace } from '../part-file.ts';
 import { isProtected } from '../protected-paths.ts';
 import { defineOp, type OpContext } from './registry.ts';
 import { JsonArrayReader, Pager } from './restic-list.ts';
@@ -484,18 +485,25 @@ defineOp('restic.dump', async ({ repo, snapshot, path, outFile }, ctx) => {
 	// of every other restic, so it waits for a lock, keeps to the worker's share and says what
 	// went wrong in the words of the others (it used to end at once on a locked repository, with
 	// the exit code of a shell for an error).
-	const r = await runRestic(['dump', snapshot, path], {
-		repo,
-		outFile,
-		timeoutMs: UNLIMITED_MS,
-		signal: ctx.signal
-	});
-	if (r.code !== 0) {
-		await rm(outFile, { force: true });
-		throw failFrom(r, 'restic dump');
+	const part = partOf(outFile);
+	try {
+		const r = await runRestic(['dump', snapshot, path], {
+			repo,
+			outFile: part,
+			timeoutMs: UNLIMITED_MS,
+			signal: ctx.signal
+		});
+		if (r.code !== 0) throw failFrom(r, 'restic dump');
+		await chmod(part, 0o600);
+		const written = await open(part, 'r');
+		await written.sync().finally(() => written.close());
+		const { size } = await stat(part);
+		await putInPlace(part, outFile);
+		return { ok: true as const, bytes: size };
+	} catch (e) {
+		await rm(part, { force: true });
+		throw e;
 	}
-	await chmod(outFile, 0o600);
-	return { ok: true as const, bytes: (await stat(outFile)).size };
 });
 
 defineOp('restic.stats', async ({ repo }) => {

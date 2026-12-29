@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
 	db: null as Db | null,
 	applied: 0,
 	fails: false,
+	foreign: false,
 	firewall: true,
 	peers: [] as { publicKey: string; latestHandshake: number }[]
 }));
@@ -27,7 +28,9 @@ vi.mock('#lib/server/security/security.js', () => ({
 	firewallStatus: () => Promise.resolve({ active: state.firewall })
 }));
 vi.mock('#lib/server/agent/client.js', () => ({
-	agent: { call: () => Promise.resolve({ installed: true, peers: state.peers }) }
+	agent: {
+		call: () => Promise.resolve({ installed: true, foreign: state.foreign, peers: state.peers })
+	}
 }));
 vi.mock('./apply.js', () => ({
 	removeVpn: () => Promise.resolve(),
@@ -43,7 +46,15 @@ vi.mock('./apply.js', () => ({
 import * as actions from './actions.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 import { resetJobs, startAnyJob as startJob } from '#lib/server/platform/jobs.js';
-import { addDevice, getVpn, listDevices, listRules, saveRule, setupVpn } from './store.js';
+import {
+	addDevice,
+	forgetVpn,
+	getVpn,
+	listDevices,
+	listRules,
+	saveRule,
+	setupVpn
+} from './store.js';
 
 const post = (fields: Record<string, string>, from = '127.0.0.1') =>
 	({
@@ -59,7 +70,14 @@ const send = (name: Name, fields: Record<string, string>, from?: string) =>
 
 let laptop: ReturnType<typeof listDevices>[number];
 beforeEach(() => {
-	Object.assign(state, { db: testDb(), applied: 0, fails: false, firewall: true, peers: [] });
+	Object.assign(state, {
+		db: testDb(),
+		applied: 0,
+		fails: false,
+		foreign: false,
+		firewall: true,
+		peers: []
+	});
 	const vpn = setupVpn({ port: 51820, subnet: '10.88.0.0/24', endpoint: '8.8.8.8', dns: true });
 	laptop = addDevice('Laptop', vpn)!.device;
 });
@@ -82,6 +100,15 @@ describe('the forms of the VPN', () => {
 	] as [Name, Record<string, string>][])('%s refuses %o', async (name, fields) => {
 		expect(await send(name, fields)).toMatchObject({ ok: false });
 		expect([state.applied, listDevices().length, listRules().length]).toEqual([0, 1, 0]);
+	});
+
+	it('sets none up beside a wg0 the panel did not make', async () => {
+		forgetVpn();
+		state.foreign = true;
+		expect(await send('vpnSetupAction', setup)).toMatchObject({ ok: false });
+		expect([getVpn(), state.applied]).toEqual([undefined, 0]);
+		state.foreign = false;
+		expect(await send('vpnSetupAction', setup)).toMatchObject({ ok: true });
 	});
 
 	it('hands the file of a new device out once, and forgets the device when the server refuses it', async () => {

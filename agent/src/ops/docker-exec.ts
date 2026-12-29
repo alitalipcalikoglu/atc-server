@@ -3,7 +3,7 @@ import { endable } from '../endable.ts';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { open, rm } from 'node:fs/promises';
 import { type Duplex, type Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
@@ -12,6 +12,7 @@ import { LINE_READ, Lines } from '../lines.ts';
 import { endMarked, EXEC_MARK } from '../marked.ts';
 import { holdBack } from '../output-flow.ts';
 import { DOCKER_BIN } from './docker-engine.ts';
+import { partOf, putInPlace } from '../part-file.ts';
 import { defineOp } from './registry.ts';
 
 /** The file into `to`, unpacked `layers` times on the way. */
@@ -137,12 +138,18 @@ defineOp('docker.exec', async (params, ctx) => {
 		const stdout = child.stdout!;
 		const stderr = child.stderr!;
 		let bytes = 0;
+		const part = stdoutFile && partOf(stdoutFile);
 		let settled = false;
 		const finish = (fn: () => void) => {
 			if (settled) return;
 			settled = true;
 			client.over();
-			fn();
+			// gone already when it was put in its place
+			if (part)
+				void rm(part, { force: true })
+					.catch(() => undefined)
+					.then(fn);
+			else fn();
 		};
 		// over only once the command inside the container is: the next dump or restore of this
 		// container must not start beside it. The client's end settles it (below); should that never
@@ -180,8 +187,8 @@ defineOp('docker.exec', async (params, ctx) => {
 		}
 		/** The file is whole and on the disk; rejects with what stands in the way of that. */
 		let written: Promise<void> = Promise.resolve();
-		if (stdoutFile) {
-			const out = createWriteStream(stdoutFile, { mode: 0o600 });
+		if (part) {
+			const out = createWriteStream(part, { mode: 0o600 });
 			stdout.on('data', (c: Buffer) => {
 				bytes += c.length;
 				if (stdoutMax === undefined || bytes <= stdoutMax || ending) return;
@@ -192,7 +199,7 @@ defineOp('docker.exec', async (params, ctx) => {
 			// their way to the disk: one that failed there (a full or broken disk) left a dump cut
 			// short that was trusted, and one that failed earlier left the command waiting in its
 			// write for good, with its transaction open in the database.
-			written = savedWhole(stdout, out, stdoutFile, () => bytes);
+			written = savedWhole(stdout, out, part, () => bytes);
 			// nobody reads the command any more: it is ended, in the container too
 			written.catch((e: Error) => end(new AgentError('exec_failed', `stdout: ${e.message}`)));
 		} else if (raw) {
@@ -233,10 +240,13 @@ defineOp('docker.exec', async (params, ctx) => {
 				const why = ending;
 				return void inside.then(() => finish(() => reject(why)));
 			}
-			void written.then(
-				() => finish(() => resolve({ ok: true as const, exitCode: code ?? -1, bytes })),
-				(e: Error) => finish(() => reject(new AgentError('exec_failed', `stdout: ${e.message}`)))
-			);
+			void written
+				// what a command that failed wrote is no result: it never gets the name of one
+				.then(() => (part && code === 0 ? putInPlace(part, stdoutFile) : undefined))
+				.then(
+					() => finish(() => resolve({ ok: true as const, exitCode: code ?? -1, bytes })),
+					(e: Error) => finish(() => reject(new AgentError('exec_failed', `stdout: ${e.message}`)))
+				);
 		});
 	});
 });

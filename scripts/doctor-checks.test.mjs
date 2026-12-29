@@ -1,8 +1,16 @@
 // regression: doctor said "healthy" with Caddy down, the disk full or the recovery failed
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { deepProblems, failedUnits, pinnedNode, spaceProblem } from './lib/doctor-checks.mjs';
+import {
+	deepProblems,
+	failedUnits,
+	pinnedNode,
+	spaceProblem,
+	watchdogLooked
+} from './lib/doctor-checks.mjs';
 
 const GB = 1024 ** 3;
 const fs = (freeBytes, totalBytes, ffree = 900_000, files = 1_000_000) => ({
@@ -18,6 +26,20 @@ test('the Node version is the one the installer pins', () => {
 	assert.match(pinnedNode(installSh), /^v\d+\.\d+\.\d+$/);
 	assert.equal(pinnedNode('NODE_VERSION="${ATC_NODE_VERSION:-v26.15.1}"\n'), 'v26.15.1');
 	assert.equal(pinnedNode('echo nothing'), null);
+});
+
+// regression: the timer ran every minute and its script did nothing, and doctor was content
+test('the watchdog counts as working only when it left its counts lately', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'doctor-'));
+	try {
+		const file = join(dir, 'misses.json');
+		assert.equal(watchdogLooked(file), false);
+		writeFileSync(file, '{}');
+		assert.equal(watchdogLooked(file), true);
+		assert.equal(watchdogLooked(file, Date.now() + 10 * 60_000), false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test('a file system is too full by bytes, by share or by file entries', () => {

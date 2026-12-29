@@ -110,6 +110,8 @@ import './vpn.ts';
 import { restoreDockerGuards } from './vpn-guards.ts';
 
 const WG_CONF = '/etc/wireguard/wg0.conf';
+/** The first line of a file the panel wrote, in every release. */
+const OWN = '# Written by ATC Server; changes here are replaced.\n';
 const GUARDS = '/var/lib/atc-server/vpn-guards.json';
 const off = {
 	enabled: false,
@@ -136,7 +138,7 @@ const hostChain = (...ports: number[]) =>
 beforeEach(() => {
 	host.ran = [];
 	host.answers = [];
-	host.files = new Map([[WG_CONF, '[Interface]\nPrivateKey = …\n']]);
+	host.files = new Map([[WG_CONF, `${OWN}[Interface]\nPrivateKey = …\n`]]);
 	host.removed = [];
 	host.tagged = null;
 	host.setTagged = [];
@@ -219,6 +221,47 @@ describe('a VPN that does not stop', () => {
 		expect(await callOp('vpn.remove', {})).toEqual({ ok: true });
 		expect(host.removed).toContain(WG_CONF);
 		expect(host.setTagged).toEqual([[]]);
+	});
+});
+
+// regression: any wg0 of the server was taken for the rest of a setup cut short: the panel stopped
+// it at its start and deleted the file with the private key in it
+describe('a wg0 the panel did not make', () => {
+	const theirs = '[Interface]\nAddress = 10.9.0.1/24\nPrivateKey = …\n';
+	const stops = () => host.ran.filter((l) => l.includes('wg-quick@wg0') && !l.includes(' show '));
+
+	it('is named, and does not read as something of the panel to clear', async () => {
+		host.files.set(WG_CONF, theirs);
+		host.linkUp = true;
+		host.answers.push(['systemctl is-active atc-vpn-dns', () => ({ code: 3 })]);
+		expect(await callOp('vpn.status', {})).toMatchObject({
+			foreign: true,
+			active: false,
+			configured: false,
+			peers: []
+		});
+	});
+
+	it('is one that was brought up without a file too', async () => {
+		host.files.delete(WG_CONF);
+		host.linkUp = true;
+		host.answers.push(['systemctl is-active atc-vpn-dns', () => ({ code: 3 })]);
+		expect(await callOp('vpn.status', {})).toMatchObject({ foreign: true, configured: false });
+		host.linkUp = false;
+		expect(await callOp('vpn.status', {})).toMatchObject({ foreign: false, configured: false });
+	});
+
+	it('is neither stopped, nor written over, nor deleted', async () => {
+		host.files.set(WG_CONF, theirs);
+		host.linkUp = true;
+		await expect(callOp('vpn.apply', { ...off, enabled: true })).rejects.toMatchObject({
+			detail: { reason: 'vpn_foreign' }
+		});
+		host.answers.push(['systemctl show -p LoadState -p ActiveState atc-vpn-dns', unknown]);
+		await callOp('vpn.apply', off);
+		expect(await callOp('vpn.remove', {})).toEqual({ ok: true });
+		expect(host.files.get(WG_CONF)).toBe(theirs);
+		expect(stops()).toEqual([]);
 	});
 });
 

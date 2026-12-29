@@ -83,6 +83,8 @@ export const networkOps = {
 			 * when nothing is. Older agents leave it out.
 			 */
 			configured: z.boolean().optional(),
+			/** A wg0 the panel did not make is there; nothing else of this answer speaks of it. */
+			foreign: z.boolean().optional(),
 			dnsActive: z.boolean(),
 			port: z.number().int().nullable(),
 			/**

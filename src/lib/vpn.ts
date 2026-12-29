@@ -50,6 +50,8 @@ export type VpnGuardsView = {
 export type VpnView = {
 	agentDown: boolean;
 	installed: boolean;
+	/** The server has a wg0 the panel did not make: it is left alone, and none can be set up. */
+	foreign: boolean;
 	active: boolean;
 	dnsActive: boolean;
 	settings: VpnSettingsView | null;

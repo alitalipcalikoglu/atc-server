@@ -164,6 +164,7 @@ export async function vpnSetupAction(event: RequestEvent): Promise<Outcome> {
 	if (getVpn()) return invalid('vpnSetup', m.vpn_error_exists());
 	const status = await agent.call('vpn.status', {}).catch(() => null);
 	if (!status?.installed) return invalid('vpnSetup', m.vpn_error_not_installed());
+	if (status.foreign) return invalid('vpnSetup', m.vpn_error_foreign());
 	return guarded(
 		event,
 		AREA,

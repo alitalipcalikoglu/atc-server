@@ -92,10 +92,11 @@ Bu yol; değiştirilmiş bir indirmeye, araya giren bir bağlantıya ya da depod
 
 Betik indirilip dosyadan çalıştırıldığında (`sudo bash install.sh`) ve `--yes` verilmediğinde sonunda kısa bir görüşme yapar (Enter = varsayılan): panel portu, alan adı, SSL, gece yedeği saati. `curl … | sudo bash` biçiminde soru sorulmaz; verilmeyen her değer varsayılanıyla kurulur.
 
-İlk kurulumda betik hiçbir şeyi değiştirmeden önce iki şeye bakar:
+İlk kurulumda betik hiçbir şeyi değiştirmeden önce üç şeye bakar:
 
 - **80 ve 443 boş mu?** Başka bir program (nginx, Apache, bir Docker kapsayıcısı) dinliyorsa adını söyler ve durur. Programı durdurup açılışta başlamasını kapatın (`sudo systemctl disable --now nginx`), sonra yeniden deneyin.
 - **Kendi yapılandırması olan bir Caddy var mı?** Panel Caddy'yi kendi yapılandırmasıyla çalıştırır; `/etc/caddy/Caddyfile` içindeki siteler yayından kalkar, dosya silinmez. Siteleri panelde yeniden ekleyecekseniz komutu `--replace-caddy` ile çalıştırın.
+- **Güvenlik duvarını `iptables-persistent` mi yönetiyor?** Panel ufw kullanır; ikisi birlikte kurulamaz. Betik durur ve kurallarınıza dokunmaz. Kuralları kaydedin (`sudo sh -c 'iptables-save > /root/iptables.txt'`), paketi kaldırın (`sudo apt-get remove iptables-persistent netfilter-persistent`), yeniden deneyin; gereken portları kurulumdan sonra panelin **Güvenlik** bölümünden açın.
 
 Betik sırasıyla şunları yapar:
 

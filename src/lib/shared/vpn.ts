@@ -17,6 +17,9 @@ export type VpnPeer = { publicKey: string; presharedKey: string; address: string
 const peerBlock = (p: VpnPeer): string =>
 	`[Peer]\nPublicKey = ${p.publicKey}\nPresharedKey = ${p.presharedKey}\nAllowedIPs = ${p.address}/32\n`;
 
+/** The first line of what the panel writes: by it the agent knows its own from the administrator's. */
+export const SERVER_CONF_MARK = '# Written by ATC Server';
+
 /** The server's file for `wg-quick@wg0` (kept at /etc/wireguard/wg0.conf, root only). */
 export function serverConf(o: {
 	privateKey: string;
@@ -27,7 +30,7 @@ export function serverConf(o: {
 }): string {
 	const bits = parseSubnet(o.subnet)?.bits ?? 24;
 	return [
-		'# Written by ATC Server; changes here are replaced.',
+		`${SERVER_CONF_MARK}; changes here are replaced.`,
 		`[Interface]\nAddress = ${o.address}/${bits}\nListenPort = ${o.port}\nPrivateKey = ${o.privateKey}\n`,
 		...o.peers.map(peerBlock)
 	].join('\n');
@@ -122,7 +125,7 @@ export function dnsmasqConf(o: {
 	resolvFile: string | null;
 }): string {
 	return [
-		'# Written by ATC Server; changes here are replaced.',
+		`${SERVER_CONF_MARK}; changes here are replaced.`,
 		`interface=${VPN_INTERFACE}`,
 		`listen-address=${o.address}`,
 		'bind-interfaces',

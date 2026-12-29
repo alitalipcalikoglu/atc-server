@@ -80,6 +80,7 @@ export async function loadVpn(
 	return {
 		agentDown: status === null,
 		installed: status?.installed ?? false,
+		foreign: status?.foreign ?? false,
 		active: status?.active ?? false,
 		dnsActive: status?.dnsActive ?? false,
 		settings: vpn

@@ -20,6 +20,8 @@ The panel sets up a WireGuard tunnel on the server and manages its devices. You 
 
 All of these actions are written to the audit log. The keys are not written.
 
+If the server has a `wg0` connection that the panel did not set up, the panel leaves it alone and does not set up a VPN; the tab says so. The panel's own file starts with the line `# Written by ATC Server`. To use the panel's VPN, move the existing connection to another name or remove it.
+
 ## Devices
 
 A phone or a computer is a device.

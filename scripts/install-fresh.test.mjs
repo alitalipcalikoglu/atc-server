@@ -179,14 +179,17 @@ test('apt is asked only for what is missing, waits for the lock and survives a l
 		assert.equal(run('curl unzip git').status, 0);
 		assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
 			'-o DPkg::Lock::Timeout=120 update -qq',
-			'-o DPkg::Lock::Timeout=120 install -y -qq --no-install-recommends unzip'
+			'-o DPkg::Lock::Timeout=120 install -y -qq --no-install-recommends --no-remove unzip'
 		]);
 		// a repository that does not answer: a warning, and the package is installed all the same
 		rmSync(log);
 		const warned = run('unzip', { UPDATE_RC: '100' });
 		assert.equal(warned.status, 0, warned.stdout);
 		assert.match(warned.stdout, /LOG uyarı/);
-		assert.match(readFileSync(log, 'utf8'), /install -y -qq --no-install-recommends unzip/);
+		assert.match(
+			readFileSync(log, 'utf8'),
+			/install -y -qq --no-install-recommends --no-remove unzip/
+		);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -563,6 +566,31 @@ test('a first installation says what holds the web ports before it changes anyth
 
 const shellFunction = (name) =>
 	`${name}() {` + install.split(`\n${name}() {`)[1].split('\n}\n')[0] + '\n}';
+
+// regression: apt took iptables-persistent away for ufw, and with it the rules of the server
+test('a first installation stops at a firewall ufw would push out, and removes no package', () => {
+	assert.ok(install.indexOf('|| firewall_free\n') < install.indexOf('log "Paketler"'));
+	for (const line of install.split('\n').filter((l) => / install -y /.test(l)))
+		assert.match(line, /--no-remove/);
+	const run = (installed) =>
+		spawnSync(
+			'bash',
+			[
+				'-c',
+				[
+					'set -euo pipefail',
+					'die() { echo "$*" >&2; exit 1; }',
+					`dpkg-query() { [ "\${!#}" = "${installed}" ] && echo -n installed; }`,
+					shellFunction('firewall_free'),
+					'firewall_free; echo free'
+				].join('\n')
+			],
+			{ encoding: 'utf8' }
+		);
+	assert.equal(run('ufw').stdout, 'free\n');
+	assert.match(run('iptables-persistent').stderr, /iptables-persistent.*hiçbir şey değiştirilmedi/);
+	assert.match(run('netfilter-persistent').stderr, /netfilter-persistent/);
+});
 
 // regression: a system without systemd, or with the panel's port taken, was found out after the
 // minutes of the build

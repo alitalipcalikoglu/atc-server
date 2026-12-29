@@ -7,7 +7,13 @@ import { askPanel, panelAt } from './lib/panel-http.mjs';
 import { problemOf, unreadableSettingsOf } from './lib/panel-copies.mjs';
 import { pendingRestore } from './lib/restore-core.mjs';
 import { closedWebPorts } from './lib/reach.mjs';
-import { deepProblems, failedUnits, pinnedNode, spaceProblem } from './lib/doctor-checks.mjs';
+import {
+	deepProblems,
+	failedUnits,
+	pinnedNode,
+	spaceProblem,
+	watchdogLooked
+} from './lib/doctor-checks.mjs';
 import { language, say } from './lib/lang.mjs';
 
 const panelEnv = readEnv('panel');
@@ -171,6 +177,15 @@ ok(
 	watchdog,
 	watchdog ? '' : 'sudo systemctl enable --now atc-watchdog.timer'
 );
+// a timer that runs says nothing about its work: each round leaves its counts behind
+if (watchdog && process.getuid?.() === 0) {
+	if (!watchdogLooked()) spawnSync('systemctl', ['start', 'atc-watchdog.service']);
+	ok(
+		say('takılma bekçisi denetliyor', 'the watchdog looks at the panel and the agent'),
+		watchdogLooked(),
+		'journalctl -u atc-watchdog.service'
+	);
+}
 // with no app under it pm2 rests: the agent stopped it and starts it with the first app
 const pm2Rests = existsSync(`${APP_DIR}/pm2-idle`);
 ok(

@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { backupRun, database, dbDump } from '#lib/server/db/schema.js';
-import { DUMPS_DIR } from '#lib/server/databases/dumps.js';
+import { DUMPS_DIR, listDumps } from '#lib/server/databases/dumps.js';
 import { resetJobs } from '#lib/server/platform/jobs.js';
 import { cutBackupParts } from '#lib/server/backup/retention-run.js';
 import { stopScheduler } from '#lib/server/platform/scheduler.js';
@@ -313,14 +313,24 @@ describe('the history of backups', () => {
 			call: (op: string, params: { path?: string; paths?: string[] }) => {
 				if (op === 'fs.delete') return Promise.resolve(void deleted.push(params));
 				if (op !== 'fs.list') return Promise.resolve({});
-				const file = (name: string) => ({ name, type: 'file' });
+				const file = (name: string, hour = 1) => ({
+					name,
+					type: 'file',
+					size: hour * 100,
+					mtime: `2026-12-24T0${hour}:00:00.000Z`
+				});
 				return Promise.resolve({
 					entries:
 						params.path === dir
 							? [
 									file('restic-aaaa1111-1.dump'),
-									file('restic-bbbb2222-1.dump'),
-									file('20261224T030000Z.dump'),
+									file('deploy-20261224T040000Z.dump', 4),
+									file('20261224T030000Z.dump', 3),
+									file('20261224T020000Z-upload-shop.sql', 2),
+									// still being written when the agent ended
+									file('restic-bbbb2222-1.dump.part'),
+									file('20261224T050000Z.dump.part'),
+									file('restore-1.dump.part'),
 									// not a name of the panel: an admin put it there
 									file('mine.sql'),
 									{ name: '20261224T040000Z.dump', type: 'dir' }
@@ -329,11 +339,26 @@ describe('the history of backups', () => {
 				});
 			}
 		} as unknown as AgentLike;
-		expect(await sweepBackupLeftovers({ db, agent })).toEqual([
-			SQLITE_COPIES(),
-			`${dir}/restic-bbbb2222-1.dump`,
-			`${dir}/20261224T030000Z.dump`
+		expect(await sweepBackupLeftovers({ db, agent })).toEqual({
+			removed: [
+				SQLITE_COPIES(),
+				`${dir}/restic-bbbb2222-1.dump.part`,
+				`${dir}/20261224T050000Z.dump.part`,
+				`${dir}/restore-1.dump.part`
+			],
+			adopted: [
+				`${dir}/20261224T020000Z-upload-shop.sql`,
+				`${dir}/20261224T030000Z.dump`,
+				`${dir}/deploy-20261224T040000Z.dump`
+			]
+		});
+		// regression: an older copy of the panel's database came back, and every dump taken since
+		// was deleted at the next start; now the list shows them again
+		expect(listDumps(row.id, 2, db)).toMatchObject([
+			{ path: `${dir}/deploy-20261224T040000Z.dump`, size: 400, status: 'ok' },
+			{ path: `${dir}/20261224T030000Z.dump`, createdAt: '2026-12-24T03:00:00.000Z' }
 		]);
+		expect((await sweepBackupLeftovers({ db, agent })).adopted).toEqual([]);
 		expect(deleted[0]).toEqual({ paths: [SQLITE_COPIES()], recursive: true });
 	});
 

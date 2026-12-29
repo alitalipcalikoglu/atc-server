@@ -165,6 +165,7 @@ fi
 # As long as the agent waits for the package lock (agent/src/os/apt.ts): the nightly patches of a
 # new server hold it for minutes.
 APT_WAIT=(-o DPkg::Lock::Timeout=120)
+# --no-remove: a package of ours that cannot live beside one of the server never pushes it out.
 # Installs what is missing of the packages named, and nothing when all are there: apt is not
 # touched then, so an update of the panel does not depend on the lock or on every repository of the
 # server answering. A list that cannot be refreshed is a warning; what counts is the installation.
@@ -176,7 +177,7 @@ apt_install() { # apt_install <package>...
 	[ "${#need[@]}" -gt 0 ] || return 0
 	export DEBIAN_FRONTEND=noninteractive
 	apt-get "${APT_WAIT[@]}" update -qq || log "uyarı: paket listelerinin tamamı yenilenemedi; eldeki listelerle sürülüyor" "warning: not every package list could be refreshed; going on with the lists at hand"
-	apt-get "${APT_WAIT[@]}" install -y -qq --no-install-recommends "${need[@]}" >/dev/null \
+	apt-get "${APT_WAIT[@]}" install -y -qq --no-install-recommends --no-remove "${need[@]}" >/dev/null \
 		|| die "şu paketler kurulamadı: ${need[*]} (apt-get install çıktısına bakın; başka bir paket işlemi sürüyorsa bitince yeniden deneyin)." "these packages could not be installed: ${need[*]} (see the output of apt-get install; if other package work is running, try again when it ends)."
 }
 apt_packages() {
@@ -202,7 +203,7 @@ apt_caddy() {
 	gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg < "$key"
 	fetch --tlsv1.2 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
 	apt-get "${APT_WAIT[@]}" update -qq || log "uyarı: paket listelerinin tamamı yenilenemedi; eldeki listelerle sürülüyor" "warning: not every package list could be refreshed; going on with the lists at hand"
-	apt-get "${APT_WAIT[@]}" install -y -qq caddy >/dev/null || die "Caddy kurulamadı." "Caddy could not be installed."
+	apt-get "${APT_WAIT[@]}" install -y -qq --no-remove caddy >/dev/null || die "Caddy kurulamadı." "Caddy could not be installed."
 }
 
 case "${ID:-}" in
@@ -254,6 +255,15 @@ web_free() {
 		die "bu sunucuda kendi yapılandırması olan bir Caddy var (/etc/caddy/Caddyfile). Panel Caddy'yi kendi yapılandırmasıyla çalıştırır: o dosyadaki siteler yayından kalkar, dosya silinmez. Siteleri kurulumdan sonra panelde yeniden ekleyecekseniz aynı komutu --replace-caddy ile çalıştırın. Sunucuda hiçbir şey değiştirilmedi." "this server has a Caddy with a configuration of its own (/etc/caddy/Caddyfile). The panel runs Caddy with its own configuration: the sites in that file go offline, the file is not deleted. If you will add the sites again in the panel after the installation, run the same command with --replace-caddy. Nothing on the server was changed."
 	fi
 }
+# ufw and these two cannot be installed together: apt took them away with the saved rules of the
+# server, and at the next boot its ports were open.
+firewall_free() {
+	local p
+	for p in iptables-persistent netfilter-persistent; do
+		[ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null)" = installed ] || continue
+		die "bu sunucuda güvenlik duvarı kurallarını $p paketi yönetiyor (/etc/iptables). Panel ufw kullanır ve ikisi birlikte kurulamaz. Kurallarınızı kaydedin (iptables-save > /root/iptables.txt), paketi siz kaldırın (apt-get remove iptables-persistent netfilter-persistent), sonra yeniden deneyin; gereken portları kurulumdan sonra panelde Güvenlik bölümünden açın. Sunucuda hiçbir şey değiştirilmedi." "the package $p manages the firewall rules of this server (/etc/iptables). The panel uses ufw, and the two cannot be installed together. Save your rules (iptables-save > /root/iptables.txt), remove the package yourself (apt-get remove iptables-persistent netfilter-persistent), then try again; open the ports you need in the panel after the installation, in the Security section. Nothing on the server was changed."
+	done
+}
 # What a first installation needs of the system, asked before the minutes of the build and not after.
 can_run() { # can_run <panel port>
 	[ -d "${ATC_SYSTEMD:-/run/systemd/system}" ] || die "bu sistemde systemd çalışmıyor (WSL ya da systemd'siz bir kapsayıcı olabilir). Panel systemd servisi olarak çalışır. Sunucuda hiçbir şey değiştirilmedi." "systemd is not running on this system (it may be WSL or a container without systemd). The panel runs as a systemd service. Nothing on the server was changed."
@@ -272,6 +282,7 @@ if [ ! -e "$APP_DIR/current" ]; then
 	can_run "$first_port"
 fi
 [ -e "$APP_DIR/current" ] || web_free
+[ -e "$APP_DIR/current" ] || firewall_free
 
 log "Paketler" "Packages"
 install_packages

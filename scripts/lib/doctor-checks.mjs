@@ -1,5 +1,14 @@
 // What `doctor` decides from what it read, apart from the reading: tested without a server.
+import { statSync } from 'node:fs';
 import { say } from './lang.mjs';
+
+/** The timer comes every minute; a round may take most of one. */
+const WATCHDOG_MS = 5 * 60_000;
+/** Whether the watchdog made a round lately: each one writes its counts, also when all is well. */
+export function watchdogLooked(file = '/run/atc-watchdog/misses.json', now = Date.now()) {
+	const at = statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+	return at !== undefined && now - at < WATCHDOG_MS;
+}
 
 /** The Node version the installer pins (`NODE_VERSION="${ATC_NODE_VERSION:-v26.15.1}"`), or null. */
 export function pinnedNode(installSh) {

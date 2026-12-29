@@ -6589,5 +6589,7 @@
 	"event_limit_pids": "işlem sayısı",
 	"images_field_save_image": "İmajı da yedeğe koy",
 	"images_field_save_image_help": "Geri yükleme o gün çalışan imajın aynısını kullanır; depo, paketler ya da taban imajlar değişse bile. Her yeni sürüm yedekte imajın boyutu kadar yer tutabilir. Kapalıyken imaj, kaydedilen commit'ten yeniden derlenir. Sonraki yedekten başlayarak geçerli olur.",
-	"backup_tag_image": "İmaj"
+	"backup_tag_image": "İmaj",
+	"vpn_foreign_title": "Sunucuda panelin kurmadığı bir WireGuard var",
+	"vpn_error_foreign": "Sunucuda panelin yazmadığı bir wg0 bağlantısı var. Panel ona dokunmaz ve aynı adla ikinci bir VPN kuramaz. Panelin VPN'ini kullanmak için o bağlantıyı başka bir ada taşıyın ya da kaldırın (/etc/wireguard/wg0.conf), sonra yeniden deneyin."
 }

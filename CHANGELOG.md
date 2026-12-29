@@ -2,6 +2,15 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.88.1] - 2026-12-29
+
+### Düzeltilenler
+
+- Takılan paneli ya da ajanı yeniden başlatan bekçi, kurulu sunucularda hiç denetim yapmıyordu. Artık her dakika denetler; bağlantı kuyruğu dolmuş bir süreci de takılmış sayar. `atc doctor` bekçinin gerçekten çalıştığına bakar.
+- Sunucuda panelin kurmadığı bir `wg0` WireGuard bağlantısı varsa panel açılırken onu durdurup dosyasını siliyordu. Artık ona dokunmaz, VPN sekmesinde söyler. **Kendi WireGuard'ınız olan bir sunucuda güncellemeden önce `/etc/wireguard` klasörünün bir kopyasını alın.**
+- Kurucu, güvenlik duvarı kurallarını `iptables-persistent` ile yöneten bir sunucuda bu paketi ufw için kaldırıyordu. Artık hiçbir şeyi değiştirmeden durur ve ne yapılacağını yazar; kurulum sunucudaki hiçbir paketi kaldırmaz.
+- `atc restore` ile eski bir panel kopyasına dönüldüğünde, o kopyadan sonra alınmış veritabanı dökümleri panelin açılışında siliniyordu. Artık listeye yeniden eklenirler. Yazılması süren bir döküm, tamamlanana kadar asıl adını taşımaz.
+
 ## [1.88.0] - 2026-12-29
 
 ### Eklenenler
