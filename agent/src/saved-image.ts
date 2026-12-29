@@ -1,0 +1,103 @@
+// A file of `docker save`, looked into before the engine loads it. Loading gives every name in the
+// file to an image, also one that is taken: a file with `postgres:17` in it would put its own image
+// in the place of that one. The engine reads the file with other code than ours, so what two readers
+// could take differently (a link, an extended header, a key in another spelling) is refused, not
+// weighed: an image that does not come out of a backup is built again.
+import { open } from 'node:fs/promises';
+import { z } from 'zod';
+
+const BLOCK = 512;
+const LIST_MAX = 1024 * 1024;
+/** Entries of a file: each layer is one, and Docker allows 127 of them. */
+const ENTRIES_MAX = 5000;
+/** What `docker save` writes, and nothing else. */
+const NAMES =
+	/^(manifest\.json|index\.json|oci-layout|repositories|blobs\/(sha256\/([0-9a-f]{64})?)?|[0-9a-f]{64}(\.json|\/(VERSION|json|layer\.tar)?))$/;
+/** A plain file (`0`, or nothing in the oldest form) or a folder. */
+const PLAIN = ['0', '\0', '5'];
+
+const savedList = z
+	.array(
+		z.strictObject({
+			Config: z.string(),
+			RepoTags: z.array(z.string()).nullish(),
+			Layers: z.array(z.string()).nullish(),
+			Parent: z.string().optional(),
+			LayerSources: z.unknown().optional()
+		})
+	)
+	.length(1);
+const savedIndex = z.strictObject({
+	schemaVersion: z.number(),
+	mediaType: z.string().optional(),
+	manifests: z
+		.array(
+			z.strictObject({
+				mediaType: z.string(),
+				digest: z.string(),
+				size: z.number(),
+				platform: z.unknown().optional(),
+				annotations: z.record(z.string(), z.string()).optional()
+			})
+		)
+		.max(50)
+});
+
+/** The value of a text the engine cannot read as another one: a key written twice is no such text. */
+function plainJson(text: string): unknown {
+	try {
+		const value = JSON.parse(text) as unknown;
+		return JSON.stringify(value) === text.trim() ? value : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** The entries of the file, with the text of the two lists; null for one with anything else in it. */
+async function entriesOf(path: string): Promise<Map<string, string> | null> {
+	const found = new Map<string, string>();
+	await using file = await open(path, 'r');
+	const { size: end } = await file.stat();
+	const head = Buffer.alloc(BLOCK);
+	for (let at = 0; found.size <= ENTRIES_MAX;) {
+		if (at + BLOCK > end || (await file.read(head, 0, BLOCK, at)).bytesRead !== BLOCK) return null;
+		if (head.every((b) => b === 0)) return found;
+		const name = head.toString('latin1', 0, 100).replace(/\0.*$/s, '');
+		const size = /^([0-7]{1,11})[\0 ]/.exec(head.toString('latin1', 124, 136))?.[1];
+		const type = head.toString('latin1', 156, 157);
+		// the rest of a long name
+		const prefix = head.subarray(345, 500).some((b) => b !== 0);
+		if (!NAMES.test(name) || found.has(name) || !size || !PLAIN.includes(type) || prefix)
+			return null;
+		const bytes = parseInt(size, 8);
+		const list = name === 'manifest.json' || name === 'index.json';
+		if ((list && (type === '5' || bytes > LIST_MAX)) || (type === '5' && bytes > 0)) return null;
+		const text = Buffer.alloc(list ? bytes : 0);
+		if (list) await file.read(text, 0, bytes, at + BLOCK);
+		found.set(name, text.toString('utf8'));
+		at += BLOCK + Math.ceil(bytes / BLOCK) * BLOCK;
+	}
+	return null;
+}
+
+/** Whether the file holds one image, under the name `tag` and no other. */
+export async function savesOnly(path: string, tag: string): Promise<boolean> {
+	const entries = await entriesOf(path);
+	const list = savedList.safeParse(plainJson(entries?.get('manifest.json') ?? ''));
+	if (!entries || !list.success) return false;
+	const tags = list.data[0]?.RepoTags ?? [];
+	if (tags.length !== 1 || tags[0] !== tag) return false;
+	// what an engine with a containerd store reads
+	const index = entries.get('index.json');
+	if (index === undefined) return true;
+	const read = savedIndex.safeParse(plainJson(index));
+	if (!read.success) return false;
+	const short = tag.slice(tag.lastIndexOf(':') + 1);
+	return read.data.manifests.every(({ annotations: a = {} }) => {
+		const name = a['io.containerd.image.name'];
+		const ref = a['org.opencontainers.image.ref.name'];
+		return (
+			(name === undefined || name === tag) && (ref === undefined || ref === tag || ref === short)
+		);
+	});
+}

@@ -15,12 +15,10 @@ const host = vi.hoisted(() => ({
 }));
 vi.mock('../exec.ts', async (actual) => ({
 	...(await actual<typeof import('../exec.ts')>()),
-	exec: async (bin: string, args: string[]) =>
-		bin === 'tar'
-			? (await actual<typeof import('../exec.ts')>()).exec(bin, args)
-			: (args[0] === 'image' ? host.holds : host.kit)
-				? Promise.resolve({ stdout: args[0] === 'image' ? host.holds : 'v0.39', stderr: '' })
-				: Promise.reject(new Error("unknown command 'buildx'"))
+	exec: (_bin: string, args: string[]) =>
+		(args[0] === 'image' ? host.holds : host.kit)
+			? Promise.resolve({ stdout: args[0] === 'image' ? host.holds : 'v0.39', stderr: '' })
+			: Promise.reject(new Error("unknown command 'buildx'"))
 }));
 vi.mock('./stream.ts', async (actual) => ({
 	...(await actual<typeof import('./stream.ts')>()),
@@ -157,6 +155,14 @@ describe('docker.image.load', () => {
 		symlinkSync('index.json', join(root, 'saved', name));
 		again(...new Set(['manifest.json', 'index.json', name]));
 	};
+	/** A header for all that follows, which GNU's reader and the engine's take differently. */
+	const extended = (line: string) => {
+		saved([[tag]], [tag]);
+		execFileSync('tar', [
+			...['--format=pax', `--pax-option=${line}`, '-cf', file],
+			...['-C', join(root, 'saved'), 'manifest.json', 'index.json']
+		]);
+	};
 	const listed = (text: string) => {
 		saved([[tag]], [tag]);
 		writeFileSync(join(root, 'saved', 'manifest.json'), text);
@@ -190,6 +196,7 @@ describe('docker.image.load', () => {
 			'a key the engine reads as another',
 			() => listed(`[{"Config":"c","RepoTags":["${tag}"],"repotags":["postgres:17"]}]`)
 		],
+		['a name in an extended header', () => extended('path=manifest.json')],
 		[
 			'a key written twice',
 			() => listed(`[{"Config":"c","RepoTags":["postgres:17"],"RepoTags":["${tag}"]}]`)

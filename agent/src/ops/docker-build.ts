@@ -3,9 +3,9 @@
 // commands of the Dockerfile run in containers that are held to the limits of background work.
 import { lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { z } from 'zod';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exec } from '../exec.ts';
+import { savesOnly } from '../saved-image.ts';
 import { composeEnv } from '../registry-accounts.ts';
 import { WORKER_SLICE } from '../worker.ts';
 import { DOCKER_BIN } from './docker-engine.ts';
@@ -106,88 +106,10 @@ defineOp('docker.image.build', async ({ context, dockerfile, tag, pull, bases },
 	return { ok: true as const, image: tag, ...(kit ? { bases: Object.fromEntries(used) } : {}) };
 });
 
-/**
- * What `docker save` writes, and nothing else. The engine is written in another language: it takes
- * `repotags` for `RepoTags`, and a folder that is a link to where the link leads. So a name or a key
- * that is not known here is no detail to pass over.
- */
-const SAVED_NAMES =
-	/^(manifest\.json|index\.json|oci-layout|repositories|blobs\/(sha256\/([0-9a-f]{64})?)?|[0-9a-f]{64}(\.json|\/(VERSION|json|layer\.tar)?))$/;
-const savedList = z
-	.array(
-		z.strictObject({
-			Config: z.string(),
-			RepoTags: z.array(z.string()).nullish(),
-			Layers: z.array(z.string()).nullish(),
-			Parent: z.string().optional(),
-			LayerSources: z.unknown().optional()
-		})
-	)
-	.length(1);
-const savedIndex = z.strictObject({
-	schemaVersion: z.number(),
-	mediaType: z.string().optional(),
-	manifests: z
-		.array(
-			z.strictObject({
-				mediaType: z.string(),
-				digest: z.string(),
-				size: z.number(),
-				platform: z.unknown().optional(),
-				annotations: z.record(z.string(), z.string()).optional()
-			})
-		)
-		.max(50)
-});
-
-/**
- * Loading gives every name in the file to an image, also one that is taken: a file with `postgres:17`
- * in it would put its own image in the place of that one. So it must hold one image, under the name
- * asked for: in the list of the file, and in the index a containerd store uses.
- */
-async function holdsOnly(path: string, tag: string): Promise<void> {
-	const tar = async (...args: string[]): Promise<string> =>
-		(await exec('tar', args, { timeoutMs: 30 * 60_000, maxOutputBytes: 1024 * 1024 })).stdout;
-	const refuse = (): never => {
-		throw new AgentError('bad_request', `${path} is not a file with the image ${tag} alone`);
-	};
-	const names = (await tar('--list', '--file', path)).split('\n').filter(Boolean);
-	// a folder ends with a slash, a link in its place does not
-	if (new Set(names).size !== names.length || !names.every((n) => SAVED_NAMES.test(n))) refuse();
-	const read = async (name: string): Promise<unknown> => {
-		// a link has no text of its own
-		const text = (await tar('--extract', '--to-stdout', '--file', path, name)).trim();
-		try {
-			const value = JSON.parse(text) as unknown;
-			// a key written twice is read here as the last one only
-			return JSON.stringify(value) === text ? value : refuse();
-		} catch {
-			return refuse();
-		}
-	};
-	if (!names.includes('manifest.json')) refuse();
-	const list = savedList.safeParse(await read('manifest.json'));
-	const tags = list.success ? (list.data[0]?.RepoTags ?? []) : [];
-	if (tags.length !== 1 || tags[0] !== tag) refuse();
-	if (!names.includes('index.json')) return;
-	const index = savedIndex.safeParse(await read('index.json'));
-	const own = [tag, tag.slice(tag.lastIndexOf(':') + 1)];
-	const named = index.success
-		? index.data.manifests.flatMap(({ annotations: a }) => {
-				const name = a?.['io.containerd.image.name'];
-				const ref = a?.['org.opencontainers.image.ref.name'];
-				return [
-					...(name === undefined ? [] : [name === tag]),
-					ref === undefined || own.includes(ref)
-				];
-			})
-		: [false];
-	if (named.includes(false)) refuse();
-}
-
 /** Out of a backup: the very image that ran, not one made again from the same files. */
 defineOp('docker.image.load', async ({ path, tag }, ctx) => {
-	await holdsOnly(path, tag);
+	if (!(await savesOnly(path, tag)))
+		throw new AgentError('bad_request', `${path} is not a file with the image ${tag} alone`);
 	const code = await stream(DOCKER_BIN, ['load', '--input', path], ctx, LOAD_LIMIT_MS);
 	if (code !== 0) throw new AgentError('exec_failed', `docker load exited with ${code}`, { code });
 	const inspect = ['image', 'inspect', '--format', '{{.Architecture}}', tag];
