@@ -5,6 +5,9 @@
 	import ArchiveDialog from '#lib/components/app/ArchiveDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
+	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { act } from '#lib/action-url.js';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import ReleaseHistory from '#lib/components/app/ReleaseHistory.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -35,7 +38,7 @@
 	let jobId = $state<string | null>(null);
 	let archiving = $state(false);
 	// the site as a visitor opens it; none for a site that is off or has no domain
-	const visitUrl = $derived(siteUrl(data.site));
+	const visitUrl = $derived(data.gate ?? siteUrl(data.site));
 </script>
 
 {#snippet unreadable()}
@@ -60,6 +63,32 @@
 		{data.site.readable.join(', ')}
 	{/snippet}
 </PageHeader>
+
+{#if data.gate}
+	<Notice tone="warn" title={m.site_gate_title()} testid="site-gate">
+		<p>{m.site_gate_desc()}</p>
+		<div class="mt-2 flex flex-wrap gap-2">
+			<Button
+				variant="secondary"
+				class="tap"
+				href={data.gate}
+				target="_blank"
+				rel="noopener noreferrer"
+			>
+				<ExternalLinkIcon class="size-4" aria-hidden="true" />
+				{m.store_open_site()}
+			</Button>
+			<ConfirmForm
+				action={act('gateOff')}
+				label={m.site_gate_open()}
+				title={m.site_gate_open_title({ name: data.site.name })}
+				description={m.site_gate_open_desc()}
+				confirmLabel={m.site_gate_open_confirm()}
+				done={() => m.site_gate_opened()}
+			/>
+		</div>
+	</Notice>
+{/if}
 
 <!-- another record on the same route starts its parts over: nothing of the one before stays -->
 {#key data.site.id}

@@ -21,7 +21,7 @@
 			"generate": true
 		}
 	],
-	"web": { "service": "wordpress", "port": 80 },
+	"web": { "service": "wordpress", "port": 80, "unclaimed": "first" },
 	"notes": {
 		"en": "Open the site to finish the WordPress setup: site title and the first administrator.",
 		"tr": "WordPress kurulumunu bitirmek için siteyi açın: site başlığı ve ilk yönetici."

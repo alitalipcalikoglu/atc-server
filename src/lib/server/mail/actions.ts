@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { getDb } from '#lib/server/db/index.js';
-import { listContainers } from '#lib/server/docker/docker.js';
+import { shownContainers } from '#lib/server/docker/docker.js';
 import { statusFor } from '#lib/server/docker/docker-actions.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { domainConflicts, panelSite } from '#lib/server/sites/names.js';
@@ -47,7 +47,7 @@ export async function mailView(event: Pick<RequestEvent, 'cookies'>): Promise<Ma
 	const s = getMail();
 	const docker = await statusFor(event).catch(() => null);
 	const containers =
-		s?.enabled && docker?.running ? await listContainers(true, false).catch(() => null) : null;
+		s?.enabled && docker?.running ? await shownContainers().catch(() => null) : null;
 	const panel = panelSite().domain;
 	const busyPorts = s ? [] : await busyMailPorts();
 	const accounts = listAccounts();

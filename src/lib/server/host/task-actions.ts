@@ -3,6 +3,7 @@
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { pageReads, type Reads } from '#lib/server/platform/reads.js';
 import { errText } from '#lib/server/platform/error-text.js';
+import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
 import { guarded } from '#lib/server/platform/action-kit.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -125,6 +126,14 @@ async function ensureTaskUser(): Promise<void> {
 	});
 }
 
+/**
+ * The changes of the tasks, one at a time: each writes the units of all of them. A change that was
+ * refused used to put back the row it had read, over what another administrator had saved meanwhile.
+ */
+const turns = oneAtATime();
+
+class TaskGone extends Error {}
+
 /** Applies a change and writes the units; the row is put back when the agent refuses. */
 function change(
 	event: RequestEvent,
@@ -133,7 +142,6 @@ function change(
 	work: () => TaskRow | void,
 	detail?: Record<string, unknown>
 ): Promise<Outcome> {
-	const before = id ? getTask(id) : undefined;
 	let row: TaskRow | void = undefined;
 	const target = () => row?.id ?? id;
 	return guarded(
@@ -141,20 +149,29 @@ function change(
 		'tasks',
 		kind,
 		target,
-		async () => {
-			try {
-				if (detail?.user === TASK_USER) await ensureTaskUser();
-				row = work();
-				await syncTasks(undefined, [target()]);
-			} catch (err) {
-				restoreTask(target(), before);
-				await syncTasks().catch(() => undefined);
-				throw err;
-			}
-			return { id: target() };
-		},
+		() =>
+			turns(async () => {
+				const before = id ? getTask(id) : undefined;
+				// deleted while this one waited for its turn
+				if (id && !before) throw new TaskGone();
+				try {
+					if (detail?.user === TASK_USER) await ensureTaskUser();
+					row = work();
+					await syncTasks(undefined, [target()]);
+				} catch (err) {
+					restoreTask(target(), before);
+					await syncTasks().catch(() => undefined);
+					throw err;
+				}
+				return { id: target() };
+			}),
 		detail,
-		(err) => ({ error: m.tasks_error_agent({ error: errText(err) }) })
+		(err) => ({
+			error:
+				err instanceof TaskGone
+					? m.tasks_error_gone()
+					: m.tasks_error_agent({ error: errText(err) })
+		})
 	);
 }
 

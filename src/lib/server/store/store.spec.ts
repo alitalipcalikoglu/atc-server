@@ -22,7 +22,13 @@ import {
 	searchStore
 } from '#lib/server/store/templates.js';
 import { checkStoreUpdates, composeImages } from '#lib/server/store/image-check.js';
-import { editedByHand, fileHash, storeWorkRunning, getInstall } from '#lib/server/store/store.js';
+import {
+	editedByHand,
+	fileHash,
+	stillWanted,
+	storeWorkRunning,
+	getInstall
+} from '#lib/server/store/store.js';
 import { pageWait } from '#lib/server/store/page-answers.js';
 import { recoverStoreUpdates, updateInstall, type UpdateSteps } from '#lib/server/store/update.js';
 import { generateSecret, envFile, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
@@ -81,6 +87,31 @@ describe('built-in templates', () => {
 			// an app that needs its domain reads it; one that reads it without needing it copes with ''
 			if (t.web?.domain === 'required') expect(t.compose, t.id).toMatch(/\$\{ATC_(URL|DOMAIN)\}/);
 		}
+	});
+
+	// regression: some opened to everybody with a password their documentation prints, or let the
+	// first visitor become the administrator
+	it('says which built-in apps a stranger could take over', () => {
+		const said =
+			/right away|password password|password umami|MyPassword|no password at first|no sign-in|first account|first page|setup wizard|create the (administrator|owner)|create your account|WordPress setup|owner account|Anyone who knows/i;
+		const kept = new Set(['vaultwarden']); // everybody has a vault of their own, no one rules
+		for (const t of builtinTemplates().filter((x) => x.web && !kept.has(x.id)))
+			expect(Boolean(t.web?.unclaimed), t.id).toBe(said.test(JSON.stringify(t.notes)));
+	});
+
+	// regression: an app with a first step that ends was shown as running in part
+	it('does not count a first step that ended well', () => {
+		const c = (service: string, status: string, needs = '') => ({
+			status,
+			labels: {
+				'com.docker.compose.service': service,
+				'com.docker.compose.depends_on': needs
+			}
+		});
+		const app = c('app', 'Up 2 hours', 'owner:service_completed_successfully:false,db:x:false');
+		const db = c('db', 'Exited (0) 1 hour ago');
+		expect(stillWanted([app, db, c('owner', 'Exited (0) 2 hours ago')])).toEqual([app, db]);
+		expect(stillWanted([app, c('owner', 'Exited (1) 2 hours ago')])).toHaveLength(2);
 	});
 
 	it('the editor starter is a valid template', () => {

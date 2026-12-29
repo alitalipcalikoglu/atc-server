@@ -238,6 +238,7 @@
 					httpsRequired={a.web?.httpsRequired}
 					required
 					{dnsReady}
+					unclaimed={a.web?.unclaimed ?? null}
 					error={errors.domain}
 				/>
 			{/if}

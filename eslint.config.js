@@ -47,7 +47,7 @@ export default defineConfig(
 			// module; `app-link` in scripts/dup-check.mjs enforces it instead
 			'svelte/no-navigation-without-resolve': 'off',
 			// a function that takes more turns than a reader can hold is parted by its steps
-			complexity: ['error', 50]
+			complexity: ['error', 40]
 		}
 	},
 	{

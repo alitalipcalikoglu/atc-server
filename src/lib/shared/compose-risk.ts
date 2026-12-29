@@ -71,6 +71,45 @@ export function resolveIn(base: string, path: string): string {
 export const isPanelVolume = (name: string): boolean =>
 	name.startsWith('atc-db-') && !name.includes('_');
 
+/** The folders a file may name: in the project, or not a path of the server at all. */
+type Bounds = { inside: (path: string) => boolean; outside: (path: unknown) => path is string };
+
+/** What a volume defined at the top of the file reaches on the server. */
+function volumeDangers(name: string, raw: unknown, { inside, outside }: Bounds): string[] {
+	const out: string[] = [];
+	const v = dict(raw);
+	const real = typeof v.name === 'string' ? v.name : v.external ? name : null;
+	if (real !== null && isPanelVolume(real))
+		out.push(`volume ${name}: a database of the panel (${real})`);
+	const opts = dict(v.driver_opts);
+	const type = typeof opts.type === 'string' ? opts.type.toLowerCase() : '';
+	const o = typeof opts.o === 'string' ? opts.o : '';
+	const device = opts.device;
+	// an overlay is put together from folders named in its options
+	if (/(?:lowerdir|upperdir|workdir)=/.test(o)) {
+		out.push(`volume ${name}: overlay of server folders`);
+		return out;
+	}
+	// a folder of the server under another name: it has to be written in full, and be in the
+	// project. A relative one is resolved by whoever mounts it, from a folder nobody chose.
+	const folder =
+		type === 'none' || /(^|,)r?bind(,|$)/.test(o) || (type === '' && device !== undefined);
+	if (folder) {
+		if (typeof device !== 'string' || !device.startsWith('/') || !inside(device))
+			out.push(`volume ${name}: outside the project (${String(device)})`);
+	} else if (type === 'nfs' || type === 'nfs4') {
+		if (typeof device !== 'string' || !device.startsWith(':'))
+			out.push(`volume ${name}: an NFS device is written :/folder (${String(device)})`);
+	} else if (type === 'cifs') {
+		if (typeof device !== 'string' || !device.startsWith('//'))
+			out.push(`volume ${name}: a CIFS device is written //server/share (${String(device)})`);
+	} else if (type !== '' && type !== 'tmpfs' && (v.driver === undefined || v.driver === 'local')) {
+		// a disk or a partition of the server, or a kind of mount nobody here knows
+		out.push(`volume ${name}: device of type ${type}`);
+	} else if (outside(device)) out.push(`volume ${name}: outside the project (${device})`);
+	return out;
+}
+
 /**
  * Root-equivalent settings a user's Compose file is not allowed to use, and settings nobody here
  * knows. Input: `docker compose config --format json`.
@@ -193,42 +232,8 @@ export function composeDangers(config: unknown, projectDir: string): string[] {
 	for (const [name, job] of Object.entries(dict(top.jobs))) workload(`job ${name}`, job);
 
 	// the same folders and files, reached through a definition at the top of the file
-	for (const [name, raw] of Object.entries(dict(top.volumes))) {
-		const v = dict(raw);
-		const real = typeof v.name === 'string' ? v.name : v.external ? name : null;
-		if (real !== null && isPanelVolume(real))
-			out.push(`volume ${name}: a database of the panel (${real})`);
-		const opts = dict(v.driver_opts);
-		const type = typeof opts.type === 'string' ? opts.type.toLowerCase() : '';
-		const o = typeof opts.o === 'string' ? opts.o : '';
-		const device = opts.device;
-		// an overlay is put together from folders named in its options
-		if (/(?:lowerdir|upperdir|workdir)=/.test(o)) {
-			out.push(`volume ${name}: overlay of server folders`);
-			continue;
-		}
-		// a folder of the server under another name: it has to be written in full, and be in the
-		// project. A relative one is resolved by whoever mounts it, from a folder nobody chose.
-		const folder =
-			type === 'none' || /(^|,)r?bind(,|$)/.test(o) || (type === '' && device !== undefined);
-		if (folder) {
-			if (typeof device !== 'string' || !device.startsWith('/') || !inside(device))
-				out.push(`volume ${name}: outside the project (${String(device)})`);
-		} else if (type === 'nfs' || type === 'nfs4') {
-			if (typeof device !== 'string' || !device.startsWith(':'))
-				out.push(`volume ${name}: an NFS device is written :/folder (${String(device)})`);
-		} else if (type === 'cifs') {
-			if (typeof device !== 'string' || !device.startsWith('//'))
-				out.push(`volume ${name}: a CIFS device is written //server/share (${String(device)})`);
-		} else if (
-			type !== '' &&
-			type !== 'tmpfs' &&
-			(v.driver === undefined || v.driver === 'local')
-		) {
-			// a disk or a partition of the server, or a kind of mount nobody here knows
-			out.push(`volume ${name}: device of type ${type}`);
-		} else if (outside(device)) out.push(`volume ${name}: outside the project (${device})`);
-	}
+	for (const [name, raw] of Object.entries(dict(top.volumes)))
+		out.push(...volumeDangers(name, raw, { inside, outside }));
 	for (const [name, raw] of Object.entries(dict(top.networks))) {
 		const n = dict(raw);
 		const real = typeof n.name === 'string' ? n.name : n.external ? name : null;

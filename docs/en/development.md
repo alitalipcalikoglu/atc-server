@@ -165,6 +165,7 @@ Most of the bugs in the last releases came from two jobs done at the same time o
 | Requesting a certificate | `certTurn` (`sites/certs.ts`) | waits | **not called** |
 | Firewall and VPN | `firewallTurn` (`security/security.ts`) | waits | **not called** |
 | Container registry accounts | `accountsTurn` (`docker/registry-accounts.ts`) | waits | **not called** |
+| Changing a scheduled task | `turns` (`host/task-actions.ts`) | waits | **not called** |
 | Reading task records | `collectTurn` (`host/task-runs.ts`) | waits | **not called** |
 
 **While the panel updates.** The moment it sees that no job is left running, the update closes the panel to new work (`platform/new-work.ts`). From that moment until the restart, new jobs, uploads and changes are refused. Scheduled tasks wait and run after the restart.
@@ -235,6 +236,7 @@ To upgrade the Caddy build: in `caddy/`, upgrade the modules with `go get` and r
 | `early-load` | A library that few servers use is loaded the first time it is needed. |
 | `error-message` | The error text is taken with `errMessage`. |
 | `fake-branch` | Panel code does not ask whether it runs in a browser test. The places that remain are in `scripts/fake-branches.mjs` with their reason, and their number only goes down. |
+| `fake-import` | The stand-in code of the browser tests (`*-fake.ts`) is not loaded at the top of a module. It is called with `import()` where it is used. If not, each panel reads it into memory at start. |
 | `folder-pair` | Topic folders that load each other are in `scripts/folder-pairs.mjs`. No new pair is added, and the list only gets shorter. |
 | `field-row` | The button next to a field is in the field's own row. |
 | `folder-direction` | The `db`, `agent` and `platform` folders load nothing from the topic folders. A part that everyone uses does not stay tied to one topic. |

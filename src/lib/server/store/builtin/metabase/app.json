@@ -26,7 +26,8 @@
 	],
 	"web": {
 		"service": "metabase",
-		"port": 3000
+		"port": 3000,
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Open the site to create the administrator. Metabase needs about 1 GB of memory; the first start takes a few minutes.",

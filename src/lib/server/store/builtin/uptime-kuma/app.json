@@ -10,7 +10,7 @@
 	"color": "#5cdd8b",
 	"website": "https://uptime.kuma.pet",
 	"fields": [],
-	"web": { "service": "kuma", "port": 3001 },
+	"web": { "service": "kuma", "port": 3001, "unclaimed": "first" },
 	"notes": {
 		"en": "Open the site and create the administrator account.",
 		"tr": "Siteyi açıp yönetici hesabını oluşturun."

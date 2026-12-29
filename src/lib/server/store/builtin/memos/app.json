@@ -27,7 +27,8 @@
 	],
 	"web": {
 		"service": "app",
-		"port": 5230
+		"port": 5230,
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Open the site right away and create your account: the first one is the administrator.",

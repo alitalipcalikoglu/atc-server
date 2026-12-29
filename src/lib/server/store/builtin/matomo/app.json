@@ -26,7 +26,8 @@
 	],
 	"web": {
 		"service": "matomo",
-		"port": 80
+		"port": 80,
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Open the site; the setup wizard finds the database settings filled in and creates the first administrator.",

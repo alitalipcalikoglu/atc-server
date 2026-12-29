@@ -257,6 +257,26 @@ describe('the generated Caddy configuration', () => {
 		expect((await ask('a.test', '/')).status).toBe(403);
 	});
 
+	// regression: the site of a new app stood open to whoever came before its owner
+	it('lets only the browser with the link into a site that is not open yet', async () => {
+		const gate = 'k'.repeat(24);
+		await serve([site({ rules: siteRulesSchema.parse({ https: false, gate }) })], { port: main });
+		const shut = await raw('a.test', '/');
+		expect(shut.status).toBe(403);
+		expect(shut.text).toContain('Bu site henüz açılmadı');
+		for (const path of ['/.atc-open', '/.atc-open?key=wrong', `/x?key=${gate}`])
+			expect((await raw('a.test', path)).status, path).toBe(403);
+		const came = await raw('a.test', `/.atc-open?key=${gate}`);
+		expect([came.status, came.headers.location]).toEqual([302, '/']);
+		const cookie = came.headers['set-cookie']?.[0]?.split(';')[0] ?? '';
+		expect((await ask('a.test', '/x', { cookie: `a=1; ${cookie}` })).body).toMatchObject({
+			name: 'main',
+			url: '/x'
+		});
+		for (const wrong of ['atc_gate=other', `${cookie}x`, `x${cookie}`])
+			expect((await raw('a.test', '/', { cookie: wrong })).status, wrong).toBe(403);
+	});
+
 	it('serves the certificate the owner brought, and orders none', async () => {
 		await serve([site({ domains: ['own.test'], tls: 'auto' })], {
 			port: main,

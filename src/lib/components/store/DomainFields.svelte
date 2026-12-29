@@ -4,6 +4,7 @@
 	import CheckboxField from '#lib/components/app/CheckboxField.svelte';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
+	import type { StoreItem } from '#lib/store.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let {
@@ -12,6 +13,7 @@
 		httpsRequired = false,
 		required = false,
 		dnsReady = false,
+		unclaimed = null,
 		error
 	}: {
 		value?: string;
@@ -19,10 +21,13 @@
 		httpsRequired?: boolean;
 		required?: boolean;
 		dnsReady?: boolean;
+		/** Whoever comes first can take the app over: its site opens to the administrator alone. */
+		unclaimed?: StoreItem['unclaimed'];
 		error?: string;
 	} = $props();
 	// with a DNS provider: the domain is pointed at this server, as in the new site window
 	let dns = $state(true);
+	let gate = $state(true);
 </script>
 
 <TextField
@@ -57,5 +62,15 @@
 		values={['1', '0']}
 		label={m.sites_field_dns()}
 		bind:checked={dns}
+	/>
+{/if}
+{#if unclaimed}
+	<SwitchField
+		id="store-gate"
+		name="gate"
+		values={['1', '0']}
+		label={m.store_gate()}
+		help={unclaimed === 'first' ? m.store_gate_help_first() : m.store_gate_help_always()}
+		bind:checked={gate}
 	/>
 {/if}

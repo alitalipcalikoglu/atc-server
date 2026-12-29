@@ -1,6 +1,7 @@
-# Once a week and by hand: which code no unit test runs. The page it leaves (the run's summary and
-# an attachment) says where a test is missing; it sets no limit, fails on nothing but a test that
-# fails, and holds no release. The measuring package is installed here only, in the version of the
+# Once a week and by hand: which code no unit test runs, and what the browser tests run of the
+# server. The pages it leaves (the run's summary and an attachment) say where a test is missing; an
+# area that lost lines is a warning. It sets no limit, fails on nothing but a test that fails, and
+# holds no release. The measuring package is installed here only, in the version of the
 # test runner: nobody needs it to develop or to run the product.
 name: Coverage
 on:
@@ -9,6 +10,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  # the parts of the browser tests are read back by the job that joins them
+  actions: read
 jobs:
   unit:
     runs-on: ubuntu-24.04
@@ -27,12 +30,67 @@ jobs:
       - name: The page
         if: always()
         run: |
-          node scripts/coverage-report.mjs coverage/coverage-summary.json coverage/coverage.md
+          node scripts/coverage-report.mjs coverage/coverage-summary.json coverage/coverage.md unit
           cat coverage/coverage.md >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage
+          path: |
+            coverage/coverage.md
+            coverage/coverage-summary.json
+          retention-days: 90
+
+  # the pages and their actions are tried by the browser tests: the unit tests alone say little of them
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1 2', '3 4', '5 6', '7 8']
+    env:
+      E2E_COVERAGE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: The measuring package of the test runner's version
+        run: npm install --no-save --no-audit --no-fund "@vitest/coverage-v8@$(node -p "require('vitest/package.json').version")"
+      - run: sudo rm -f /var/lib/man-db/auto-update
+      - run: scripts/ci-browsers.sh chromium
+      - run: node scripts/e2e-side-by-side.mjs 8 "${{ matrix.shard }}" --reporter=line
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lines-${{ strategy.job-index }}
+          path: coverage/part-*.json
+          retention-days: 7
+
+  browser-page:
+    needs: browser
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --pattern 'lines-*' --dir parts
+      - run: |
+          mkdir -p coverage
+          node scripts/e2e-coverage.mjs join coverage/coverage-summary.json parts/*/part-*.json
+          node scripts/coverage-report.mjs coverage/coverage-summary.json coverage/coverage.md browser
+          cat coverage/coverage.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-browser
           path: |
             coverage/coverage.md
             coverage/coverage-summary.json

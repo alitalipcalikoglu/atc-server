@@ -347,6 +347,40 @@ function openedCopies(): (s: { id: string; tags: string[] }) => OpenedCopy | nul
 const ownCount = (listed: ResticSnapshot[] | null): number =>
 	listed ? listed.filter(ownedBy()).length : 0;
 
+/** What the overview alone shows. */
+function overviewPart(tab: BackupTab, names: Map<string, string>) {
+	if (tab !== 'overview')
+		return {
+			runs: [],
+			lastFiles: null,
+			runsClearable: 0,
+			allHere: false,
+			awayStale: [],
+			pendingRestore: null
+		};
+	// "the last backup" is the newest whole backup wherever it sits in the history, never the window
+	const last = lastBackup();
+	return {
+		runs: listRuns(30).map((r) => runView(r, names)),
+		lastFiles: last ? runView(last, names) : null,
+		runsClearable: countClearableRuns(),
+		allHere: allBackupsHere(),
+		awayStale: staleAway(),
+		pendingRestore: pendingRestore()
+	};
+}
+
+/** What the plan tab shows beside the plan; the other tabs name the next run only. */
+function planPart(tab: BackupTab, plan: ReturnType<typeof getPlan>) {
+	const shown = tab === 'plan';
+	return {
+		stacks: shown ? stackNames() : [],
+		downtime: (shown && getSetting('backup_downtime')) || null,
+		nextRuns: upcoming(plan.cron, shown ? 2 : 1),
+		nextCheck: shown && plan.checkCron ? (upcoming(plan.checkCron, 1)[0] ?? null) : null
+	};
+}
+
 /** Loads only what the tab shows. */
 export async function loadBackups(
 	tab: BackupTab,
@@ -476,8 +510,6 @@ export async function loadBackups(
 	);
 	clearTimeout(timer);
 	answered.abort();
-	// "the last backup" is the newest whole backup wherever it sits in the history, never the window
-	const lastFiles = tab === 'overview' ? lastBackup() : undefined;
 	const gaps = tab === 'coverage' ? await reads.or(readGaps(), null, 'backup.gaps') : null;
 	return {
 		installed,
@@ -488,21 +520,13 @@ export async function loadBackups(
 		pending,
 		plan: planView(plan),
 		databases: listDatabaseNames(),
-		stacks: tab === 'plan' ? stackNames() : [],
+		...planPart(tab, plan),
+		...overviewPart(tab, names),
 		pause: pauseView(plan.pause, tab),
-		downtime: (tab === 'plan' && getSetting('backup_downtime')) || null,
 		selection: filesSelection(plan, repos),
-		nextRuns: upcoming(plan.cron, tab === 'plan' ? 2 : 1),
-		nextCheck: tab === 'plan' && plan.checkCron ? (upcoming(plan.checkCron, 1)[0] ?? null) : null,
-		runs: tab === 'overview' ? listRuns(30).map((r) => runView(r, names)) : [],
-		lastFiles: lastFiles ? runView(lastFiles, names) : null,
-		runsClearable: tab === 'overview' ? countClearableRuns() : 0,
-		allHere: tab === 'overview' && allBackupsHere(),
-		awayStale: tab === 'overview' ? staleAway() : [],
 		snapshotFilter: filter,
 		snapshotPages: { page, pages, total, own: ownCount(listed) },
 		otherHosts: all?.value ? otherServers(all.value) : [],
-		pendingRestore: tab === 'overview' ? pendingRestore() : null,
 		snapshotsError,
 		repoId: current?.id ?? null,
 		snapshots: snapshots

@@ -21,6 +21,7 @@ const PROMPT = 'fake$ ';
 type Session = {
 	id: string;
 	user: string;
+	by: string | null;
 	startedAt: string;
 	cwd: string;
 	scrollback: string;
@@ -137,6 +138,7 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			const s: Session = {
 				id,
 				user,
+				by: str(p.by) || null,
 				startedAt: new Date().toISOString(),
 				cwd: container ? '/' : str(p.cwd) || (user === 'root' ? '/root' : `/home/${user}`),
 				scrollback: '',
@@ -196,7 +198,8 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 					startedAt: s.startedAt,
 					attached: s.emit !== null,
 					cwd: s.cwd,
-					user: s.user
+					user: s.user,
+					by: s.by
 				}))
 			});
 		case 'caddy.status':

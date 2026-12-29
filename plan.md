@@ -541,3 +541,8 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 199 | Yedekler: eski kopya, ortak depo ve imaj denemesi | Eski kopyadan dönüşte yarım işler sürmez; ortak depoda her sunucunun yedeği kendinindir; imajlar da denenir. |
 | 200 | Kararlılık: pm2 listesi, kapsayıcı değişimi, kuyruk | Kesinti ve dolu disk sonrası uygulamalar geri gelir; yeniden başlatma süren işi sorar. |
 | 201 | Dağıtım ve Docker | Geri dönüş çalıştığı değişkenlerle olur; mağaza güncellemesi sayfayı da denetler; düzenleme imajı güncellemez. |
+| 202 | Mağaza | İlk gelenin yönetici olduğu uygulamalar önce yalnız kurana açılır; mağaza testi veritabanı satırını da geri okur; Vikunja root olarak çalışmaz. |
+| 203 | Güvenlik ve gizlilik | Bildirim aboneliği hesaba bağlıdır; terminal devralma sorulur ve kaydedilir; SFTP parmak izi onaylatılır; günlükler ve uyarılar gizli değer taşımaz. |
+| 204 | Posta, DNS, görevler | DNS ya hep ya hiç yazılır; politika numarası yenilenir; geçerli her zaman ifadesi kaydedilir; eş zamanlı değişiklikler birbirini ezmez. |
+| 205 | Hız, arayüz, belge | Docker listesi paylaşılır, 24 saatlik sorgu hedef sayısıyla uzamaz; arayüz parçalarında çevrilmemiş metin kalmaz. |
+| 206 | Test ve kod | Tarayıcı testlerinin kapsamı ölçülür; işlev karmaşıklığı en çok 40; test kodu üretimde yüklenmez. |

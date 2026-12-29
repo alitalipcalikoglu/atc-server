@@ -40,7 +40,8 @@
 	"web": {
 		"service": "app",
 		"port": 3000,
-		"domain": "required"
+		"domain": "required",
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Open the site right away and create your account: the first one is the administrator. Needs about 1.5 GB of memory.",

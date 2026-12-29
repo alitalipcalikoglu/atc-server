@@ -7,7 +7,8 @@
 //   node scripts/e2e-side-by-side.mjs <total> "<part> <part>" [arguments of playwright test]
 //
 // Every line is printed under the name of its part; what a part leaves behind (traces) ends up in
-// test-results/part-<n>. It fails when any part does.
+// test-results/part-<n>. It fails when any part does. With E2E_COVERAGE set, the lines each server
+// ran end up in coverage/part-<n>.json (.github/workflows/coverage.yml).
 import { spawn, spawnSync } from 'node:child_process';
 import {
 	cpSync,
@@ -76,6 +77,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 		// (the sockets of the fake agent cannot be copied)
 		if (existsSync(join(left, 'artifacts')))
 			cpSync(join(left, 'artifacts'), `test-results/part-${part}`, { recursive: true });
+		if (process.env.E2E_COVERAGE) {
+			const to = resolve(`coverage/part-${part}.json`);
+			mkdirSync('coverage', { recursive: true });
+			const read = ['scripts/e2e-coverage.mjs', 'read', 'coverage/raw', to];
+			if (spawnSync('node', read, { cwd: join(root, String(part)), stdio: 'inherit' }).status !== 0)
+				codes[i] ||= 1;
+		}
 		console.log(`part ${part}/${total}: ${codes[i] === 0 ? 'ok' : `FAILED (${codes[i]})`}`);
 	}
 	rmSync(root, { recursive: true, force: true });

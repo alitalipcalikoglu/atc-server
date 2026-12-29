@@ -194,3 +194,7 @@ export function upstreamVerifiedByDefault(upstream: string): boolean {
 	const address = upstream.slice('https://'.length);
 	return !isLocalAddress(address.slice(0, address.lastIndexOf(':')));
 }
+
+/** What opens a site that is closed to everybody but its owner (`gate` of its rules). */
+export const GATE_PATH = '/.atc-open';
+export const gateLink = (url: string, key: string): string => `${url}${GATE_PATH}?key=${key}`;

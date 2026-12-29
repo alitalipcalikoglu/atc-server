@@ -56,7 +56,7 @@ The panel calls the address every minute. It sends nothing but the address. The 
 
 ## Browser
 
-It brings notifications to this device's notification area even when the panel is closed. It is turned on separately in each browser. After you turn it on, there must be a channel of the Browser type in the **Channels** tab. If it does not turn on, check that the panel is opened with HTTPS and that the notification permission is not denied in the browser's site settings. You remove the subscription of a device you no longer use from the same tab.
+It brings notifications to this device's notification area even when the panel is closed. It is turned on separately in each browser. After you turn it on, there must be a channel of the Browser type in the **Channels** tab. If it does not turn on, check that the panel is opened with HTTPS and that the notification permission is not denied in the browser's site settings. You remove the subscription of a device you no longer use from the same tab. The subscription belongs to the account that turned it on: when the account is deleted or its role becomes read-only, that browser no longer gets notifications.
 
 ## Delivery rules
 

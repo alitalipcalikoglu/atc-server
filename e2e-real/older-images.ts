@@ -13,6 +13,7 @@ const compare = (a: number[], b: number[]): number => {
 /**
  * The newest release of the minor version before, with the same start and end. A tag that names a
  * major version alone (`6`) means its newest: the one before is looked for within that major.
+ * Without a minor version before, the release before within the same one.
  */
 export function olderTag(tag: string, tags: readonly string[]): string | null {
 	const [, start, digits, end] = SHAPE.exec(tag) ?? [];
@@ -33,7 +34,9 @@ export function olderTag(tag: string, tags: readonly string[]): string | null {
 			compare(v.numbers.slice(0, 2), now.slice(0, 2)) < 0 &&
 			(pinned.length >= 2 || v.numbers[0] === now[0])
 	);
-	return before[0]?.tag ?? null;
+	// some never number a minor version (Nextcloud, Wiki.js): then the release right before
+	const release = all.find((v) => compare(v.numbers, now) < 0 && v.numbers[0] === now[0]);
+	return (before[0] ?? release)?.tag ?? null;
 }
 
 /** Databases and caches keep their version: theirs are not what the store updates. */

@@ -92,6 +92,14 @@ export const TOO_MANY_PAGE = shortPage({
 	en: 'Too many requests came from this address in a short time. Please wait a moment and try again.'
 });
 
+/** A site that is open to its owner alone until the first account is made (403). */
+export const GATE_PAGE = shortPage({
+	title: 'Henüz açılmadı · Not open yet',
+	heading: 'Bu site henüz açılmadı',
+	tr: 'Sitenin sahibi ilk kurulumu yapıyor. Sahibi sizseniz siteyi panelden, Siteyi aç düğmesiyle açın.',
+	en: 'The owner is still setting this site up. If that is you, open it from the panel with the Open site button.'
+});
+
 /** Refused by the firewall of a site, or by the file server (403). */
 export const BLOCKED_PAGE = shortPage({
 	title: 'İstek kabul edilmedi · Request refused',

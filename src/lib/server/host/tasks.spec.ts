@@ -120,14 +120,17 @@ describe('cron to systemd calendars', () => {
 		expect(cronToCalendars('0 3 * * *')).toEqual(['*-*-* 3:0:00']);
 		expect(cronToCalendars('30 2 * * 1-5')).toEqual(['Mon..Fri *-*-* 2:30:00']);
 		expect(cronToCalendars('0 0 1 */3 *')).toEqual(['*-1,4,7,10-1 0:0:00']);
-		expect(cronToCalendars('0 9-17 * * 0,6')).toEqual(['Sun,Sat *-*-* 9..17:0:00']);
+		expect(cronToCalendars('0 9-17 * * 0,6')).toEqual(['Sat,Sun *-*-* 9..17:0:00']);
 		expect(cronToCalendars('0 0 * * 7')).toEqual(['Sun *-*-* 0:0:00']);
+		expect(cronToCalendars('0 3 * * 0-2')).toEqual(['Mon,Tue,Sun *-*-* 3:0:00']);
+		expect(cronToCalendars('0 3 * * 5-7')).toEqual(['Fri..Sun *-*-* 3:0:00']);
+		expect(cronToCalendars('0 3 15 * 0-6')).toEqual(['*-*-* 3:0:00', '*-*-15 3:0:00']);
 	});
 
 	it('turns "either day" into two calendars, as cron means it', () => {
 		expect(cronToCalendars('0 4 1 * 1')).toEqual(['Mon *-*-* 4:0:00', '*-*-1 4:0:00']);
 		// regression: a step counts as a star, both fields must match
-		expect(cronToCalendars('0 4 1-7 * */2')).toEqual(['Sun,Tue,Thu,Sat *-*-1..7 4:0:00']);
+		expect(cronToCalendars('0 4 1-7 * */2')).toEqual(['Tue,Thu,Sat,Sun *-*-1..7 4:0:00']);
 		expect(cronToCalendars('0 4 */10 * 1')).toEqual(['Mon *-*-1,11,21,31 4:0:00']);
 	});
 
@@ -139,7 +142,12 @@ describe('cron to systemd calendars', () => {
 			'0 9-17 * * 0,6',
 			'0 4 1 * 1',
 			'0 4 */10 * 1',
-			'15 */2 1-7 * *'
+			'15 */2 1-7 * *',
+			// regression: refused, and the task was not saved
+			'0 3 * * 0-2',
+			'0 3 * * 5-7',
+			'0 3 15 * 0-6',
+			'0 3 * * 0-6'
 		].flatMap(cronToCalendars);
 		const said = spawnSync('systemd-analyze', ['calendar', ...cals], { encoding: 'utf8' });
 		expect(said.stderr).toBe('');

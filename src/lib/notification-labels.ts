@@ -78,6 +78,7 @@ export const eventKindLabels: Record<EventKind, () => string> = {
 	'mail.burst': m.notif_event_mail_burst,
 	'mail.queue': m.notif_event_mail_queue,
 	'mail.dns': m.notif_event_mail_dns,
+	'mail.policy': m.notif_event_mail_policy,
 	'db.integrity': m.notif_event_db_integrity,
 	'schedule.interrupted': m.notif_event_schedule_interrupted,
 	'panel.down': m.notif_event_panel_down,

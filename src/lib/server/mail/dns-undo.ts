@@ -42,7 +42,8 @@ export function forgetRemoval(db: Db): void {
 	resolve('mail.dns', 'undo', { title: say('mail_dns_undo_ok') }, { db });
 }
 
-const asWas = (r: DnsRecord): NewRecord => ({
+/** A record as something to write again. */
+export const asWas = (r: DnsRecord): NewRecord => ({
 	type: r.type as NewRecord['type'],
 	name: r.name,
 	content: r.content,

@@ -139,6 +139,7 @@ function itemOf(
 		hasWeb: Boolean(t.web),
 		domainRequired: t.web?.domain === 'required',
 		httpsRequired: t.web?.https === 'required',
+		unclaimed: t.web?.unclaimed ?? null,
 		installed,
 		review: reviewOf(source, t)
 	};

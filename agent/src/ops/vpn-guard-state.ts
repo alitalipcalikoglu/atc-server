@@ -114,6 +114,30 @@ const covers = (r: Rule, g: PortGuard): boolean =>
 		}));
 
 /**
+ * A rule under a condition not read here closes nothing for sure. One that lets in is taken for an
+ * opening: called closed, the port would be open with nobody told.
+ */
+function partialOpens(r: Rule, wanted: string[] | null, onlyVpnLeft: boolean): boolean {
+	if (!PASSES.has(r.target) || (r.iface && isInside(r.iface))) return false;
+	const vpn = r.iface === VPN_INTERFACE;
+	if (r.from ? !vpn || !wanted || wanted.includes(r.from) : vpn ? !wanted : false) return false;
+	return !(r.iface && !vpn && onlyVpnLeft);
+}
+
+/** Whom a rule that lets in stands for: everybody, the whole VPN, one device of it, or nobody new. */
+function letsIn(
+	r: Rule,
+	wanted: string[] | null,
+	onlyVpnLeft: boolean
+): 'all' | 'vpn' | 'none' | { device: string } {
+	if (r.notIface) return 'all';
+	if (r.iface && r.iface !== VPN_INTERFACE) return !r.from && !onlyVpnLeft ? 'all' : 'none';
+	if (!r.iface) return r.from ? 'none' : 'all';
+	if (!r.from) return wanted ? 'all' : 'vpn';
+	return wanted && !wanted.includes(r.from) ? 'all' : { device: r.from };
+}
+
+/**
  * Walks the chain as a packet for the port does. A rule the administrator made for one address of
  * their own is their exception and counts for nothing; one that lets everybody in, or a device the
  * guard does not name, leaves the port open. The VPN addresses are IPv4: over IPv6 a guard for
@@ -134,13 +158,8 @@ export function guardState(
 		const r = parseRule(line.trim(), path);
 		if (!r || r.later || !covers(r, guard)) continue;
 		if (r.partial) {
-			// It closes nothing for sure. One that lets in under a condition not read here is taken for
-			// an opening: called closed, the port would be open with nobody told.
-			if (!PASSES.has(r.target) || (r.iface && isInside(r.iface))) continue;
-			const vpn = r.iface === VPN_INTERFACE;
-			if (r.from ? !vpn || !wanted || wanted.includes(r.from) : vpn ? !wanted : false) continue;
-			if (r.iface && !vpn && onlyVpnLeft) continue;
-			return 'open';
+			if (partialOpens(r, wanted, onlyVpnLeft)) return 'open';
+			continue;
 		}
 		if (DROPS.has(r.target)) {
 			if (r.from || r.iface) continue;
@@ -151,16 +170,10 @@ export function guardState(
 				break;
 			}
 		} else if (PASSES.has(r.target)) {
-			if (r.notIface) return 'open';
-			if (r.iface && r.iface !== VPN_INTERFACE) {
-				if (!r.from && !onlyVpnLeft) return 'open';
-			} else if (r.iface) {
-				if (!r.from) {
-					if (wanted) return 'open';
-					wholeVpn = true;
-				} else if (wanted && !wanted.includes(r.from)) return 'open';
-				else letIn.add(r.from);
-			} else if (!r.from) return 'open';
+			const who = letsIn(r, wanted, onlyVpnLeft);
+			if (who === 'all') return 'open';
+			if (who === 'vpn') wholeVpn = true;
+			else if (who !== 'none') letIn.add(who.device);
 		}
 	}
 	if (!closed) return 'open';

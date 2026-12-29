@@ -89,7 +89,7 @@ ownTest(
 
 		// breadcrumb and folder links navigate
 		await page
-			.getByRole('navigation', { name: 'breadcrumb' })
+			.getByRole('navigation', { name: 'Klasör yolu' })
 			.getByRole('link', { name: 'srv' })
 			.click();
 		await page.getByRole('link', { name: `e2e-${testInfo.project.name}` }).click();

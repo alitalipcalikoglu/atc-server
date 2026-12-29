@@ -14,6 +14,7 @@ In the window that opens with **Install…**:
 
 - **Stack name**: lowercase letters, digits, hyphens and underscores. It goes at the start of the names of containers and volumes.
 - **Domain**: optional. If you give it, a site is opened with this name. The domain name must point to this server. If HTTPS is ticked, the certificate is obtained automatically. Some apps work only on their own domain name. For them, the domain name is required. It can also be added later (see **Web access**).
+- **Open the site to me alone at first**: appears for apps whose administration is open to whoever comes first, to a known password or to everyone, and it is on by default. The site stays closed to others until you are ready (see **The site opens to you first**).
 - The questions of the template. For the password fields you leave empty, a strong password is generated. Database and cache passwords that are part of a connection address can only have letters without accents, digits and `. _ ~ -`.
 
 The generated passwords are shown **once** after installation. Copy them before you close the window. The stack appears under **Docker › Stacks**.
@@ -27,6 +28,16 @@ The answers are in the stack's `.env` file, inside single quotes (so that Compos
 Web access to the app is given only through a **site**: the site is connected to the container and opens with HTTPS. Templates do not publish the web port to the server's ports. The template's own extra environment variables `ATC_DOMAIN`, `ATC_URL`, `ATC_HTTPS` (`true` or `false`) and `ATC_STACK` are given by the panel.
 
 To give the domain name after installation, choose **Add a domain…** from the app's menu in the **Installed** tab. The panel opens the site (if you opened a site for that app by hand, it connects it), writes the address into the `.env` file and restarts the app. If you change the site's domain name or its HTTPS setting later, the row says **The app does not know its new address**. **Write the address into the app…** in the same menu restarts the app with the new address. If the app does not start with the new address, the old setting comes back.
+
+### The site opens to you first
+
+In some apps the first person who comes becomes the administrator, some come with a password everyone knows, and some ask for no password at all. The site is open to the internet the moment you give a domain name, so somebody else can be there before you. For these apps the site opens to you alone at first:
+
+1. Open the site from the window that appears after the installation, or from the page of the site. Your browser is let in for seven days. Others see a page that says the site is not open yet (403).
+2. Set up your administrator account or change the preset password. If the app asks for no password, set a site password on the **Access** tab of the site.
+3. On the page of the site, choose **Open the site to everyone…**.
+
+Share the link that lets you in only with a person you trust: everyone who opens it is let in. The link stops working when the site is opened to everyone. A phone app or another program can connect to the site only after it is opened to everyone.
 
 ## Installed
 
@@ -50,7 +61,7 @@ To give the domain name after installation, choose **Add a domain…** from the 
 
 In the **My templates** tab, you write your own template with **Add a template…**. There can be at most 100 templates. A template has two parts:
 
-- `app.json`: JSON. The fields are `id`, `name`, `description`, `category`, `version`, `color`, `website`, `fields` (the questions), `web` (the web service and its port) and `notes`.
+- `app.json`: JSON. The fields are `id`, `name`, `description`, `category`, `version`, `color`, `website`, `fields` (the questions), `web` (the web service and its port) and `notes`. If the administration of the app is open to whoever comes first or to a preset password, write `"unclaimed": "first"` in `web`; if it asks for no password at all, write `"unclaimed": "always"`. The site then opens first only to the person who installs it.
 - `compose.yaml`: it reads the answers from variables that have the same name as the question key.
 
 While you save, the preview shows what will be asked. Keep the data in named volumes. Privileged settings and mounting outside the project folder are refused. If you raise the version, an update is offered to the apps installed from that template. If you delete the template, the apps installed from it keep running but get no updates.

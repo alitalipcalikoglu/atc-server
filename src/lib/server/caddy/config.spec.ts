@@ -202,6 +202,30 @@ describe('the socket of the panel', () => {
 	});
 });
 
+describe('a site open to its owner alone', () => {
+	const text = (tls: 'auto' | 'none') =>
+		JSON.stringify(
+			generateCaddyConfig({ domain: 'panel.test', port: 3900, tls: true }, [
+				site({
+					id: 'app',
+					domains: ['app.test'],
+					kind: 'proxy',
+					upstream: '127.0.0.1:4001',
+					tls,
+					rules: siteRulesSchema.parse({ gate: 'k'.repeat(24) })
+				})
+			])
+		);
+	it('gives the cookie for the key and turns everybody else away', () => {
+		const auto = text('auto');
+		expect(auto).toContain(`"query":{"key":["${'k'.repeat(24)}"]}`);
+		expect(auto).toContain('Max-Age=604800; Secure');
+		expect(auto).toContain('Bu site henüz açılmadı');
+		expect(auto.indexOf('/.atc-open')).toBeLessThan(auto.indexOf('127.0.0.1:4001'));
+		expect(text('none')).not.toContain('Max-Age=604800; Secure');
+	});
+});
+
 describe('proxy token', () => {
 	it('goes to the panel upstream only', () => {
 		const c = generateCaddyConfig(

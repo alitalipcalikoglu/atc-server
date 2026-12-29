@@ -4,6 +4,8 @@ import { fake } from '#lib/server/fake.js';
 import { statfs } from 'node:fs/promises';
 import { agent } from '#lib/server/agent/client.js';
 import { history, isAgentUp, latest, subscribe } from '#lib/server/host/metrics.js';
+// (small, and asked for figures that are given at once)
+// dup-check: allow fake-import
 import {
 	FAKE_INTERVAL_MS,
 	fakeDisks,

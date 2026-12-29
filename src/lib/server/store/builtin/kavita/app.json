@@ -27,7 +27,8 @@
 	],
 	"web": {
 		"service": "app",
-		"port": 5000
+		"port": 5000,
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Open the site right away and create your account: the first one is the administrator. Put your books into the books volume and add /books as a library.",

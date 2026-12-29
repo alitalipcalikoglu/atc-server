@@ -1,6 +1,6 @@
 // Generates the whole Caddy JSON config from the panel's site list. Pure: no I/O, unit-tested.
 // The agent loads it atomically (`caddy.config.load`) and persists it to /etc/caddy/atc.json.
-import { maintenancePage, UPSTREAM_ERROR_PAGE } from '#lib/server/caddy/pages.js';
+import { GATE_PAGE, maintenancePage, UPSTREAM_ERROR_PAGE } from '#lib/server/caddy/pages.js';
 import {
 	limitRoute,
 	holdsBack,
@@ -13,7 +13,7 @@ import {
 import type { PanelSite, Site, SiteRules } from '#lib/server/caddy/site-schema.js';
 import { HIDDEN_PATTERNS } from '#lib/shared/site-hidden.js';
 import { isIpv4 } from '#lib/shared/vpn-net.js';
-import { isLocalAddress } from '#lib/sites.js';
+import { GATE_PATH, isLocalAddress } from '#lib/sites.js';
 import { PROXY_HEADER } from '../../../../server/client-address.mjs';
 import { signSiteRule, SITE_AUTH_URI, SITE_RULE_HEADER } from '../../../../server/site-rule.mjs';
 
@@ -326,7 +326,7 @@ export function cacheControl(seconds: number, shared: boolean): string {
 function cacheRoutes(site: Site): Route[] {
 	const rules = site.rules;
 	if (!rules) return [];
-	const open = !rules.auth && !rules.allow.length && !site.vpn;
+	const open = !rules.auth && !rules.gate && !rules.allow.length && !site.vpn;
 	const files = site.kind === 'static' && !site.paths?.length;
 	const real = site.kind === 'static' && site.spa;
 	const known = [{ header: { Cookie: ['*'] } }, { header: { Authorization: ['*'] } }];
@@ -368,7 +368,7 @@ function cacheRoutes(site: Site): Route[] {
 }
 
 /** `masks`: as in `wafLog`. */
-type RuleContext = { id: string; panel: PanelAsked; masks: boolean };
+type RuleContext = { id: string; panel: PanelAsked; masks: boolean; tls: boolean };
 
 /** A character of a path as a browser may write it: as it is, or as its bytes in `%XX`. */
 const pathChar = (c: string): string => {
@@ -398,8 +398,46 @@ function redirectRoute(r: SiteRules['redirects'][number], name: string): Route {
 	};
 }
 
+const GATE_COOKIE = 'atc_gate';
+/**
+ * A cookie and no password of the browser's own: that one goes with every request in the header
+ * where many apps carry their own sign-in, and their pages would never have got past it.
+ */
+function gateRoutes(key: string, tls: boolean): Route[] {
+	const cookie = `${GATE_COOKIE}=${key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${tls ? '; Secure' : ''}`;
+	const held = {
+		header_regexp: { Cookie: { pattern: `(?:^|;\\s*)${GATE_COOKIE}=${key}(?:;|$)` } }
+	};
+	return [
+		{
+			match: [{ path: [GATE_PATH], query: { key: [key] } }],
+			handle: [
+				{
+					handler: 'static_response',
+					status_code: 302,
+					headers: { Location: ['/'], 'Set-Cookie': [cookie], 'Cache-Control': ['no-store'] }
+				}
+			]
+		},
+		{
+			match: [{ not: [held] }],
+			handle: [
+				{
+					handler: 'static_response',
+					status_code: 403,
+					headers: {
+						'Content-Type': ['text/html; charset=utf-8'],
+						'Cache-Control': ['no-store']
+					},
+					body: GATE_PAGE
+				}
+			]
+		}
+	];
+}
+
 /** The rule routes that run before the site's own handlers, in order: headers, IP, request limit, maintenance, redirects, password, firewall. */
-function ruleRoutes(rules: SiteRules, { id, panel, masks }: RuleContext): Route[] {
+function ruleRoutes(rules: SiteRules, { id, panel, masks, tls }: RuleContext): Route[] {
 	const out: Route[] = [];
 	if (rules.headers.length)
 		out.push({
@@ -420,6 +458,7 @@ function ruleRoutes(rules: SiteRules, { id, panel, masks }: RuleContext): Route[
 			match: [{ not: [{ client_ip: { ranges: rules.allow } }] }],
 			handle: [{ handler: 'static_response', status_code: 403, body: 'Forbidden' }]
 		});
+	if (rules.gate) out.push(...gateRoutes(rules.gate, tls));
 	// before anything that costs work: the password is asked of the panel
 	out.push(...limitRoute(id, rules.limits));
 	if (rules.maintenance.on)
@@ -445,7 +484,7 @@ function ruleRoutes(rules: SiteRules, { id, panel, masks }: RuleContext): Route[
 
 function siteRoute(
 	site: Site,
-	context: Omit<RuleContext, 'id'>,
+	context: Omit<RuleContext, 'id' | 'tls'>,
 	hosts: readonly string[] = site.domains,
 	id = `site-${site.id}`
 ): Route {
@@ -470,7 +509,9 @@ function siteRoute(
 				: [UNAVAILABLE];
 	const rules = [
 		...vpnRoutes(site.vpn),
-		...(site.rules ? ruleRoutes(site.rules, { id: site.id, ...context }) : []),
+		...(site.rules
+			? ruleRoutes(site.rules, { id: site.id, tls: site.tls === 'auto', ...context })
+			: []),
 		...cacheRoutes(site),
 		...pathRoutes(site.paths ?? [], opts)
 	];

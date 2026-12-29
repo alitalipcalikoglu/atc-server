@@ -25,6 +25,7 @@ SMB (Windows, NAS), NFS, SFTP, S3 uyumlu depolama ve WebDAV bağlanabilir. Disk 
 Bilmeniz gerekenler:
 
 - **Veritabanı ve uygulama verisi için kullanmayın.** Ağ kesildiğinde veri bozulabilir. Yedek deposu ve arşiv için uygundur.
+- **SFTP'de sunucunun kimliği sorulur.** İlk eklemede panel karşıdaki sunucunun parmak izini ve onu o sunucuda görmek için çalıştıracağınız komutu gösterir. Aynıysa yeniden gönderin; farklıysa eklemeyin, arada başka bir sunucu olabilir. Parmak izi sonradan değişirse disk bağlanmaz.
 - **SFTP, S3 ve WebDAV'a yazılan dosya önce bu sunucuya iner**, sonra yüklenir. Büyük kopyalarda sunucunun diskinde de yer gerekir. Yükleme hızı diskin ayarlarından sınırlanabilir.
 - **Kaldırmak** yalnız bağlantıyı ve kayıtlı giriş bilgilerini siler; uzaktaki dosyalar durur.
 - Diski yedek deposu yapmak için: **Yedekler › Depolar**. Ayrıntılar: [Uzak diskteki depo](yedekleme.md#uzak-diskteki-depo).

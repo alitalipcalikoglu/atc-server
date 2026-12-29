@@ -90,7 +90,8 @@ describe('the form of a store installation', () => {
 				stack: 'demo',
 				domain: null,
 				https: true,
-				answers: { ADMIN_MAIL: 'a@example.test', ADMIN_PASS: '' }
+				answers: { ADMIN_MAIL: 'a@example.test', ADMIN_PASS: '' },
+				gate: false
 			}
 		]);
 	});

@@ -23,7 +23,7 @@ vi.mock('#lib/server/host/server-identity.js', async (orig) => ({
 }));
 
 // a provider that refuses every deletion after so many
-const refusing = vi.hoisted(() => ({ after: Infinity }));
+const refusing = vi.hoisted(() => ({ after: Infinity, makingAfter: Infinity }));
 // a provider that does not list the zone just now
 const away = vi.hoisted(() => ({ zones: false }));
 vi.mock('#lib/server/dns/fake.js', async (orig) => {
@@ -35,6 +35,10 @@ vi.mock('#lib/server/dns/fake.js', async (orig) => {
 			return {
 				...provider,
 				zones: () => (away.zones ? Promise.resolve([]) : provider.zones()),
+				create: (...of: Parameters<typeof provider.create>) =>
+					refusing.makingAfter-- > 0
+						? provider.create(...of)
+						: Promise.reject(new Error('refused')),
 				remove: (...of: Parameters<typeof provider.remove>) =>
 					refusing.after-- > 0 ? provider.remove(...of) : Promise.reject(new Error('refused'))
 			};
@@ -49,6 +53,7 @@ import { buildCaddyConfig } from '#lib/server/caddy/load.js';
 import { domainConflicts, servedNames } from '#lib/server/sites/names.js';
 import { deleteSetting, getSetting } from '#lib/server/settings.js';
 import { settleRemoval } from './dns-undo.js';
+import { policyTurn } from './policy-watch.js';
 import { mailDns, mailDnsRemoval, removeMailDns, writeMailDns } from './dns.js';
 import { planMailDnsRemoval, reportsWithout, spfWithout } from './dns-removal.js';
 import { mergeSpf, planMailDns, plainTxt, quotedTxt } from './dns-plan.js';
@@ -345,6 +350,50 @@ describe('writing the records', () => {
 		const names = [HOST, `mta-sts.${DOMAIN}`, `autoconfig.${DOMAIN}`];
 		expect(servedNames(state.db!, panel)).toEqual(names);
 		expect(domainConflicts(names, [], undefined, panel, state.db!)).toEqual(names);
+	});
+
+	// regression: a provider that refused one left the domain between two setups
+	it('takes back what it wrote when the provider refuses the next one', async () => {
+		await saveToken('t');
+		await fakeDns('t').create(ZONE, { type: 'TXT', name: DOMAIN, content: 'v=spf1 mx -all' });
+		const before = structuredClone(fakeRecords());
+		const v = await mailDns(DOMAIN);
+		refusing.makingAfter = 4;
+		await expect(writeMailDns(DOMAIN, v.stamp)).rejects.toThrow('refused');
+		refusing.makingAfter = Infinity;
+		expect(fakeRecords()).toEqual(before);
+	});
+
+	// regression: senders kept to the policy of before for a week, its number in DNS was the old one
+	it('writes the new number of the policy when the certificate changes it', async () => {
+		await saveToken('t');
+		const cert = (source: 'authority' | 'self') =>
+			changeMail({ cert: { source, notAfter: '2030-01-01T00:00:00Z' } }, state.db!);
+		const inDns = () => fakeRecords().find((r) => r.name === `_mta-sts.${DOMAIN}`)?.content;
+		const told = () =>
+			state
+				.db!.select()
+				.from(notificationEvent)
+				.where(eq(notificationEvent.kind, 'mail.policy'))
+				.orderBy(notificationEvent.id)
+				.all();
+		cert('authority');
+		await writeMailDns(DOMAIN, (await mailDns(DOMAIN)).stamp);
+		await policyTurn(state.db!);
+		const bound = inDns();
+		cert('self');
+		await policyTurn(state.db!);
+		expect(inDns()).toContain(mtaStsId(mtaStsPolicy(HOST, getMail(state.db!)!.cert)));
+		expect(inDns()).not.toBe(bound);
+		expect(told()).toHaveLength(1);
+		await policyTurn(state.db!);
+		expect(told()).toHaveLength(1);
+		// a zone the panel cannot write to: the owner is told until it is right
+		cert('authority');
+		await policyTurn(state.db!, () => Promise.resolve('byHand'));
+		expect(told().at(-1)).toMatchObject({ key: DOMAIN, severity: 'critical', resolvedAt: null });
+		await policyTurn(state.db!, () => Promise.resolve('right'));
+		expect(told().every((e) => e.resolvedAt !== null)).toBe(true);
 	});
 
 	// regression: the names were saved, Caddy never heard of them, and no later look told it again

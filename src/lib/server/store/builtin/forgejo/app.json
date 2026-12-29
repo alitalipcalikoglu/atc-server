@@ -39,7 +39,8 @@
 	],
 	"web": {
 		"service": "app",
-		"port": 3000
+		"port": 3000,
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Open the site; the first page sets up Forgejo and its first administrator. Git over SSH is off, HTTPS is used.",

@@ -346,6 +346,10 @@ export function siteRulesActions() {
 			return apply(event, on ? 'purge.on' : 'purge.off', (r) => ({ ...r, purge: on }));
 		},
 
+		/** The site opens to everybody. It is closed again by no action: maintenance does that. */
+		gateOff: (event: RequestEvent): Promise<Outcome> =>
+			apply(event, 'gate.off', (r) => ({ ...r, gate: null })),
+
 		/** Turning the log off removes what it holds: nothing would throw it away any more. */
 		rulesLog: async (event: RequestEvent): Promise<Outcome> => {
 			const parsed = await parseForm(event.request, z.object({ on: z.enum(['0', '1']) }).strict());

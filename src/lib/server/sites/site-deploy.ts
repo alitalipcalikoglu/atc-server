@@ -151,6 +151,45 @@ async function assertOwnFiles(agent: AgentLike, releaseDir: string): Promise<voi
 		);
 }
 
+/** The chosen folder of a release: a link on the way there would publish another one of the server. */
+async function assertFolder(agent: AgentLike, releaseDir: string, folder: string): Promise<void> {
+	const published = `${releaseDir}/${folder}`;
+	const { paths } = await agent.call('fs.realpath', { paths: [releaseDir, published] });
+	const st = await agent.call('fs.stat', { path: published }).catch(() => null);
+	if (st?.type !== 'dir' || paths[1] !== `${paths[0]}/${folder}`)
+		throw new Error(m.sites_error_folder_missing({ folder }));
+}
+
+/**
+ * After a deploy that failed: true when the new release is what is served all the same. The switch
+ * is the last thing that can fail, and it can fail after it was made: the answer lost with the
+ * connection. The folder `current` shows is what is served, so the link is read before the new
+ * release is removed (before: it was removed unread, and the site was left without files).
+ */
+async function servedAnyway(
+	agent: AgentLike,
+	{ dir, releaseDir, built }: { dir: string; releaseDir: string; built: boolean },
+	emit: (line: string) => void
+): Promise<boolean> {
+	const live = await agent.call('fs.realpath', { paths: [`${dir}/current`] }).then(
+		(r) => r.paths[0] ?? null,
+		() => null
+	);
+	if (live === null) {
+		emit('-- the link could not be read: the new release stays, a later deploy removes it');
+		return false;
+	}
+	if (live === releaseDir || live.startsWith(`${releaseDir}/`)) {
+		emit('-- the new release is what is served: the switch had been made');
+		return true;
+	}
+	for (const path of [releaseDir, ...(built ? halfBuilt(releaseDir) : [])])
+		await agent
+			.call('fs.delete', { paths: [path], recursive: true, below: dir }, { timeoutMs: 300_000 })
+			.catch(() => undefined);
+	return false;
+}
+
 export async function runSiteDeploy(
 	row: SiteRow,
 	opts: SiteDeployOptions,
@@ -222,13 +261,7 @@ export async function runSiteDeploy(
 				signal: opts.signal
 			});
 		const published = folder ? `${releaseDir}/${folder}` : releaseDir;
-		if (folder) {
-			// a link on the way there would put another folder of the server on the site
-			const { paths } = await agent.call('fs.realpath', { paths: [releaseDir, published] });
-			const st = await agent.call('fs.stat', { path: published }).catch(() => null);
-			if (st?.type !== 'dir' || paths[1] !== `${paths[0]}/${folder}`)
-				throw new Error(m.sites_error_folder_missing({ folder }));
-		}
+		if (folder) await assertFolder(agent, releaseDir, folder);
 		await assertOwnFiles(agent, published);
 		if (opts.signal?.aborted) throw new Error('stopped');
 		// from here on it is live: the last steps are not cut in the middle
@@ -249,32 +282,13 @@ export async function runSiteDeploy(
 		error = stopped ? 'stopped by the user' : errMessage(e);
 		emit(`!! ${error}`);
 		status = stopped ? 'cancelled' : 'failed';
-		// The switch is the last thing that can fail, and it can fail after it was made: the
-		// answer lost with the connection. The folder `current` shows is what is served, so the
-		// link is read before the new release is removed (before: it was removed
-		// unread, and the site was left without files).
-		if (opts.kind !== 'rollback') {
-			const live = await agent.call('fs.realpath', { paths: [`${dir}/current`] }).then(
-				(r) => r.paths[0] ?? null,
-				() => null
-			);
-			if (live === null)
-				emit('-- the link could not be read: the new release stays, a later deploy removes it');
-			else if (live === releaseDir || live.startsWith(`${releaseDir}/`)) {
-				emit('-- the new release is what is served: the switch had been made');
-				if (!stopped) {
-					status = 'ok';
-					error = null;
-				}
-			} else
-				for (const path of [releaseDir, ...(build ? halfBuilt(releaseDir) : [])])
-					await agent
-						.call(
-							'fs.delete',
-							{ paths: [path], recursive: true, below: dir },
-							{ timeoutMs: 300_000 }
-						)
-						.catch(() => undefined);
+		if (
+			opts.kind !== 'rollback' &&
+			(await servedAnyway(agent, { dir, releaseDir, built: build !== null }, emit)) &&
+			!stopped
+		) {
+			status = 'ok';
+			error = null;
 		}
 	}
 	db.update(deploy)

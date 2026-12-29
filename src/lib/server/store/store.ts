@@ -25,7 +25,10 @@ import { follow, type Job, runningJob, startJob } from '#lib/server/platform/job
 import { resolveContainerSites } from '#lib/server/sites/container-sites.js';
 import { domainConflicts, panelSite } from '#lib/server/sites/names.js';
 import { listSites, parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
+import { closeNew, gateOf } from '#lib/server/sites/gate.js';
 import { createSite, deleteSite, getSite } from '#lib/server/sites/sites.js';
+import { exitCode } from '#lib/server/notify/crashes.js';
+import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import { envFile, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
 import {
 	allTemplates,
@@ -88,6 +91,8 @@ export type InstallInput = {
 	/** The site gets a certificate (HTTPS) or stays plain HTTP. */
 	https: boolean;
 	answers: Record<string, string>;
+	/** The site opens to the administrator alone at first. */
+	gate?: boolean;
 };
 export type InstallResult = {
 	job: Job;
@@ -97,6 +102,9 @@ export type InstallResult = {
 	secrets: { key: string; label: string; value: string }[];
 	/** The site's address with its scheme, when a domain was given. */
 	site: string | null;
+	/** Its record, and the link that opens it while it is open to the administrator alone. */
+	siteId: string | null;
+	gate: string | null;
 	/** Installed with the answers of an app removed earlier under this name, whose data is still here. */
 	kept: boolean;
 };
@@ -137,9 +145,10 @@ export const siteFor = (
 	stackName: string,
 	domain: string,
 	https: boolean,
+	gate: boolean,
 	db: Db
-): SiteRow =>
-	createSite(
+): SiteRow => {
+	const row = createSite(
 		{
 			name: `${t.name} (${stackName})`,
 			domains: [domain],
@@ -151,6 +160,9 @@ export const siteFor = (
 		},
 		db
 	);
+	if (gate) closeNew(row.id, db);
+	return getSite(row.id, db) ?? row;
+};
 
 export async function installTemplate(
 	input: InstallInput,
@@ -190,7 +202,7 @@ export async function installTemplate(
 	try {
 		if (domain && t.web) {
 			try {
-				site = siteFor(t, input.stack, domain, input.https, db);
+				site = siteFor(t, input.stack, domain, input.https, input.gate === true, db);
 				await applyCaddy();
 			} catch (e) {
 				throw new StoreError('domain', errMessage(e));
@@ -251,6 +263,8 @@ export async function installTemplate(
 			value: values[key]
 		})),
 		site: domain ? panelValues(input.stack, domain, input.https).ATC_URL : null,
+		siteId: site?.id ?? null,
+		gate: gateOf(site),
 		kept: old.values !== null
 	};
 }
@@ -287,6 +301,25 @@ export const looseSites = (row: InstallRow, t: Pick<StoreTemplate, 'web'>, db: D
 		? listSites(db).filter((s) => s.kind === 'container' && s.container === webRef(row.stack, t))
 		: [];
 
+/**
+ * The containers of a stack without the ones whose work is over: a first step the others wait for
+ * (`service_completed_successfully`) that ended well. Counted as stopped, the app was never whole.
+ */
+export function stillWanted<T extends Pick<DockerContainer, 'labels' | 'status'>>(own: T[]): T[] {
+	const awaited = new Set(
+		own.flatMap((c) =>
+			(c.labels['com.docker.compose.depends_on'] ?? '')
+				.split(',')
+				.map((d) => d.split(':'))
+				.filter(([, condition]) => condition === 'service_completed_successfully')
+				.map(([service]) => service)
+		)
+	);
+	return own.filter(
+		(c) => !awaited.has(c.labels['com.docker.compose.service'] ?? '') || exitCode(c.status) !== 0
+	);
+}
+
 export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]> {
 	const rows = listInstalls(db);
 	if (rows.length === 0) return [];
@@ -310,7 +343,7 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 	return rows.map((r) => {
 		const ref = templateRef(r.source as StoreSource, r.templateId);
 		const t = templates.find((x) => templateRef(x.source, x.template.id) === ref)?.template;
-		const own = containers.filter((c) => c.composeProject === r.stack);
+		const own = stillWanted(containers.filter((c) => c.composeProject === r.stack));
 		const up = own.filter((c) => c.state === 'running').length;
 		const domain = siteDomain(r, db);
 		return {
@@ -334,7 +367,8 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 				? {
 						httpsRequired: t.web.https === 'required',
 						// a site made by hand for this app is offered first
-						offer: domain ? '' : (looseSites(r, t, db).flatMap(parseDomains)[0] ?? '')
+						offer: domain ? '' : (looseSites(r, t, db).flatMap(parseDomains)[0] ?? ''),
+						unclaimed: t.web.unclaimed ?? null
 					}
 				: null,
 			addressOld: domain !== null && r.siteUrl !== null && r.siteUrl !== siteAddress(r, db),

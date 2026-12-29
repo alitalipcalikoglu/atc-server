@@ -27,7 +27,8 @@
 	"web": {
 		"service": "ghost",
 		"port": 2368,
-		"domain": "required"
+		"domain": "required",
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Open ${ATC_URL}/ghost to create the owner account. Set up mail in Ghost to send newsletters.",

@@ -14,6 +14,7 @@ Panelle birlikte 51 şablon gelir: Actual Budget, Audiobookshelf, Beszel, BookSt
 
 - **Yığın adı**: küçük harf, rakam, tire ve alt çizgi; kapsayıcı ve birim adlarının başına gelir.
 - **Alan adı**: isteğe bağlı. Verirseniz bu adla bir site açılır; alan adı bu sunucuyu göstermeli, HTTPS işaretliyse sertifika otomatik alınır. Bazı uygulamalar yalnız kendi alan adında çalışır; onlarda alan adı zorunludur. Sonradan da eklenebilir (bkz. **Web erişimi**).
+- **Site önce yalnızca bana açılsın**: yönetimi ilk gelene, hazır bir parolayla ya da herkese açık olan uygulamalarda görünür ve açık gelir. Site siz hazır olana kadar başkasına kapalı kalır (bkz. **Site önce size açılır**).
 - Şablonun soruları. Boş bıraktığınız parola alanları için güçlü bir parola üretilir. Bir bağlantı adresinin içinde geçen veritabanı ve önbellek parolalarında yalnız İngilizce harf, rakam ve `. _ ~ -` kullanılabilir.
 
 Üretilen parolalar kurulumdan sonra **bir kez** gösterilir; pencereyi kapatmadan kopyalayın. Yığın **Docker › Yığınlar** altında görünür.
@@ -27,6 +28,16 @@ Cevaplar yığının `.env` dosyasında tek tırnak içinde durur (Compose `$` i
 Uygulamaya web erişimi yalnız bir **site** üzerinden verilir: site kapsayıcıya bağlanır ve HTTPS ile açılır. Şablonlar web portunu sunucunun portlarına yayımlamaz. Şablonun kendine ait ek ortam değişkenleri `ATC_DOMAIN`, `ATC_URL`, `ATC_HTTPS` (`true` ya da `false`) ve `ATC_STACK` panel tarafından verilir.
 
 Alan adını kurulumdan sonra vermek için **Kurulu** sekmesinde uygulamanın menüsünden **Alan adı bağla…** seçilir. Panel siteyi açar (o uygulama için elle açtığınız bir site varsa onu bağlar), adresi `.env` dosyasına yazar ve uygulamayı yeniden başlatır. Sitenin alan adını ya da HTTPS ayarını sonradan değiştirirseniz satırda **Uygulama yeni adresi bilmiyor** yazar; aynı menüdeki **Adresi uygulamaya yaz…** uygulamayı yeni adresle yeniden başlatır. Uygulama yeni adresle açılmazsa eski ayarı geri gelir.
+
+### Site önce size açılır
+
+Bazı uygulamalarda ilk gelen kişi yönetici olur, bazıları herkesin bildiği bir parolayla gelir, bazıları hiç parola sormaz. Alan adı verdiğiniz anda site internete açıldığı için başkası sizden önce davranabilir. Bu uygulamalarda site önce yalnız size açılır:
+
+1. Kurulumdan sonra çıkan pencereden ya da sitenin sayfasından siteyi açın. Tarayıcınız yedi gün boyunca içeri alınır; başkaları sitenin henüz açılmadığını söyleyen bir sayfa görür (403).
+2. Yönetici hesabınızı kurun ya da hazır parolayı değiştirin. Uygulama hiç parola sormuyorsa sitenin **Erişim** sekmesinden bir site parolası koyun.
+3. Sitenin sayfasında **Siteyi herkese aç…** deyin.
+
+İçeri alan bağlantıyı yalnız güvendiğiniz kişiyle paylaşın: onu açan herkes içeri girer. Site herkese açılınca bağlantı geçersiz olur. Telefon uygulaması ya da başka bir program siteye ancak herkese açıldıktan sonra bağlanır.
 
 ## Kurulu
 
@@ -50,7 +61,7 @@ Alan adını kurulumdan sonra vermek için **Kurulu** sekmesinde uygulamanın me
 
 **Şablonlarım** sekmesinde **Şablon ekle…** ile kendi şablonunuzu yazarsınız; en çok 100 şablon olabilir. Şablon iki parçadan oluşur:
 
-- `app.json`: JSON; alanlar `id`, `name`, `description`, `category`, `version`, `color`, `website`, `fields` (sorular), `web` (web servisi ve portu), `notes`.
+- `app.json`: JSON; alanlar `id`, `name`, `description`, `category`, `version`, `color`, `website`, `fields` (sorular), `web` (web servisi ve portu), `notes`. Uygulamanın yönetimi ilk gelene ya da hazır bir parolayla açıksa `web` içine `"unclaimed": "first"`, hiç parola sormuyorsa `"unclaimed": "always"` yazın; site önce yalnız kurana açılır.
 - `compose.yaml`: cevapları, soru anahtarıyla aynı adlı değişkenlerden okur.
 
 Kaydederken önizleme sorulacakları gösterir. Verileri adlandırılmış birimlerde tutun; ayrıcalıklı ayarlar ve proje klasörü dışına bağlama reddedilir. Sürümü artırırsanız o şablondan kurulan uygulamalara güncelleme önerilir. Şablonu silerseniz ondan kurulan uygulamalar çalışmaya devam eder ama güncelleme almaz.

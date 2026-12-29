@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as Sheet from "#lib/components/ui/sheet/index.js";
 	import { cn, type WithElementRef } from "#lib/utils.js";
+	import * as m from '#lib/paraglide/messages.js';
 	import { useSidebar } from "./context.svelte.js";
 	import type { HTMLAttributes } from "svelte/elements";
 
@@ -55,8 +56,8 @@
 			}}
 		>
 			<Sheet.Header class="sr-only">
-				<Sheet.Title>Sidebar</Sheet.Title>
-				<Sheet.Description>Displays the mobile sidebar.</Sheet.Description>
+				<Sheet.Title>{m.nav_main()}</Sheet.Title>
+				<Sheet.Description>{m.nav_main_desc()}</Sheet.Description>
 			</Sheet.Header>
 			<div class="flex h-full min-h-0 w-full flex-col">
 				{@render children?.()}

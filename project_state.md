@@ -211,3 +211,8 @@
 | 199 | Yedekler: eski kopya, ortak depo ve imaj denemesi | bitti (2026-12-29, 1.88.2) |
 | 200 | Kararlılık: pm2 listesi, kapsayıcı değişimi, kuyruk | bitti (2026-12-29, 1.88.2) |
 | 201 | Dağıtım ve Docker | bitti (2026-12-29, 1.88.2) |
+| 202 | Mağaza | bitti (2026-12-29, 1.89.0) |
+| 203 | Güvenlik ve gizlilik | bitti (2026-12-29, 1.89.0) |
+| 204 | Posta, DNS, görevler | bitti (2026-12-29, 1.89.0) |
+| 205 | Hız, arayüz, belge | bitti (2026-12-29, 1.89.0) |
+| 206 | Test ve kod | bitti (2026-12-29, 1.89.0) |

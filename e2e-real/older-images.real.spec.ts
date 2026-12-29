@@ -9,6 +9,7 @@ it.each([
 	['6.2.2-apache', ['6.2.2-apache', '6.1.0', '6.1.0-apache'], '6.1.0-apache'],
 	['apache-2.57.0', ['apache-2.56.0', 'fpm-2.56.1'], 'apache-2.56.0'],
 	['3', ['3.0.1'], null],
+	['32-apache', ['32.0.4-apache', '32.0.3-apache', '32.0.3', '31.0.9-apache'], '32.0.3-apache'],
 	['latest', ['1.2.3'], null]
 ])('%s was before', (tag, tags, older) => {
 	expect(olderTag(tag, tags)).toBe(older);

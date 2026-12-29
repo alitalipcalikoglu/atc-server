@@ -164,6 +164,22 @@ function insideRelease(item: unknown, releaseDir: string): unknown {
 	return e;
 }
 
+/** The name of entry `i` as pm2 takes it, unlike the ones before it. */
+function ownName(e: z.infer<typeof ecosystemEntry>, i: number, used: Set<string>): string {
+	let name = (e.name ?? baseName(e.script)).replace(/[^A-Za-z0-9_.-]+/g, '-').slice(0, 40);
+	if (!processName.safeParse(name).success) name = `app${i + 1}`;
+	let unique = name;
+	for (let n = 2; used.has(unique); n++) unique = `${name}-${n}`;
+	used.add(unique);
+	return unique;
+}
+
+/** How many processes the file asks for: a number, `'max'` or less than one for "as many as fit". */
+function wantedInstances(raw: number | string | undefined): number {
+	const n = raw === undefined ? 1 : /^-?\d+$/.test(String(raw)) ? Number(raw) : 0;
+	return n <= 0 ? MAX_INSTANCES_FALLBACK : Math.min(n, 32);
+}
+
 /** The `apps` of an ecosystem file (already evaluated to JSON) as start entries. */
 export function parseEcosystem(
 	raw: unknown,
@@ -187,20 +203,8 @@ export function parseEcosystem(
 		const interpreter = e.interpreter ?? 'node';
 		if (interpreter !== 'node' && interpreter !== 'none' && !/\/node$/.test(interpreter))
 			throw new StartPlanError(`apps[${i}]: interpreter "${interpreter}" is not supported`);
-		let name = (e.name ?? baseName(e.script)).replace(/[^A-Za-z0-9_.-]+/g, '-').slice(0, 40);
-		if (!processName.safeParse(name).success) name = `app${i + 1}`;
-		let unique = name;
-		for (let n = 2; used.has(unique); n++) unique = `${name}-${n}`;
-		used.add(unique);
-		const inst =
-			typeof e.instances === 'number'
-				? e.instances
-				: e.instances === undefined
-					? 1
-					: /^\d+$/.test(e.instances)
-						? Number(e.instances)
-						: MAX_INSTANCES_FALLBACK;
-		const instances = inst <= 0 ? MAX_INSTANCES_FALLBACK : Math.min(inst, 32);
+		const name = ownName(e, i, used);
+		const instances = wantedInstances(e.instances);
 		const job = e.autorestart === false || Boolean(e.cron_restart || e.cron);
 		// several entries are different things (a server, a worker): how many of each is the file's to say
 		const own =
@@ -215,7 +219,7 @@ export function parseEcosystem(
 				? (!job && settings?.maxMemory) || null
 				: String(e.max_memory_restart);
 		return {
-			name: unique,
+			name,
 			script: e.script,
 			args: toList(e.args),
 			nodeArgs: [...toList(e.node_args), ...toList(e.interpreter_args)],

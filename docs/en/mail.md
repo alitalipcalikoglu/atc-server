@@ -50,7 +50,7 @@ Changes are applied in a few seconds without restarting the server. The one exce
 
 ## DNS
 
-The **DNS** tab shows the records that are needed for each domain, their current state and their values. If your domain is in the Cloudflare account that is connected to the panel, **Write the records at Cloudflare…** first lists the changes it will make, and writes them when you confirm. If it is at another provider, you copy the values and add them by hand.
+The **DNS** tab shows the records that are needed for each domain, their current state and their values. If your domain is in the Cloudflare account that is connected to the panel, **Write the records at Cloudflare…** first lists the changes it will make, and writes them when you confirm. If one of them is refused, those already written are taken back; if any cannot be taken back, the panel names them. If it is at another provider, you copy the values and add them by hand.
 
 | Record | What it is for |
 | --- | --- |
@@ -119,6 +119,7 @@ The panel looks every ten minutes and notifies you about the following:
 
 - The mail server is not running when it should be, or it is running but does not pass the health check (in two looks in a row). The "running again" notification comes only when the health check passes.
 - Less than 7 days remain until the certificate expires.
+- The encryption policy (MTA-STS) changed. The policy changes together with the certificate. If the domain name is in the connected Cloudflare account, the panel also renews the number in DNS. If it cannot, the notification is critical and tells you the value to write in the record: sending servers do not read the new policy until the number changes.
 - A mailbox that has a size limit is 90% full.
 - A mailbox sent mail to 200 or more recipients in the last hour. If you did not do this, its password may have been stolen: change the password, and delete the waiting mail in the **Sending** tab.
 

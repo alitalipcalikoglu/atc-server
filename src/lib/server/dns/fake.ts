@@ -29,20 +29,23 @@ export function fakeDns(token: string): DnsProvider {
 		},
 		records(_zone, name) {
 			check();
-			return Promise.resolve(store.filter((r) => r.name === name.toLowerCase()));
+			return Promise.resolve(
+				store.filter((r) => r.name === name.toLowerCase()).map((r) => ({ ...r }))
+			);
 		},
 		create(_zone, record) {
 			check();
 			const r = { id: randomUUID(), proxied: false, ...record, name: inZone(record.name) };
 			store.push(r);
-			return Promise.resolve(r);
+			// (copies, as from a server: a record that was read does not change with the one there)
+			return Promise.resolve({ ...r });
 		},
 		update(_zone, id, record) {
 			check();
 			const r = store.find((x) => x.id === id);
 			if (!r) throw new DnsError('Record not found');
 			Object.assign(r, record, { name: inZone(record.name) });
-			return Promise.resolve(r);
+			return Promise.resolve({ ...r });
 		},
 		remove(_zone, id) {
 			check();

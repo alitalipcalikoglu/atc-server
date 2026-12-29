@@ -10,7 +10,6 @@ import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import type { DatabaseRow, Engine } from '#lib/server/databases/types.js';
 import { type Db, type DbOrTx, getDb } from '#lib/server/db/index.js';
 import { database } from '#lib/server/db/schema.js';
-import { fakePortTaken } from '#lib/server/docker/docker-fake.js';
 import { fake } from '#lib/server/fake.js';
 import { portListening } from '#lib/server/host/host-ports.js';
 import { eq } from 'drizzle-orm';
@@ -77,7 +76,9 @@ export function allocateDbPort(
  */
 export async function busyDbPorts(
 	taken: readonly number[],
-	listening: (port: number) => Promise<boolean> = fake() ? fakePortTaken : portListening
+	listening: (port: number) => Promise<boolean> = fake()
+		? (port) => import('#lib/server/docker/docker-fake.js').then((f) => f.fakePortTaken(port))
+		: portListening
 ): Promise<number[]> {
 	const busy: number[] = [];
 	for (;;) {

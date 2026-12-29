@@ -165,6 +165,7 @@ Son sürümlerdeki hataların çoğu, aynı şey üzerinde aynı anda yapılan i
 | Sertifika isteme | `certTurn` (`sites/certs.ts`) | bekler | **çağrılmaz** |
 | Güvenlik duvarı ve VPN | `firewallTurn` (`security/security.ts`) | bekler | **çağrılmaz** |
 | Kapsayıcı kayıt hesapları | `accountsTurn` (`docker/registry-accounts.ts`) | bekler | **çağrılmaz** |
+| Zamanlanmış görevde değişiklik | `turns` (`host/task-actions.ts`) | bekler | **çağrılmaz** |
 | Görev kayıtlarını okuma | `collectTurn` (`host/task-runs.ts`) | bekler | **çağrılmaz** |
 
 **Panel güncellenirken.** Güncelleme, süren iş kalmadığını gördüğü anda paneli yeni işe kapatır (`platform/new-work.ts`). O andan yeniden başlamaya kadar yeni iş, yükleme ve değişiklik reddedilir; zamanlanmış görevler bekler ve yeniden başladıktan sonra çalışır.
@@ -235,6 +236,7 @@ Caddy derlemesini yükseltmek için: `caddy/` içinde `go get` ile modülleri y�
 | `early-load` | Az sunucunun kullandığı kitaplık ilk gerektiğinde yüklenir. |
 | `error-message` | Hata metni `errMessage` ile alınır. |
 | `fake-branch` | Panel kodu tarayıcı testinde çalışıp çalışmadığını sormaz; kalan yerler gerekçesiyle `scripts/fake-branches.mjs` içindedir ve sayıları yalnızca azalır. |
+| `fake-import` | Tarayıcı testinin yerine geçen kodu (`*-fake.ts`) modülün başında yüklenmez, kullanıldığı yerde `import()` ile çağrılır; yoksa her panel onu açılışta belleğe alır. |
 | `folder-pair` | Birbirini yükleyen konu klasörleri `scripts/folder-pairs.mjs` içindedir; yeni çift eklenmez, liste yalnızca kısalır. |
 | `field-row` | Alanın yanındaki düğme, alanın kendi satırındadır. |
 | `folder-direction` | `db`, `agent` ve `platform` klasörleri konu klasörlerinden bir şey yüklemez; herkesin kullandığı parça bir konuya bağlı kalmaz. |

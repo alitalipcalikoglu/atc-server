@@ -211,15 +211,36 @@ export async function updateState(
 	return ended;
 }
 
-defineOp('panel.update.start', async ({ source }) => {
+const BUSY = 'an installation, update or restore is running';
+/**
+ * Starts one update at a time. The runner takes the lock a moment after it was started: a second
+ * request in between passed the look at it, failed there later, and the panel followed that one.
+ * So the starts wait for each other, and the runner started last counts until it has ended.
+ */
+export function oneUpdate(d: Pick<UpdateDeps, 'locked' | 'unitRuns'>) {
+	let last: string | null = null;
+	let tail: Promise<unknown> = Promise.resolve();
+	return (start: () => Promise<string>): Promise<string> => {
+		const turn = tail.then(async () => {
+			if ((last !== null && (await d.unitRuns(last))) || (await d.locked()))
+				throw new AgentError('busy', BUSY);
+			return (last = await start());
+		});
+		tail = turn.catch(() => undefined);
+		return turn;
+	};
+}
+const updateTurn = oneUpdate(updateDeps);
+
+defineOp('panel.update.start', async ({ source }) => ({
+	ok: true as const,
+	id: await updateTurn(() => startUpdate(source))
+}));
+
+async function startUpdate(source: OpParams<'panel.update.start'>['source']): Promise<string> {
 	// the update installs packages and restarts the agent; apt has one lock
 	if (await platform().packages.upgrading())
 		throw new AgentError('conflict', 'a package upgrade is running; the update waits for its end');
-	// A second update started while one runs got an id of its own, failed at the lock a moment
-	// later, and the panel followed that one instead of the update that was running.
-	// Refused here, before anything is written.
-	if (await updateDeps.locked())
-		throw new AgentError('busy', 'an installation, update or restore is running');
 	if (source.kind === 'release') {
 		// a release whose package.json cannot be read is not one to go back to
 		const text = await readFile(`${source.path}/package.json`, 'utf8').catch(() => null);
@@ -268,8 +289,8 @@ defineOp('panel.update.start', async ({ source }) => {
 		{ timeoutMs: 30_000 }
 	);
 	log.warn({ id, source: source.kind }, 'self-update started');
-	return { ok: true as const, id };
-});
+	return id;
+}
 
 /** The last lines of an update's log. The installer colours its headings for a terminal. */
 export const updateLogLines = (text: string): string[] =>

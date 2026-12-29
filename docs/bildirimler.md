@@ -56,7 +56,7 @@ Panel adresi her dakika çağırır; adresten başka bir şey göndermez. Adres 
 
 ## Tarayıcı
 
-Bildirimleri panel kapalıyken de bu cihazın bildirim alanına getirir. Her tarayıcıda ayrı ayrı açılır; açtıktan sonra **Kanallar** sekmesinde Tarayıcı türünde bir kanal bulunmalıdır. Açılmıyorsa panelin HTTPS ile açıldığına ve tarayıcının site ayarlarında bildirim izninin reddedilmediğine bakın. Kullanmadığınız cihazın aboneliği aynı sekmeden kaldırılır.
+Bildirimleri panel kapalıyken de bu cihazın bildirim alanına getirir. Her tarayıcıda ayrı ayrı açılır; açtıktan sonra **Kanallar** sekmesinde Tarayıcı türünde bir kanal bulunmalıdır. Açılmıyorsa panelin HTTPS ile açıldığına ve tarayıcının site ayarlarında bildirim izninin reddedilmediğine bakın. Kullanmadığınız cihazın aboneliği aynı sekmeden kaldırılır. Abonelik, onu açan hesaba bağlıdır: hesap silinince ya da rolü salt okunura düşünce o tarayıcıya artık bildirim gitmez.
 
 ## Teslim kuralları
 

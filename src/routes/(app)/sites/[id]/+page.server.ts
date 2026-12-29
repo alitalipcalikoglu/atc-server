@@ -3,6 +3,8 @@ import { signedIn } from '#lib/server/auth/signed-in.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { vpnAccess } from '#lib/server/vpn/view.js';
 import { z } from 'zod';
+import { gateOf } from '#lib/server/sites/gate.js';
+import { mayChange } from '#lib/server/auth/access.js';
 import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { listApps } from '#lib/server/apps/apps.js';
@@ -116,6 +118,8 @@ export const load: PageServerLoad = async (event) => {
 		apps,
 		appIds: tab === 'access' ? listApps().map((a) => a.id) : [],
 		site: siteView(row),
+		// the link lets its holder in: for those who may open the site to everybody
+		gate: mayChange(event) ? gateOf(row) : null,
 		targets: tab === 'settings' ? await containerTargets() : [],
 		dnsReady: (tab === 'settings' || tab === 'cache') && dnsSettings() !== null,
 		source: sourceView(source) ?? (source ? { kind: 'archive' as const } : null),

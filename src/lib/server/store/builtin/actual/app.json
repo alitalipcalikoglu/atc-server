@@ -13,7 +13,8 @@
 	"web": {
 		"service": "app",
 		"port": 5006,
-		"https": "required"
+		"https": "required",
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Open the site right away and set the server password.",

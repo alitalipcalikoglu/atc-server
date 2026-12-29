@@ -88,6 +88,35 @@ const LOG_LINES = 200;
 const RELEASES_SHOWN = 20;
 const RELEASE_NAME_RE = /^[\w.-]{1,100}$/;
 
+const NO_SETTINGS = { vpn: null, settings: null, runtimes: [], php: [], quota: null };
+
+/** What the settings tab alone shows. */
+async function settingsPart(row: ReturnType<typeof ownApp>) {
+	return {
+		vpn: await vpnAccess('app', { id: row.id, name: row.name }),
+		settings: {
+			name: row.name,
+			rootDir: row.rootDir,
+			...startValues(row),
+			script: row.script,
+			args: joinArgs(storedList(row.args, () => [])),
+			nodeVersion: row.nodeVersion ?? '',
+			...phpValues(phpOf(row)),
+			instances: String(row.instances),
+			execMode: row.execMode,
+			healthPath: row.healthPath ?? '',
+			healthTimeoutSec: String(Math.round(row.healthTimeoutMs / 1000)),
+			healthStatuses: row.healthStatuses,
+			maxMemoryMb: memoryToMb(row.maxMemory),
+			...diskLimitValue(row.diskLimitMb),
+			sharedPaths: appSharedPaths(row).join('\n')
+		},
+		runtimes: (await listRuntimes().catch(() => [])).map((r) => r.version),
+		php: await phpVersions().catch(() => []),
+		quota: await quotaStatus().catch(() => null)
+	};
+}
+
 export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.app);
 	requireSudo(event);
@@ -239,31 +268,7 @@ export const load: PageServerLoad = async (event) => {
 		logs,
 		revisions,
 		envText: tab === 'env' ? envToText(appEnv(row)) : '',
-		vpn: tab === 'settings' ? await vpnAccess('app', { id: row.id, name: row.name }) : null,
-		settings:
-			tab === 'settings'
-				? {
-						name: row.name,
-						rootDir: row.rootDir,
-						...startValues(row),
-						script: row.script,
-						args: joinArgs(storedList(row.args, () => [])),
-						nodeVersion: row.nodeVersion ?? '',
-						...phpValues(phpOf(row)),
-						instances: String(row.instances),
-						execMode: row.execMode,
-						healthPath: row.healthPath ?? '',
-						healthTimeoutSec: String(Math.round(row.healthTimeoutMs / 1000)),
-						healthStatuses: row.healthStatuses,
-						maxMemoryMb: memoryToMb(row.maxMemory),
-						...diskLimitValue(row.diskLimitMb),
-						sharedPaths: appSharedPaths(row).join('\n')
-					}
-				: null,
-		runtimes:
-			tab === 'settings' ? (await listRuntimes().catch(() => [])).map((r) => r.version) : [],
-		php: tab === 'settings' ? await phpVersions().catch(() => []) : [],
-		quota: tab === 'settings' ? await quotaStatus().catch(() => null) : null
+		...(tab === 'settings' ? await settingsPart(row) : NO_SETTINGS)
 	});
 };
 

@@ -59,6 +59,26 @@ describe('app usage', () => {
 		expect(memoryLimit({ maxMemory: null })).toBeNull();
 	});
 
+	// the minutes are looked up one by one: none may be lost at the edges, and a gap stays a gap
+	it('gives every minute of the day from its first to this one, and only of that target', () => {
+		const from = -24 * 60;
+		for (const i of [from - 1, from, from + 1, -61, -60, -59, -5, -1, 0])
+			for (const target of ['shop', 'other'])
+				storeSamples('container', [{ target, cpuPct: 7.26, memBytes: i + 5000 }], minute(i));
+		const at = (range: '1h' | '24h', now: Date) =>
+			usageHistory('container', 'shop', range, state.db!, now).map((p) => p.at);
+		const times = (list: number[]) => list.map((i) => minute(i).toISOString());
+		expect(at('24h', minute(0))).toEqual(times([from, from + 1, -61, -60, -59, -5, -1, 0]));
+		expect(at('1h', minute(0))).toEqual(times([-60, -59, -5, -1, 0]));
+		// in the middle of a minute: the one it is in, and none from before the range
+		expect(at('1h', new Date(T0 + 30_000))).toEqual(times([-59, -5, -1, 0]));
+		expect(usageHistory('container', 'shop', '1h', state.db!, minute(0))[0]).toEqual({
+			at: minute(-60).toISOString(),
+			cpu: 7.3,
+			mem: 4940
+		});
+	});
+
 	it('keeps minute samples and averages finished quarter hours once', async () => {
 		for (let i = 0; i < 20; i++)
 			storeSamples(

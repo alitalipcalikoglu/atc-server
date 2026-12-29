@@ -27,7 +27,8 @@
 	],
 	"web": {
 		"service": "app",
-		"port": 5000
+		"port": 5000,
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "It has no password at first: open the site right away and set one under Settings.",

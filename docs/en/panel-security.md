@@ -106,7 +106,8 @@ The panel does not give memory and time to requests whose sender is not known:
 | Request | Body limit | Time for the body to arrive |
 | --- | --- | --- |
 | Sign-in, second step, setup, invitation and theme forms (those read before a session is opened) | 64 KB | 30 seconds |
-| Other forms and API calls | 1 MB | 120 seconds |
+| API calls (`/api/v1`) | 64 KB | 120 seconds |
+| Other forms | 1 MB | 120 seconds |
 | Deploy webhook | 2 MB; at most 8 bodies are held in memory at the same time | 30 seconds |
 | Uploads (file, archive, database dump) | Their own limits; the body streams to disk | No total time; it is cut off if no byte arrives for 120 seconds |
 

@@ -56,6 +56,19 @@ const TW_WORDS = new Set([
 const isTwToken = (tok) => TW_WORDS.has(tok) || /^[a-z]+(?:-[a-z0-9.%[\]/]+)+$/.test(tok);
 const NATIVE_CONFIRM = 'native confirm/alert/prompt; use the themed confirmDialog';
 
+// ui-literal: markup text and translatable attributes (not inside <script>/<style>)
+function uiLiteral({ line, comment, code, add }) {
+	if (comment || code || /<!--/.test(line)) return;
+	const texts = [...line.matchAll(/>([^<>]*)</g)].map((m) =>
+		stripExprs(m[1]).replace(/&[#\w]+;/g, '')
+	);
+	const named = [...line.matchAll(/\b(?:placeholder|title|aria-label)="([^"]*)"/g)].map((m) =>
+		stripExprs(m[1])
+	);
+	if ([...texts, ...named].some((t) => /\p{L}/u.test(t)))
+		add('ui-literal', 'hard-coded UI text in markup; move it to a message key (m.key())');
+}
+
 /** The rules of one line of a component. `f` is the file: its path, its lines, what was counted. */
 const LINE_RULES = [
 	function labelDash({ line, add }) {
@@ -152,18 +165,8 @@ const LINE_RULES = [
 			);
 		if (TEXT_WHITE.test(line)) add('text-white', 'text-white; use text-primary-foreground');
 	},
-	// ui-literal: markup text and translatable attributes (not inside <script>/<style>)
-	function uiLiteral({ line, comment, code, add }) {
-		if (comment || code || /<!--/.test(line)) return;
-		const texts = [...line.matchAll(/>([^<>]*)</g)].map((m) =>
-			stripExprs(m[1]).replace(/&[#\w]+;/g, '')
-		);
-		const named = [...line.matchAll(/\b(?:placeholder|title|aria-label)="([^"]*)"/g)].map((m) =>
-			stripExprs(m[1])
-		);
-		if ([...texts, ...named].some((t) => /\p{L}/u.test(t)))
-			add('ui-literal', 'hard-coded UI text in markup; move it to a message key (m.key())');
-	},
+	uiLiteral,
+
 	// page-tabs: count Cards outside Tabs.Content / TabPanel
 	function pageTabs({ line, comment, f, add }) {
 		if (comment || !f.isPage) return;
@@ -179,11 +182,16 @@ const LINE_RULES = [
 	}
 ];
 
+/** The parts of the kit come from its CLI, with English in them that a screen reader reads out. */
+const KIT_RULES = [uiLiteral];
+
 /** The findings of one file under src/. `path` is relative to the project root. */
 export function checkSource(path, text) {
 	const p = norm(path);
 	const isSvelte = p.endsWith('.svelte');
-	if (isExempt(p) || (!isSvelte && !/\.(ts|js)$/.test(p))) return [];
+	const rules = p.includes('/components/ui/') ? KIT_RULES : LINE_RULES;
+	if (!isSvelte && rules === KIT_RULES) return [];
+	if ((rules === LINE_RULES && isExempt(p)) || (!isSvelte && !/\.(ts|js)$/.test(p))) return [];
 
 	const lines = text.split(/\r?\n/);
 	const out = [];
@@ -212,8 +220,8 @@ export function checkSource(path, text) {
 			add: (rule, message) => add(i, rule, message)
 		};
 		inBlock = inBlock ? !closes : opens && !closes;
-		for (const rule of LINE_RULES) rule(seen);
+		for (const rule of rules) rule(seen);
 	});
-	checkBlocks(p, lines, add);
+	if (rules === LINE_RULES) checkBlocks(p, lines, add);
 	return out;
 }

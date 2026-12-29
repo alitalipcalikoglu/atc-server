@@ -28,7 +28,7 @@
 			]
 		}
 	],
-	"web": { "service": "gitea", "port": 3000 },
+	"web": { "service": "gitea", "port": 3000, "unclaimed": "first" },
 	"notes": {
 		"en": "Open the site; the first page sets up Gitea and its first administrator. Git over SSH is off, HTTPS is used.",
 		"tr": "Siteyi açın; ilk sayfa Gitea'yı ve ilk yöneticiyi kurar. SSH ile Git kapalıdır, HTTPS kullanılır."

@@ -38,7 +38,7 @@ vi.mock('#lib/server/platform/safe-fetch.js', async (importActual) => ({
 }));
 
 import { getSetting } from '../settings.js';
-import { cloudflare } from './cloudflare.js';
+import { again, cloudflare } from './cloudflare.js';
 import { auditLog, site } from '../db/schema.js';
 import { getSite } from '#lib/server/sites/sites.js';
 import { purgeAfterDeploy, purgeSite } from './purge.js';
@@ -54,6 +54,7 @@ beforeEach(() => {
 	state.db = testDb();
 	state.calls.length = 0;
 	state.answers.length = 0;
+	again.waitMs = 0;
 });
 
 describe('clearing the cache of a site', () => {
@@ -154,6 +155,29 @@ describe('cloudflare', () => {
 		});
 	});
 
+	// regression: a page of records was all of them, and one 429 ended a change half way
+	it('reads every page of the records of a name, and asks again when told to wait', async () => {
+		const r = (id: string) => ({ id, type: 'TXT', name: 'example.com', content: id });
+		const zone = { id: 'z1', name: 'example.com' };
+		const slow = {
+			status: 429,
+			body: { success: false, errors: [{ code: 971, message: 'slow' }] }
+		};
+		state.answers.push(
+			ok([r('a')], { page: 1, total_pages: 2 }),
+			slow,
+			ok([r('b')], { page: 2, total_pages: 2 })
+		);
+		const got = await cloudflare('t').records(zone, 'example.com');
+		expect(got.map((x) => x.id)).toEqual(['a', 'b']);
+		expect(state.calls).toHaveLength(3);
+		// a record may have been made before the server fell over: not made twice
+		state.answers.push({ status: 502, body: '<html>' });
+		const made = cloudflare('t').create(zone, { type: 'TXT', name: 'example.com', content: 'x' });
+		await expect(made).rejects.toThrow('502');
+		expect(state.calls).toHaveLength(4);
+	});
+
 	it('sends and reads the priority of an MX record', async () => {
 		const mx = {
 			type: 'MX',
@@ -173,7 +197,7 @@ describe('cloudflare', () => {
 			body: { success: false, errors: [{ code: 1000, message: 'Invalid API Token' }] }
 		});
 		await expect(cloudflare('x').zones()).rejects.toThrow(DnsError);
-		state.answers.push({ status: 502, body: '<html>' });
+		state.answers.push(...Array.from({ length: 4 }, () => ({ status: 502, body: '<html>' })));
 		await expect(cloudflare('x').zones()).rejects.toThrow('Cloudflare answered 502');
 	});
 });
@@ -231,7 +255,7 @@ describe('provider settings', () => {
 		);
 		expect(await saveToken('one-zone')).toMatchObject({ zones: ['shop.io'] });
 		expect(state.calls.at(-1)!.url).toBe(
-			'https://api.cloudflare.com/client/v4/zones/z2/dns_records?per_page=100&name=shop.io'
+			'https://api.cloudflare.com/client/v4/zones/z2/dns_records?name=shop.io&per_page=100&page=1'
 		);
 	});
 

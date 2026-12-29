@@ -32,7 +32,7 @@
 			"generate": true
 		}
 	],
-	"web": { "service": "n8n", "port": 5678 },
+	"web": { "service": "n8n", "port": 5678, "unclaimed": "first" },
 	"notes": {
 		"en": "Open the site and create the owner account.",
 		"tr": "Siteyi açıp sahip hesabını oluşturun."

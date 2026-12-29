@@ -2,6 +2,40 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.89.0] - 2026-12-29
+
+### Güvenlik
+
+- Yönetimi ilk gelene, herkesin bildiği bir parolayla ya da herkese açık olan mağaza uygulamaları kurulunca site önce yalnız size açılır; hazır olunca **Siteyi herkese aç…** dersiniz. Kurulu uygulamalar değişmez: hazır parolasını değiştirmediğiniz ya da yönetici hesabını kurmadığınız uygulamaya hemen bakın. Güncelleyin.
+- Silinen ya da salt okunura düşürülen bir hesabın tarayıcısı bildirim almayı sürdürüyordu. Artık abonelik hesapla birlikte gider. Güncelleyin.
+- Başka bir yöneticinin açık bıraktığı terminal oturumu sorulmadan ve kaydedilmeden devralınabiliyordu. Artık açanın adı yazar, onay istenir ve denetim günlüğüne geçer. Güncelleyin.
+- Salt okunur hesap, öteki sunucuların uyarı başlıklarında gizlenmesi gereken bir adresi görebiliyordu. Güncelleyin.
+- Uptime denetiminin yolu, isteği başka bir adrese yöneltebiliyordu. Güncelleyin.
+- Erişim günlüğünde daha çok gizli değer adı maskelenir; **Adres sorgusunu da yaz** kapatılırsa sorgu hiç yazılmaz. Güncelleyin.
+- SFTP diski eklenirken sunucunun parmak izi gösterilir ve onaylatılır. Güncelleyin.
+- Dağıtım webhook'unun yanlış imza sınırı IPv6'da tek adresi değil ağı sayar. Güncelleyin.
+
+### Eklenenler
+
+- Posta sertifikasıyla birlikte değişen MTA-STS politikasının DNS'teki numarası kendiliğinden yenilenir; yenilenemezse kritik bildirim gelir.
+- Kendi mağaza şablonlarınızda `web` içindeki `unclaimed` alanı, sitenin önce yalnız kurana açılmasını sağlar.
+
+### Değişenler
+
+- Posta alan adının DNS kayıtları ya bütün olarak yazılır ya hiç: biri reddedilirse yazılanlar geri alınır, geri alınamayanın adı söylenir.
+- Güvenlik ve Posta sayfaları Docker listesini paylaşır ve daha çabuk açılır; 24 saatlik kullanım grafiği uygulama sayısı arttıkça yavaşlamaz.
+- Mağazadaki Vikunja 1.0.1 artık root olarak çalışmaz. Mağazadan güncelleyin.
+
+### Düzeltilenler
+
+- Haftanın günü pazarla başlayan ya da yedi günü birden sayan bazı zamanlar (`0 3 * * 0-2`) kaydedilemiyordu.
+- İki yönetici aynı görevi değiştirdiğinde, reddedilen değişiklik ötekinin kaydettiğini geri alabiliyordu.
+- Aynı anda verilen iki panel güncellemesinden ikincisi artık baştan reddedilir.
+- Cloudflare'de çok sayıda alan adı ya da kayıt varsa hepsi okunur; hız sınırında istek yeniden denenir.
+- Bir süreci sonlandırırken ya da dosya okurken, seçtiğinizin yerine geçmiş başka bir sürece ya da dosyaya dokunulmaz.
+- Telefonda **Benim IP'mi ekle** düğmesi uzun IPv6 adreslerinde taşmıyor.
+- Ekran okuyucu menüyü ve kapatma düğmesini Türkçe arayüzde İngilizce okumuyor.
+
 ## [1.88.2] - 2026-12-29
 
 ### Değişenler

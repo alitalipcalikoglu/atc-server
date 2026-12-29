@@ -95,7 +95,13 @@ export const templateSchema = z
 				/** `required`: the app only works at its own domain (it builds its links from it). */
 				domain: z.enum(['optional', 'required']).default('optional'),
 				/** `required`: browsers do not run the app at a plain http address (Web Crypto). */
-				https: z.literal('required').optional()
+				https: z.literal('required').optional(),
+				/**
+				 * Whoever opens a new one first can take it over (`first`: a first account, a password
+				 * everybody knows), or it never asks who somebody is (`always`). The site then opens to the
+				 * administrator alone at first (`gate` of the site's rules).
+				 */
+				unclaimed: z.enum(['first', 'always']).optional()
 			})
 			.strict()
 			.optional(),
@@ -229,6 +235,8 @@ export type StoreItem = {
 	hasWeb: boolean;
 	domainRequired: boolean;
 	httpsRequired: boolean;
+	/** See `web.unclaimed` of a template. */
+	unclaimed: 'first' | 'always' | null;
 	installed: number;
 	/** Security review of an own template's compose file; built-in ones are reviewed with the panel. */
 	review: ComposeFinding[];
@@ -266,7 +274,7 @@ export type StoreInstallView = {
 	state: 'running' | 'partial' | 'stopped' | 'busy';
 	site: { id: string; domain: string; https: boolean } | null;
 	/** The app has pages of its own; `offer`: the domain of a site made for it by hand, or empty. */
-	web: { httpsRequired: boolean; offer: string } | null;
+	web: { httpsRequired: boolean; offer: string; unclaimed: StoreItem['unclaimed'] } | null;
 	/** The domain or HTTPS of its site changed since its address was written into the app. */
 	addressOld: boolean;
 	/** A failed update left its images pinned to the ones from before. */

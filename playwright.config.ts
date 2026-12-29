@@ -70,6 +70,10 @@ export default defineConfig({
 		command: `${process.env.PW_BUILT ? '' : 'npm run build && '}node server/index.mjs`,
 		url: `http://127.0.0.1:${PORT}/api/health`,
 		timeout: 180_000,
+		// what the server ran is written as it ends by itself
+		...(process.env.E2E_COVERAGE && {
+			gracefulShutdown: { signal: 'SIGTERM', timeout: 20_000 }
+		}),
 		reuseExistingServer: false,
 		env: {
 			NODE_ENV: 'production',
@@ -82,7 +86,9 @@ export default defineConfig({
 			LOG_LEVEL: 'warn',
 			AGENT_SOCKET: resolve(dataDir, 'agent.sock'),
 			// test-only seam: deterministic fake monitoring data (src/lib/server/host/metrics-fake.ts)
-			ATC_E2E_FAKE_STATS: '1'
+			ATC_E2E_FAKE_STATS: '1',
+			// (weekly) the lines of the server the tests run: scripts/e2e-coverage.mjs
+			...(process.env.E2E_COVERAGE && { NODE_V8_COVERAGE: resolve('coverage/raw') })
 		}
 	},
 	projects: [

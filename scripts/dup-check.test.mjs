@@ -30,6 +30,7 @@ import {
 	checkTestTwins,
 	checkWholeAgent,
 	checkFakeBranches,
+	checkFakeImports,
 	checkFolderPairs,
 	checkLongFiles,
 	checkLoads,
@@ -172,10 +173,10 @@ const CLEAN = {
 	// shadcn-svelte components are exempt from every rule.
 	'src/lib/components/ui/thing/thing.svelte': [
 		...HEADER,
-		'<button class="x">Kaydet</button>',
+		'<button class="x">{m.save()}</button>',
 		'<input />',
 		'<table></table>',
-		"<p onclick={() => confirm('x')}>Go</p>"
+		"<p onclick={() => confirm('x')}>{m.go()}</p>"
 	],
 	'src/lib/paraglide/messages.js': ["export const f = () => confirm('x');"],
 	// allow comments, same line and previous line
@@ -429,7 +430,10 @@ describe('checkSource() unit cases', () => {
 
 	test('exempt paths return nothing', () => {
 		assert.deepEqual(
-			checkSource('src/lib/components/ui/button/button.svelte', '<button>Go</button>'),
+			checkSource(
+				'src/lib/components/ui/button/button.svelte',
+				'<button class="text-white">{m.go()}</button>'
+			),
 			[]
 		);
 		assert.deepEqual(checkSource('src/lib/paraglide/messages.js', "confirm('x')"), []);
@@ -1039,6 +1043,32 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(rules(at, "	await import('../agent/src/ops/all.js');"), []);
 		assert.deepEqual(rules(at, "import { runStep } from '../agent/src/ops/jobs.js';"), []);
 		assert.deepEqual(rules('agent/src/a.ts', "import './ops/fs.js';"), []);
+	});
+
+	// regression: the panel read the made-up Docker of the browser tests at every start
+	test('fake-import: a stand-in is loaded where it is used, not with the module', () => {
+		const rules = (path, text) => checkFakeImports(path, text).map((f) => f.line);
+		const at = 'src/lib/server/a.ts';
+		const line = "import { fakePortTaken } from '#lib/server/docker/docker-fake.js';";
+		assert.deepEqual(rules(at, `const a = 1;\n${line}\n`), [2]);
+		assert.deepEqual(rules(at, "import {\n	a\n} from './fake-source.js';"), [1]);
+		assert.deepEqual(
+			rules(at, "import { x } from './b.js';\nconst f = () => import('./docker-fake.js');"),
+			[]
+		);
+		assert.deepEqual(rules(at, "import type { F } from './docker-fake.js';"), []);
+		assert.deepEqual(rules(at, "import { fake } from '#lib/server/fake.js';"), []);
+		assert.deepEqual(rules(at, `// dup-check: allow fake-import\n${line}`), []);
+		assert.deepEqual(rules('src/lib/server/a.spec.ts', line), []);
+	});
+
+	// regression: "Close" and "Sidebar" were read out to those who use the panel in Turkish
+	test('ui-literal reads the parts of the kit too, and nothing else does', () => {
+		const at = 'src/lib/components/ui/sheet/sheet-content.svelte';
+		const rules = (text) => checkSource(at, text).map((f) => f.rule);
+		assert.deepEqual(rules('<span class="sr-only">Close</span>'), ['ui-literal']);
+		assert.deepEqual(rules('<nav aria-label="breadcrumb"></nav>'), ['ui-literal']);
+		assert.deepEqual(rules('<button class="text-white">{m.dialog_close()}</button>'), []);
 	});
 
 	test('test-twin: a helper of the browser tests is written once', () => {

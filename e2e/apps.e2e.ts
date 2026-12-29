@@ -701,7 +701,7 @@ ownTest(
 		const config = page.getByTestId('app-config-files');
 		await expect(config.locator('[data-config-file="ecosystem.config.cjs"]')).toBeVisible();
 		await expect(config.locator('[data-config-file="package.json"]')).toHaveCount(0);
-		const crumbs = page.getByRole('navigation', { name: 'breadcrumb' });
+		const crumbs = page.getByRole('navigation', { name: 'Klasör yolu' });
 		await expect(crumbs).toContainText(id);
 		await expect(crumbs).not.toContainText('srv');
 		await page.goto(`/apps/${id}?tab=files&path=${encodeURIComponent('/etc')}`);

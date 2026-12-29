@@ -26,7 +26,8 @@
 	],
 	"web": {
 		"service": "nocodb",
-		"port": 8080
+		"port": 8080,
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Open the site; the first account to sign up becomes the owner.",

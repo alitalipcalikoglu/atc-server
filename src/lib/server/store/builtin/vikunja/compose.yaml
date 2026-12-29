@@ -2,8 +2,6 @@ services:
   app:
     image: vikunja/vikunja:2.9.1
     restart: unless-stopped
-    # its own user cannot write into a new volume
-    user: '0:0'
     environment:
       VIKUNJA_SERVICE_PUBLICURL: ${ATC_URL}
       VIKUNJA_SERVICE_SECRET: ${SECRET_KEY}
@@ -18,8 +16,19 @@ services:
     expose:
       - '3456'
     depends_on:
+      volume-owner:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
+  # a new volume belongs to root, and Vikunja runs as user 1000: it is made the owner first, also of
+  # what an earlier version of this template wrote as root
+  volume-owner:
+    image: busybox:1.37.0
+    restart: 'no'
+    network_mode: none
+    entrypoint: ['chown', '-R', '1000:1000', '/files']
+    volumes:
+      - files:/files
   db:
     image: postgres:17.12-alpine
     restart: unless-stopped

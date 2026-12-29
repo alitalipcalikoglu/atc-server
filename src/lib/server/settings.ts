@@ -87,6 +87,8 @@ export const settingSchemas = {
 		tries: z.number().int().nonnegative(),
 		nextAt: z.string()
 	}),
+	/** The number of the encryption policy each mail domain last had in DNS (mail/policy-watch.ts). */
+	mail_policy_ids: z.record(z.string(), z.string()),
 	/** The records a removal of the mail server is changing, as they were (mail/dns-undo.ts). */
 	mail_dns_undo: z
 		.array(

@@ -54,7 +54,8 @@
 	"web": {
 		"service": "app",
 		"port": 80,
-		"domain": "required"
+		"domain": "required",
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Sign in with admin@admin.com and the password password, then change both at once.",

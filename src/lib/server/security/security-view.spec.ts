@@ -5,7 +5,7 @@ const guards = vi.hoisted(() => ({ known: true }));
 const docker = vi.hoisted(() => ({ list: (): Promise<unknown[]> => Promise.resolve([]) }));
 vi.mock('#lib/server/docker/docker.js', async (orig) => ({
 	...(await orig<typeof import('#lib/server/docker/docker.js')>()),
-	listContainers: () => docker.list()
+	shownContainers: () => docker.list()
 }));
 vi.mock('#lib/server/vpn/view.js', async (orig) => ({
 	...(await orig<typeof import('#lib/server/vpn/view.js')>()),

@@ -6,7 +6,7 @@
 		"tr": "Liste, pano ve takvimle görev ve proje takibi."
 	},
 	"category": "productivity",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#1973ff",
 	"website": "https://vikunja.io",
 	"fields": [
@@ -54,7 +54,8 @@
 	"web": {
 		"service": "app",
 		"port": 3456,
-		"domain": "required"
+		"domain": "required",
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Open the site and create your account. Afterwards sign-up can be closed with VIKUNJA_SERVICE_ENABLEREGISTRATION.",

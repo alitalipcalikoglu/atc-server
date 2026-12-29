@@ -360,7 +360,7 @@ export function updateInstall(
  */
 export async function setInstallAddress(
 	row: InstallRow,
-	given: { domain: string; https: boolean },
+	given: { domain: string; https: boolean; gate?: boolean },
 	db: Db = getDb(),
 	steps?: UpdateSteps
 ): Promise<{ job: Job; domain: string; made: boolean }> {
@@ -379,7 +379,9 @@ export async function setInstallAddress(
 		if (t.web.https === 'required' && !(loose ? loose.tls !== 'none' : given.https))
 			throw new StoreError('https_required', given.domain);
 		try {
-			made = loose ? null : siteFor(t, row.stack, given.domain, given.https, db);
+			made = loose
+				? null
+				: siteFor(t, row.stack, given.domain, given.https, given.gate === true, db);
 			if (made) await applyCaddy();
 		} catch (e) {
 			if (made) {

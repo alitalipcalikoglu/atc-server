@@ -28,7 +28,8 @@
 		"service": "app",
 		"port": 1411,
 		"domain": "required",
-		"https": "required"
+		"https": "required",
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Open /setup on the site right away and create the administrator.",

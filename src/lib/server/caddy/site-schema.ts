@@ -45,6 +45,15 @@ export const siteRulesSchema = z.object({
 		.default(null),
 	/** Only these addresses or networks get through; empty means everyone. */
 	allow: z.array(z.string().max(64)).max(200).default([]),
+	/**
+	 * Open only to the browser that came with this key (`gatePath`): a new app whose first visitor
+	 * would be its administrator. Null: open.
+	 */
+	gate: z
+		.string()
+		.regex(/^[A-Za-z0-9_-]{20,64}$/)
+		.nullable()
+		.default(null),
 	maintenance: z
 		.object({ on: z.boolean(), message: z.string().max(2000) })
 		.default({ on: false, message: '' }),

@@ -53,7 +53,8 @@
 	],
 	"web": {
 		"service": "app",
-		"port": 2283
+		"port": 2283,
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Open the site right away and create your account: the first one is the administrator. Needs about 4 GB of memory; use the site's address in the phone app.",

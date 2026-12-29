@@ -11,6 +11,7 @@ import type { MailState } from '#lib/mail.js';
 import { QUEUE_STUCK_HOURS } from '#lib/shared/agent/ops/mail.js';
 import { mailState, mailWorkRunning } from './service.js';
 import { roleAliases } from './files.js';
+import { policyTurn } from './policy-watch.js';
 import { mailHeld } from './turn.js';
 import { getMail, listAccounts, listAliases, listDomains } from './store.js';
 
@@ -184,6 +185,7 @@ export function evaluateQueue(stuck: number, deps: Deps = {}): void {
 export async function mailTurn(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
 	const s = getMail(db);
 	const deps = { db };
+	if (!mailHeld() && !mailWorkRunning()) await policyTurn(db);
 	if (!s?.enabled) {
 		evaluateMailServer('off', deps);
 		evaluateMailboxes(new Map(), deps);

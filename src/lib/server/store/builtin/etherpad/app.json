@@ -39,7 +39,8 @@
 	],
 	"web": {
 		"service": "app",
-		"port": 9001
+		"port": 9001,
+		"unclaimed": "always"
 	},
 	"notes": {
 		"en": "Anyone who knows the address can write. The administration page is /admin; the user is admin.",

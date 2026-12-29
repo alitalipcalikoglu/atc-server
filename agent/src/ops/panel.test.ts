@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
 	lockHeld,
+	oneUpdate,
 	stillRuns,
 	updateState,
 	versionIn,
@@ -266,4 +267,24 @@ it('knows a lock somebody holds', async () => {
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+// regression: two requests passed the look at the lock before the first runner had taken it
+it('starts one update of two asked for at once, and none while the last one runs', async () => {
+	let runs = false;
+	const start = oneUpdate({
+		locked: () => Promise.resolve(false),
+		unitRuns: () => Promise.resolve(runs)
+	});
+	const began: string[] = [];
+	const begin = (id: string) => () => {
+		began.push(id);
+		runs = true;
+		return Promise.resolve(id);
+	};
+	const both = await Promise.allSettled([start(begin('u1')), start(begin('u2'))]);
+	expect(both.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
+	expect(began).toEqual(['u1']);
+	runs = false;
+	expect(await start(begin('u3'))).toBe('u3');
 });

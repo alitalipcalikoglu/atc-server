@@ -83,6 +83,25 @@ type Deps = {
 	runners?: Runners;
 };
 
+/** Takes away what the restore made at a path, and nothing else. */
+async function removeMade(
+	step: Extract<JournalStep, { op: 'remove' }>,
+	a: AgentLike
+): Promise<void> {
+	// the only copy of data that still waits to go back: nothing goes before it did
+	for (const keep of step.keepWhile ?? [])
+		if (await exists(a, keep)) throw new Error(m.restore_error_kept({ path: keep }));
+	const there = await a
+		.call('fs.stat', { path: step.path }, { timeoutMs: 20_000 })
+		.catch((e: unknown) => (gone(e), null));
+	if (!there) return;
+	// what is at the path now is not what the restore made (the old one came back in its place
+	// before the panel ended): it stays
+	if (step.id && there.id && there.id !== step.id)
+		throw new Error(m.restore_error_not_ours({ path: step.path }));
+	await a.call('fs.delete', { paths: [step.path], recursive: true }, { timeoutMs: UNLIMITED_MS });
+}
+
 /**
  * One step taken back; each is safe to run again (a second start after a cut first one). Returns
  * what a person has to look at when the step is over all the same (an app that does not come up).
@@ -107,25 +126,8 @@ export async function takeBack(
 			if (await exists(a, step.to)) throw new Error(`${step.to} is there and so is ${step.from}`);
 			await a.call('fs.rename', { from: step.from, to: step.to, overwrite: false });
 			return;
-		case 'remove': {
-			// the only copy of data that still waits to go back: nothing goes before it did
-			for (const keep of step.keepWhile ?? [])
-				if (await exists(a, keep)) throw new Error(m.restore_error_kept({ path: keep }));
-			const there = await a
-				.call('fs.stat', { path: step.path }, { timeoutMs: 20_000 })
-				.catch((e: unknown) => (gone(e), null));
-			if (!there) return;
-			// what is at the path now is not what the restore made (the old one came back in its place
-			// before the panel ended): it stays
-			if (step.id && there.id && there.id !== step.id)
-				throw new Error(m.restore_error_not_ours({ path: step.path }));
-			await a.call(
-				'fs.delete',
-				{ paths: [step.path], recursive: true },
-				{ timeoutMs: UNLIMITED_MS }
-			);
-			return;
-		}
+		case 'remove':
+			return removeMade(step, a);
 		case 'row': {
 			const table = TABLES[step.table];
 			const before = step.before;

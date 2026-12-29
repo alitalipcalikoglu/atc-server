@@ -48,7 +48,6 @@ import {
 } from './sources.js';
 import { agent } from '#lib/server/agent/client.js';
 import { readSource } from './source.js';
-import { fakeSources } from './fake-source.js';
 import { ownTemplateView, templateSourceSchema, type TemplateSource } from '#lib/store.js';
 
 const AREA = 'store';
@@ -71,6 +70,7 @@ const installForm = (fields: readonly { key: string; type: string }[]) =>
 			domain: z.string().max(300).default(''),
 			https: z.literal('on').optional(),
 			dns: z.enum(['0', '1']).optional(),
+			gate: z.enum(['0', '1']).optional(),
 			...Object.fromEntries(
 				fields
 					.flatMap((f) => [
@@ -114,13 +114,15 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 			fieldErrors[`confirm_${f.key}`] = m.account_password_mismatch();
 	if (Object.keys(fieldErrors).length)
 		return invalid('storeInstall', m.error_form_invalid(), fieldErrors);
+	// a caller that does not say it (the API) gets what the template asks for
+	const gate = sent.gate === undefined ? Boolean(found.template.web?.unclaimed) : sent.gate === '1';
 	// said before anything is made: without Docker the first question to it was an error page, which
 	// the window could only tell as "the server cannot be reached" (found on a new server, 2026-12-25)
 	if (!(await statusFor(event).catch(() => null))?.running)
 		return invalid('storeInstall', m.db_error_no_docker());
 	try {
 		const r = await installTemplate(
-			{ ref, stack, domain: domain || null, https: get('https') === 'on', answers },
+			{ ref, stack, domain: domain || null, https: get('https') === 'on', answers, gate },
 			getLocale()
 		);
 		audit(
@@ -141,6 +143,8 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 			notes: r.notes,
 			secrets: r.secrets,
 			site: r.site,
+			siteId: r.siteId,
+			gate: r.gate,
 			kept: r.kept
 		};
 	} catch (e) {
@@ -185,7 +189,8 @@ export async function storeAddressAction(event: RequestEvent): Promise<Outcome> 
 				stack: z.string().regex(STACK_NAME),
 				domain: z.string().max(300).default(''),
 				https: z.literal('on').optional(),
-				dns: z.enum(['0', '1']).optional()
+				dns: z.enum(['0', '1']).optional(),
+				gate: z.enum(['0', '1']).optional()
 			})
 			.strict()
 	);
@@ -201,7 +206,11 @@ export async function storeAddressAction(event: RequestEvent): Promise<Outcome> 
 			: null;
 	if (wrong) return invalid('storeAddress', wrong, { domain: wrong });
 	try {
-		const r = await setInstallAddress(row, { domain, https });
+		const r = await setInstallAddress(row, {
+			domain,
+			https,
+			gate: p.data.gate === undefined ? Boolean(view?.web?.unclaimed) : p.data.gate === '1'
+		});
 		audit(
 			signedIn(event).username,
 			`${AREA}.address`,
@@ -388,9 +397,9 @@ export async function templateRemoveAction(event: RequestEvent): Promise<Outcome
 
 // ---- templates from a source ----------------------------------------------------------------------
 
-const sourceDeps = (): ImportDeps =>
+const sourceDeps = async (): Promise<ImportDeps> =>
 	fake()
-		? fakeSources()
+		? (await import('./fake-source.js')).fakeSources()
 		: {
 				read: (src) => readSource(src),
 				image: (image) => agent.call('docker.image.config', { image }, { timeoutMs: 30_000 })
@@ -451,7 +460,7 @@ export async function templateImportAction(event: RequestEvent): Promise<Outcome
 				en: m.store_import_description({ address }, { locale: 'en' }),
 				tr: m.store_import_description({ address }, { locale: 'tr' })
 			}),
-			sourceDeps()
+			await sourceDeps()
 		);
 		const view = ownTemplateView(draft.template);
 		return {
@@ -476,7 +485,7 @@ export async function templateCheckAction(event: RequestEvent): Promise<Outcome>
 	const p = await parseForm(event.request, z.object({ id: z.string().regex(STORE_ID) }).strict());
 	const row = p.data && getOwnTemplate(p.data.id);
 	if (!row) return invalid('templateCheck', m.store_template_error_gone());
-	const result = await checkTemplateSource(row, undefined, sourceDeps().read);
+	const result = await checkTemplateSource(row, undefined, (await sourceDeps()).read);
 	audit(
 		signedIn(event).username,
 		`${AREA}.template.check`,

@@ -1,6 +1,7 @@
 // Cloudflare's DNS API (v4) with an API token. Requests go only to api.cloudflare.com, through the
 // SSRF-checked fetch. The token needs Zone › Zone › Read and Zone › DNS › Edit; clearing
 // the cache also needs Zone › Cache Purge › Purge.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { jsonBody, safeFetch } from '#lib/server/platform/safe-fetch.js';
 import {
 	DnsError,
@@ -11,8 +12,14 @@ import {
 } from './types.js';
 
 const API = 'https://api.cloudflare.com/client/v4';
-/** A zone list page; Cloudflare allows up to 50. */
-const PAGE = 50;
+/** The largest pages Cloudflare gives of zones and of records. */
+const PAGE = { zones: 50, records: 100 };
+const PAGES = 200;
+/** How often a question is asked again, and the longest it waits for that (`Retry-After`). */
+export const again = { times: 3, waitMs: 1000, maxMs: 20_000 };
+/** Too many requests: nothing was done. An error of its server: only what may be done twice. */
+const mayAskAgain = (status: number, method: string): boolean =>
+	status === 429 || (status >= 500 && (method === 'GET' || method === 'PUT'));
 
 type Envelope<T> = {
 	success: boolean;
@@ -44,16 +51,25 @@ export function cloudflare(token: string): DnsProvider {
 		path: string,
 		body?: unknown
 	): Promise<Envelope<T>> {
-		const res = await safeFetch(`${API}${path}`, {
-			method,
-			headers: {
-				authorization: `Bearer ${token}`,
-				...(body ? { 'content-type': 'application/json' } : {})
-			},
-			body: body ? JSON.stringify(body) : undefined,
-			timeoutMs: 15_000,
-			maxBytes: 1024 * 1024
-		});
+		const ask = () =>
+			safeFetch(`${API}${path}`, {
+				method,
+				headers: {
+					authorization: `Bearer ${token}`,
+					...(body ? { 'content-type': 'application/json' } : {})
+				},
+				body: body ? JSON.stringify(body) : undefined,
+				timeoutMs: 15_000,
+				maxBytes: 1024 * 1024
+			});
+		let res = await ask();
+		for (let n = 0; n < again.times && mayAskAgain(res.status, method); n++) {
+			const said = Number(res.headers.get('retry-after')) * 1000;
+			// longer than somebody waits for a page: the refusal is told instead
+			if (said > again.maxMs) break;
+			await sleep(Math.max(said || 0, again.waitMs * 2 ** n));
+			res = await ask();
+		}
 		let parsed: Envelope<T>;
 		try {
 			parsed = jsonBody<Envelope<T>>(res);
@@ -70,26 +86,28 @@ export function cloudflare(token: string): DnsProvider {
 		}
 		return parsed;
 	}
+	/** Every page of a list. */
+	async function all<T>(path: string, perPage: number): Promise<T[]> {
+		const out: T[] = [];
+		for (let page = 1; page <= PAGES; page++) {
+			const res = await call<T[]>(
+				'GET',
+				`${path}${path.includes('?') ? '&' : '?'}per_page=${perPage}&page=${page}`
+			);
+			out.push(...res.result);
+			if (!res.result_info || page >= res.result_info.total_pages) break;
+		}
+		return out;
+	}
 	const rec = (r: NewRecord) => ({ proxied: false, ...r, ttl: 1 });
 	return {
 		async zones() {
-			const out: DnsZone[] = [];
-			for (let page = 1; page <= 20; page++) {
-				const res = await call<{ id: string; name: string }[]>(
-					'GET',
-					`/zones?per_page=${PAGE}&page=${page}`
-				);
-				out.push(...res.result.map((z) => ({ id: z.id, name: z.name.toLowerCase() })));
-				if (!res.result_info || page >= res.result_info.total_pages) break;
-			}
-			return out;
+			const zones = await all<DnsZone>('/zones', PAGE.zones);
+			return zones.map((z) => ({ id: z.id, name: z.name.toLowerCase() }));
 		},
 		async records(zone, name) {
-			const res = await call<CfRecord[]>(
-				'GET',
-				`/zones/${encodeURIComponent(zone.id)}/dns_records?per_page=100&name=${encodeURIComponent(name)}`
-			);
-			return res.result.map(toRecord);
+			const path = `/zones/${encodeURIComponent(zone.id)}/dns_records?name=${encodeURIComponent(name)}`;
+			return (await all<CfRecord>(path, PAGE.records)).map(toRecord);
 		},
 		async create(zone, record) {
 			const res = await call<CfRecord>(

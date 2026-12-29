@@ -9,6 +9,7 @@ import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
 	checkFakeBranches,
+	checkFakeImports,
 	checkFolderPairs,
 	checkLoads,
 	checkLongFiles,
@@ -17,6 +18,7 @@ import {
 	checkUnused,
 	checkWholeAgent
 } from './lint/project.mjs';
+import { checkSource } from './lint/lines.mjs';
 import { AGENT_CHECKS, RULES, SOURCE_CHECKS } from './lint/rules.mjs';
 import { isExempt, norm } from './lint/text.mjs';
 import { checkGlossary, checkGlossaryDoc, checkMenuDots, checkMessageKeys } from './lint/words.mjs';
@@ -69,6 +71,7 @@ function checkProject(rootDir) {
 		...checkTestTwins(files),
 		...[...files].flatMap(([rel, text]) => checkWholeAgent(rel, text)),
 		...checkFakeBranches(files),
+		...[...files].flatMap(([rel, text]) => checkFakeImports(rel, text)),
 		...checkLongFiles(new Map([...files, ...shellFiles(rootDir)]))
 	];
 }
@@ -124,6 +127,11 @@ export function run(rootDir) {
 		const text = readFileSync(abs, 'utf8');
 		out.push(...SOURCE_CHECKS.flatMap((check) => check(rel, text)));
 	}
+	// the parts of the kit are not ours to shape, but what they say is
+	const kit = [];
+	walkAll(join(rootDir, 'src/lib/components/ui'), kit);
+	for (const abs of kit.sort())
+		out.push(...checkSource(norm(relative(rootDir, abs)), readFileSync(abs, 'utf8')));
 	out.push(...checkProject(rootDir));
 	const unknown = out.find((f) => !RULES.has(f.rule));
 	if (unknown) throw new Error(`${unknown.rule} is not in RULES (scripts/lint/rules.mjs)`);

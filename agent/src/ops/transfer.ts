@@ -288,6 +288,34 @@ async function copyContent(
 	return size;
 }
 
+/** Refuses a copy whose source changed on the way, or that is not on the disk as it was written. */
+async function sameAfter(c: {
+	input: FileHandle;
+	output: FileHandle;
+	size: number;
+	st: Stats;
+	src: string;
+	at: string;
+	move: boolean;
+}): Promise<void> {
+	const [now, written] = [await c.input.stat(), await c.output.stat()];
+	if (c.move && (now.size !== c.size || now.mtimeMs !== c.st.mtimeMs))
+		throw new AgentError('conflict', `${c.src}: changed while it was being moved`);
+	if (written.size !== c.size)
+		throw new AgentError('exec_failed', `${c.at}: written size does not match`);
+}
+
+/** A second name of a file that is copied already; false when the disk has no (more) links. */
+async function linkedTo(first: string, name: string): Promise<boolean> {
+	try {
+		await link(first, name);
+		return true;
+	} catch (e) {
+		if (!UNSUPPORTED.has(codeOf(e)) && codeOf(e) !== 'EMLINK') throw e;
+		return false;
+	}
+}
+
 /**
  * The copy itself, into the held folder. Every entry is made through the handle of its folder and
  * gets its owner, mode and times through its own: a name swapped for a link meanwhile, at the source
@@ -387,18 +415,8 @@ export async function copyInto(
 				const id = st.nlink > 1 && rel !== '' ? `${st.dev}:${st.ino}` : null;
 				const first = id === null ? undefined : firstOf.get(id);
 				if (first !== undefined) {
-					const made = await link(
-						held(await folderOf(first), basename(first)),
-						held(dir, entry)
-					).then(
-						() => true,
-						(e: unknown) => {
-							// a disk without links gets the content once more
-							if (!UNSUPPORTED.has(codeOf(e)) && codeOf(e) !== 'EMLINK') throw e;
-							return false;
-						}
-					);
-					if (made) {
+					// a disk without links gets the content once more
+					if (await linkedTo(held(await folderOf(first), basename(first)), held(dir, entry))) {
 						files++;
 						continue;
 					}
@@ -417,11 +435,7 @@ export async function copyInto(
 						bytes += n;
 						onProgress?.({ bytes, total });
 					});
-					const [now, written] = [await input.stat(), await output.stat()];
-					if (move && (now.size !== size || now.mtimeMs !== st.mtimeMs))
-						throw new AgentError('conflict', `${src}: changed while it was being moved`);
-					if (written.size !== size)
-						throw new AgentError('exec_failed', `${at}: written size does not match`);
+					await sameAfter({ input, output, size, st, src, at, move });
 					await meta(output, st);
 					files++;
 				} finally {

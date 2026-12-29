@@ -27,6 +27,8 @@ export default defineConfig({
 			emitTsDeclarations: true
 		})
 	],
+	// the way back from what the server ran to the source (.github/workflows/coverage.yml)
+	build: { sourcemap: !!process.env.E2E_COVERAGE },
 	test: {
 		expect: { requireAssertions: true },
 		globalSetup: ['scripts/lib/test-tmp.mjs'],

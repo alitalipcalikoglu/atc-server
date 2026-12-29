@@ -14,6 +14,7 @@
 	import DomainFields from '#lib/components/store/DomainFields.svelte';
 	import StoreFields from '#lib/components/store/StoreFields.svelte';
 	import ComposeReview from '#lib/components/store/ComposeReview.svelte';
+	import { href } from '#lib/href.js';
 	import { act } from '#lib/action-url.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { showDnsResult } from '#lib/site-warning.js';
@@ -43,6 +44,9 @@
 		notes: string;
 		secrets: { key: string; label: string; value: string }[];
 		site: string | null;
+		siteId: string | null;
+		/** Opens the site while it is open to the administrator alone. */
+		gate: string | null;
 		kept: boolean;
 	};
 	let jobId = $state<string | null>(null);
@@ -72,6 +76,8 @@
 			notes: r.notes ?? '',
 			secrets: r.secrets ?? [],
 			site: r.site ?? null,
+			siteId: r.siteId ?? null,
+			gate: r.gate ?? null,
 			kept: r.kept === true
 		};
 		item = null;
@@ -114,6 +120,7 @@
 					httpsRequired={shown.httpsRequired}
 					required={shown.domainRequired}
 					{dnsReady}
+					unclaimed={shown.unclaimed}
 					error={errors.domain}
 				/>
 			{/if}
@@ -163,6 +170,14 @@
 						</div>
 					{/each}
 				{/if}
+				{#if r.gate && ok !== false}
+					<Notice tone="warn" title={m.site_gate_title()} testid="store-result-gate">
+						<p>{m.site_gate_desc()}</p>
+						{#if r.siteId}
+							<p><a class="underline" href={href(`/sites/${r.siteId}`)}>{m.site_gate_page()}</a></p>
+						{/if}
+					</Notice>
+				{/if}
 				{#if r.notes && ok !== false}<p class="text-sm break-words">{r.notes}</p>{/if}
 			</div>
 			<Dialog.Footer>
@@ -170,7 +185,7 @@
 					<Button
 						variant="secondary"
 						class="tap"
-						href={r.site}
+						href={r.gate ?? r.site}
 						target="_blank"
 						rel="noopener noreferrer"
 					>

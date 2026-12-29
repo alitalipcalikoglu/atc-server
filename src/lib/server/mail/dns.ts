@@ -21,7 +21,7 @@ import * as m from '#lib/paraglide/messages.js';
 import { mailDnsNames, planMailDns, plainTxt, type Change, type Judged } from './dns-plan.js';
 import { planMailDnsRemoval } from './dns-removal.js';
 import { madePolicy, notePolicy } from './dns-policy.js';
-import { noteRemoval, undoRemoval } from './dns-undo.js';
+import { asWas, noteRemoval, undoRemoval } from './dns-undo.js';
 import { getMail, listDomains, mailRows } from './store.js';
 import { mtaStsId, mtaStsPolicy } from './web.js';
 
@@ -196,13 +196,75 @@ async function make(
 	{ provider, zones }: NonNullable<Source>,
 	db: Db
 ): Promise<void> {
-	for (const c of changes) {
-		const zone = zoneOf(nameOf(c), zones)!;
-		if (c.action === 'create') notePolicy(await provider.create(zone, c.record), db);
-		else if (c.action === 'update') await provider.update(zone, c.id, c.record);
-		else await provider.remove(zone, c.id);
+	for (const c of changes) await makeOne(c, provider, zoneOf(nameOf(c), zones)!, db);
+}
+/** Makes one change; answers with what takes it back. */
+async function makeOne(
+	c: Change,
+	provider: DnsProvider,
+	zone: DnsZone,
+	db: Db
+): Promise<() => Promise<unknown>> {
+	if (c.action === 'create') {
+		const made = await provider.create(zone, c.record);
+		notePolicy(made, db);
+		return () => provider.remove(zone, made.id);
+	}
+	if (c.action === 'update') {
+		await provider.update(zone, c.id, c.record);
+		return () => provider.update(zone, c.id, asWas(c.from));
+	}
+	await provider.remove(zone, c.id);
+	return () => provider.create(zone, asWas(c.from));
+}
+
+/**
+ * All of the changes or none. A provider that refused one half way left the domain between two
+ * setups: the new MX beside the old SPF. What cannot be taken back is named in the error.
+ */
+async function makeAll(
+	changes: Change[],
+	{ provider, zones }: NonNullable<Source>,
+	db: Db
+): Promise<void> {
+	const done: { c: Change; undo: () => Promise<unknown> }[] = [];
+	try {
+		for (const c of changes)
+			done.push({ c, undo: await makeOne(c, provider, zoneOf(nameOf(c), zones)!, db) });
+	} catch (e) {
+		const stay: string[] = [];
+		for (const { c, undo } of done.reverse())
+			await undo().catch((err: unknown) => {
+				log.warn({ name: nameOf(c), err: errMessage(err) }, 'a mail record was not taken back');
+				const { type, name } = changeView(c);
+				stay.push(`${type} ${name}`);
+			});
+		throw new DnsError(
+			stay.length
+				? m.mail_dns_half({ error: errText(e), records: stay.join(', ') })
+				: m.mail_dns_undone({ error: errText(e) })
+		);
 	}
 }
+
+/**
+ * Writes the number of the policy as it is now into the record the panel made for the last one.
+ * `right`: it stands there already, or the owner publishes none. `later`: DNS did not answer.
+ */
+export const renewPolicyId = (
+	domain: string,
+	db: Db
+): Promise<'right' | 'written' | 'byHand' | 'later'> =>
+	inMailTurn(async () => {
+		const { judged, source } = await planNow(domain, db);
+		const policy = judged.find((j) => j.view.id === 'mtaSts');
+		if (!policy || policy.view.state === 'unknown') return 'later';
+		if (policy.view.state !== 'different') return 'right';
+		if (!source || policy.changes.some((c) => zoneOf(nameOf(c), source.zones) === null))
+			return 'byHand';
+		await makeAll(policy.changes, source, db);
+		return 'written';
+	});
 
 /** How many records were written; null without a provider. */
 async function writeNow(domain: string, stamp: string, db: Db): Promise<number | null> {
@@ -210,7 +272,7 @@ async function writeNow(domain: string, stamp: string, db: Db): Promise<number |
 	const changes = possible(plan);
 	if (stampOf(changes) !== stamp) throw new DnsError(m.mail_dns_moved());
 	if (!plan.source) return null;
-	await make(changes, plan.source, db);
+	await makeAll(changes, plan.source, db);
 	return changes.length;
 }
 

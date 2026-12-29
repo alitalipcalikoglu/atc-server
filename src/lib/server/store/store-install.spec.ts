@@ -9,6 +9,8 @@ import { BusyError } from '#lib/server/platform/busy.js';
 import { listVolumes, removeVolume } from '#lib/server/docker/docker.js';
 import { createStack, deleteStack, getStack, stackJob } from '#lib/server/docker/stacks.js';
 import { saveOwnTemplate } from './sources.js';
+import { gateOf } from '#lib/server/sites/gate.js';
+import { readSiteRules, saveSiteRules } from '#lib/server/sites/site-rules.js';
 import { createSite, siteInput } from '#lib/server/sites/sites.js';
 import { eq } from 'drizzle-orm';
 import {
@@ -215,6 +217,29 @@ describe('an install that cannot go on', () => {
 
 // regression: an app whose domain came after its installation never learnt it, and was
 // removed without its site
+describe('an app whoever comes first could take over', () => {
+	it('gets a site that only its link opens, until it is opened to everybody', async () => {
+		const r = await installTemplate(
+			{ ...input('gate'), domain: 'gate.example.com', gate: true },
+			'en',
+			db
+		);
+		await done(r.job);
+		const row = db.select().from(site).where(eq(site.id, r.siteId!)).get()!;
+		const { gate } = readSiteRules(row)!;
+		expect(gate).toMatch(/^[A-Za-z0-9_-]{24}$/);
+		expect(r).toMatchObject({
+			site: 'https://gate.example.com',
+			gate: `https://gate.example.com/.atc-open?key=${gate}`
+		});
+		saveSiteRules(row.id, { ...readSiteRules(row)!, gate: null }, db);
+		expect(gateOf(db.select().from(site).where(eq(site.id, row.id)).get()!)).toBeNull();
+		const open = await installTemplate({ ...input('open'), domain: 'open.example.com' }, 'en', db);
+		await done(open.job);
+		expect(open.gate).toBeNull();
+	});
+});
+
 describe('the address of an installed app', () => {
 	const add = (over = {}) => ({ domain: 'notes.example.com', https: true, ...over });
 	const steps = (env: string, fails: (string | undefined)[] = []) => {

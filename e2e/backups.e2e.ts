@@ -543,7 +543,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		await expect(browse).toContainText('Geri yüklenen dosyalar');
 		await expect(browse).toContainText('/restores/');
 		await expect(browse.getByTestId('file-manager')).toHaveAttribute('data-embedded', 'true');
-		await expect(browse.getByRole('navigation', { name: 'breadcrumb' })).toContainText('restores');
+		await expect(browse.getByRole('navigation', { name: 'Klasör yolu' })).toContainText('restores');
 		await expect(page).toHaveURL(/\/backups/);
 		await browse.getByRole('button', { name: 'Pencereyi kapat' }).click();
 

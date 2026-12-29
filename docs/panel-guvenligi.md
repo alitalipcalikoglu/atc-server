@@ -106,7 +106,8 @@ Panel, kim olduğu belli olmayan isteklere bellek ve zaman ayırmaz:
 | İstek | Gövde sınırı | Gövdenin gelmesi için süre |
 | --- | --- | --- |
 | Giriş, ikinci adım, kurulum, davet ve tema formları (oturum açılmadan okunanlar) | 64 KB | 30 saniye |
-| Öteki formlar ve API çağrıları | 1 MB | 120 saniye |
+| API çağrıları (`/api/v1`) | 64 KB | 120 saniye |
+| Öteki formlar | 1 MB | 120 saniye |
 | Dağıtım webhook'u | 2 MB; aynı anda en çok 8 gövde bellekte tutulur | 30 saniye |
 | Yüklemeler (dosya, arşiv, veritabanı dökümü) | Kendi sınırları; gövde diske akar | Toplam süre yok; 120 saniye boyunca hiç bayt gelmezse kesilir |
 

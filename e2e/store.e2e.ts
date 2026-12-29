@@ -311,6 +311,45 @@ ownTest(
 	}
 );
 
+// regression: the site of an app whose first visitor becomes its administrator was open at once
+ownTest('an app a stranger could take over opens to its installer first', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake engine state');
+	const { page } = own;
+	cleanUp();
+	const dialog = page.getByRole('dialog');
+	const job = page.getByTestId('job-dialog');
+	const result = page.getByTestId('store-result');
+	await page.goto('/store?q=uptime');
+	await page
+		.getByTestId('store-item')
+		.filter({ hasText: 'Uptime Kuma' })
+		.getByRole('button', { name: 'Kur…' })
+		.click();
+	await expect(
+		dialog.getByRole('switch', { name: 'Site önce yalnızca bana açılsın' })
+	).toBeChecked();
+	await noHorizontalOverflow(page);
+	await dialog.getByLabel('Yığın adı').fill('e2e-store-gate');
+	await dialog.getByLabel('Alan adı').fill('gate.store.e2e.test');
+	await dialog.getByRole('button', { name: 'Kur', exact: true }).click();
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
+	await expect(result.getByTestId('store-result-gate')).toContainText('yalnızca size açık');
+	await expect(result.getByRole('link', { name: 'Siteyi aç' })).toHaveAttribute(
+		'href',
+		/gate\.store\.e2e\.test\/\.atc-open\?key=[\w-]{24}$/
+	);
+	await result.getByRole('link', { name: 'Sitenin sayfasına git' }).click();
+	const gate = page.getByTestId('site-gate');
+	await expect(gate).toBeVisible();
+	await noHorizontalOverflow(page);
+	await gate.getByRole('button', { name: 'Siteyi herkese aç…' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Herkese aç' }).click();
+	await expect(gate).toHaveCount(0);
+	expect(auditActions().at(-1)).toBe('sites.rules.gate.off');
+	cleanUp();
+});
+
 // regression: a domain added after the installation never reached the app
 ownTest('an installed app gets its domain later', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake engine state');

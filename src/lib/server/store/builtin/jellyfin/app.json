@@ -12,7 +12,8 @@
 	"fields": [],
 	"web": {
 		"service": "jellyfin",
-		"port": 8096
+		"port": 8096,
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Open the site to create the administrator. Put media into the volume ${ATC_STACK}_media (Docker › Volumes shows its folder); it is /media inside Jellyfin.",

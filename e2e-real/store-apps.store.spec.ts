@@ -11,6 +11,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -103,9 +104,31 @@ const SAMPLES: Partial<Record<string, string>> = {
 	email: 'a@example.com',
 	domain: 'mail.example.com'
 };
+const isDir = (path: string): boolean =>
+	statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 /** Whether a volume holds the files of PostgreSQL or MariaDB (PostgreSQL 18 puts them deeper). */
 const isDatabase = (dir: string): boolean =>
 	readdirSync(dir, { recursive: true }).some((f) => /(^|\/)(PG_VERSION|ibdata1)$/.test(String(f)));
+
+/** Asks the PostgreSQL or MariaDB of the app, as the app does; null: it has none. */
+function sql(stack: string, statement: string): string | null {
+	for (const id of of(stack, 'container')) {
+		const env = docker('inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', id);
+		const has = (key: string): boolean => new RegExp(`^${key}=`, 'm').test(env);
+		// (an app is often given the same names as its database: the second word is the image's own)
+		const client =
+			has('POSTGRES_USER') && has('PGDATA')
+				? 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -qtAc "$0"'
+				: has('MARIADB_USER') && has('MARIADB_VERSION')
+					? 'MYSQL_PWD="$MARIADB_PASSWORD" mariadb -u"$MARIADB_USER" "$MARIADB_DATABASE" -NBe "$0"'
+					: has('MYSQL_USER') && has('MYSQL_VERSION')
+						? 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE" -NBe "$0"'
+						: null;
+		if (client) return docker('exec', id, 'sh', '-c', client, statement).trim();
+	}
+	return null;
+}
+const MARK = 'atc_store_test';
 
 /** The answer of its page, asked as Caddy asks for it: under its own name, over https. */
 async function page(t: StoreTemplate, stack: string): Promise<number> {
@@ -146,10 +169,18 @@ async function works(t: StoreTemplate, stack: string): Promise<void> {
 		},
 		{ timeout: 8 * 60_000, interval: 3000 }
 	);
+	// a first step the others wait for has ended, and well
 	const states = () =>
-		of(stack, 'container').map((id) =>
-			docker('inspect', '-f', '{{.Name}} {{.State.Status}} {{.RestartCount}}', id)
-		);
+		of(stack, 'container')
+			.map((id) =>
+				docker(
+					'inspect',
+					'-f',
+					'{{.Name}} {{.State.Status}} {{.RestartCount}} {{.HostConfig.RestartPolicy.Name}} {{.State.ExitCode}}',
+					id
+				)
+			)
+			.filter((s) => !s.endsWith(' exited 0 no 0'));
 	const before = states();
 	await new Promise((done) => setTimeout(done, 10_000));
 	expect(states()).toEqual(before);
@@ -236,8 +267,14 @@ describe.skipIf(!ready)('the apps of the store', () => {
 			.map((v) => docker('volume', 'inspect', '-f', '{{.Mountpoint}}', v))
 			.filter((dir) => !isDatabase(dir))
 			.slice(0, 1)
-			.map((dir) => `${dir}/.atc-mark`);
+			// where the app keeps what is its owner's: Nextcloud clears the rest of its folder of all
+			// that is not its own at an update
+			.map((dir) => join(dir, isDir(join(dir, 'data')) ? 'data' : '', '.atc-mark'));
 		for (const file of mark) writeFileSync(file, t.id);
+		// and a row of its database, which only the dump brings back
+		const rows =
+			sql(stack, `create table ${MARK} (word varchar(60))`) !== null &&
+			sql(stack, `insert into ${MARK} values ('${t.id}')`) !== null;
 
 		// an update to the images of today
 		older.compose = null;
@@ -258,6 +295,10 @@ describe.skipIf(!ready)('the apps of the store', () => {
 			expect(readFileSync(file, 'utf8')).toBe(t.id);
 			rmSync(file);
 		}
+		if (rows) {
+			expect(sql(stack, `select word from ${MARK}`)).toBe(t.id);
+			sql(stack, `drop table ${MARK}`);
+		}
 		if (of(stack, 'volume').length > 0) {
 			const saved = lastRun('files', db, repo.id)!;
 			await run(restoreFiles(repo, saved.snapshotId!, [], { db }));
@@ -271,6 +312,7 @@ describe.skipIf(!ready)('the apps of the store', () => {
 			);
 			expect(mark.filter((file) => !existsSync(file))).toEqual([]);
 			await works(t, stack);
+			if (rows) expect(sql(stack, `select word from ${MARK}`)).toBe(t.id);
 			came.restore = 'ok';
 		} else came.restore = 'keeps no data';
 

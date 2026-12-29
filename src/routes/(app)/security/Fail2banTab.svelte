@@ -207,7 +207,13 @@
 					/>
 					{#if mine}
 						<div>
-							<Button type="button" variant="secondary" class="tap" onclick={addMine}>
+							<!-- an IPv6 address is wider than a phone -->
+							<Button
+								type="button"
+								variant="secondary"
+								class="tap h-auto max-w-full py-2 text-left wrap-anywhere whitespace-normal"
+								onclick={addMine}
+							>
 								{m.security_f2b_ignoreip_mine({ ip: mine })}
 							</Button>
 						</div>

@@ -1,5 +1,5 @@
 import { auditActions, readAdmin, withDb } from './auth';
-import { expect, test } from './fixtures';
+import { expect, expectNoOverflow, test } from './fixtures';
 
 // The Playwright web server runs with ATC_E2E_FAKE_STATS=1 (no agent socket exists in the test env).
 
@@ -433,6 +433,39 @@ test('identity card shows the system, finds the public address and keeps a note'
 	await dialog.getByRole('button', { name: 'Notu kaydet' }).click();
 	await expect(card.getByRole('button', { name: 'Not ekle…' })).toBeVisible();
 	expect(auditActions()).toEqual(expect.arrayContaining(['server.note', 'server.publicIp']));
+});
+
+// regression: the key of an SFTP server was taken unseen the first time
+test('an SFTP server shows who it is before the password is sent to it', async ({ page }, t) => {
+	const name = `sftp-${t.project.name}`;
+	await page.goto('/server?tab=disks');
+	const card = page.getByTestId('remote-disks');
+	await card.getByRole('button', { name: 'Uzak disk ekle…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('combobox', { name: 'Tür' }).click();
+	await page.getByRole('option', { name: 'SFTP (SSH)' }).click();
+	await dialog.getByLabel('Ad', { exact: true }).fill(name);
+	await dialog.getByLabel('Sunucu adresi').fill('dosya.test');
+	await dialog.getByLabel('Kullanıcı adı').fill('ali');
+	await dialog.getByLabel('Parola', { exact: true }).fill('gizli');
+	await dialog.getByRole('button', { name: 'Devam et' }).click();
+	await expect(dialog.getByTestId('host-key')).toContainText('SHA256:e2eFingerprint');
+	await expect(dialog.getByRole('button', { name: 'Dene ve ekle' })).toBeVisible();
+	await expectNoOverflow(page);
+	// another address is another server
+	await dialog.getByLabel('Sunucu adresi').fill('baska.test');
+	await expect(dialog.getByTestId('host-key')).toHaveCount(0);
+	await dialog.getByRole('button', { name: 'Devam et' }).click();
+	await expect(dialog.getByTestId('host-key')).toBeVisible();
+	await dialog.getByRole('button', { name: 'Dene ve ekle' }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
+	const row = card.locator(`[data-testid="remote-disk"][data-name="${name}"]`);
+	await row.getByRole('button').click();
+	await page.getByRole('menuitem', { name: /^Kaldır/ }).click();
+	await page.getByRole('alertdialog').getByRole('button').last().click();
+	await expect(row).toHaveCount(0);
 });
 
 test('remote disks: refused, added, edited, not answering and removed', async ({ page }, t) => {

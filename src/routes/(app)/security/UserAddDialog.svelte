@@ -33,6 +33,7 @@
 		<TextField
 			id="new-user-name"
 			name="name"
+			autocomplete="username"
 			label={m.security_field_username()}
 			help={m.security_field_username_help()}
 			error={errors.name}

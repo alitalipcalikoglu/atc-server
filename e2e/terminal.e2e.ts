@@ -1,4 +1,4 @@
-import { auditActions } from './auth';
+import { auditActions, ownAccount } from './auth';
 import { expect, openNav, ownTest, whenStill } from './fixtures';
 
 // The web server's AGENT_SOCKET is served by e2e/fake-agent.ts (started in global-setup): a shell
@@ -231,6 +231,37 @@ ownTest('the file manager opens a shell in the directory it shows', async ({ own
 	await expect(rows).toContainText(`at ${dir}`, { timeout: 15_000 });
 	await page.keyboard.type('exit');
 	await page.keyboard.press('Enter');
+});
+
+// regression: the window put its opener into the newest waiting shell, whoever had opened it
+ownTest("another administrator's shell is taken over only after a confirm", async ({ own }) => {
+	const { page, session } = own;
+	const rows = page.getByTestId('terminal').locator('.xterm-rows');
+	await page.goto('/terminal');
+	await page.getByTestId('terminal').click();
+	await page.keyboard.type('echo baskasinin-isi');
+	await page.keyboard.press('Enter');
+	await expect(rows).toContainText(/baskasinin-isi[\s\S]*baskasinin-isi/);
+	const id = /fake shell (fake-\d+)/.exec((await rows.textContent()) ?? '')?.[1];
+	await page.goto('/');
+	const other = ownAccount(session.id);
+	try {
+		await page.goto('/terminal');
+		await expect(rows).toContainText('fake$');
+		await expect(rows).not.toContainText('baskasinin-isi');
+		const row = page.locator(`tr[data-session-id="${id}"]`);
+		await row.getByRole('button', { name: 'Devral…' }).click();
+		const dialog = page.getByRole('alertdialog');
+		await expect(dialog).toContainText('hesabının oturumu devralınsın mı?');
+		await dialog.getByRole('button', { name: 'Devral', exact: true }).click();
+		await expect(rows).toContainText('baskasinin-isi', { timeout: 15_000 });
+		expect(auditActions()).toContain('terminal.takeover');
+		await page.getByRole('button', { name: 'Oturumu kapat…' }).click();
+		await dialog.getByRole('button', { name: 'Kapat', exact: true }).click();
+		await expect(page.getByText('Kapandı', { exact: true })).toBeVisible();
+	} finally {
+		other.remove();
+	}
 });
 
 // regression: every shell opened made the window taller, until the list ran off the screen

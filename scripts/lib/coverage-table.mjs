@@ -46,16 +46,26 @@ export function areasOf(files) {
 	];
 }
 
+/** The areas that lost more than `by` points against `before` (`{ "<area>": percent }`), in words. */
+export function fallen(summary, root, before, by = 2) {
+	return areasOf(filesOf(summary, root)).flatMap(({ name, pct: now }) =>
+		before[name] !== undefined && now < before[name] - by
+			? [`${name}: ${now} % of the lines are run, ${before[name]} % before`]
+			: []
+	);
+}
+
 /**
  * The report as Markdown: the areas, the files no test runs a line of, and the `least` least
  * covered of the files with at least `minLines` lines. There is no limit to fail on: the page says
- * where a test is missing, a number to reach would be met with tests that assert nothing.
+ * where a test is missing, a number to reach would be met with tests that assert nothing. What an
+ * area lost since it was last looked at is a warning (`fallen`).
  */
-export function report(summary, root, { least = 40, minLines = 30 } = {}) {
+export function report(summary, root, { least = 40, minLines = 30, of = 'the unit tests' } = {}) {
 	const files = filesOf(summary, root);
 	const row = (cells) => `| ${cells.join(' | ')} |`;
 	const out = [
-		'## Coverage of the unit tests',
+		`## Coverage of ${of}`,
 		'',
 		row(['Area', 'Files', 'No line run', 'Lines', 'Run']),
 		row(['---', '---:', '---:', '---:', '---:'])

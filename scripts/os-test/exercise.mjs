@@ -376,13 +376,19 @@ const steps = {
 			must(answers(22) === 'SSH-', 'the agent did not put SSH back as it started');
 			await call('undo.ack', { area: 'ssh' });
 
+			// The rules are back a moment before the operation has ended and its note is written: a
+			// change made in between is refused, so the end is what is waited for.
+			const over = async () => {
+				const f = await call('firewall.status');
+				return !f.undo && f.undone !== undefined;
+			};
 			// a rule that refuses, not kept: the firewall as it was
 			const was = held();
 			await call('firewall.rule.add', { action: 'deny', port: '34568', proto: 'tcp' });
 			must((await call('firewall.status')).undo, 'the rule that refuses is not on trial');
 			must(held().includes('34568'), 'the rule is not there');
 			await until(
-				async () => !(await call('firewall.status')).undo && held() === was,
+				async () => (await over()) && held() === was,
 				'the firewall did not go back',
 				40_000,
 				500
@@ -399,7 +405,7 @@ const steps = {
 			await call('firewall.rule.delete', { num });
 			await call('firewall.rule.add', { action: 'deny', port: '34570', proto: 'tcp' });
 			await until(
-				async () => !(await call('firewall.status')).undo && held() === open,
+				async () => (await over()) && held() === open,
 				'the two changes did not go back together',
 				40_000,
 				500
@@ -414,7 +420,7 @@ const steps = {
 			await call('firewall.set', { active: true });
 			must(sh('ufw status').includes('Status: active'), 'the firewall is not on');
 			await until(
-				() => sh('ufw status').includes('Status: inactive'),
+				async () => (await over()) && sh('ufw status').includes('Status: inactive'),
 				'the firewall stayed on',
 				40_000,
 				500

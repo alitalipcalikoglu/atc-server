@@ -2,7 +2,7 @@
 // view models the components render, plus the findings count the panel home shows.
 import type { RequestEvent } from '@sveltejs/kit';
 import { openToInternet } from '#lib/docker.js';
-import { listContainers } from '#lib/server/docker/docker.js';
+import { shownContainers } from '#lib/server/docker/docker.js';
 import { jobHooks } from '#lib/server/platform/jobs.js';
 import {
 	FAIL2BAN_INSTALL_JOB,
@@ -109,10 +109,10 @@ type DockerOpen = FirewallView['dockerOpen'] | null;
  * said that all was well while a database port was open).
  */
 export async function dockerOpen(
-	list: typeof listContainers = listContainers
+	list: typeof shownContainers = shownContainers
 ): Promise<DockerOpen> {
 	try {
-		return openToInternet(await list(false));
+		return openToInternet(await list());
 	} catch (err) {
 		// no socket, or nobody behind it: no Docker runs, so nothing of it is open
 		if (err instanceof AgentError && err.code === 'not_found') return [];

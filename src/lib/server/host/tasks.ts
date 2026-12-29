@@ -18,7 +18,8 @@ import { z } from 'zod';
 
 export type TaskRow = typeof task.$inferSelect;
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+/** In the order of systemd, whose week starts on Monday: it refuses `Sun..Tue`. */
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 /** A set as systemd writes it: `*` when full, else values and `a..b` runs. */
 function list(set: CronField, min: number, max: number, name = (v: number) => String(v)): string {
@@ -49,14 +50,16 @@ export function cronToCalendars(expr: string): string[] {
 	const c: Cron = parseCron(expr);
 	const time = `${list(c.hour, 0, 23)}:${list(c.minute, 0, 59)}:00`;
 	const month = list(c.month, 1, 12);
-	const days = new Set([...c.dow].filter((d) => d < 7));
-	const dow = list(days, 0, 6, (d) => DAYS[d]);
+	const days = new Set([...c.dow].map((d) => d % 7 || 7));
+	const named = list(days, 1, 7, (d) => DAYS[d - 1]);
+	// all seven days are none to name: systemd reads no `*` there
+	const dow = named === '*' ? '' : `${named} `;
 	const dom = list(c.dom, 1, 31);
-	const withDow = `${dow} *-${month}-* ${time}`;
+	const withDow = `${dow}*-${month}-* ${time}`;
 	const withDom = `*-${month}-${dom} ${time}`;
 	if (!c.domAny && !c.dowAny) return [withDow, withDom];
 	// a field that starts with a star: both must match, as systemd itself has it
-	return [`${dow === '*' ? '' : `${dow} `}*-${month}-${dom} ${time}`];
+	return [`${dow}*-${month}-${dom} ${time}`];
 }
 
 export const taskInput = z.object({

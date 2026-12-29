@@ -27,7 +27,8 @@
 	],
 	"web": {
 		"service": "mealie",
-		"port": 9000
+		"port": 9000,
+		"unclaimed": "first"
 	},
 	"notes": {
 		"en": "Sign in with changeme@example.com and MyPassword, then change both at once.",

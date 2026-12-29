@@ -95,6 +95,27 @@ export function checkFakeBranches(files, allowed = FAKE_BRANCHES) {
 	return out;
 }
 
+// fake-import: a stand-in of the browser tests is loaded where it is used (`await import`). Named at
+// the top of a module, 24 KB of a made-up Docker were read into every panel at its start.
+const FAKE_IMPORT =
+	/^import (?!type\b)(?:[^;'"]*? from )?['"][^'"]*\/(?:[\w-]+-fake|fake-[\w-]+|(?:dns|vpn)\/fake)\.js['"]/gm;
+export function checkFakeImports(path, text) {
+	const p = norm(path);
+	if (!/^src\/.*\.(ts|svelte)$/.test(p) || /\.spec\.ts$|-testing\.ts$|fake[\w-]*\.ts$/.test(p))
+		return [];
+	const lines = text.split(/\r?\n/);
+	return [...text.matchAll(FAKE_IMPORT)]
+		.map((m) => text.slice(0, m.index).split('\n').length)
+		.filter((line) => !allowed(lines, line - 1, 'fake-import'))
+		.map((line) => ({
+			path,
+			line,
+			rule: 'fake-import',
+			message:
+				'a stand-in of the browser tests, loaded in production too; import() it where it is used'
+		}));
+}
+
 const ROUTE_FILE = /(^|\/)(\+[\w.-]+|hooks[\w.]*|index)\.(ts|js|svelte)$/;
 
 export const TEST_FILE = /\.(spec|test|perf)\.ts$/;

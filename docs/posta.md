@@ -50,7 +50,7 @@ Değişiklikler birkaç saniyede, sunucu yeniden başlamadan uygulanır. Tek ist
 
 ## DNS
 
-**DNS** sekmesi her alan adı için gereken kayıtları, şu anki durumlarını ve değerlerini gösterir. Alan adınız panele bağlı Cloudflare hesabındaysa **Kayıtları Cloudflare'e yaz…** önce yapılacak değişiklikleri listeler, onaylayınca yazar. Başka bir sağlayıcıdaysa değerleri kopyalayıp elle eklersiniz.
+**DNS** sekmesi her alan adı için gereken kayıtları, şu anki durumlarını ve değerlerini gösterir. Alan adınız panele bağlı Cloudflare hesabındaysa **Kayıtları Cloudflare'e yaz…** önce yapılacak değişiklikleri listeler, onaylayınca yazar. Biri reddedilirse yazılanlar geri alınır; geri alınamayan kalırsa panel adını söyler. Başka bir sağlayıcıdaysa değerleri kopyalayıp elle eklersiniz.
 
 | Kayıt | Ne işe yarar |
 | --- | --- |
@@ -119,6 +119,7 @@ Panel on dakikada bir bakar ve şunları bildirir:
 
 - Posta sunucusu açık olması gerekirken çalışmıyor ya da çalıştığı hâlde sağlık kontrolünden geçmiyor (art arda iki bakışta). "Yeniden çalışıyor" bildirimi ancak sağlık kontrolü geçince gelir.
 - Sertifikanın bitmesine 7 günden az kaldı.
+- Şifreleme politikası (MTA-STS) değişti. Politika sertifikayla birlikte değişir; alan adı bağlı Cloudflare hesabındaysa panel DNS'teki numarayı da yeniler. Yenileyemezse bildirim kritiktir ve kayda yazacağınız değeri söyler: gönderen sunucular numara değişmeden yeni politikayı okumaz.
 - Boyut sınırı olan bir kutu %90 doldu.
 - Bir kutu son bir saatte 200 ya da daha çok alıcıya posta gönderdi. Bunu siz yapmadıysanız parolası çalınmış olabilir: parolayı değiştirin, **Gönderim** sekmesinden bekleyen postaları silin.
 
