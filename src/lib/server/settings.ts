@@ -498,7 +498,10 @@ export const settingSchemas = {
 		sent: z.number(),
 		at: z.string().nullable(),
 		error: z.string().nullable(),
-		since: z.string().nullable()
+		since: z.string().nullable(),
+		/** Lines that went from the full log before they could be sent, and how many of them were told. */
+		lost: z.number().optional(),
+		lostTold: z.number().optional()
 	}),
 	/** Where self-updates come from. */
 	update_source: z.object({

@@ -18,4 +18,6 @@ export type AuditExportView = {
 	/** Why the lines wait; null: none do. */
 	error: string | null;
 	waiting: number;
+	/** Lines the full log let go before they could be sent. */
+	lost: number;
 };

@@ -14,6 +14,7 @@ import {
 } from './stacks.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import { testDb } from '#lib/server/db/db-testing.js';
+import * as m from '#lib/paraglide/messages.js';
 
 const db = testDb();
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
@@ -495,6 +496,13 @@ describe('the services of a stack after a start', () => {
 		};
 		await expect(until(1)).rejects.toThrow('web');
 		await expect(until(Infinity)).rejects.toThrow('compose ps: no answer');
+	});
+
+	// regression: an empty list of services counted as "they run"
+	it('fails when the start left no container, and waits a moment for the first', async () => {
+		fast();
+		await expect(start([{}]).done).rejects.toThrow(m.stacks_error_no_container());
+		await start([{}, {}, { web: { state: 'running' } }]).done;
 	});
 
 	it('waits for a health check to settle, but not for ever', async () => {

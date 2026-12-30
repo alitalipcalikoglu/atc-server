@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import Database from 'better-sqlite3';
 import * as schema from './schema.js';
@@ -47,27 +47,43 @@ export const MIGRATIONS_FOLDER = './drizzle';
  */
 export function runMigrations(target: Db, folder = MIGRATIONS_FOLDER): void {
 	const client = target.$client;
-	const done = (): number => {
-		try {
-			return Number(client.prepare('select count(*) from __drizzle_migrations').pluck().get());
-		} catch {
-			return 0; // the first start: no such table yet
-		}
-	};
-	const before = done();
+	// the table and the order are those of drizzle's own `migrate`, which has no room for a look at the
+	// outcome before it is kept
+	client.exec(
+		'CREATE TABLE IF NOT EXISTS __drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)'
+	);
+	const last = Number(
+		client.prepare('SELECT max(created_at) FROM __drizzle_migrations').pluck().get() ?? -1
+	);
+	const due = readMigrationFiles({ migrationsFolder: folder }).filter((x) => x.folderMillis > last);
+	if (due.length === 0) return;
+	const note = client.prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)');
 	client.pragma('foreign_keys = OFF');
 	try {
-		migrate(target, { migrationsFolder: folder });
+		client.transaction(() => {
+			const before = orphans(client);
+			for (const { sql, hash, folderMillis } of due) {
+				for (const statement of sql) client.exec(statement);
+				note.run(hash, folderMillis);
+			}
+			// Rows that lost the row they belong to end the migration and nothing of it stays: the update
+			// goes back to the release before, whose data is whole. What was so already is not its doing.
+			const lost = [...orphans(client)].filter(([table, n]) => n > (before.get(table) ?? 0));
+			if (lost.length > 0)
+				throw new Error(
+					`the migration was taken back: rows without the row they belong to in ${lost.map(([table, n]) => `${table} (${n})`).join(', ')}`
+				);
+		})();
 	} finally {
 		client.pragma('foreign_keys = ON');
 	}
-	if (done() === before) return;
-	const lost = client.pragma('foreign_key_check') as { table: string }[];
-	if (lost.length > 0)
-		log.error(
-			{ tables: [...new Set(lost.map((r) => r.table))], rows: lost.length },
-			'rows without the row they belong to after the migration'
-		);
+}
+/** How many rows of each table point at a row that is not there. */
+function orphans(client: Db['$client']): Map<string, number> {
+	const found = new Map<string, number>();
+	for (const { table } of client.pragma('foreign_key_check') as { table: string }[])
+		found.set(table, (found.get(table) ?? 0) + 1);
+	return found;
 }
 
 let instance: Db | undefined;

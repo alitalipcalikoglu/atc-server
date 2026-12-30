@@ -52,7 +52,12 @@ export function parseSource(input: string): SourceRef | null {
 	}
 	if (u.protocol !== 'https:' || u.username || u.password) return null;
 	const host = u.hostname.toLowerCase();
-	const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+	let parts: string[];
+	try {
+		parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+	} catch {
+		return null; // a `%` that starts no character
+	}
 
 	if (host === 'hub.docker.com') {
 		const name =
@@ -77,8 +82,10 @@ export function parseSource(input: string): SourceRef | null {
 	};
 	if (file) {
 		if (host === 'raw.githubusercontent.com' && parts.length >= 4) {
+			// …/refs/heads/<branch>/<path> names the same file as …/<branch>/<path>
+			if (parts[2] === 'refs' && /^(?:heads|tags)$/.test(parts[3])) parts.splice(2, 2);
 			const path = safePath(parts.slice(3));
-			return path
+			return path && parts[2]
 				? {
 						kind: 'git',
 						repo: `https://github.com/${parts[0]}/${parts[1]}`,
@@ -101,7 +108,8 @@ export function parseSource(input: string): SourceRef | null {
 		return { kind: 'url', url: u.href };
 	}
 	if (parts.length < 2) return null;
-	// a repository page: …/tree/<branch> (GitHub, GitLab …/-/tree/…, Gitea …/src/branch/…)
+	// a repository page: …/tree/<branch>[/<folder>] (GitHub, GitLab …/-/tree/…, Gitea …/src/branch/…);
+	// where the name of the branch ends only the repository knows (`gitHead`)
 	for (const [marker, skip] of [
 		[['-', 'tree'], 2],
 		[['src', 'branch'], 2],
@@ -109,7 +117,7 @@ export function parseSource(input: string): SourceRef | null {
 	] as const) {
 		const n = at([...marker]);
 		if (n >= 2 && parts[n + skip])
-			return { kind: 'git', repo: repoOf(n), branch: parts[n + skip], path: null };
+			return { kind: 'git', repo: repoOf(n), branch: parts.slice(n + skip).join('/'), path: null };
 	}
 	const last = parts.length - 1;
 	parts[last] = parts[last].replace(/\.git$/, '');
@@ -147,17 +155,20 @@ async function reach(get: Get, url: string, max: number) {
  * way. Returns the default branch and the commit of each branch and tag.
  */
 export function parseRefs(text: string): { head: string | null; refs: Map<string, string> } {
+	// the lengths count bytes: one branch name with a letter outside ASCII put every line after it off
+	const bytes = Buffer.from(text, 'utf8');
 	const refs = new Map<string, string>();
 	let head: string | null = null;
 	let i = 0;
-	while (i + 4 <= text.length) {
-		const len = parseInt(text.slice(i, i + 4), 16);
+	while (i + 4 <= bytes.length) {
+		const len = parseInt(bytes.toString('latin1', i, i + 4), 16);
 		if (Number.isNaN(len)) break;
 		if (len === 0) {
 			i += 4;
 			continue;
 		}
-		const line = text.slice(i + 4, i + len).replace(/\n$/, '');
+		if (len < 4) break;
+		const line = bytes.toString('utf8', i + 4, i + len).replace(/\n$/, '');
 		i += len;
 		const [main, caps] = line.split('\0');
 		const m = /^([0-9a-f]{40}|[0-9a-f]{64}) (\S+)$/.exec(main);
@@ -169,12 +180,16 @@ export function parseRefs(text: string): { head: string | null; refs: Map<string
 	return { head, refs };
 }
 
-/** The branch to follow and its commit now. */
+/**
+ * The branch to follow and its commit now. The name of a branch may hold slashes, and an address
+ * writes it in front of the path of the file with nothing between them: the longest beginning that
+ * is a branch or a tag is the name, and `rest` is what follows it.
+ */
 export async function gitHead(
 	repo: string,
-	branch: string | null,
+	named: string | null,
 	get: Get = httpGet
-): Promise<{ branch: string; commit: string }> {
+): Promise<{ branch: string; commit: string; rest: string[] }> {
 	let res = await reach(get, `${repo}.git/info/refs?service=git-upload-pack`, MAX_REFS);
 	if (res.status !== 200)
 		res = await reach(get, `${repo}/info/refs?service=git-upload-pack`, MAX_REFS);
@@ -183,16 +198,21 @@ export async function gitHead(
 	if (res.status !== 200 || !res.text.startsWith('001e# service=git-upload-pack'))
 		throw new SourceFetchError('not_git', `not a Git repository (HTTP ${res.status})`);
 	const { head, refs } = parseRefs(res.text);
-	const name = branch ?? head;
-	// HEAD comes first in the list, so it is there even when a long list was cut
-	const commit = name
-		? (refs.get(`refs/heads/${name}`) ??
+	const words = (named ?? head)?.split('/') ?? [];
+	for (let n = words.length; n > 0; n--) {
+		const name = words.slice(0, n).join('/');
+		const commit =
+			refs.get(`refs/heads/${name}`) ??
+			// HEAD comes first in the list, so it is there even when a long list was cut
 			(name === head ? refs.get('HEAD') : undefined) ??
 			refs.get(`refs/tags/${name}^{}`) ??
-			refs.get(`refs/tags/${name}`))
-		: refs.get('HEAD');
-	if (!commit) throw new SourceFetchError('not_found', `branch ${name ?? 'HEAD'} not found`);
-	return { branch: name ?? 'HEAD', commit };
+			refs.get(`refs/tags/${name}`);
+		if (commit) return { branch: name, commit, rest: words.slice(n) };
+	}
+	const commit = words.length ? undefined : refs.get('HEAD');
+	if (!commit)
+		throw new SourceFetchError('not_found', `branch ${named ?? head ?? 'HEAD'} not found`);
+	return { branch: 'HEAD', commit, rest: [] };
 }
 
 /** Raw file addresses of the common Git hosts, tried in turn for a host that is not known. */
@@ -225,8 +245,13 @@ export async function readSource(
 		if (text === null) throw new SourceFetchError('not_found', 'no compose file at this address');
 		return { revision: sha256Hex(text), compose: text };
 	}
-	const { branch, commit } = await gitHead(src.repo, src.branch, get);
-	for (const path of src.path ? [src.path] : COMPOSE_NAMES)
+	const named = [src.branch, src.path].filter((x) => x !== null).join('/');
+	const { branch, commit, rest } = await gitHead(src.repo, named || null, get);
+	const at = rest.length ? safePath(rest) : '';
+	if (at === null || (src.path && !at))
+		throw new SourceFetchError('not_found', `${named} was not found in the repository`);
+	// a file, or the folder (or the top) to look for one in
+	for (const path of src.path ? [at] : COMPOSE_NAMES.map((name) => (at ? `${at}/${name}` : name)))
 		for (const url of rawUrls(src.repo, commit, path)) {
 			const text = await fileAt(get, url);
 			if (text !== null) return { revision: commit, compose: text, branch, path };
@@ -234,8 +259,8 @@ export async function readSource(
 	throw new SourceFetchError(
 		'not_found',
 		src.path
-			? `${src.path} was not found in the repository`
-			: 'no compose.yaml or docker-compose.yml at the top of the repository'
+			? `${at} was not found in the repository`
+			: `no compose.yaml or docker-compose.yml ${at ? `in ${at}` : 'at the top of the repository'}`
 	);
 }
 

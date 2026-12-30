@@ -271,6 +271,8 @@ const TEXTS = {
 	mail_policy_old_body: m.event_mail_policy_old_body,
 	audit_export_late: m.event_audit_export_late,
 	audit_export_late_body: m.event_audit_export_late_body,
+	audit_export_lost: m.event_audit_export_lost,
+	audit_export_lost_body: m.event_audit_export_lost_body,
 	audit_export_ok: m.event_audit_export_ok,
 	mail_policy_ok: m.event_mail_policy_ok,
 	mail_burst: m.event_mail_burst,

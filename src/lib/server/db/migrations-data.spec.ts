@@ -313,7 +313,8 @@ it('keeps the rows that point at a table a migration makes anew', () => {
 			'INSERT INTO __new_owner(id) SELECT id FROM owner;--> statement-breakpoint\n' +
 			'DROP TABLE owner;--> statement-breakpoint\n' +
 			'ALTER TABLE __new_owner RENAME TO owner;--> statement-breakpoint\n' +
-			'PRAGMA foreign_keys=ON;'
+			'PRAGMA foreign_keys=ON;',
+		"DELETE FROM owner WHERE name = 'gone';"
 	];
 	const upTo = (n: number) => {
 		files.slice(0, n).forEach((sql, i) => writeFileSync(join(dir, `000${i}_x.sql`), sql));
@@ -338,4 +339,19 @@ it('keeps the rows that point at a table a migration makes anew', () => {
 	expect(db.$client.prepare('select count(*) from thing').pluck().get()).toBe(2);
 	expect(db.$client.pragma('foreign_keys', { simple: true })).toBe(1);
 	expect(() => db.$client.exec('insert into thing values (3, 9)')).toThrow(/FOREIGN KEY/);
+
+	// regression: rows a migration left without their owner were only written to the log, and the
+	// panel went on with them
+	db.$client.exec("insert into owner values (2, 'gone'); insert into thing values (3, 2)");
+	upTo(3);
+	expect(() => runMigrations(db, dir)).toThrow('thing (1)');
+	expect(db.$client.prepare('select count(*) from owner').pluck().get()).toBe(2);
+	expect(db.$client.pragma('foreign_keys', { simple: true })).toBe(1);
+	// one that was there before is not the migration's doing
+	db.$client.exec('delete from thing where id = 3');
+	db.$client.pragma('foreign_keys = OFF');
+	db.$client.exec('insert into thing values (4, 77)');
+	db.$client.pragma('foreign_keys = ON');
+	runMigrations(db, dir);
+	expect(db.$client.prepare('select count(*) from owner').pluck().get()).toBe(1);
 });

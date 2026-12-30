@@ -8,8 +8,7 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
-  actions: read
+  contents: read
 
 jobs:
   # the release with its packages and its build inside, once for each processor (scripts/prebuilt.sh)
@@ -37,6 +36,10 @@ jobs:
   release:
     needs: prebuilt
     runs-on: ubuntu-24.04
+    # only the job that publishes may write; the ones that run the build of the packages may not
+    permissions:
+      contents: write
+      actions: read
     # the CI run of the commit may still be going when the tag arrives
     timeout-minutes: 100
     steps:
@@ -81,6 +84,8 @@ jobs:
           # the archive's checksum and would refuse the update
           git show HEAD:install.sh > dist/install.sh
           (cd dist && sha256sum "$name" > "$name.sha256" && sha256sum install.sh > install.sh.sha256sum)
+      - name: The list of the packages inside
+        run: npm sbom --package-lock-only --omit dev --sbom-format cyclonedx > "dist/atc-server-${{ steps.v.outputs.version }}-sbom.cdx.json"
       - name: The archives built for each processor
         env:
           GH_TOKEN: ${{ github.token }}

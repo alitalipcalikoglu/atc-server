@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { gitHead, parseRefs, parseSource, readSource, sha256Hex, sourceName } from './source.js';
 
-const pkt = (s: string) => (s.length + 4).toString(16).padStart(4, '0') + s;
+const pkt = (s: string) => (Buffer.byteLength(s) + 4).toString(16).padStart(4, '0') + s;
 const C1 = 'a'.repeat(40);
 const C2 = 'b'.repeat(40);
 const refsText = (head = 'main') =>
@@ -99,6 +99,8 @@ describe('source addresses', () => {
 			'ftp://x/y',
 			'not an image!',
 			'https://github.com/acme/notes/blob/main/a%2F..%2F..%2Fx.yml',
+			// regression: threw instead of being refused
+			'https://github.com/acme/%zz',
 			'',
 			'x'.repeat(501)
 		])
@@ -127,7 +129,7 @@ describe('reading a source', () => {
 				text: refsText()
 			}
 		});
-		expect(await gitHead('https://github.com/acme/notes', null, get)).toEqual({
+		expect(await gitHead('https://github.com/acme/notes', null, get)).toMatchObject({
 			branch: 'main',
 			commit: C1
 		});
@@ -150,14 +152,48 @@ describe('reading a source', () => {
 				truncated: true
 			}
 		});
-		expect(await gitHead('https://gitlab.com/g/r', null, get)).toEqual({
+		expect(await gitHead('https://gitlab.com/g/r', null, get)).toMatchObject({
 			branch: 'main',
 			commit: C1
 		});
-		expect(await gitHead('https://gitlab.com/g/r', 'main', get)).toEqual({
+		expect(await gitHead('https://gitlab.com/g/r', 'main', get)).toMatchObject({
 			branch: 'main',
 			commit: C1
 		});
+	});
+
+	// regression: `feature/login` was read as the branch `feature`, and its file as `login/…`
+	it('tells a branch with slashes from the path that follows it', async () => {
+		const repo = 'https://github.com/acme/notes';
+		const raw = `https://raw.githubusercontent.com/acme/notes/${C2}`;
+		const { get } = fakeGet({
+			[`${repo}.git/info/refs?service=git-upload-pack`]: {
+				status: 200,
+				// a letter outside ASCII before it: the lengths of the list count bytes
+				text:
+					refsText().replace(/0000$/, '') +
+					pkt(`${C1} refs/heads/çiçek\n`) +
+					pkt(`${C2} refs/heads/feature/login\n`) +
+					'0000'
+			},
+			[`${raw}/deploy/compose.yaml`]: { status: 200, text: 'services: {}\n' }
+		});
+		for (const address of [
+			`${repo}/blob/feature/login/deploy/compose.yaml`,
+			`${repo}/tree/feature/login/deploy`,
+			'https://raw.githubusercontent.com/acme/notes/refs/heads/feature/login/deploy/compose.yaml'
+		])
+			expect(await readSource(parseSource(address) as never, get), address).toMatchObject({
+				revision: C2,
+				branch: 'feature/login',
+				path: 'deploy/compose.yaml'
+			});
+		await expect(
+			readSource(parseSource(`${repo}/tree/feature/login/other`) as never, get)
+		).rejects.toThrow('in other');
+		await expect(
+			readSource(parseSource(`${repo}/tree/feature/gone`) as never, get)
+		).rejects.toThrow('branch feature/gone not found');
 	});
 
 	it('finds the compose file at the commit, trying the hosts raw addresses in turn', async () => {

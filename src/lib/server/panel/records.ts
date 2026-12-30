@@ -2,7 +2,7 @@
 // The page counts by it and the clean-up removes by it: written twice, the page showed a number the
 // clean-up did not remove.
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { and, count, desc, eq, inArray, lt, min, ne, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, lt, lte, min, ne, sql, type SQL } from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { countPrunableRuns, pruneRuns } from '#lib/server/backup/backup-runs.js';
 import { DELETE_CHUNK, deleteInChunks } from '#lib/server/db/chunked.js';
@@ -23,7 +23,7 @@ import {
 import { prune as pruneMetrics } from '#lib/server/host/metrics.js';
 import { log } from '#lib/server/log.js';
 import { flushGuests } from '#lib/server/platform/audit-guest.js';
-import { trimAudit } from '#lib/server/platform/audit.js';
+import { auditSentTo, trimAudit } from '#lib/server/platform/audit.js';
 import {
 	getMaintenance,
 	type MaintenanceSettings
@@ -86,7 +86,14 @@ const KEPT: Record<RecordKind, Kept> = {
 	audit: {
 		table: auditLog,
 		at: auditLog.at,
-		stale: (days, now) => lt(auditLog.at, cutoffOf(now, days)),
+		// what still waits for the log server elsewhere stays, however old: only the bound takes it
+		stale: (days, now, db) => {
+			const sent = auditSentTo(db);
+			return and(
+				lt(auditLog.at, cutoffOf(now, days)),
+				sent === null ? undefined : lte(auditLog.id, sent)
+			)!;
+		},
 		also: (db) => trimAudit(db)
 	},
 	loginAttempts: {

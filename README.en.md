@@ -24,16 +24,16 @@ All pages and windows: [screenshots](docs/ekran-goruntuleri/README.md).
 | **Server › Services** | systemd services, processes, the system journal, package updates |
 | **Terminal and Files** | Windows you open from the menu on every page: a shell in the browser; file upload, edit, copy, move and archive |
 | **Other servers** | The use and alerts of the servers you connect, in one list; a notification for a server that does not answer; installing on a new server over SSH |
-| **Sites** | Publish a static site (built from its source if you want), a reverse proxy or an app; automatic HTTPS, certificate tracking, a certificate with DNS validation for a wildcard domain (`*.example.com`), rollback to an earlier release; see the DNS records of your domains and point them to this server at the provider, and delete those records when a site is deleted (Cloudflare); www redirect, custom redirects, password protection, IP allow list, maintenance page, response headers, browser cache times, and purging the Cloudflare cache (after every deploy if you want); access log, rate limit and web application firewall (OWASP rules); path routing (`/api` to another app), uploading your own certificate, the real visitor address behind Cloudflare and a load balancer |
+| **Sites** | Publish a static site (built from its source if you want), a reverse proxy or an app; automatic HTTPS, certificate tracking, a certificate with DNS validation for a wildcard domain (`*.example.com`), rollback to an earlier release; see the DNS records of your domains and point them to this server at the provider, and delete those records when a site is deleted (Cloudflare, DigitalOcean, Hetzner); www redirect, custom redirects, password protection, IP allow list, maintenance page, response headers, browser cache times, and purging the Cloudflare cache (after every deploy if you want); access log, rate limit and web application firewall (OWASP rules); path routing (`/api` to another app), uploading your own certificate, the real visitor address behind Cloudflare and a load balancer |
 | **Monitoring** | An availability check for a site, an app or any open address: interval (1 minute to 24 hours), expected status code, text to look for, how many failures count as down; response time chart, uptime ratio, a notification when it goes down and when it recovers |
 | **Apps** | Node and PHP apps: deploy from a GitHub, GitLab or Gitea account, from a Git address or from an archive; monorepo subfolder, submodules and Git LFS; automatic deploy on push (GitHub, GitLab, Gitea); npm, pnpm, Yarn and Bun; a Node or PHP version for each app (7.4–8.6, with Composer and WordPress setup), environment variables, live log; CPU and memory history, a warning when memory nears its limit |
-| **Docker** | Containers, images, volumes, networks and Compose stacks; an app from a Git repository that has a Dockerfile (build on the server, deploy on push, roll back to the previous image); image search, console, log; CPU and memory history for each container |
+| **Docker** | Containers, images, volumes, networks and Compose stacks; an app from a Git repository that has a Dockerfile, or from a Python or Go project without one (build on the server, deploy on push, roll back to the previous image); image search, console, log; CPU and memory history for each container |
 | **Databases** | PostgreSQL, MySQL, MariaDB, MongoDB, Redis and Valkey: install, connection details, view and edit records and run queries, back up and restore |
 | **Security** | Firewall, SSH settings, Fail2ban, users and keys, a list of findings |
 | **VPN** | WireGuard (Server › VPN): setup, adding devices (QR code and configuration file), connection status, last handshake and traffic; opening a site, an app, the panel, SSH or a port only to chosen devices (Caddy, the firewall and Docker ports close together, and nobody gets in while the VPN is off); private DNS inside the VPN |
 | **Backups** | Scheduled backups (restic), several repositories; restore a site, an app, a database or a Docker stack in place from a backup with one click |
 | **Notifications** | Email, Telegram, ntfy, webhook and browser notifications |
-| **Settings** | Account, two-step verification, sessions, several users and a read-only role, maintenance, panel updates; DNS provider (Cloudflare API token); audit log (who did what and when; filter and CSV) |
+| **Settings** | Account, two-step verification, passkeys, sessions, several users and a read-only role, maintenance, panel updates; DNS provider (Cloudflare, DigitalOcean or Hetzner); audit log (who did what and when; filter, CSV and sending to a log server elsewhere) |
 | **App store** | 51 ready-made apps (WordPress, Ghost, Nextcloud, Immich, Paperless-ngx, Vaultwarden, Keycloak, n8n, Grafana, Metabase, Umami, Gitea, Forgejo, BookStack, Vikunja, Jellyfin and others) install as a Docker Compose stack after a few questions: passwords are generated (shown once), an HTTPS site with your domain is created if you want, and the data goes into the Docker backup. Update to a new version of a template after a backup is taken first, and remove with or without data. You can write your own templates in the panel (live preview) or **add from a source**: you give a Docker Hub link, an image name, any public Git repository or the address of a compose file; the panel works out the questions, the web port and the volumes, checks the source for new versions every night, and shows you the difference and applies it with your approval. Changes in the images of installed apps are also checked every night |
 | **REST API** | `/api/v1`: server, sites, apps (deploy, start, stop), containers, backups and jobs; keys with read/write permission for each section, with an expiry and an IP restriction (Settings › API); OpenAPI 3.1 document at `/api/v1/openapi.json` |
 
@@ -52,11 +52,11 @@ The list contains only versions that were tested with a fresh install. On any ot
 
 | Operating system | Test environment | Last test |
 | --- | --- | --- |
-| Ubuntu 22.04 LTS | Virtual server (arm64) and clean system (amd64, arm64) | 2026-12-23 |
-| Ubuntu 24.04 LTS | Clean system (container), amd64 and arm64 | 2026-12-23 |
-| Ubuntu 26.04 LTS | Clean system (container), amd64 and arm64 | 2026-12-23 |
-| Debian 12 | Clean system (container), amd64 and arm64 | 2026-12-23 |
-| Debian 13 | Clean system (container), amd64 and arm64 | 2026-12-23 |
+| Ubuntu 22.04 LTS | Virtual server (arm64) and clean system (amd64, arm64) | 2026-12-30 |
+| Ubuntu 24.04 LTS | Clean system (container), amd64 and arm64 | 2026-12-30 |
+| Ubuntu 26.04 LTS | Clean system (container), amd64 and arm64 | 2026-12-30 |
+| Debian 12 | Clean system (container), amd64 and arm64 | 2026-12-30 |
+| Debian 13 | Clean system (container), amd64 and arm64 | 2026-12-30 |
 
 The test (`npm run test:os`) is the same on every system and uses the panel's own forms:
 
@@ -65,7 +65,7 @@ The test (`npm run test:os`) is the same on every system and uses the panel's ow
 - **Data:** backup and restore for PostgreSQL, MySQL, MariaDB, MongoDB, Redis and Valkey; a Docker stack and volume; restoring files and a database from the backup repository; restoring a changed or deleted site, app, database and Docker stack in place from a backup.
 - **Restart:** everything comes back by itself when the system is shut down and started again, and nothing is left behind after removal.
 
-Things a container cannot test were tested only on the Ubuntu 22.04 virtual server: the DNS setting, swap space, disks and remote disks. The clean system tests run on both architectures (last full run: 1.62.2). No long-running test has been done on an amd64 virtual or physical server.
+Things a container cannot test were tested only on the Ubuntu 22.04 virtual server: the DNS setting, swap space, disks and remote disks. The clean system tests run on both architectures (last full run: 1.93.1). No long-running test has been done on an amd64 virtual or physical server.
 
 ## Installation
 

@@ -77,7 +77,7 @@ Kaydederken önizleme sorulacakları gösterir. Verileri adlandırılmış birim
 | Kaynak | Ne olur |
 | --- | --- |
 | Docker Hub sayfası ya da imaj adı (`ghcr.io/kurum/uygulama:1` gibi) | İmaj deposundan okunur; tek servisli bir şablon çıkar. Açığa çıkan TCP portu web portu olur, UDP portları yayımlanır, imajın tanımladığı birimler adlandırılmış birim olur. İmajın bu sunucunun işlemci mimarisi için sürümü yoksa reddedilir. |
-| Herkese açık bir Git deposu (GitHub, GitLab, Gitea, Codeberg…) | Depodaki compose dosyası okunur. Dosya deponun en üstünde değilse dosyanın kendi adresini verin. |
+| Herkese açık bir Git deposu (GitHub, GitLab, Gitea, Codeberg…) | Depodaki compose dosyası okunur. Dosya deponun en üstünde değilse dosyanın ya da içinde durduğu klasörün adresini verin. |
 | `https://` ile başlayan bir compose dosyası adresi | Dosya doğrudan okunur. |
 
 Panel şablonu hazırlar ve **düzenleyicide** açar; sorulara, açıklamaya ve kategoriye bakıp kaydedersiniz. Kaynak şablonla birlikte saklanır. Compose dosyası en çok 64 KB olabilir ve en çok 30 değişken okuyabilir.

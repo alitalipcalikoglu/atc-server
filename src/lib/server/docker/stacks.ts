@@ -545,10 +545,12 @@ async function watchServices(
 				{ timeoutMs: 60_000 }
 			)
 			.then(
-				(r) => r.services ?? [],
+				(r) => r.services,
 				(e: unknown) => ({ error: errMessage(e) })
 			);
 		const now = Date.now();
+		// (an answer without a list: only from a test's stand-in)
+		if (!services) return;
 		if (!Array.isArray(services)) {
 			const why = services.error;
 			if (!blind) emit(`-- the state of the services could not be read, asked again: ${why}`);
@@ -559,8 +561,12 @@ async function watchServices(
 			continue;
 		}
 		blind = null;
-		// nothing to watch: it has no container
-		if (services.length === 0) return;
+		// `up` said that it started them: a list without any is not "they run"
+		if (services.length === 0) {
+			if (now - began >= stackWatch.againMs) throw new Error(m.stacks_error_no_container());
+			await sleep(stackWatch.everyMs);
+			continue;
+		}
 		for (const s of services) {
 			const restarted =
 				s.state === 'restarting' || s.restarts > (restarts.get(s.name) ?? s.restarts);

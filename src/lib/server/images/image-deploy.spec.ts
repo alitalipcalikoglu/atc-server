@@ -9,7 +9,13 @@ import { deploy, imageApp, jobQueue, notificationEvent } from '#lib/server/db/sc
 import { listContainers } from '#lib/server/docker/docker.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
-import { dropStack, getStack, stackHooks, stackJob } from '#lib/server/docker/stacks.js';
+import {
+	dropStack,
+	getStack,
+	stackHooks,
+	stackJob,
+	stackWatch
+} from '#lib/server/docker/stacks.js';
 import { follow, type Job, JobConflictError, resetJobs } from '#lib/server/platform/jobs.js';
 import { DEFAULT_MAINTENANCE } from '#lib/server/platform/maintenance-settings.js';
 import { setSetting } from '#lib/server/settings.js';
@@ -134,7 +140,19 @@ function server() {
 				if (bad.only && tag !== bad.only) throw new Error('blog exited with 1');
 				runs = tag;
 			}
-			return { ok: true, services: [] };
+			return {
+				ok: true,
+				services: [
+					{
+						service: 'web',
+						name: 'web-1',
+						state: 'running',
+						exitCode: 0,
+						health: null,
+						restarts: 0
+					}
+				]
+			};
 		}
 	};
 	const agent: AgentLike = {
@@ -181,6 +199,7 @@ const deployNow = (over: object = {}, deps: object = {}) =>
 const release = (dir: string | null) => dir!.split('/').at(-1)!;
 
 beforeEach(() => {
+	Object.assign(stackWatch, { ms: 0, everyMs: 1 });
 	resetJobs();
 	db = testDb();
 	state.db = db;

@@ -13,7 +13,7 @@ import { decryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { auditLog } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
-import { fire, resolve } from '#lib/server/notify/events.js';
+import { fire, notify, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { deleteSetting, getSetting, setSetting, type SettingValue } from '#lib/server/settings.js';
 import { errMessage } from '#lib/shared/error-message.js';
@@ -147,6 +147,7 @@ async function run(db: Db, now: number): Promise<void> {
 		const x = getSetting('audit_export', db);
 		const state = getSetting('audit_export_state', db);
 		if (!x || !state) return;
+		tellLost(state, db);
 		const lines = db
 			.select()
 			.from(auditLog)
@@ -162,10 +163,29 @@ async function run(db: Db, now: number): Promise<void> {
 		if (!current || JSON.stringify(getSetting('audit_export', db)) !== JSON.stringify(x)) return;
 		if (error !== null) return waits(error, current, db, now);
 		const at = new Date(now).toISOString();
-		setSetting('audit_export_state', { sent: lines.at(-1)!.id, at, error: null, since: null }, db);
+		setSetting(
+			'audit_export_state',
+			{ ...current, sent: lines.at(-1)!.id, at, error: null, since: null },
+			db
+		);
 		if (current.since) ended(db);
 		if (lines.length < BATCH) return;
 	}
+}
+/** Lines the full log let go before they were sent: told once for each time it happens. */
+function tellLost(state: SettingValue<'audit_export_state'>, db: Db): void {
+	const { lost = 0, lostTold = 0 } = state;
+	if (lost <= lostTold) return;
+	setSetting('audit_export_state', { ...state, lostTold: lost }, db);
+	notify(
+		'audit.export',
+		{
+			severity: 'critical',
+			title: say('audit_export_lost'),
+			body: say('audit_export_lost_body', { count: lost - lostTold })
+		},
+		{ db }
+	);
 }
 function waits(
 	error: string,
@@ -215,6 +235,7 @@ export function exportView(db: Db = getDb()): AuditExportView | null {
 		hasToken: tokenEnc !== null,
 		at: state.at,
 		error: state.error,
-		waiting: left?.n ?? 0
+		waiting: left?.n ?? 0,
+		lost: state.lost ?? 0
 	};
 }

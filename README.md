@@ -24,16 +24,16 @@ Bütün sayfalar ve pencereler: [ekran görüntüleri](docs/ekran-goruntuleri/RE
 | **Sunucu › Servisler** | systemd servisleri, süreçler, sistem günlüğü, paket güncellemeleri |
 | **Terminal ve Dosyalar** | Her sayfada menüden açılan pencereler: tarayıcıda kabuk; dosya yükleme, düzenleme, kopyalama, taşıma, arşivleme |
 | **Öteki sunucular** | Bağladığınız sunucuların kullanımı ve uyarıları tek listede; yanıt vermeyen sunucu için bildirim; yeni sunucuya SSH ile kurulum |
-| **Siteler** | Statik site (istenirse kaynağından derlenerek), ters vekil ya da uygulama yayınlama; otomatik HTTPS, sertifika takibi, joker alan adı (`*.alan.com`) için DNS doğrulamalı sertifika, eski sürüme dönme; alan adlarının DNS kayıtlarını görme ve sağlayıcıda bu sunucuya yönlendirme, site silinirken bu kayıtları da silme (Cloudflare); www yönlendirmesi, özel yönlendirmeler, parola koruması, IP izin listesi, bakım sayfası, yanıt başlıkları, tarayıcı önbellek süreleri ve Cloudflare önbelleğini temizleme (istenirse her dağıtımdan sonra); erişim günlüğü, istek sınırı ve web uygulama güvenlik duvarı (OWASP kuralları); yol yönlendirme (`/api` başka bir uygulamaya), kendi sertifikanı yükleme, Cloudflare ve yük dengeleyici arkasında gerçek ziyaretçi adresi |
+| **Siteler** | Statik site (istenirse kaynağından derlenerek), ters vekil ya da uygulama yayınlama; otomatik HTTPS, sertifika takibi, joker alan adı (`*.alan.com`) için DNS doğrulamalı sertifika, eski sürüme dönme; alan adlarının DNS kayıtlarını görme ve sağlayıcıda bu sunucuya yönlendirme, site silinirken bu kayıtları da silme (Cloudflare, DigitalOcean, Hetzner); www yönlendirmesi, özel yönlendirmeler, parola koruması, IP izin listesi, bakım sayfası, yanıt başlıkları, tarayıcı önbellek süreleri ve Cloudflare önbelleğini temizleme (istenirse her dağıtımdan sonra); erişim günlüğü, istek sınırı ve web uygulama güvenlik duvarı (OWASP kuralları); yol yönlendirme (`/api` başka bir uygulamaya), kendi sertifikanı yükleme, Cloudflare ve yük dengeleyici arkasında gerçek ziyaretçi adresi |
 | **İzleme** | Site, uygulama ya da herhangi bir açık adres için erişilebilirlik kontrolü: aralık (1 dakikadan 24 saate), beklenen durum kodu, aranan metin, kaç başarısızlıkta çökmüş sayılacağı; yanıt süresi grafiği, çalışma oranı, çökünce ve düzelince bildirim |
 | **Uygulamalar** | Node ve PHP uygulamaları: GitHub, GitLab ya da Gitea hesabından, Git adresinden ya da arşivden dağıtım; monorepo alt klasörü, alt modüller ve Git LFS; push gelince otomatik dağıtım (GitHub, GitLab, Gitea); npm, pnpm, Yarn ve Bun; uygulama başına Node ya da PHP sürümü (7.4–8.6, Composer ve WordPress kurulumu ile), ortam değişkenleri, canlı günlük; işlemci ve bellek geçmişi, bellek sınırına yaklaşınca uyarı |
-| **Docker** | Kapsayıcılar, imajlar, birimler, ağlar ve Compose yığınları; Dockerfile'ı olan bir Git deposundan uygulama (sunucuda derleme, push ile dağıtım, önceki imaja dönme); imaj arama, konsol, günlük; kapsayıcı başına işlemci ve bellek geçmişi |
+| **Docker** | Kapsayıcılar, imajlar, birimler, ağlar ve Compose yığınları; Dockerfile'ı olan bir Git deposundan ya da Dockerfile'sız bir Python veya Go projesinden uygulama (sunucuda derleme, push ile dağıtım, önceki imaja dönme); imaj arama, konsol, günlük; kapsayıcı başına işlemci ve bellek geçmişi |
 | **Veritabanları** | PostgreSQL, MySQL, MariaDB, MongoDB, Redis ve Valkey: kurma, bağlantı bilgisi, kayıtları görüp düzenleme ve sorgu çalıştırma, yedek alma ve geri yükleme |
 | **Güvenlik** | Güvenlik duvarı, SSH ayarları, Fail2ban, kullanıcılar ve anahtarlar, bulgu listesi |
 | **VPN** | WireGuard (Sunucu › VPN): kurulum, cihaz ekleme (QR kodu ve yapılandırma dosyası), bağlantı durumu, son el sıkışma ve trafik; bir siteyi, uygulamayı, paneli, SSH'yi ya da bir portu yalnız seçili cihazlara açma (Caddy, güvenlik duvarı ve Docker portları birlikte kapanır, VPN kapalıyken kimseye açılmaz); VPN içi özel DNS |
 | **Yedekler** | Zamanlanmış yedek (restic), birden çok depo; bir siteyi, uygulamayı, veritabanını ya da Docker yığınını yedekten tek tıkla yerine geri yükleme |
 | **Bildirimler** | E-posta, Telegram, ntfy, webhook ve tarayıcı bildirimi |
-| **Ayarlar** | Hesap, iki adımlı doğrulama, oturumlar, birden çok kullanıcı ve salt okunur rol, bakım, panel güncellemeleri; DNS sağlayıcı (Cloudflare API token'ı); denetim günlüğü (kim, ne zaman, ne yaptı; süzgeç ve CSV) |
+| **Ayarlar** | Hesap, iki adımlı doğrulama, geçiş anahtarı, oturumlar, birden çok kullanıcı ve salt okunur rol, bakım, panel güncellemeleri; DNS sağlayıcı (Cloudflare, DigitalOcean ya da Hetzner); denetim günlüğü (kim, ne zaman, ne yaptı; süzgeç, CSV ve dışarıdaki bir günlük sunucusuna gönderme) |
 | **Uygulama mağazası** | 51 hazır uygulama (WordPress, Ghost, Nextcloud, Immich, Paperless-ngx, Vaultwarden, Keycloak, n8n, Grafana, Metabase, Umami, Gitea, Forgejo, BookStack, Vikunja, Jellyfin ve diğerleri) birkaç soruyla Docker Compose yığını olarak kurulur: parolalar üretilir (bir kez gösterilir), istenirse alan adıyla HTTPS sitesi açılır, veriler Docker yedeğine girer. Şablonun yeni sürümüne önce yedek alarak güncelleme, verili ya da verisiz kaldırma. Panelden kendi şablonlarınızı yazma (canlı önizleme) ya da **kaynaktan ekleme**: Docker Hub bağlantısı, imaj adı, herhangi bir herkese açık Git deposu ya da compose dosyası adresi verilir; panel soruları, web portunu ve birimleri çıkarır, kaynaktaki yeni sürümleri her gece denetler ve farkı gösterip onayınızla alır. Kurulu uygulamaların imajlarındaki yenilikler de her gece denetlenir |
 | **REST API** | `/api/v1`: sunucu, siteler, uygulamalar (dağıt, başlat, durdur), kapsayıcılar, yedekler ve işler; bölüm bazında okuma/yazma izinli, süreli ve IP kısıtlı anahtarlar (Ayarlar › API); OpenAPI 3.1 belgesi `/api/v1/openapi.json` |
 
@@ -52,11 +52,11 @@ Listede yalnızca sıfırdan kurulumu denenmiş sürümler vardır; başka bir s
 
 | İşletim sistemi | Denendiği ortam | Son deneme |
 | --- | --- | --- |
-| Ubuntu 22.04 LTS | Sanal sunucu (arm64) ve temiz sistem (amd64, arm64) | 23.12.2026 |
-| Ubuntu 24.04 LTS | Temiz sistem (kapsayıcı), amd64 ve arm64 | 23.12.2026 |
-| Ubuntu 26.04 LTS | Temiz sistem (kapsayıcı), amd64 ve arm64 | 23.12.2026 |
-| Debian 12 | Temiz sistem (kapsayıcı), amd64 ve arm64 | 23.12.2026 |
-| Debian 13 | Temiz sistem (kapsayıcı), amd64 ve arm64 | 23.12.2026 |
+| Ubuntu 22.04 LTS | Sanal sunucu (arm64) ve temiz sistem (amd64, arm64) | 30.12.2026 |
+| Ubuntu 24.04 LTS | Temiz sistem (kapsayıcı), amd64 ve arm64 | 30.12.2026 |
+| Ubuntu 26.04 LTS | Temiz sistem (kapsayıcı), amd64 ve arm64 | 30.12.2026 |
+| Debian 12 | Temiz sistem (kapsayıcı), amd64 ve arm64 | 30.12.2026 |
+| Debian 13 | Temiz sistem (kapsayıcı), amd64 ve arm64 | 30.12.2026 |
 
 Deneme (`npm run test:os`) her sistemde aynıdır ve panelin kendi formlarını kullanır:
 
@@ -65,7 +65,7 @@ Deneme (`npm run test:os`) her sistemde aynıdır ve panelin kendi formlarını 
 - **Veriler:** PostgreSQL, MySQL, MariaDB, MongoDB, Redis ve Valkey'de yedek alıp geri yükleme; Docker yığını ve birimi; yedek deposundan dosya ve veritabanı geri alma; değişen ya da silinen site, uygulama, veritabanı ve Docker yığınını yedekten yerine geri yükleme.
 - **Yeniden başlatma:** sistem kapanıp açılınca hepsinin kendiliğinden gelmesi, ardından silinince geride bir şey kalmaması.
 
-Kapsayıcıda denenemeyenler yalnızca Ubuntu 22.04 sanal sunucusunda denenmiştir: DNS ayarı, takas alanı, diskler ve uzak diskler. Temiz sistem denemeleri iki mimaride de yapılır (son tam koşu: 1.62.2); amd64 bir sanal ya da fiziksel sunucuda uzun süreli deneme yapılmamıştır.
+Kapsayıcıda denenemeyenler yalnızca Ubuntu 22.04 sanal sunucusunda denenmiştir: DNS ayarı, takas alanı, diskler ve uzak diskler. Temiz sistem denemeleri iki mimaride de yapılır (son tam koşu: 1.93.1); amd64 bir sanal ya da fiziksel sunucuda uzun süreli deneme yapılmamıştır.
 
 ## Kurulum
 

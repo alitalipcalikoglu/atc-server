@@ -24,7 +24,7 @@ import {
 	retryQueued,
 	startQueued
 } from './job-queue.js';
-import { dbJobStore, interruptOnBoot } from './job-store.js';
+import { dbJobStore, interruptOnBoot, KEEP_JOBS } from './job-store.js';
 import { getJob, listJobs, resetJobs, setJobStore, startAnyJob as startJob } from './jobs.js';
 import { z } from 'zod';
 import { testDb } from '#lib/server/db/db-testing.js';
@@ -63,6 +63,33 @@ describe('jobs kept across a restart', () => {
 			result: { files: 2 }
 		});
 		expect(listJobs().map((j) => j.id)).toContain(job.id);
+	});
+
+	// regression: a backup of many hours was older than 200 short jobs, and its record went with its
+	// log while it still ran
+	it('never lets go of a job that still runs, however many ended after it', () => {
+		const store = dbJobStore(state.db!);
+		const at = (n: number) => new Date(Date.UTC(2026, 0, 1) + n * 1000).toISOString();
+		const one = (id: string, n: number) => {
+			const made = {
+				id,
+				kind: 'k',
+				startedAt: at(n),
+				finishedAt: null,
+				status: 'running' as const
+			};
+			return { ...made, lines: [], dropped: 0, result: null, error: null, cancellable: false };
+		};
+		store.insert(one('long', 0));
+		store.append('long', 0, ['first line'], 100);
+		for (let n = 1; n <= KEEP_JOBS + 5; n++) {
+			const j = one(`j${n}`, n);
+			store.insert(j);
+			store.finish({ ...j, status: 'ok', finishedAt: at(n) });
+		}
+		expect(store.get('long')).toMatchObject({ status: 'running', lines: ['first line'] });
+		expect(store.get('j5')).toBeUndefined();
+		expect(store.get('j6')).toBeDefined();
 	});
 
 	it('ends a job and its deploy record as interrupted when the panel stopped while it ran', () => {

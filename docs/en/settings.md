@@ -131,4 +131,5 @@ Somebody with root rights on the server can delete the records in the panel's da
 - Every line has its number (`id`), the time, the name of the server, who, the action, the target, the detail, the address and whether it failed.
 - A test line is sent before saving; if it does not arrive, the setting does not change. Earlier lines are not sent; download the CSV for them.
 - When the log server cannot be reached the lines wait, the panel tries again every minute and sends them in order from where it stopped. After fifteen minutes a [notification](notifications.md) goes out. Lines whose answer was lost can arrive a second time; their number is the same.
+- Waiting lines are not deleted when their storage time is over. If the log reaches its limit of 500,000 lines, the oldest are deleted. This row and a notification say how many lines were deleted before they could be sent.
 - Without TLS only a server in a private network is accepted. For a certificate signed by your own authority, paste the certificate of the authority into the window.

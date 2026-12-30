@@ -229,3 +229,4 @@
 | 217 | Denetim günlüğünün dışarı aktarılması | bitti (2026-12-30, 1.93.0) |
 | 218 | Python ve Go uygulamaları | bitti (2026-12-30, 1.93.0) |
 | 219 | Kararlı sürüm kanalı ve hazır paket | bitti (2026-12-30, 1.93.0) |
+| 220 | 1.93.1 inceleme belgesi | bitti (2026-12-30, 1.93.2) |

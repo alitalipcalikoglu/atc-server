@@ -77,7 +77,7 @@ While you save, the preview shows what will be asked. Keep the data in named vol
 | Source | What happens |
 | --- | --- |
 | A Docker Hub page or an image name (such as `ghcr.io/organization/app:1`) | It is read from the image registry. A template with a single service comes out. The TCP port that is exposed becomes the web port, the UDP ports are published, and the volumes that the image defines become named volumes. If the image has no version for this server's CPU architecture, it is refused. |
-| A public Git repository (GitHub, GitLab, Gitea, Codeberg…) | The compose file in the repository is read. If the file is not at the top of the repository, give the file's own address. |
+| A public Git repository (GitHub, GitLab, Gitea, Codeberg…) | The compose file in the repository is read. If the file is not at the top of the repository, give the address of the file or of the folder it is in. |
 | The address of a compose file that starts with `https://` | The file is read directly. |
 
 The panel prepares the template and opens it in the **editor**. You look at the questions, the description and the category, and save. The source is kept with the template. The compose file can be at most 64 KB and can read at most 30 variables.

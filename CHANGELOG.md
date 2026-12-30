@@ -2,6 +2,21 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.93.2] - 2026-12-30
+
+### Düzeltmeler
+
+- Saatler süren bir işin (büyük bir yedek gibi) kaydı ve günlüğü, o sırada iki yüzden çok kısa iş bittiyse iş sürerken siliniyordu. Süren işler artık hiç silinmez.
+- Dışarıdaki günlük sunucusuna gönderilmeyi bekleyen denetim satırları, saklama süresi dolunca gönderilmeden siliniyordu. Artık beklerler. Günlük üst sınırına ulaştığı için silinen satır olursa sayısı **Ayarlar › Denetim günlüğü** sekmesinde yazar ve bildirim gelir.
+- Panel güncellemesinde veritabanı değişikliği birbirine bağlı kayıtları koparırsa değişiklik artık bütünüyle geri alınır ve panel önceki sürümde kalır. Daha önce bu yalnız günlüğe yazılıyordu.
+- Bir yığın başlatıldıktan sonra hiç kapsayıcısı yoksa iş artık başarılı görünmez, hatayla biter.
+- Mağazaya kaynaktan şablon eklerken adında `/` olan dallar (`feature/giris` gibi) doğru okunur; depodaki bir klasörün adresi de verilebilir. Adında Türkçe harf olan bir dal, kendinden sonraki dalların bulunmasını engelliyordu. Bozuk yazılmış bir adres hata sayfası yerine uyarı verir.
+
+### Değişenler
+
+- Güvenlik duvarını kapatma penceresi, yalnız VPN'den açılan portların da internete açılacağını söyler.
+- Her sürümle birlikte, içindeki paketlerin listesi (SBOM, CycloneDX) yayınlanır.
+
 ## [1.93.1] - 2026-12-30
 
 ### Güvenlik

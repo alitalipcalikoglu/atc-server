@@ -10,9 +10,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 import type { Db } from '#lib/server/db/index.js';
-import { notificationEvent } from '#lib/server/db/schema.js';
+import { auditLog, notificationEvent } from '#lib/server/db/schema.js';
 import { getSetting } from '#lib/server/settings.js';
-import { audit } from './audit.js';
+import { pruneRecords } from '#lib/server/panel/records.js';
+import { audit, trimAudit } from './audit.js';
 import {
 	exportView,
 	sendAudit,
@@ -118,6 +119,37 @@ describe('sending the audit log by syslog', () => {
 		await sendAudit(db, now + TELL_AFTER_MS + 60_000);
 		expect(again.actions()).toEqual(['apps.stop', 'apps.start']);
 		expect(events()).toEqual([['audit.export', 'resolved']]);
+	});
+
+	// regression: lines that waited for the log server went with the old ones, and nobody was told
+	it('keeps waiting lines past their age, and counts and tells those the bound takes', async () => {
+		const first = reader();
+		const server = createServer(first.take);
+		const port = await listen(server);
+		write('apps.old');
+		await startExport(syslog(port), 'admin', db);
+		await new Promise((r) => server.close(r));
+		for (let i = 0; i < 6; i++) write(`apps.n${i}`);
+		db.update(auditLog).set({ at: '2020-01-01T00:00:00.000Z' }).run();
+		expect(await pruneRecords('audit', db)).toBe(1);
+		expect(exportView(db)).toMatchObject({ waiting: 6, lost: 0 });
+		expect(await trimAudit(db, 4)).toBe(2);
+		expect(exportView(db)).toMatchObject({ waiting: 4, lost: 2 });
+		const told = () =>
+			db
+				.select()
+				.from(notificationEvent)
+				.all()
+				.filter((e) => e.state === 'oneshot');
+		await sendAudit(db);
+		await sendAudit(db);
+		expect(told()).toHaveLength(1);
+		const again = reader();
+		await listen(createServer(again.take), port);
+		await sendAudit(db);
+		expect(again.actions()).toEqual(['apps.n2', 'apps.n3', 'apps.n4', 'apps.n5']);
+		expect(exportView(db)).toMatchObject({ waiting: 0, error: null, lost: 2 });
+		expect(told()).toHaveLength(1);
 	});
 
 	it('is not set when nobody listens, and unencrypted only inside a private network', async () => {

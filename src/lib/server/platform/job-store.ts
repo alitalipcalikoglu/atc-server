@@ -1,6 +1,6 @@
 // The panel database as the job store (see `jobs.ts`), and the boot step that ends jobs and their
 // records left running by a stopped panel.
-import { and, desc, eq, lte, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, lte, ne, notInArray, sql } from 'drizzle-orm';
 import { JOB_INTERRUPTED } from '#lib/jobs.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { dbDump, deploy, job, jobLine } from '#lib/server/db/schema.js';
@@ -97,16 +97,21 @@ export function dbJobStore(db: Db = getDb()): JobStore {
 	};
 }
 
+/** Only what has ended counts and goes: a job of many hours is older than hundreds of short ones. */
 function prune(db: Db): void {
+	const ended = ne(job.status, 'running');
 	const keep = db
 		.select({ id: job.id })
 		.from(job)
+		.where(ended)
 		.orderBy(desc(job.startedAt))
 		.limit(KEEP_JOBS)
 		.all()
 		.map((r) => r.id);
 	if (keep.length < KEEP_JOBS) return;
-	db.delete(job).where(notInArray(job.id, keep)).run();
+	db.delete(job)
+		.where(and(ended, notInArray(job.id, keep)))
+		.run();
 }
 
 /** What a deploy or a dump record says that the panel's end cut. */

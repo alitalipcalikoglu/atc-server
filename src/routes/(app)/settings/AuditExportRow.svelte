@@ -29,12 +29,16 @@
 	const target = $derived(
 		sending?.kind === 'https' ? sending.url : `${sending?.host}:${sending?.port}`
 	);
-	const says = $derived.by(() => {
+	const stands = $derived.by(() => {
 		if (!sending) return m.audit_export_off();
 		if (sending.error)
 			return m.audit_export_waits({ target, count: sending.waiting, error: sending.error });
 		return m.audit_export_on({ target, time: sending.at ? formatDateTime(sending.at) : '—' });
 	});
+
+	const says = $derived(
+		sending?.lost ? `${stands} ${m.audit_export_lost({ count: sending.lost })}` : stands
+	);
 
 	let open = $state(false);
 	let kind = $state<string>('syslog' satisfies AuditExportKind);

@@ -3121,7 +3121,7 @@
 	"security_firewall_enable_desc": "SSH port {port} and the panel's web ports 80/443 are allowed automatically; every other incoming port without an allow rule closes. Open SSH sessions stay connected.",
 	"security_firewall_enable_submit": "Turn on",
 	"security_firewall_disable_title": "Turn the firewall off?",
-	"security_firewall_disable_desc": "Every port on the server becomes reachable from the internet; the rules are kept but not enforced. The server stays fully exposed until you turn it on again.",
+	"security_firewall_disable_desc": "Every port of the server can be reached from the internet, including the ports open only from the VPN. The rules are kept but not applied. The server stays fully exposed until you turn the firewall on again.",
 	"security_firewall_disable_submit": "Turn off",
 	"security_firewall_enabled": "Firewall turned on",
 	"security_firewall_disabled": "Firewall turned off",
@@ -8332,5 +8332,9 @@
 	"selfupdate_settled_label": "Offer settled releases only",
 	"selfupdate_settled_desc": "A release is offered seven days after it came out. Those with a security fix are offered at once.",
 	"selfupdate_settled_on": "Only settled releases will be offered",
-	"selfupdate_settled_off": "Every release will be offered when it comes out"
+	"selfupdate_settled_off": "Every release will be offered when it comes out",
+	"stacks_error_no_container": "The start ended, but the stack has no container. Check that the services in the compose file do not belong to a profile and are not set to zero replicas.",
+	"audit_export_lost": "Lines deleted before they could be sent: {count} (the log reached its limit).",
+	"event_audit_export_lost": "Some audit log lines were deleted before they could be sent",
+	"event_audit_export_lost_body": "Lines deleted: {count}. The log server could not be reached for a long time, so the log reached its limit and the oldest lines were deleted. Check that the log server works."
 }

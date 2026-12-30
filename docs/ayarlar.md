@@ -131,4 +131,5 @@ Sunucuda root yetkisi olan biri panelin veritabanındaki kayıtları silebilir. 
 - Her satırda numara (`id`), zaman, sunucunun adı, kim, işlem, hedef, ayrıntı, adres ve başarısız olup olmadığı bulunur.
 - Kaydetmeden önce bir deneme satırı gönderilir; ulaşmazsa ayar değişmez. Önceki satırlar gönderilmez, onlar için CSV indirin.
 - Günlük sunucusuna ulaşılamazsa satırlar bekler, panel her dakika yeniden dener ve kaldığı yerden sırayla gönderir. On beş dakika ulaşılamazsa [bildirim](bildirimler.md) gider. Yanıtı kaybolan satırlar ikinci kez gelebilir; numaraları aynıdır.
+- Bekleyen satırlar saklama süresi dolsa da silinmez. Günlük 500.000 satırlık üst sınırına ulaşırsa en eskiler silinir; kaç satırın gönderilemeden silindiği bu satırda yazar ve bildirimle söylenir.
 - TLS kapalıyken yalnız özel ağdaki bir sunucu kabul edilir. Kendi yetkilinizin imzaladığı sertifika için yetkilinin sertifikasını pencereye yapıştırın.

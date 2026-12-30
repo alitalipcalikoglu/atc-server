@@ -1,10 +1,11 @@
 import { AUDIT_ROWS_MAX } from '#lib/maintenance.js';
-import { sql } from 'drizzle-orm';
+import { and, count, gt, lte, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deleteInChunks, keepNewest } from '#lib/server/db/chunked.js';
 import { auditLog } from '#lib/server/db/schema.js';
 import { publishScopes, scopesOfAction } from './live.js';
 import { log } from '#lib/server/log.js';
+import { getSetting, setSetting } from '#lib/server/settings.js';
 
 /**
  * The most lines the audit log holds, whatever their age (Settings › Maintenance sets the days).
@@ -31,8 +32,34 @@ export const AUDIT_GUEST_ROWS_MAX = 50_000;
 const LOOK_EVERY = 500;
 const written = new WeakMap<Db, number>();
 
-/** Brings the log back within its bound; answers how many lines went. */
+/** The last line that reached the log server elsewhere (audit-export.ts); null: none is set. */
+export const auditSentTo = (database: Db): number | null =>
+	getSetting('audit_export_state', database)?.sent ?? null;
+
+/**
+ * Brings the log back within its bound; answers how many lines went. The bound holds for lines that
+ * still wait for a log server as well, or one that is away for good would fill the disk: those are
+ * counted, and told (`audit-export.ts`).
+ */
 export async function trimAudit(database: Db = getDb(), max = AUDIT_ROWS_MAX): Promise<number> {
+	const sent = auditSentTo(database);
+	if (sent === null) return trim(database, max);
+	const newest = database.get<{ id: number | null }>(sql`SELECT max(id) AS id FROM ${auditLog}`);
+	const waiting = () =>
+		database
+			.select({ n: count() })
+			.from(auditLog)
+			.where(and(gt(auditLog.id, sent), lte(auditLog.id, newest?.id ?? 0)))
+			.get()?.n ?? 0;
+	const before = waiting();
+	const gone = await trim(database, max);
+	const lost = before - waiting();
+	const state = getSetting('audit_export_state', database);
+	if (lost > 0 && state)
+		setSetting('audit_export_state', { ...state, lost: (state.lost ?? 0) + lost }, database);
+	return gone;
+}
+async function trim(database: Db, max: number): Promise<number> {
 	let gone = await keepNewest(database, auditLog, max);
 	const guestMax = Math.min(AUDIT_GUEST_ROWS_MAX, Math.max(1, Math.floor(max / 10)));
 	for (const action of GUEST_ACTIONS) {

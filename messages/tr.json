@@ -2505,7 +2505,7 @@
 	"security_firewall_enable_desc": "{port} numaralı SSH portuna ve panelin kullandığı 80/443 web portlarına otomatik izin verilir; kurallarda izinli olmayan diğer tüm gelen portlar kapanır. Mevcut SSH oturumları kopmaz.",
 	"security_firewall_enable_submit": "Duvarı aç",
 	"security_firewall_disable_title": "Güvenlik duvarı kapatılsın mı?",
-	"security_firewall_disable_desc": "Sunucudaki tüm portlar internetten erişilebilir olur; kurallar saklanır ama uygulanmaz. Yeniden açana kadar sunucu tamamen açıkta kalır.",
+	"security_firewall_disable_desc": "Sunucudaki tüm portlar internetten erişilebilir olur; yalnız VPN'den açılan portlar da buna dahildir. Kurallar saklanır ama uygulanmaz. Yeniden açana kadar sunucu tamamen açıkta kalır.",
 	"security_firewall_disable_submit": "Duvarı kapat",
 	"security_firewall_enabled": "Güvenlik duvarı açıldı",
 	"security_firewall_disabled": "Güvenlik duvarı kapatıldı",
@@ -6731,5 +6731,9 @@
 	"selfupdate_settled_label": "Yalnız oturmuş sürümleri öner",
 	"selfupdate_settled_desc": "Bir sürüm, yayınlanmasının üstünden yedi gün geçince önerilir. Güvenlik düzeltmesi içerenler hemen önerilir.",
 	"selfupdate_settled_on": "Yalnız oturmuş sürümler önerilecek",
-	"selfupdate_settled_off": "Her sürüm çıkınca önerilecek"
+	"selfupdate_settled_off": "Her sürüm çıkınca önerilecek",
+	"stacks_error_no_container": "Başlatma bitti ama yığının hiçbir kapsayıcısı yok. Compose dosyasındaki servislerin bir profile bağlı ya da sıfır kopyayla tanımlı olmadığını denetleyin.",
+	"audit_export_lost": "Gönderilemeden silinen satır: {count} (günlük üst sınırına ulaştı).",
+	"event_audit_export_lost": "Denetim günlüğünün bazı satırları gönderilemeden silindi",
+	"event_audit_export_lost_body": "Silinen satır: {count}. Günlük sunucusuna uzun süre ulaşılamadığı için günlük üst sınırına ulaştı ve en eski satırlar silindi. Günlük sunucusunun çalıştığını denetleyin."
 }
