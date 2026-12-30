@@ -34,7 +34,7 @@ Okuyan komut 30, değiştiren komut 60 saniyede durdurulur. Kayıt ekleme, deği
 
 ## Yedek alma ve geri yükleme
 
-**Yedekler** sekmesindeki **Yedek al…** veritabanı çalışırken döküm alır. Gece yedeği de her veritabanının dökümünü ayrıca depoya yazar ([Yedekleme](yedekleme.md)).
+**Yedekler** sekmesindeki **Yedek al…** veritabanı çalışırken döküm alır. Gece yedeği de her veritabanının dökümünü ayrıca depoya yazar ([Yedekleme](yedekleme.md)). Sunucudaki döküm dosyaları şifrelenmez; onları yalnız root okuyabilir. Yedek deposundaki kopyalar şifrelidir.
 
 | İşlem | Ne olur |
 | --- | --- |

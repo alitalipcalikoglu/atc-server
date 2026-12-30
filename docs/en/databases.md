@@ -34,7 +34,7 @@ A command that reads is stopped at 30 seconds and a command that changes is stop
 
 ## Backup and restore
 
-**Take backup…** in the **Backups** tab takes a dump while the database is running. The nightly backup also writes each database's dump to the repository separately ([Backups](backups.md)).
+**Take backup…** in the **Backups** tab takes a dump while the database is running. The nightly backup also writes each database's dump to the repository separately ([Backups](backups.md)). The dump files on the server are not encrypted; only root can read them. The copies in the backup repository are encrypted.
 
 | Action | What happens |
 | --- | --- |
