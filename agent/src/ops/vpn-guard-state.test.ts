@@ -30,6 +30,23 @@ describe('a guard in the firewall of the host', () => {
 		}
 	});
 
+	it('is closed by a drop for each half of the addresses, and by nothing less', () => {
+		const halved = (text: string, halves: string[]) =>
+			text.replace(/^(-A \S+) (-p tcp -m tcp --dport 9099 -j DROP)$/m, (_, a: string, b: string) =>
+				halves.map((h) => `${a} -s ${h} ${b}`).join('\n')
+			);
+		const v4 = ['0.0.0.0/1', '128.0.0.0/1'];
+		const v6 = ['::/1', '8000::/1'];
+		expect(guardState(halved(HOST, v4), all, 'host')).toBe('set');
+		expect(guardState(halved(HOST6, v6), all, 'host', true)).toBe('set');
+		expect(guardState(halved(HOST, v4.slice(1)), all, 'host')).toBe('open');
+		expect(guardState(halved(HOST, [v4[0]!, v4[0]!]), all, 'host')).toBe('open');
+		// a rule that lets everybody in counts only when it stands above them
+		const wide = '-p tcp -m tcp --dport 9099 -j ACCEPT';
+		expect(guardState(`${halved(HOST, v4)}\n-A ufw-user-input ${wide}`, all, 'host')).toBe('set');
+		expect(guardState(above(halved(HOST, v4), wide), all, 'host')).toBe('open');
+	});
+
 	it('is open without its drop, in either of them', () => {
 		expect(guardState(without(HOST, '18091 -j DROP'), one, 'host')).toBe('open');
 		expect(guardState(without(HOST6, '18091 -j DROP'), one, 'host', true)).toBe('open');

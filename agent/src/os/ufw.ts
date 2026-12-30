@@ -1,6 +1,7 @@
 // ufw, the firewall of Ubuntu and Debian. `--force` skips its question; rule numbers shift after
 // every change, so they are read again right before a deletion.
 import { writeDurable } from './system-file.ts';
+import { HALVES, HALVES6 } from './halves.ts';
 import { chmod, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { exec } from '../exec.ts';
@@ -241,9 +242,16 @@ export function ruleSpec(r: TaggedRule): string[] {
 
 /** ufw arguments of a tagged rule (`insert 1` when it goes to the top of a non-empty list). */
 export function taggedRuleArgs(r: TaggedRule, tag: string, atTop: boolean): string[] {
-	const head = atTop ? ['insert', '1', r.action] : [r.action];
+	// the numbers of the IPv6 rules begin after the others: only `prepend` finds their top
+	const head = !atTop ? [r.action] : isHalf(r) ? ['prepend', r.action] : ['insert', '1', r.action];
 	return [...head, ...ruleSpec(r), 'comment', tag];
 }
+
+const isHalf = (r: TaggedRule): boolean =>
+	r.action === 'deny' && [...HALVES, ...HALVES6].some((h) => h === r.from);
+const forEverybody = (r: TaggedRule): boolean => r.action === 'deny' && !r.iface && !r.from;
+const halvesOf = (r: TaggedRule, v6: boolean): TaggedRule[] =>
+	forEverybody(r) ? [...HALVES, ...(v6 ? HALVES6 : [])].map((from) => ({ ...r, from })) : [r];
 
 const specKey = (r: TaggedRule): string => [r.action, ...ruleSpec(r)].join(' ');
 
@@ -345,6 +353,8 @@ export type TaggedIo = {
 	any(): Promise<boolean>;
 	/** `ufw show added`. */
 	added(): Promise<string>;
+	/** Whether ufw takes rules for IPv6. */
+	v6(): Promise<boolean>;
 };
 
 /**
@@ -358,11 +368,29 @@ export async function applyTagged(
 	tag: string,
 	rules: readonly TaggedRule[]
 ): Promise<void> {
-	const plan = taggedPlan(await io.read(tag), rules);
+	const v6 = await io.v6();
+	const before = await io.read(tag);
+	const there = before?.some(forEverybody) ? await io.added().then(addedSpecs, () => null) : null;
+	// an agent before 1.93.4 set the deny whole: what ufw holds says which of the two there is
+	const set = before?.flatMap((r) =>
+		forEverybody(r) ? [r, ...halvesOf(r, true)].filter((x) => !there || there.has(specKey(x))) : [r]
+	);
+	const want = rules.flatMap((r) => halvesOf(r, v6));
+	const plan = taggedPlan(set ?? null, want);
 	if (plan.clearFirst) await io.clear(tag);
+	// a deny that is new goes to the top: whom the port was open to already goes above it again
+	const isNew = new Set(plan.add.map(specKey));
+	const above = want.filter(
+		(r) =>
+			r.first &&
+			!isNew.has(specKey(r)) &&
+			!isHalf(r) &&
+			plan.add.some((a) => isHalf(a) && a.port === r.port && a.proto === r.proto)
+	);
+	for (const r of above) await io.run(['--force', 'delete', r.action, ...ruleSpec(r)]);
+	const first = want.filter((r) => r.first && (isNew.has(specKey(r)) || above.includes(r)));
 	// inserted at the top one by one, so the last goes first: reversed to keep the given order
-	for (const r of plan.add.filter((x) => x.first).reverse())
-		await io.run(taggedRuleArgs(r, tag, await io.any()));
+	for (const r of first.reverse()) await io.run(taggedRuleArgs(r, tag, await io.any()));
 	for (const r of plan.add.filter((x) => !x.first)) await io.run(taggedRuleArgs(r, tag, false));
 	const failed = new Set<string>();
 	for (const r of plan.remove)
@@ -419,13 +447,18 @@ const filterTable = (cmd: string): Promise<string | null> =>
 		() => null
 	);
 
+/** Told to leave IPv6 alone, ufw drops all of it and takes no rule for it. */
+const ufwHasV6 = async (): Promise<boolean> =>
+	/^IPV6=["']?yes/im.test(await readFile('/etc/default/ufw', 'utf8').catch(() => ''));
+
 const taggedIo: TaggedIo = {
 	read: readTagged,
 	write: writeTagged,
 	clear: deleteTagged,
 	run,
 	any: async () => (await storedRules()).length > 0,
-	added: async () => (await run(['show', 'added'], 15_000)).stdout
+	added: async () => (await run(['show', 'added'], 15_000)).stdout,
+	v6: ufwHasV6
 };
 
 /**
@@ -561,9 +594,7 @@ export const ufw: Firewall = {
 		// ufw calls itself off by the same look
 		if (!hasChain(v4, 'ufw-user-input')) return { active: false };
 		const four = { active: true as const, v4: rules(v4, 'ufw-user-input') };
-		// told to leave IPv6 alone, ufw drops all of it
-		const conf = await readFile('/etc/default/ufw', 'utf8').catch(() => '');
-		if (!/^IPV6=["']?yes/im.test(conf) || !(await hasIpv6())) return { ...four, v6: null };
+		if (!(await ufwHasV6()) || !(await hasIpv6())) return { ...four, v6: null };
 		const v6 = await filterTable('ip6tables');
 		return v6 === null ? null : { ...four, v6: rules(v6, 'ufw6-user-input') };
 	}

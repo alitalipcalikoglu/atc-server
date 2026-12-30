@@ -405,11 +405,12 @@ const load = {
 		// a long run is judged from its second long rest on: until then Node fills what it keeps for
 		// itself (the panel: 69, 88, 89 MB at the rests of an hour), after it only a leak goes on
 		const from = calms[calms.length > 2 ? 1 : 0];
+		// Docker keeps something of every image this test has it build (20 MB after 1100 of them): its
+		// part is taken off, or six hours of rounds passed for a leak
+		const kept = (c) => (c ? c.memoryMb - (c.units.docker ?? 0) : 0);
 		const grown = Object.keys(GROWTH).map((k) => [
 			k,
-			k === 'memoryMb'
-				? (calms.at(-1)?.memoryMb ?? 0) - (from?.memoryMb ?? 0)
-				: restGrowth(rests.map((r) => r[k]))
+			k === 'memoryMb' ? kept(calms.at(-1)) - kept(from) : restGrowth(rests.map((r) => r[k]))
 		]);
 		const grew = grown.map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${Math.round(v)}`).join(', ');
 		const note = `limit ${Math.round(Number(cgroup('memory.max')) / MB)} MB, at most ${Math.round(most / MB)} MB that cannot be taken back; ${rests.length} rounds, ${visitors} sign-ins checked${MINUTES > 0 ? `; at rest ${grew}` : ''}; application p95 ${quiet.p95.toFixed(0)} → ${app.p95.toFixed(0)} ms (${app.n})`;

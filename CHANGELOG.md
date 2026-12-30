@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.93.5] - 2026-12-30
+
+### Güvenlik
+
+- Yalnız VPN'e açılan bir port, güvenlik duvarında aynı porta herkesi alan bir kural varsa herkese açık kalıyordu. Panelin koyduğu SSH kuralı da böyle bir kuraldı: SSH **yalnız VPN** seçilse bile internetten erişilebiliyordu. Panel portun kapanmadığını yazıyor, ama kapatamıyordu. Artık kapanır; sizin kuralınız silinmez, kısıtı kaldırınca yeniden geçerli olur. VPN'e özel port kullanıyorsanız Güncelleyin; açık kalmış port güncellemeden sonra en geç yarım saatte kapanır. SSH'yi VPN'e özel yaptıysanız önce VPN üzerinden girebildiğinizi deneyin.
+
 ## [1.93.4] - 2026-12-30
 
 ### Düzeltmeler

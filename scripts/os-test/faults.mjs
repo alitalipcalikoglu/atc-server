@@ -4,7 +4,8 @@
 // succeeds afterwards.
 import { createRequire } from 'node:module';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { call } from './agent.mjs';
+import { call, guardPorts } from './agent.mjs';
+import { fromHere, fromOutside } from './outside.mjs';
 import { action, job, page, read, run, shows, visit } from './panel.mjs';
 import { must, sh, until } from './kit.mjs';
 
@@ -148,6 +149,57 @@ await run({
 		}
 		await panelBack();
 		await job(await deploy('git-express'));
+	},
+	'a port for the VPN alone stays closed': async () => {
+		const port = 18084;
+		const own = 18085;
+		if (!(await call('firewall.status')).active) await call('firewall.set', { active: true });
+		await call('undo.keep', { area: 'firewall' });
+		await call('vpn.install');
+		// on a network of both families: without it IPv6 ends at Docker's own program, behind ufw
+		sh('docker network create --ipv6 --subnet fd77:214::/64 os-six');
+		sh(
+			`docker run -q -d --restart unless-stopped --name os-guarded --network os-six -p 0.0.0.0:${port}:80 -p '[::]:${port}:80' nginx:alpine`
+		);
+		// a program of the server itself, on every address of both families
+		sh(
+			`systemd-run -q --unit os-own ${process.execPath} -e "require('http').createServer((q, r) => r.end('own')).listen(${own}, '::')"`
+		);
+		await call('firewall.rule.add', { action: 'allow', port: String(own), proto: 'tcp' });
+		const seen = () =>
+			[
+				[port, false],
+				[port, true],
+				[own, false],
+				[own, true]
+			].map(([p, v6]) => fromOutside(p, v6));
+		await until(() => seen().every((s) => s === '200'), 'not open before the VPN has them', 60_000);
+		await guardPorts([port], [own]);
+		const closed = () => seen().every((s) => s === '000');
+		must(closed(), `open to everyone: ${seen()}`);
+		const events = {
+			'ufw reload': 'ufw reload',
+			'Docker started again': 'systemctl restart docker',
+			'the container started again': 'docker restart os-guarded',
+			'both at once': 'systemctl restart docker & ufw reload; wait',
+			'the agent started again': 'systemctl restart atc-agent',
+			'Docker after a killed agent':
+				'kill -KILL "$(systemctl show atc-agent -p MainPID --value)"; systemctl restart docker'
+		};
+		const after = [];
+		for (const [name, command] of Object.entries(events)) {
+			sh(command);
+			const from = Date.now();
+			await until(() => fromHere(port) === '200', `${name}: the container is not back`, 60_000);
+			await until(closed, `${name}: open to everyone`, 60_000);
+			// and it stays so
+			await sleep(3000);
+			must(closed(), `${name}: open again: ${seen()}`);
+			after.push(`${name} ${Math.round((Date.now() - from) / 1000)} s`);
+		}
+		await agentBack();
+		sh('docker rm -f os-guarded; docker network rm os-six; systemctl stop os-own');
+		return after.join(', ');
 	},
 	'nothing is left behind': async () => {
 		const left = sh(

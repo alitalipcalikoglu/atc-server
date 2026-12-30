@@ -9,6 +9,8 @@ const guard: TaggedRule = { action: 'deny', port: 3001, proto: 'tcp', first: tru
 const ali: TaggedRule = { ...guard, action: 'allow', iface: 'wg0', from: '10.88.0.2' };
 const veli: TaggedRule = { ...ali, from: '10.88.0.3' };
 const link: TaggedRule = { action: 'allow', port: 51820, proto: 'udp' };
+const HALF = (h: string) => `deny from ${h} to any port 3001 proto tcp`;
+const GUARD = [HALF('0.0.0.0/1'), HALF('128.0.0.0/1')];
 const ALI = 'allow in on wg0 from 10.88.0.2 to any port 3001 proto tcp';
 
 function fakeUfw() {
@@ -22,7 +24,8 @@ function fakeUfw() {
 		deaf: new Set<string>(),
 		/** deletes of these exit with 1 although the rule went */
 		grumpy: new Set<string>(),
-		unreadable: false
+		unreadable: false,
+		v6: false
 	};
 	const io: TaggedIo = {
 		read: () => Promise.resolve(record),
@@ -35,6 +38,7 @@ function fakeUfw() {
 			return Promise.resolve();
 		},
 		any: () => Promise.resolve(state.held.length > 0),
+		v6: () => Promise.resolve(state.v6),
 		added: () =>
 			state.unreadable
 				? Promise.reject(new Error('ufw: another process holds the lock'))
@@ -54,10 +58,16 @@ function fakeUfw() {
 					? Promise.reject(new Error('ufw exited with 1'))
 					: Promise.resolve();
 			}
-			const top = args[0] === 'insert';
-			const rule = top ? args.slice(2) : [...args];
+			const top = args[0] === 'insert' || args[0] === 'prepend';
+			const rule = args[0] === 'insert' ? args.slice(2) : args.slice(top ? 1 : 0);
 			const spec = rule.slice(0, rule.lastIndexOf('comment')).join(' ');
-			if (state.held.includes(spec)) return Promise.resolve();
+			// as ufw does: one rule for what is matched, and what it does with it is not looked at
+			const matched = (x: string) => x.slice(x.indexOf(' '));
+			const same = state.held.findIndex((h) => matched(h) === matched(spec));
+			if (same >= 0) {
+				if (!top) state.held[same] = spec;
+				return Promise.resolve();
+			}
 			if (top) state.held.unshift(spec);
 			else state.held.push(spec);
 			return Promise.resolve();
@@ -84,7 +94,7 @@ describe('the rules of a tag', () => {
 	it('adds what is new before it deletes what is no longer wanted', async () => {
 		const { io, state, record } = fakeUfw();
 		await applyTagged(io, TAG, [ali, guard, link]);
-		expect(state.held).toEqual([ALI, 'deny 3001/tcp', 'allow 51820/udp']);
+		expect(state.held).toEqual([ALI, ...GUARD, 'allow 51820/udp']);
 		state.ran.splice(0);
 		await applyTagged(io, TAG, [veli, guard, link]);
 		expect(state.ran[0]).toContain('10.88.0.3');
@@ -110,7 +120,7 @@ describe('the rules of a tag', () => {
 		state.ran.splice(0);
 		await applyTagged(io, TAG, [guard, link]);
 		expect(deletes(state.ran)).toEqual([`--force delete ${ALI}`]);
-		expect(state.held).toEqual(['deny 3001/tcp', 'allow 51820/udp']);
+		expect(state.held).toEqual([...GUARD, 'allow 51820/udp']);
 		expect(record()).toEqual([guard, link]);
 	});
 
@@ -141,13 +151,42 @@ describe('the rules of a tag', () => {
 		state.grumpy.add(ALI);
 		await applyTagged(io, TAG, [guard]);
 		expect(record()).toEqual([guard]);
-		expect(state.held).toEqual(['deny 3001/tcp']);
+		expect(state.held).toEqual(GUARD);
+	});
+
+	// regression: with `allow 3001/tcp` there ufw skipped the deny and said 0: a port for the VPN
+	// alone, SSH above all, stayed open to everybody
+	it('closes a port a rule lets everybody in to, and leaves that rule', async () => {
+		const { io, state } = fakeUfw();
+		state.v6 = true;
+		await io.write(TAG, []);
+		state.held.push('allow 3001/tcp');
+		await applyTagged(io, TAG, [ali, guard]);
+		const six = [HALF('::/1'), HALF('8000::/1')];
+		expect(state.held).toEqual([ALI, ...GUARD, ...six, 'allow 3001/tcp']);
+		// added again by somebody: it does not take the place of the deny
+		await io.run(['allow', '3001/tcp', 'comment', 'x']);
+		expect(state.held).toEqual([ALI, ...GUARD, ...six, 'allow 3001/tcp']);
+		await applyTagged(io, TAG, []);
+		expect(state.held).toEqual(['allow 3001/tcp']);
+	});
+
+	it('puts the halves in the place of the whole deny of an earlier agent', async () => {
+		const { io, state } = fakeUfw();
+		await io.write(TAG, [ali, guard]);
+		state.held.push(ALI, 'deny 3001/tcp', 'allow 22/tcp');
+		await applyTagged(io, TAG, [ali, guard]);
+		// the device let in still stands above them
+		expect(state.held).toEqual([ALI, ...GUARD, 'allow 22/tcp']);
+		state.ran.splice(0);
+		await applyTagged(io, TAG, [ali, guard]);
+		expect(state.ran).toEqual([]);
 	});
 
 	it('starts from nothing when what was set before is not known', async () => {
 		const { io, state } = fakeUfw();
 		state.held.push('deny 9/tcp');
 		await applyTagged(io, TAG, [guard]);
-		expect(state.held).toEqual(['deny 3001/tcp']);
+		expect(state.held).toEqual(GUARD);
 	});
 });

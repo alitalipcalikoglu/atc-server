@@ -23,7 +23,7 @@ export const call = (op, params = {}, onLog = () => {}) =>
 	});
 
 /** A VPN that is off, with these ports open to its devices only (`vpn.apply`). */
-export const guardPorts = (ports) =>
+export const guardPorts = (ports, own = []) =>
 	call('vpn.apply', {
 		enabled: false,
 		// never used while the VPN is off; the form of a key is asked for all the same
@@ -33,5 +33,8 @@ export const guardPorts = (ports) =>
 		port: 51820,
 		peers: [],
 		dns: { enabled: false, names: [] },
-		guards: ports.map((port) => ({ port, proto: 'tcp', via: 'docker', devices: null }))
+		guards: [
+			...ports.map((port) => ({ port, proto: 'tcp', via: 'docker', devices: null })),
+			...own.map((port) => ({ port, proto: 'tcp', via: 'host', devices: null }))
+		]
 	});

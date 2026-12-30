@@ -141,16 +141,22 @@ describe('the firewall as it was before a change on trial', () => {
 		writeFileSync(record, JSON.stringify([guard(8080)]));
 		host.added = ["deny 3001/tcp comment 'atc-vpn'"];
 		await ufw.restore(snapshot);
-		const [reload, add, remove] = host.ran;
+		const [reload, ...rest] = host.ran;
 		expect(reload).toBe('reload');
-		expect(add).toContain('deny 8080/tcp');
-		expect(add).toContain('atc-vpn');
-		expect(remove).toBe('--force delete deny 3001/tcp');
+		expect(rest.slice(0, -1)).toEqual(
+			['128.0.0.0/1', '0.0.0.0/1'].map(
+				(h) => `prepend deny from ${h} to any port 8080 proto tcp comment atc-vpn`
+			)
+		);
+		expect(rest.at(-1)).toBe('--force delete deny 3001/tcp');
 	});
 
 	it('sets nothing of the VPN again when it closes what it closed then', async () => {
 		const guard = [{ action: 'deny', port: 3001, proto: 'tcp', first: true }];
 		writeFileSync(at('/var/lib/atc-server/ufw-atc-vpn.json'), JSON.stringify(guard));
+		host.added = ['0.0.0.0/1', '128.0.0.0/1'].map(
+			(h) => `deny from ${h} to any port 3001 proto tcp comment 'atc-vpn'`
+		);
 		await ufw.restore(await ufw.snapshot());
 		expect(host.ran).toEqual(['reload']);
 	});

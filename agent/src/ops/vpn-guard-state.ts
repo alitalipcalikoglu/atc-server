@@ -1,6 +1,7 @@
 // Whether a VPN-only port is closed right now, read from the rules in force (`iptables -S` of the
 // firewall's input rules and of Docker's DOCKER-USER), not from what was asked for: rules can stand in a file and
 // not in the kernel, lose their place to a wider one, or be there for IPv4 alone.
+import { HALVES, HALVES6 } from '../os/halves.ts';
 import { isInside, ruleWords } from '../os/rule-path.ts';
 import { VPN_INTERFACE } from '../../../src/lib/shared/vpn.ts';
 
@@ -154,6 +155,8 @@ export function guardState(
 	let wholeVpn = false;
 	let onlyVpnLeft = false;
 	let closed = false;
+	/** The halves of all addresses nobody has dropped yet (os/halves.ts). */
+	const left = new Set<string>(v6 ? HALVES6 : HALVES);
 	for (const line of listing.split('\n')) {
 		const r = parseRule(line.trim(), path);
 		if (!r || r.later || !covers(r, guard)) continue;
@@ -162,8 +165,11 @@ export function guardState(
 			continue;
 		}
 		if (DROPS.has(r.target)) {
-			if (r.from || r.iface) continue;
-			if (!r.notIface) closed = true;
+			if (r.iface) continue;
+			if (r.from) {
+				if (r.notIface || !left.delete(r.from) || left.size > 0) continue;
+				closed = true;
+			} else if (!r.notIface) closed = true;
 			else if (r.notIface === VPN_INTERFACE) onlyVpnLeft = true;
 			if (closed || (onlyVpnLeft && wanted === null)) {
 				closed = true;
