@@ -9,6 +9,7 @@ import { publishScopes } from '#lib/server/platform/live.js';
 import { NameError, resolverWorks } from '#lib/server/platform/names.js';
 import {
 	behindSite,
+	effectiveInterval,
 	getCheck,
 	hostOf,
 	targetNow,
@@ -187,11 +188,35 @@ async function probeAndStore(
 			.run();
 		return result;
 	}
-	noteGap(row, at, db);
 	const next = nextState(row, result.ok);
 	const changed = next.state !== row.state;
+	// All or nothing: a state that was stored and an alert that was not would never be told, since
+	// the next look finds no change.
+	db.transaction(() => store(row, result, next, at, waited, db));
+	// the uptime list and the home tiles show the state: open pages follow a change at once
+	if (changed) publishScopes(['uptime', 'home', 'sites', 'apps']);
+	return result;
+}
+
+function store(
+	row: UptimeCheckRow,
+	result: ProbeResult,
+	next: ReturnType<typeof nextState>,
+	at: string,
+	waited: { delayMs?: number },
+	db: Db
+): void {
+	const changed = next.state !== row.state;
+	noteGap(row, at, db);
 	db.insert(uptimeSample)
-		.values({ checkId: row.id, at, ok: result.ok, ms: result.ms, status: result.status })
+		.values({
+			checkId: row.id,
+			at,
+			ok: result.ok,
+			ms: result.ms,
+			status: result.status,
+			skipped: skippedLooks(row, at)
+		})
 		.run();
 	db.update(uptimeCheck)
 		.set({
@@ -208,8 +233,6 @@ async function probeAndStore(
 		.where(eq(uptimeCheck.id, row.id))
 		.run();
 	const name = targetName(row, db);
-	// the uptime list and the home tiles show the state: open pages follow a change at once
-	if (changed) publishScopes(['uptime', 'home', 'sites', 'apps']);
 	if (changed && next.state === 'down')
 		fire(
 			'site.down',
@@ -230,25 +253,33 @@ async function probeAndStore(
 		);
 	else if (changed && next.state === 'up' && row.state === 'down')
 		resolve('site.down', row.id, { title: say('site_up', { name }) }, { db });
-	return result;
 }
 
 /** Runs may come this late before the time counts as not measured (a busy minute, a slow target). */
 export const gapAfter = (intervalMin: number): number => (intervalMin * 1.5 + 1) * 60_000;
 
+/**
+ * How many looks of its own interval were left out on purpose before this one: a target that is down
+ * and silent is asked less often (`effectiveInterval`). It counted as down for one look where it was
+ * down for fifteen, and the share of good answers read better than the time it was there.
+ */
+function skippedLooks(row: UptimeCheckRow, at: string): number {
+	const every = effectiveInterval(row);
+	if (!row.measuredAt || every <= row.intervalMin) return 0;
+	const minutes = Math.min(every, (Date.parse(at) - Date.parse(row.measuredAt)) / 60_000);
+	return Math.max(0, Math.round(minutes / row.intervalMin) - 1);
+}
+
 /** Writes down the stretch before this run in which the check was on but did not measure. */
-function noteGap(
-	row: Pick<UptimeCheckRow, 'id' | 'measuredAt' | 'intervalMin'>,
-	at: string,
-	db: Db
-): void {
+function noteGap(row: UptimeCheckRow, at: string, db: Db): void {
 	if (!row.measuredAt) return;
 	const last = Date.parse(row.measuredAt);
-	if (Date.parse(at) - last <= gapAfter(row.intervalMin)) return;
+	const every = effectiveInterval(row);
+	if (Date.parse(at) - last <= gapAfter(every)) return;
 	db.insert(uptimeGap)
 		.values({
 			checkId: row.id,
-			fromAt: new Date(last + row.intervalMin * 60_000).toISOString(),
+			fromAt: new Date(last + every * 60_000).toISOString(),
 			toAt: at
 		})
 		.onConflictDoNothing()

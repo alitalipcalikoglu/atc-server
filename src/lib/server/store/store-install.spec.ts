@@ -21,7 +21,9 @@ import {
 	StoreError
 } from '#lib/server/store/store.js';
 import { findTemplate } from '#lib/server/store/templates.js';
-import { setInstallAddress, type UpdateSteps } from '#lib/server/store/update.js';
+import { setInstallAddress } from '#lib/server/store/address.js';
+import { recoverStoreUpdates } from '#lib/server/store/update.js';
+import { type UpdateSteps } from '#lib/server/store/update-steps.js';
 import { templateSchema } from '#lib/store.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
@@ -386,6 +388,46 @@ describe('the address of an installed app', () => {
 		);
 		await expect(done(r.job)).rejects.toThrow('no start');
 		expect(disk.env).toBe("ATC_URL=''\n");
-		expect((await view('stays')).addressOld).toBe(true);
+		// regression: the site made for it stayed, and the page named an address the app did not know
+		expect(await view('stays')).toMatchObject({ site: null, addressOld: false });
+		expect(getInstall('stays', db)).toMatchObject({ siteId: null, pendingUpdate: null });
+		expect(
+			db
+				.select()
+				.from(site)
+				.all()
+				.map((x) => x.domains)
+		).not.toContain('["stays.example.com"]');
+	});
+
+	// regression: a panel that ended half way left the site and the new files, and no record of it
+	it('goes back at the next start when the panel ended half way', async () => {
+		await done((await installTemplate(input('cut'), 'en', db)).job);
+		const { disk, steps: s } = steps("ATC_URL=''\n");
+		const never = { ...s, run: () => startJob('t-never', () => new Promise(() => undefined)) };
+		const add1 = add({ domain: 'cut.example.com' });
+		await setInstallAddress(getInstall('cut', db)!, add1, db, never);
+		await vi.waitFor(() => expect(disk.env).toContain('cut.example.com'));
+		const made = getInstall('cut', db)!.siteId!;
+		resetJobs();
+		await Promise.all(recoverStoreUpdates(db, () => s).map(done));
+		expect(disk.env).toBe("ATC_URL=''\n");
+		expect(getInstall('cut', db)).toMatchObject({ siteId: null, pendingUpdate: null });
+		expect(db.select().from(site).where(eq(site.id, made)).all()).toEqual([]);
+	});
+
+	it('leaves nothing behind when the web server does not take the site', async () => {
+		await done((await installTemplate(input('nocaddy'), 'en', db)).job);
+		const { disk, steps: s } = steps("ATC_URL=''\n");
+		caddy.away = true;
+		try {
+			await expect(
+				setInstallAddress(getInstall('nocaddy', db)!, add({ domain: 'nocaddy.example.com' }), db, s)
+			).rejects.toMatchObject({ code: 'domain' });
+		} finally {
+			caddy.away = false;
+		}
+		expect(disk.env).toBe("ATC_URL=''\n");
+		expect(getInstall('nocaddy', db)).toMatchObject({ siteId: null, pendingUpdate: null });
 	});
 });

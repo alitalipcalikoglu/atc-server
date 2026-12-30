@@ -130,23 +130,47 @@ const lastId = (db: Db): number =>
 		.from(auditLog)
 		.get()?.id ?? 0;
 
-/** Stores the target after one line reached it; what is written from now on goes there. */
+/** The target was changed or taken away while this one was tried. */
+export class ExportChangedError extends Error {}
+/** Where the lines go: another token or authority is still the same place. */
+const place = (x: AuditExport): string =>
+	JSON.stringify(x.kind === 'syslog' ? [x.kind, x.host, x.port] : [x.kind, x.url]);
+
+/**
+ * Stores the target after one line reached it. A new place gets what is written from now on; at the
+ * same one (another token, another authority) the sending goes on after the last line that arrived,
+ * with what was lost still counted. The try takes seconds: a stop or another save meanwhile holds.
+ */
 export async function startExport(x: AuditExport, actor: string, db: Db = getDb()): Promise<void> {
 	const at = new Date().toISOString();
+	const before = getSetting('audit_export', db);
 	const target = x.kind === 'syslog' ? `${x.host}:${x.port}` : x.url;
 	await deliver(
 		x,
 		[{ id: 0, at, actor, action: 'settings.audit_export.test', target, detail: null, ip: null }],
 		db
 	);
-	setSetting('audit_export', x, db);
-	setSetting('audit_export_state', { sent: lastId(db), at, error: null, since: null }, db);
-	ended(db);
+	db.transaction(() => {
+		const now = getSetting('audit_export', db);
+		if (JSON.stringify(now) !== JSON.stringify(before))
+			throw new ExportChangedError('the target was changed meanwhile');
+		const state = getSetting('audit_export_state', db);
+		const same = now && state && place(now) === place(x);
+		setSetting('audit_export', x, db);
+		setSetting(
+			'audit_export_state',
+			{ ...(same ? state : { sent: lastId(db) }), at, error: null, since: null },
+			db
+		);
+		ended(db);
+	});
 }
 export function stopExport(db: Db = getDb()): void {
-	deleteSetting('audit_export', db);
-	deleteSetting('audit_export_state', db);
-	ended(db);
+	db.transaction(() => {
+		deleteSetting('audit_export', db);
+		deleteSetting('audit_export_state', db);
+		ended(db);
+	});
 }
 const ended = (db: Db): void =>
 	void resolve('audit.export', 'target', { title: say('audit_export_ok') }, { db });

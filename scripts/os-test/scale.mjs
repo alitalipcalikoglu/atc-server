@@ -23,7 +23,7 @@ const mainMb = (unit) => {
 		Number(/^RssAnon:\s+(\d+)/m.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))[1]) / 1024
 	);
 };
-async function took(path, times = 9) {
+async function took(path, times = 200) {
 	const all = [];
 	for (let i = 0; i < times; i++) {
 		const from = performance.now();
@@ -32,7 +32,8 @@ async function took(path, times = 9) {
 		all.push(performance.now() - from);
 	}
 	all.sort((a, b) => a - b);
-	return `${Math.round(all[times >> 1])}/${Math.round(all.at(-1))}`;
+	const at = (share) => Math.round(all[Math.min(times - 1, Math.floor(times * share))]);
+	return `${at(0.5)}/${at(0.95)}/${at(0.99)}/${at(1)}`;
 }
 
 await run({
@@ -79,7 +80,7 @@ await run({
 			(u, i) => `${u} ${mainMb(u)} MB ${((cpuUsec(u) - before[i]) / 600_000).toFixed(1)} %`
 		).join(', ');
 	},
-	'pages, median and slowest of nine in ms': async () => {
+	'pages, half, 95 %, 99 % and the slowest of 200 in ms': async () => {
 		const id = (await page('/apps')).apps.at(-1).id;
 		const out = [];
 		for (const path of [

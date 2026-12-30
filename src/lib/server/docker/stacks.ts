@@ -10,6 +10,7 @@ import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { imageApp, stack } from '#lib/server/db/schema.js';
+import { keepCopies } from './stack-plan.js';
 import { watchServices } from './stack-watch.js';
 import { followContainers } from '#lib/server/sites/container-sites.js';
 import { resolvedImages } from '#lib/server/store/compose-import.js';
@@ -36,7 +37,7 @@ export const STACK_ENV = '.env';
 export const STACK_JOB = 'docker.stack';
 export const MAX_COMPOSE_BYTES = 256 * 1024;
 export type StackVerb = 'up' | 'down' | 'update' | 'restart';
-export type StackRow = typeof stack.$inferSelect;
+export type StackRow = Omit<typeof stack.$inferSelect, 'copies' | 'copiesAt'>;
 
 export class StackError extends Error {
 	constructor(
@@ -47,7 +48,7 @@ export class StackError extends Error {
 	}
 }
 
-export function listStacks(db: Db = getDb()): StackRow[] {
+export function listStacks(db: Db = getDb()): (typeof stack.$inferSelect)[] {
 	return db.select().from(stack).orderBy(stack.name).all();
 }
 
@@ -426,6 +427,17 @@ export const isBuilt = (name: string, db: Db = getDb()): boolean =>
 	db.select({ s: imageApp.stack }).from(imageApp).where(eq(imageApp.stack, name)).get() !==
 	undefined;
 
+/** Watches the services of a stack that was started, and keeps what they were checked against. */
+async function watchStack(
+	row: StackRow,
+	emit: (line: string) => void,
+	via: AgentLike
+): Promise<void> {
+	const file = { project: row.name, dir: row.dir, file: STACK_FILE };
+	const copies = await watchServices(file, emit, via);
+	if (copies) keepCopies(row.name, copies);
+}
+
 /** Starts the services with images that are here, and watches them; a step of another job. */
 export async function startServices(
 	row: StackRow,
@@ -438,7 +450,7 @@ export async function startServices(
 		{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'up', removeVolumes: false },
 		{ idleMs: STACK_IDLE_MS, onEvent: (_event, data) => emit(lineOf(data)) }
 	);
-	await watchServices({ project: row.name, dir: row.dir, file: STACK_FILE }, emit, via);
+	await watchStack(row, emit, via);
 }
 
 /** Throws while the stack is being deployed: its containers are not touched by hand meanwhile. */
@@ -489,7 +501,7 @@ async function runStack(
 	noStop();
 	// new images only take effect once the containers are recreated; `up` touches just the changed ones
 	await compose('up');
-	await watchServices({ project: row.name, dir: row.dir, file: STACK_FILE }, emit, via);
+	await watchStack(row, emit, via);
 	return { ok: true };
 }
 

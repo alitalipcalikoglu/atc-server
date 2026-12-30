@@ -214,8 +214,9 @@ export async function guardStandby(
 export async function repairGuards(db: Db = getDb(), a: AgentLike = agent): Promise<boolean> {
 	if (!getVpn(db) || listRules(db).length === 0) return false;
 	const s = await a.call('vpn.status', {}, { timeoutMs: 20_000 });
-	if (s.firewallOff || !s.unguarded?.length) return false;
-	const ports = s.unguarded.map((g) => `${g.port}/${g.proto}`);
+	const wrong = [...(s.unguarded ?? []), ...(s.shut ?? [])];
+	if (s.firewallOff || !wrong.length) return false;
+	const ports = [...new Set(wrong.map((g) => `${g.port}/${g.proto}`))];
 	const problem = await applyVpnSaid(db, a);
 	const detail = { ports, ...(problem ? { problem } : {}) };
 	audit('system', `vpn.guards.repair${problem ? '.failed' : ''}`, 'vpn', detail, undefined, db);

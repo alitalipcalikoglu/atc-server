@@ -565,3 +565,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 223 | Yığınlar, VPN ve kuyruk | Eksik, duraklatılmış ya da henüz hazır olmayan servis görünür; VPN'e özel port varken güvenlik duvarı kapatılamaz; atılan kuyruk işi bildirilir. |
 | 224 | Kalan iddialar | Güvenlik, API, yedek, sürüm ve arayüz maddeleri kodda tek tek doğrulanır, doğru çıkanlar düzeltilir. |
 | 225 | Denemeler | Boş makineye geri kurma, hata denemeleri, 10/100/500 uygulama ölçümü, bozuk girdi, klavye ve büyütme. |
+| 226 | 1.93.5 inceleme belgesi | Belgede doğrulanan hatalar düzeltilir: mağaza güncellemesi ve adresi, servis durumları, izleme, denetim günlüğü, kuyruk. |

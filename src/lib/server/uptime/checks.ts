@@ -13,6 +13,46 @@ import { z } from 'zod';
 
 export type UptimeCheckRow = typeof uptimeCheck.$inferSelect;
 
+/** A target that is down and does not answer at all is asked at most this far apart. */
+const UPTIME_BACKOFF_MAX_MIN = 15;
+
+/**
+ * Minutes until the check runs again. A target that is down and lets every request run into its
+ * timeout holds a worker for the whole timeout: hundreds of those would fill the pool every minute
+ * and make the live ones late. Such a check waits twice as long after each failure, up to 15 minutes
+ * (never less than its own interval); one that answers, even with an error, keeps its interval.
+ */
+export function effectiveInterval(
+	row: Pick<
+		UptimeCheckRow,
+		'intervalMin' | 'state' | 'failures' | 'downAfter' | 'lastStatus' | 'lastMs' | 'timeoutMs'
+	>
+): number {
+	const silent = row.lastStatus === null && (row.lastMs ?? 0) >= row.timeoutMs - 1_000;
+	if (row.state !== 'down' || !silent) return row.intervalMin;
+	const over = Math.max(0, row.failures - row.downAfter);
+	return Math.max(
+		row.intervalMin,
+		Math.min(row.intervalMin * 2 ** Math.min(over, 10), UPTIME_BACKOFF_MAX_MIN)
+	);
+}
+
+/**
+ * What a check knows of the address it asked: with another address, or another idea of a good answer,
+ * nothing of it holds. Kept, the status, the time and the failure of the old one were shown as the
+ * new one's, and the failures went on counting.
+ */
+const FORGOTTEN = {
+	state: 'unknown',
+	failures: 0,
+	since: null,
+	lastAt: null,
+	lastStatus: null,
+	lastMs: null,
+	lastError: null,
+	measuredAt: null
+} as const;
+
 export const checkId = (kind: 'site' | 'app', id: string) => `${kind}:${id}`;
 
 /**
@@ -118,7 +158,11 @@ export function syncChecks(db: Db = getDb()): void {
 				url,
 				urlCustom,
 				targetOn: t.on,
-				...(reset ? { state: 'unknown' as const, failures: 0, since: null, measuredAt: null } : {})
+				...(url !== row.url
+					? FORGOTTEN
+					: reset
+						? { state: 'unknown' as const, failures: 0, since: null, measuredAt: null }
+						: {})
 			})
 			.where(eq(uptimeCheck.id, id))
 			.run();
@@ -309,14 +353,19 @@ export function updateCheck(input: CheckInput, db: Db = getDb()): void {
 	const auto = autoUrl(row, db);
 	// an emptied address goes back to the target's own
 	const url = input.url || auto || row.url;
+	const moved = url !== row.url;
+	const other =
+		moved ||
+		input.expectStatus !== row.expectStatus ||
+		input.keyword !== row.keyword ||
+		input.timeout * 1000 !== row.timeoutMs;
 	db.update(uptimeCheck)
 		.set({
 			name: input.name || row.name,
 			url,
 			urlCustom: auto !== null && url !== auto,
-			...(url !== row.url ? { state: 'unknown' as const, failures: 0, since: null } : {}),
-			// what the old address or interval left unmeasured says nothing about the new one
-			...(url !== row.url || input.interval !== row.intervalMin ? { measuredAt: null } : {}),
+			// what the old interval left unmeasured says nothing about the new one
+			...(other ? FORGOTTEN : input.interval !== row.intervalMin ? { measuredAt: null } : {}),
 			intervalMin: input.interval,
 			downAfter: input.downAfter,
 			timeoutMs: input.timeout * 1000,
@@ -325,9 +374,14 @@ export function updateCheck(input: CheckInput, db: Db = getDb()): void {
 		})
 		.where(eq(uptimeCheck.id, input.id))
 		.run();
-	// the alert was about the old address: with the state forgotten nothing would ever close it
-	if (url !== row.url && row.state === 'down')
-		resolve('site.down', row.id, { title: say('watch_moved', { url: row.url }) }, { db });
+	// the alert was about the old check: with the state forgotten nothing would ever close it
+	if (other && row.state === 'down')
+		resolve(
+			'site.down',
+			row.id,
+			{ title: say(moved ? 'watch_moved' : 'watch_changed', { url: row.url }) },
+			{ db }
+		);
 }
 
 /** Turning a check off forgets its state, so a stale "down" does not stay open. */

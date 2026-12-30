@@ -23,6 +23,7 @@ import {
 	answerProblems,
 	isDomain,
 	STORE_ID,
+	type StoreTemplate,
 	templateSchema
 } from '#lib/store.js';
 import { findTemplate } from '#lib/server/store/templates.js';
@@ -32,9 +33,11 @@ import {
 	installViews,
 	removeInstall,
 	StoreError,
-	storeWorkRunning
+	storeWorkRunning,
+	updateQuestions
 } from '#lib/server/store/store.js';
-import { setInstallAddress, updateInstall } from '#lib/server/store/update.js';
+import { setInstallAddress } from '#lib/server/store/address.js';
+import { updateInstall } from '#lib/server/store/update.js';
 import {
 	draftFromSource,
 	getOwnTemplate,
@@ -53,10 +56,31 @@ import { ownTemplateView, templateSourceSchema, type TemplateSource } from '#lib
 const AREA = 'store';
 const ANSWER_PROBLEMS: Record<AnswerProblem, () => string> = {
 	required: m.store_error_required,
-	quote: m.store_error_quote,
 	address: m.store_error_address,
 	invalid: m.store_error_answer
 };
+
+/** One field for each question, and its repeat for a password. */
+const answerFields = (fields: readonly { key: string; type: string }[]) =>
+	Object.fromEntries(
+		fields
+			.flatMap((f) => [`field_${f.key}`, ...(f.type === 'password' ? [`confirm_${f.key}`] : [])])
+			.map((name) => [name, z.string().max(2000).default('')])
+	);
+/** The answers a form sent, and what is wrong with them, at their fields. */
+function readAnswers(
+	t: Pick<StoreTemplate, 'fields' | 'compose'>,
+	sent: Record<string, string | undefined>
+): { answers: Record<string, string>; errors: Record<string, string> } {
+	const answers = Object.fromEntries(t.fields.map((f) => [f.key, sent[`field_${f.key}`] ?? '']));
+	const errors: Record<string, string> = {};
+	for (const [k, code] of Object.entries(answerProblems(t, answers)))
+		errors[`field_${k}`] = ANSWER_PROBLEMS[code]();
+	for (const f of t.fields)
+		if (f.type === 'password' && answers[f.key] !== (sent[`confirm_${f.key}`] ?? ''))
+			errors[`confirm_${f.key}`] = m.account_password_mismatch();
+	return { answers, errors };
+}
 
 /**
  * The form of one template: the fixed fields and one for each of its questions, nothing else. What
@@ -71,14 +95,7 @@ const installForm = (fields: readonly { key: string; type: string }[]) =>
 			https: z.literal('on').optional(),
 			dns: z.enum(['0', '1']).optional(),
 			gate: z.enum(['0', '1']).optional(),
-			...Object.fromEntries(
-				fields
-					.flatMap((f) => [
-						`field_${f.key}`,
-						...(f.type === 'password' ? [`confirm_${f.key}`] : [])
-					])
-					.map((name) => [name, z.string().max(2000).default('')])
-			)
+			...answerFields(fields)
 		})
 		.strict();
 
@@ -104,14 +121,8 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 		fieldErrors.domain = m.store_error_domain_required();
 	if (domain && get('https') !== 'on' && found.template.web?.https === 'required')
 		fieldErrors.domain = m.store_error_https_required();
-	const answers = Object.fromEntries(
-		found.template.fields.map((f) => [f.key, get(`field_${f.key}`)])
-	);
-	for (const [k, code] of Object.entries(answerProblems(found.template, answers)))
-		fieldErrors[`field_${k}`] = ANSWER_PROBLEMS[code]();
-	for (const f of found.template.fields)
-		if (f.type === 'password' && get(`field_${f.key}`) !== get(`confirm_${f.key}`))
-			fieldErrors[`confirm_${f.key}`] = m.account_password_mismatch();
+	const { answers, errors } = readAnswers(found.template, sent);
+	Object.assign(fieldErrors, errors);
 	if (Object.keys(fieldErrors).length)
 		return invalid('storeInstall', m.error_form_invalid(), fieldErrors);
 	// a caller that does not say it (the API) gets what the template asks for
@@ -227,7 +238,11 @@ export async function storeAddressAction(event: RequestEvent): Promise<Outcome> 
 			if (text) return invalid('storeAddress', text, { domain: text });
 			return invalid(
 				'storeAddress',
-				e.code === 'running' ? m.store_error_busy() : m.store_error_template_gone()
+				e.code === 'running'
+					? m.store_error_busy()
+					: e.code === 'unfinished'
+						? m.store_error_unfinished()
+						: m.store_error_template_gone()
 			);
 		}
 		if (e instanceof JobConflictError) return invalid('storeAddress', m.store_error_busy());
@@ -238,22 +253,34 @@ export async function storeAddressAction(event: RequestEvent): Promise<Outcome> 
 
 export async function storeUpdateAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
-	const p = await parseForm(
-		event.request,
-		z
+	const found: {
+		row?: ReturnType<typeof getInstall>;
+		asks?: ReturnType<typeof updateQuestions>;
+	} = {};
+	const p = await parseForm(event.request, (raw) => {
+		if (STACK_NAME.test(raw.stack ?? '')) found.row = getInstall(raw.stack);
+		if (found.row) found.asks = updateQuestions(found.row);
+		return z
 			.object({
 				stack: z.string().regex(STACK_NAME),
 				backup: z.enum(['on', 'off']),
 				/** The window showed that the file was edited by hand and what the update changes. */
-				overwrite: z.enum(['on']).optional()
+				overwrite: z.enum(['on']).optional(),
+				...answerFields(found.asks?.fields ?? [])
 			})
-			.strict()
-	);
-	const row = p.data && getInstall(p.data.stack);
-	if (!p.data || !row) return invalid('storeUpdate', m.store_error_install_gone());
+			.strict();
+	});
+	const { row } = found;
+	if (!row) return invalid('storeUpdate', m.store_error_install_gone());
+	// (also a field that is asked no more, or not yet when the window was opened)
+	if (!p.data) return invalid('storeUpdate', m.error_form_invalid(), p.fieldErrors);
+	const { answers, errors } = readAnswers(found.asks ?? { fields: [], compose: '' }, p.data);
+	if (Object.keys(errors).length) return invalid('storeUpdate', m.error_form_invalid(), errors);
 	const overwrite = p.data.overwrite === 'on';
-	const backup = p.data.backup === 'on' && listRepos().length > 0;
-	let gone = false;
+	const backup = p.data.backup === 'on';
+	// asked for a backup, and the last repository went while the window was open: never without one
+	if (backup && listRepos().length === 0) return invalid('storeUpdate', m.store_error_no_backup());
+	let refused: string | null = null;
 	const started = startAudited(
 		event,
 		AREA,
@@ -261,16 +288,17 @@ export async function storeUpdateAction(event: RequestEvent): Promise<Outcome> {
 		row.stack,
 		() => {
 			try {
-				return updateInstall(row, backup, undefined, undefined, { overwrite });
+				return updateInstall(row, backup, undefined, undefined, { overwrite, answers });
 			} catch (e) {
-				gone = e instanceof StoreError;
+				if (e instanceof StoreError)
+					refused = e.code === 'answers' ? m.store_error_answers() : m.store_error_template_gone();
 				throw e;
 			}
 		},
 		m.store_error_busy(),
 		{ from: row.version, backup }
 	);
-	return gone ? invalid('storeUpdate', m.store_error_template_gone()) : started;
+	return refused ? invalid('storeUpdate', refused) : started;
 }
 
 export async function storeRemoveAction(event: RequestEvent): Promise<Outcome> {

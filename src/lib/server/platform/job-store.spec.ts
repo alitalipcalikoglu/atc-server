@@ -10,7 +10,7 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 }));
 
 import { JOB_INTERRUPTED } from '#lib/jobs.js';
-import { deploy, jobQueue, notificationEvent } from '#lib/server/db/schema.js';
+import { deploy, job as jobTable, jobQueue, notificationEvent } from '#lib/server/db/schema.js';
 import {
 	enqueue,
 	finishQueued,
@@ -49,6 +49,20 @@ afterEach(() => setJobStore(null));
 
 // user request: background work must survive a panel restart
 describe('jobs kept across a restart', () => {
+	// regression: by its start, a job of many hours fell off the list the moment it ended
+	it('lists what runs, then what ended last', () => {
+		const store = dbJobStore(state.db!);
+		const add = (id: string, startedAt: string, finishedAt: string | null) =>
+			state
+				.db!.insert(jobTable)
+				.values({ id, kind: 't', status: finishedAt ? 'ok' : 'running', startedAt, finishedAt })
+				.run();
+		add('long', '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z');
+		add('short', '2026-12-01T10:00:00Z', '2026-12-01T10:01:00Z');
+		add('old-running', '2026-11-30T00:00:00Z', null);
+		expect(store.list(2).map((j) => j.id)).toEqual(['old-running', 'long']);
+	});
+
 	it('keeps a finished job with its log and result', async () => {
 		const job = startJob('files.copy', (emit) => {
 			emit('copying a');
@@ -190,9 +204,25 @@ describe('queued work', () => {
 		expect(enqueue('deploy:app:shop', 'again', { n: 3 })).toBe(false);
 		expect(state.db!.select().from(jobQueue).get()).toMatchObject({ status: 'again' });
 		expect(finishQueued('deploy:app:shop')).toBe(true);
-		expect(started).toEqual(['1', '2']);
+		// with what was asked for last
+		expect(started).toEqual(['1', '3']);
 		expect(finishQueued('deploy:app:shop')).toBe(false);
 		expect(isQueued('deploy:app:shop')).toBe(false);
+	});
+
+	// regression: a second request for work that still waited was dropped with what it asked for, and
+	// the minute task could start an entry it had just found running
+	it('runs what waits with what was asked for last, and never twice at once', () => {
+		const started: string[] = [];
+		const take = ({ n }: { n: number }) => void started.push(String(n));
+		registerQueueHandler('newest', z.object({ n: z.number() }), take);
+		enqueue('deploy:app:shop', 'newest', { n: 1 });
+		expect(enqueue('deploy:app:shop', 'newest', { n: 2 })).toBe(false);
+		expect(startQueued('deploy:app:shop')).toBe(true);
+		expect(startQueued('deploy:app:shop')).toBe(false);
+		enqueue('deploy:app:shop', 'newest', { n: 3 });
+		expect(startQueued('deploy:app:shop')).toBe(false);
+		expect(started).toEqual(['2']);
 	});
 
 	// regression: a write the database refused right after the start left the entry at `starting`,
@@ -286,6 +316,16 @@ describe('queued work', () => {
 		for (let i = 0; i < QUEUE_MAX_ATTEMPTS; i++) startQueued('k3');
 		expect(isQueued('k3')).toBe(false);
 		expect(gaveUp).toEqual(['shop: no such app']);
+		// regression: work without words of its own for that ended in the journal alone
+		registerQueueHandler('quiet', z.object({}), () => {
+			throw new Error('no image');
+		});
+		enqueue('stack:shop', 'quiet', {});
+		for (let i = 0; i < QUEUE_MAX_ATTEMPTS; i++) startQueued('stack:shop');
+		expect(isQueued('stack:shop')).toBe(false);
+		expect(state.db!.select().from(notificationEvent).all()).toMatchObject([
+			{ kind: 'schedule.failed', body: 'no image' }
+		]);
 	});
 
 	// regression: work of a kind this version does not know, or cannot read, went with a log line only

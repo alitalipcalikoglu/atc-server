@@ -18,11 +18,17 @@ describe('deleteInChunks', () => {
 				.values(rows.slice(i, i + 500))
 				.run();
 		let turns = 0;
-		const ticking = setInterval(() => turns++, 0);
+		// (a timer comes a millisecond later, which a fast machine needs for all of it)
+		let ticking = true;
+		const tick = (): void => {
+			turns++;
+			if (ticking) setImmediate(tick);
+		};
+		setImmediate(tick);
 		const gone = await deleteInChunks(db, auditLog, lt(auditLog.at, rows[2_000].at), {
 			chunk: 300
 		});
-		clearInterval(ticking);
+		ticking = false;
 		expect(gone).toBe(2_000);
 		expect(db.select().from(auditLog).all()).toHaveLength(500);
 		expect(turns).toBeGreaterThan(0);

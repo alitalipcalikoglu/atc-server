@@ -2,6 +2,7 @@
 // Docker die in the middle of a job, the network goes away, the database of the panel is held by
 // somebody else. What was running goes on answering, whoever asked is told, and the same work
 // succeeds afterwards.
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { call, guardPorts } from './agent.mjs';
@@ -46,22 +47,71 @@ const backup = async () => {
 // what a killed panel left half done is put right at its start, and the next one waits for that
 const deploy = (id) =>
 	until(() => action(`/apps/${id}?/deploy`).then((r) => r.jobId), `${id} takes no deploy`, 60_000);
-const running = (kind) =>
+/** The newest copy of the files in the repository of the lost server, and the folder it lies in. */
+const newest = async () => {
+	const { repos } = await page('/backups?tab=repository');
+	const { id } = repos.find((r) => r.name === 'depot');
+	const { snapshots } = await until(async () => {
+		const p = await page(`/backups?tab=snapshots&repo=${id}`);
+		return p.snapshots?.length > 0 && p;
+	}, 'no snapshots');
+	const files = snapshots.find((s) => s.tags.includes('files'));
+	return { repo: id, snapshot: files.id, path: '/mnt/depot/atc' };
+};
+/**
+ * Waits until the job `id` is seen at the wanted stage. By the clock alone, a fast machine was
+ * past it, a slow one not there yet, and the check passed without having tried anything.
+ */
+const at = (id, seen, what) =>
 	until(
-		() => ask('select id from job where kind = ? and status = ?', kind, 'running'),
-		`${kind} does not begin`,
-		20_000,
-		100
+		() => record(id)?.status === 'running' && seen(),
+		`${id} is never at: ${what}`,
+		120_000,
+		50
 	);
+const packing = () => sh('pgrep -x restic || true') !== '';
+const releases = (app) => sh(`ls -1 /srv/apps/${app}/releases`).split('\n');
+/** A release that was not there before has its modules, or some of them. */
+const building = (app, before) => () =>
+	releases(app).some(
+		(r) => !before.releases.includes(r) && existsSync(`/srv/apps/${app}/releases/${r}/node_modules`)
+	);
+const release = (app) => sh(`readlink -f /srv/apps/${app}/current`);
+const deploys = (app) =>
+	ask('select count(*) n from deploy where target_kind = ? and target_id = ?', 'app', app).n;
+/** A deploy that was cut short: said so, tried once, and the release from before it still runs. */
+const cutShort = async (end, app, before) => {
+	must(end.status === 'failed', `a deploy cut short ended as "${end.status}"`);
+	must(release(app) === before.release, `${app} runs another release than before`);
+	must(
+		deploys(app) === before.deploys + 1,
+		`${app}: ${deploys(app) - before.deploys} deploys, not 1`
+	);
+	const last = ask(
+		'select status from deploy where target_kind = ? and target_id = ? order by id desc limit 1',
+		'app',
+		app
+	);
+	must(!['running', 'ok'].includes(last.status), `its record says "${last.status}"`);
+	await until(
+		() => releases(app).every((r) => before.releases.includes(r)),
+		`${app}: the half-built release stays`
+	);
+};
+const stateOf = (app) => ({
+	release: release(app),
+	releases: releases(app),
+	deploys: deploys(app)
+});
 const EXPRESS = 'Hello from Render';
 
 await run({
 	'the agent is killed in the middle of a backup': async () => {
 		const id = await backup();
-		await running('backup.run');
-		await sleep(1500);
+		await at(id, packing, 'restic at work');
 		kill('atc-agent');
 		const end = await ended(id);
+		must(end.status === 'failed', `a backup cut short ended as "${end.status}"`);
 		await agentBack();
 		await shows('git-express.test', EXPRESS);
 		must(sh('pgrep -x restic || true') === '', 'restic goes on without anybody who waits for it');
@@ -69,31 +119,36 @@ await run({
 		return `${end.status}: ${end.error ?? ''}`;
 	},
 	'the panel is killed in the middle of a deploy': async () => {
+		const before = stateOf('git-express');
 		const id = await deploy('git-express');
-		await sleep(2500);
+		await at(id, building('git-express', before), 'a half-built release');
 		kill('atc-panel');
 		must((await visit('git-express.test')).body.includes(EXPRESS), 'the app went with the panel');
 		await panelBack();
 		const end = await ended(id);
+		await cutShort(end, 'git-express', before);
 		await shows('git-express.test', EXPRESS);
 		await job(await deploy('git-express'));
 		await shows('git-express.test', EXPRESS);
 		return `${end.status}: ${end.error ?? ''}`;
 	},
 	'both are killed at once in the middle of a deploy': async () => {
+		const before = stateOf('git-sveltekit');
 		const id = await deploy('git-sveltekit');
-		await sleep(4000);
+		await at(id, building('git-sveltekit', before), 'a half-built release');
 		sh('kill -KILL $(systemctl show atc-panel atc-agent -p MainPID --value)');
 		await panelBack();
 		await agentBack();
 		const end = await ended(id);
+		await cutShort(end, 'git-sveltekit', before);
 		await shows('git-sveltekit.test', 'SvelteKit');
 		await job(await deploy('git-sveltekit'));
 		return `${end.status}: ${end.error ?? ''}`;
 	},
 	'Docker stops in the middle of a backup': async () => {
 		const id = await backup();
-		await running('backup.run');
+		// before the dumps are over: a stop after them would try nothing
+		await at(id, () => true, 'its first step');
 		sh('systemctl stop docker docker.socket');
 		const end = await ended(id, 400_000);
 		must(end.status === 'failed', `a backup without its databases ended as "${end.status}"`);
@@ -111,6 +166,40 @@ await run({
 			5000
 		);
 		return `${end.status}: ${(end.error ?? '').slice(0, 160)}`;
+	},
+	'the disk is full in the middle of a restore': async () => {
+		const { repo, snapshot } = await newest();
+		const at = '/var/lib/atc-server/restores';
+		sh(`mkdir -p ${at}; mount -t tmpfs -o size=64k,mode=700 tmpfs ${at}`);
+		let end;
+		try {
+			// refused at once is as good as failed: either way somebody is told
+			end = await action('/backups?/restore', { repo, snapshot }).then(
+				(r) => ended(r.jobId),
+				(e) => ({ status: 'failed', error: e.message })
+			);
+		} finally {
+			sh(`umount ${at}`);
+		}
+		must(end.status === 'failed', `a restore without room ended as "${end.status}"`);
+		await shows('git-express.test', EXPRESS);
+		await job((await action('/backups?/restore', { repo, snapshot })).jobId);
+		return (end.error ?? '').slice(0, 160);
+	},
+	'the repository goes away in the middle of a restore': async () => {
+		const { repo, snapshot, path } = await newest();
+		const id = (await action('/backups?/restore', { repo, snapshot })).jobId;
+		sh(`mv ${path} ${path}.gone`);
+		let end;
+		try {
+			end = await ended(id);
+		} finally {
+			sh(`rm -rf ${path}; mv ${path}.gone ${path}`);
+		}
+		must(end.status === 'failed', `a restore without its repository ended as "${end.status}"`);
+		await shows('git-express.test', EXPRESS);
+		await job((await action('/backups?/restore', { repo, snapshot })).jobId);
+		return (end.error ?? '').slice(0, 160);
 	},
 	'the network is gone during a deploy': async () => {
 		sh(

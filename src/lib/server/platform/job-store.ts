@@ -94,7 +94,7 @@ export function dbJobStore(db: Db = getDb()): JobStore {
 			return db
 				.select()
 				.from(job)
-				.orderBy(desc(job.startedAt))
+				.orderBy(sql`${job.finishedAt} IS NOT NULL`, desc(job.finishedAt), desc(job.startedAt))
 				.limit(limit)
 				.all()
 				.map((r) => toJob(r));

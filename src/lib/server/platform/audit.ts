@@ -75,13 +75,32 @@ export const onAudit = (fn: () => void): void => {
 	told = fn;
 };
 
+/**
+ * Writes one line. It never throws: the line tells of something that has happened, and a database
+ * that refuses it does not undo that. Thrown, it made a finished change answer as a failed one, and
+ * a job that runs came back without its id. The line goes to the journal of the panel instead.
+ */
 export function audit(
 	actor: string,
 	action: string,
 	target?: string,
 	detail?: Record<string, unknown>,
 	ip?: string,
-	database: Db = getDb()
+	database?: Db
+): void {
+	try {
+		write(actor, action, target, detail, ip, database ?? getDb());
+	} catch (err) {
+		log.error({ err, actor, action, target, detail, ip }, 'audit line not written');
+	}
+}
+function write(
+	actor: string,
+	action: string,
+	target: string | undefined,
+	detail: Record<string, unknown> | undefined,
+	ip: string | undefined,
+	database: Db
 ): void {
 	database
 		.insert(auditLog)

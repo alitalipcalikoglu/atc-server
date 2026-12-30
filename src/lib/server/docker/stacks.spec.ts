@@ -1,3 +1,4 @@
+import { keptCopies } from '#lib/server/docker/stack-plan.js';
 import { describe, expect, it, vi } from 'vitest';
 import { stack } from '#lib/server/db/schema.js';
 import {
@@ -543,6 +544,50 @@ describe('the services of a stack after a start', () => {
 		);
 		await follow(outer, () => undefined);
 		expect(outer).toMatchObject({ status: 'ok', notReady: ['db'] });
+	});
+
+	// regression: a server that ended without an error passed for one that had done its work
+	const DONE = 'service_completed_successfully';
+	it('fails when a service that is to stay has ended, however well', async () => {
+		fast();
+		const file = JSON.stringify({
+			services: {
+				web: { ports: [{ target: 80 }], depends_on: { seed: { condition: DONE } } },
+				seed: { restart: 'always', expose: ['1'] },
+				once: {}
+			}
+		});
+		const ended = { state: 'exited' };
+		const up = { state: 'running' };
+		await start([{ web: up, seed: ended, once: ended }], file).done;
+		await expect(start([{ web: ended, seed: ended, once: ended }], file).done).rejects.toThrow(
+			m.stacks_error_service_ended({ service: 'web' })
+		);
+	});
+
+	// regression: a file that could not be read left what is missing unnoticed
+	it('asks for the file again when it cannot be read, and fails when it never can', async () => {
+		Object.assign(stackWatch, { ms: 30, blindMs: 80, everyMs: 10 });
+		const until = (reads: number) => {
+			const { via } = start([{ web: { state: 'running' } }], '{"services":{"web":{},"db":{}}}');
+			resetJobs();
+			let n = 0;
+			const call = ((op: string, p: { verb?: string }, o: never) =>
+				p.verb === 'config' && n++ < reads
+					? Promise.reject(new Error('no answer'))
+					: via.call(op as never, p as never, o)) as never;
+			return follow(stackJob(row, 'up', false, { call }), () => undefined);
+		};
+		await expect(until(1)).rejects.toThrow('db');
+		await expect(until(Infinity)).rejects.toThrow(m.stacks_error_unread({ why: 'no answer' }));
+	});
+
+	it('knows later how many containers a service has, unless they were made since', () => {
+		const at = '2026-12-30T12:00:00.000Z';
+		const kept = { copies: '{"web":2}', copiesAt: at };
+		expect(keptCopies(kept, [{ created: '2026-12-30T11:59:00.000Z' }])).toEqual({ web: 2 });
+		expect(keptCopies(kept, [{ created: '2026-12-30T12:01:00.000Z' }])).toBeNull();
+		expect(keptCopies({ copies: null, copiesAt: null }, [])).toBeNull();
 	});
 
 	it('waits for a health check to settle, but not for ever', async () => {

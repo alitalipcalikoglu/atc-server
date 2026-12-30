@@ -235,3 +235,4 @@
 | 223 | Yığınlar, VPN ve kuyruk | bitti (2026-12-30, 1.93.3) |
 | 224 | Kalan iddialar | bitti (2026-12-30, 1.93.3) |
 | 225 | Denemeler | bitti (2026-12-30, 1.93.4 ve 1.93.5) |
+| 226 | 1.93.5 inceleme belgesi | bitti (2026-12-30, 1.93.6) |

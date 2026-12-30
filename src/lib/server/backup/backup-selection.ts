@@ -181,6 +181,7 @@ export function liveReleases(db: Db = getDb()): string[] {
 	].filter((dir) => dir !== null);
 }
 
+const KINDS_AT_ONCE = 2000;
 /** Containers inspected at once while the sources are read. */
 const INSPECT_PARALLEL = 4;
 
@@ -189,14 +190,22 @@ const INSPECT_PARALLEL = 4;
  * an update) leaves the names of the images to go by, as it was.
  */
 async function dataKinds(paths: string[]): Promise<Map<string, DataKind>> {
-	if (paths.length === 0) return new Map();
-	const answer = await agent
-		.call('docker.dataKinds', { paths: paths.slice(0, 2000) }, { timeoutMs: 120_000 })
-		.catch((err: unknown) => {
-			log.warn({ err }, 'the kinds of data in the volumes could not be read');
-			return { kinds: [] };
-		});
-	return new Map(answer.kinds.map((k) => [k.path, k.kind]));
+	const out = new Map<string, DataKind>();
+	// (the agent takes this many at once; before, the rest was left out without a word)
+	for (let i = 0; i < paths.length; i += KINDS_AT_ONCE) {
+		const answer = await agent
+			.call(
+				'docker.dataKinds',
+				{ paths: paths.slice(i, i + KINDS_AT_ONCE) },
+				{ timeoutMs: 120_000 }
+			)
+			.catch((err: unknown) => {
+				log.warn({ err }, 'the kinds of data in the volumes could not be read');
+				return { kinds: [] };
+			});
+		for (const k of answer.kinds) out.set(k.path, k.kind);
+	}
+	return out;
 }
 
 /** What the engine says about each container, by name. */

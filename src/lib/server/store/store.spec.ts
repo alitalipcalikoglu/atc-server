@@ -25,12 +25,16 @@ import { checkStoreUpdates, composeImages } from '#lib/server/store/image-check.
 import {
 	editedByHand,
 	fileHash,
+	installState,
+	readValues,
 	stillWanted,
+	updateQuestions,
 	storeWorkRunning,
 	getInstall
 } from '#lib/server/store/store.js';
 import { pageWait } from '#lib/server/store/page-answers.js';
-import { recoverStoreUpdates, updateInstall, type UpdateSteps } from '#lib/server/store/update.js';
+import { pinsAgain, recoverStoreUpdates, updateInstall } from '#lib/server/store/update.js';
+import { type UpdateSteps } from '#lib/server/store/update-steps.js';
 import { generateSecret, envFile, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import {
@@ -144,7 +148,6 @@ describe('answers', () => {
 		});
 		expect(answerProblems(t, {})).toEqual({ A: 'required' });
 		expect(answerProblems(t, { A: "it's", D: 'nope', N: '70000', S: 'y' })).toEqual({
-			A: 'quote',
 			D: 'invalid',
 			N: 'invalid',
 			S: 'invalid'
@@ -449,6 +452,36 @@ describe('image updates', () => {
 		expect(asked.filter((i) => i === 'ghost:6')).toHaveLength(1);
 	});
 
+	// regression: an engine that did not answer showed every app as stopped, one that failed its
+	// health check as running, and a service whose container was gone was not missed
+	it('tells how an app stands by all its containers', () => {
+		const c = (service: string, status: string, state = 'running') => ({
+			...{ state, status },
+			labels: { 'com.docker.compose.service': service }
+		});
+		const web = c('web', 'Up 2 hours');
+		Object.assign(web.labels, {
+			'com.docker.compose.depends_on': 'job:service_completed_successfully:false'
+		});
+		expect(installState(null, null)).toBe('unknown');
+		expect(installState([], { web: 1 })).toBe('stopped');
+		expect(installState([web], null)).toBe('running');
+		expect(installState([web], { web: 1, db: 1 })).toBe('partial');
+		expect(
+			installState([web, c('job', 'Exited (0) 2 hours ago', 'exited')], { web: 1, job: 1 })
+		).toBe('running');
+		expect(installState([web, c('db', 'Up 2 hours (unhealthy)')], null)).toBe('unhealthy');
+		expect(installState([web, c('db', 'Up 3 seconds (health: starting)')], null)).toBe('starting');
+	});
+
+	// regression: a quote in the default of an imported file ended the value in the .env, and what
+	// followed was read as a line of its own
+	it('writes every value into the .env as one value', () => {
+		expect(envFile({ A: 'a$b"c', B: 'it\'s "$X" \\', C: "x'\nEVIL='1" })).toBe(
+			'A=\'a$b"c\'\nB="it\'s \\"\\$X\\" \\\\"\nC="x\'\\nEVIL=\'1"\n'
+		);
+	});
+
 	// removing a store app while it was still installing deleted its rows and files under the job
 	it('names an install, update or stack job still at work on a stack', async () => {
 		const { resetJobs, startJob } = await import('#lib/server/platform/jobs.js');
@@ -515,6 +548,38 @@ describe('image updates', () => {
 			return { s, did };
 		};
 		const end = (j: ReturnType<typeof updateInstall>) => follow(j, () => undefined);
+
+		// regression: a question the new version asks was never asked, and the app started without it
+		it('does not begin while the new version waits for an answer', async () => {
+			resetJobs();
+			const t = findTemplate('builtin/ghost', db)!.template;
+			const asked = { key: 'NEW_ONE', label: 'New', type: 'text', required: true } as const;
+			t.fields.push({ ...asked, generate: false });
+			try {
+				const row = install();
+				const { s, did } = steps();
+				expect(updateQuestions(row, db)?.fields.map((f) => f.key)).toContain('NEW_ONE');
+				expect(() => updateInstall(row, false, db, s)).toThrow('NEW_ONE');
+				expect(did).toEqual([]);
+				expect(saved().pendingUpdate).toBeNull();
+				await end(updateInstall(row, false, db, s, { answers: { NEW_ONE: 'yes' } }));
+				expect(did.join('\n')).toContain("NEW_ONE='yes'");
+				expect(readValues(saved()).NEW_ONE).toBe('yes');
+			} finally {
+				t.fields.pop();
+			}
+		});
+
+		// regression: one look right after the start found Docker busy, and the exact way back was gone
+		it('asks again for the digests of what it started', async () => {
+			resetJobs();
+			pinsAgain.pauseMs = 1;
+			let n = 0;
+			const pins = () =>
+				n++ === 1 ? Promise.reject(new Error('busy')) : Promise.resolve({ ghost: `ghost@${D}` });
+			await end(updateInstall(install(), false, db, steps({ pins }).s));
+			expect(JSON.parse(saved().images!)).toEqual({ ghost: `ghost@${D}` });
+		});
 
 		// an incomplete backup "looked successful" and the update went ahead on it
 		it('does not start when the backup before it did not end complete', async () => {

@@ -6,8 +6,9 @@
 // changes: `container_name:` goes (two installs would clash), a `./data` folder mount becomes a
 // named volume (kept with the stack and in Docker backups), and the web port is no longer published
 // on the host (the site proxies it) but listed under `expose:`.
+import * as m from '#lib/paraglide/messages.js';
 import { parseCompose } from '#lib/shared/compose-raw.js';
-import { PANEL_KEYS, type StoreField } from '#lib/store.js';
+import { ENV_KEY, PANEL_KEYS, type StoreField } from '#lib/store.js';
 
 export type ComposeProblem =
 	| { code: 'no_services' }
@@ -133,39 +134,55 @@ const FILE = /\/[^/]*\.[A-Za-z0-9]{1,8}$/;
 const VARIABLE =
 	/\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-?+])((?:[^{}]|\$?\{[^{}]*\})*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)/g;
 const SECRET = /PASS|SECRET|TOKEN|KEY|SALT/i;
+/**
+ * A secret somebody else gives out (a key of an API, the password of a mail account): a made-up one
+ * opens nothing there, and the app would only say so much later. It is asked for.
+ */
+const GIVEN =
+	/API_?(?:KEY|TOKEN|SECRET)|CLIENT_?SECRET|LICEN[CS]E|OAUTH|(?:^|_)(?:SMTP|MAIL|MAILER|EMAIL|AWS|S3|R2|B2|GITHUB|GITLAB|GOOGLE|OPENAI|ANTHROPIC|STRIPE|PAYPAL|TELEGRAM|SLACK|DISCORD|CLOUDFLARE|CF|TWILIO|SENDGRID|MAILGUN|LDAP|MAXMIND|TAILSCALE|TS)_/i;
+const givenHelp = (locale: 'en' | 'tr'): string => m.store_field_given({}, { locale });
 const MAX_FIELDS = 30;
 
 /** One question per variable the file reads, in the order they first appear. */
 export function composeFields(yaml: string): StoreField[] | null {
 	const seen = new Map<string, StoreField>();
-	const found: { key: string; fallback: string | undefined }[] = [];
+	// all uses of one variable together: without a fallback in one of them it is needed, whatever the
+	// first one says, and what is filled in counts for all
+	const found = new Map<string, { fallback?: string; bare: boolean; must: boolean }>();
 	const look = (text: string): void => {
 		for (const m of text.matchAll(VARIABLE)) {
-			found.push({ key: m[1] ?? m[4], fallback: m[2]?.endsWith('-') ? m[3] : undefined });
+			const key = m[1] ?? m[4];
+			const use = found.get(key) ?? { bare: false, must: false };
+			if (m[2]?.endsWith('?')) use.must = true;
+			if (!m[2]?.endsWith('-')) use.bare ||= !m[2]?.endsWith('+');
+			// one that reads another variable, or that no line of settings can hold, is no text to fill in
+			else if (m[3].length <= 500 && !/[$\r\n]/.test(m[3])) use.fallback ??= m[3];
+			found.set(key, use);
 			// `${B:-http://${D:-x}}`: what stands in for one variable reads another
 			if (m[3]?.includes('$')) look(m[3]);
 		}
 	};
 	// `$$` is a literal dollar for Compose
 	look(yaml.replace(/\$\$/g, ''));
-	for (const { key, fallback } of found) {
-		if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(key)) continue;
-		if ((PANEL_KEYS as readonly string[]).includes(key) || seen.has(key)) continue;
+	for (const [key, { fallback, bare, must }] of found) {
+		if (!ENV_KEY.test(key) || (PANEL_KEYS as readonly string[]).includes(key)) continue;
 		const secret = SECRET.test(key);
+		const given = secret && GIVEN.test(key);
 		seen.set(
 			key,
 			secret
-				? { key, label: key, type: 'password', required: false, generate: true }
+				? {
+						...{ key, label: key, type: 'password' as const },
+						...{ required: given && must, generate: !given },
+						...(given ? { help: { en: givenHelp('en'), tr: givenHelp('tr') } } : {})
+					}
 				: {
 						key,
 						label: key,
 						type: 'text',
-						required: fallback === undefined,
+						required: bare,
 						generate: false,
-						// one that reads another variable is no text to fill in: left empty, Compose uses it
-						...(fallback !== undefined && fallback.length <= 500 && !fallback.includes('$')
-							? { default: fallback }
-							: {})
+						...(fallback === undefined ? {} : { default: fallback })
 					}
 		);
 	}

@@ -92,12 +92,10 @@ ownTest(
 		await expect(dialog.getByLabel('Yığın adı')).toHaveValue('grafana');
 		await dialog.getByLabel('Yığın adı').fill('E2E');
 		await dialog.getByLabel('Alan adı').fill('not a domain');
-		await fillTwice(dialog, 'Yönetici parolası', "it's");
 		await dialog.getByRole('button', { name: 'Kur', exact: true }).click();
 		await expect(
 			dialog.getByText('Geçerli bir alan adı girin (ör. app.example.com)')
 		).toBeVisible();
-		await expect(dialog.getByText("Tek tırnak (') kullanılamaz")).toBeVisible();
 		await dialog.getByLabel('Yığın adı').fill('e2e-store-grafana');
 		await dialog.getByLabel('Alan adı').fill('grafana.store.e2e.test');
 		// HTTPS is a choice beside the domain, off by default
@@ -421,14 +419,14 @@ ownTest(
 		await expect(preview).toContainText('Yönetici parolası');
 		await setCode(dialog, 'app', '{ "id": ');
 		await expect(preview).toContainText('app.json okunamadı');
-		const app = (version: string) =>
+		const app = (version: string, more: object[] = []) =>
 			JSON.stringify({
 				id: 'e2e-tpl',
 				name: 'E2E Şablon',
 				description: 'Test',
 				category: 'other',
 				version,
-				fields: [{ key: 'GREETING', label: 'Selam', type: 'text', default: 'merhaba' }]
+				fields: [{ key: 'GREETING', label: 'Selam', type: 'text', default: 'merhaba' }, ...more]
 			});
 		await setCode(dialog, 'app', app('1.0.0'));
 		await setCode(
@@ -459,7 +457,13 @@ ownTest(
 		// a new version of the template is offered to what was installed from it
 		await page.goto('/store?tab=templates');
 		await rowMenu(row(page, 'store-template-row', 'id', 'e2e-tpl'), 'Düzenle…');
-		await setCode(dialog, 'app', app('1.1.0'));
+		const asked = { key: 'REGION', label: 'Bölge', type: 'text', required: true };
+		await setCode(dialog, 'app', app('1.1.0', [asked]));
+		await setCode(
+			dialog,
+			'compose',
+			'services:\n  web:\n    image: nginx:1\n    environment:\n      GREETING: ${GREETING}\n      REGION: ${REGION}\n'
+		);
 		await dialog.getByRole('button', { name: 'Şablonu kaydet' }).click();
 		await expect(row(page, 'store-template-row', 'id', 'e2e-tpl')).toContainText('1.1.0');
 		await page.goto('/store?tab=installed');
@@ -470,6 +474,11 @@ ownTest(
 		await expect(update).toContainText('Cevaplar ve veriler korunur');
 		const backup = update.getByRole('switch', { name: 'Önce yedek al (bütün depolara)' });
 		if (await backup.isVisible()) await backup.click();
+		// regression: a question of the new version was never asked
+		await expect(update.getByTestId('store-update-asks')).toBeVisible();
+		await noHorizontalOverflow(page);
+		if (process.env.SHOTS) await page.screenshot({ path: 'test-results/update-asks.png' });
+		await update.getByLabel('Bölge').fill('avrupa');
 		await update.getByRole('button', { name: 'Güncelle', exact: true }).click();
 		await expect(job).toContainText('E2E Şablon 1.0.0 → 1.1.0');
 		await expect(job).toContainText('Tamamlandı');

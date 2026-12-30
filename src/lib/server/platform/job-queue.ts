@@ -66,13 +66,18 @@ export function enqueue(key: string, handler: string, payload: unknown, db: Db =
 	if (added) return true;
 	// (without the mark the same work asked for now would be merged into what already runs)
 	if (startedUnmarked.has(key)) markRunning(key, db);
-	return (
+	const again =
 		db
 			.update(jobQueue)
-			.set({ status: 'again', payload: JSON.stringify(payload) })
+			.set({ status: 'again' })
 			.where(and(eq(jobQueue.key, key), eq(jobQueue.status, 'running')))
-			.run().changes > 0
-	);
+			.run().changes > 0;
+	// the last request counts, also when an earlier one still waits: it runs with what was asked last
+	db.update(jobQueue)
+		.set({ handler, payload: JSON.stringify(payload) })
+		.where(eq(jobQueue.key, key))
+		.run();
+	return again;
 }
 
 /**
@@ -159,10 +164,14 @@ const endedUnmarked = new Set<string>();
 
 const drop = (key: string, db: Db) => db.delete(jobQueue).where(eq(jobQueue.key, key)).run();
 
-/** Starts the entry under `key` through its handler; true when it started. */
+/**
+ * Starts the entry under `key` through its handler; true when it started. One whose job runs is left
+ * alone: whoever asks may have read the list of what waits a moment ago.
+ */
 export function startQueued(key: string, db: Db = getDb(), now = new Date()): boolean {
 	const row = db.select().from(jobQueue).where(eq(jobQueue.key, key)).get();
-	if (!row) return false;
+	if (!row || row.status === 'running' || row.status === 'again' || startedUnmarked.has(key))
+		return false;
 	const handler = handlers.get(row.handler);
 	let payload: unknown = null;
 	try {
@@ -199,7 +208,18 @@ export function startQueued(key: string, db: Db = getDb(), now = new Date()): bo
 		if (attempts >= QUEUE_MAX_ATTEMPTS) {
 			log.error({ err, key, attempts }, 'queued work given up after failed starts');
 			drop(key, db);
-			handler.gaveUp?.(parsed.data, error);
+			// work nobody else tells of is not to end in the journal alone
+			if (handler.gaveUp) handler.gaveUp(parsed.data, error);
+			else
+				notify(
+					'schedule.failed',
+					{
+						severity: 'warning',
+						title: say('queue_given_up', { work: key, tries: attempts }),
+						body: error
+					},
+					{ db }
+				);
 		} else {
 			log.warn({ err, key, attempts }, 'queued work failed to start; tried again later');
 			db.update(jobQueue)
@@ -257,6 +277,8 @@ function settleUnmarked(db: Db, now: Date): number {
 
 /** The minute task: tries again the entries whose failed start waited long enough. */
 export function retryQueued(db: Db = getDb(), now = new Date()): number {
+	// first: what it puts right may be running, or waiting for longer, by the time the list is read
+	let started = settleUnmarked(db, now);
 	const keys = db
 		.select({ key: jobQueue.key })
 		.from(jobQueue)
@@ -273,7 +295,6 @@ export function retryQueued(db: Db = getDb(), now = new Date()): number {
 		.orderBy(jobQueue.createdAt)
 		.all()
 		.map((r) => r.key);
-	let started = settleUnmarked(db, now);
 	for (const key of keys) if (startQueued(key, db, now)) started++;
 	return started;
 }

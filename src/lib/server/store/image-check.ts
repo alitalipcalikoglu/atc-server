@@ -8,7 +8,7 @@ import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { serviceImages } from '#lib/server/store/compose-import.js';
 import { checkTemplateSources } from '#lib/server/store/source-updates.js';
-import { type InstallRow, listInstalls, savedPins } from '#lib/server/store/store.js';
+import { type InstallRow, listInstalls, recordPins, savedPins } from '#lib/server/store/store.js';
 import { findTemplate, templateRef } from '#lib/server/store/templates.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import type { StoreSource } from '#lib/store.js';
@@ -37,9 +37,12 @@ export async function checkStoreUpdates(
 	sources: (db: Db) => Promise<unknown> = checkTemplateSources,
 	ask: (images: string[]) => Promise<OpResult<'docker.image.updates'>> = (images) =>
 		agent.call('docker.image.updates', { images }, { timeoutMs: 120_000 }),
-	running: typeof runningDigests = runningDigests
+	running: typeof runningDigests = runningDigests,
+	record: typeof recordPins = recordPins
 ): Promise<{ checked: number; updates: number }> {
 	await sources(db).catch(() => undefined);
+	// what an install or an update could not write down at the time
+	for (const row of listInstalls(db)) if (!row.images) await record(row.stack, db);
 	const installs = listInstalls(db).map((row) => {
 		const t = findTemplate(templateRef(row.source as StoreSource, row.templateId), db)?.template;
 		return {

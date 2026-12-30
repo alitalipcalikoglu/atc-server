@@ -9,7 +9,7 @@ import { signedIn } from '#lib/server/auth/signed-in.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { getSetting } from '#lib/server/settings.js';
 import { guarded, invalid, type Outcome } from './action-kit.js';
-import { startExport, stopExport, type AuditExport } from './audit-export.js';
+import { ExportChangedError, startExport, stopExport, type AuditExport } from './audit-export.js';
 import { parseForm } from './forms.js';
 import { UnsafeTargetError } from './safe-fetch.js';
 
@@ -79,7 +79,12 @@ export async function auditExportSave(event: RequestEvent): Promise<Outcome> {
 		target,
 		() => startExport(x, signedIn(event).username),
 		undefined,
-		(err) => (err instanceof UnsafeTargetError ? { error: m.audit_export_unsafe() } : null)
+		(err) =>
+			err instanceof UnsafeTargetError
+				? { error: m.audit_export_unsafe() }
+				: err instanceof ExportChangedError
+					? { error: m.audit_export_changed() }
+					: null
 	);
 }
 export function auditExportStop(event: RequestEvent): Promise<Outcome> {

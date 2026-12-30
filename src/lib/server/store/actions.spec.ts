@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
 	repos: 0,
 	installed: true,
 	own: true,
+	asks: [] as object[],
 	/** Docker's state; null: nothing was heard from it. */
 	docker: null as { running: boolean } | null
 }));
@@ -48,6 +49,7 @@ vi.mock('./store.js', async (orig) => ({
 	getInstall: (stack: string) =>
 		state.installed ? { stack, name: 'Demo', version: '1' } : undefined,
 	storeWorkRunning: () => state.busy,
+	updateQuestions: () => ({ fields: state.asks, compose: '' }),
 	removeInstall: (row: { stack: string }, data: boolean) => {
 		step('remove', row.stack, { data });
 		return { id: 'job-3' };
@@ -126,6 +128,7 @@ beforeEach(() => {
 		repos: 0,
 		installed: true,
 		own: true,
+		asks: [],
 		docker: { running: true }
 	});
 });
@@ -209,12 +212,32 @@ describe('updating and removing an installation', () => {
 	it('backs up first only where there is a repository to back up to', async () => {
 		const update = () =>
 			actions.storeUpdateAction(event({ stack: 'demo', backup: 'on', overwrite: 'on' }));
-		expect(await update()).toMatchObject({ ok: true, jobId: 'job-2' });
+		// regression: the last repository went while the window was open, and it updated without one
+		expect(await update()).toMatchObject({ ok: false, error: m.store_error_no_backup() });
+		expect(state.calls).toEqual([]);
 		state.repos = 1;
-		await update();
+		expect(await update()).toMatchObject({ ok: true, jobId: 'job-2' });
 		expect(state.calls).toEqual([
-			['update', 'demo', { backup: false, overwrite: true }],
-			['update', 'demo', { backup: true, overwrite: true }]
+			['update', 'demo', { backup: true, overwrite: true, answers: {} }]
+		]);
+	});
+
+	it('asks what the new version needs at its fields, and hands the answers on', async () => {
+		const base = { required: true, generate: false, label: 'x' };
+		state.asks = [
+			{ ...base, key: 'HOST', type: 'text' },
+			{ ...base, key: 'PW', type: 'password' }
+		];
+		const update = (more: Record<string, string>) =>
+			actions.storeUpdateAction(event({ stack: 'demo', backup: 'off', ...more }));
+		const bad = await update({ field_HOST: '', field_PW: 'abc', confirm_PW: 'abd' });
+		expect(Object.keys((bad as { fieldErrors: object }).fieldErrors)).toEqual([
+			'field_HOST',
+			'confirm_PW'
+		]);
+		await update({ field_HOST: 'h', field_PW: 'abc', confirm_PW: 'abc' });
+		expect(state.calls).toEqual([
+			['update', 'demo', { backup: false, overwrite: false, answers: { HOST: 'h', PW: 'abc' } }]
 		]);
 	});
 

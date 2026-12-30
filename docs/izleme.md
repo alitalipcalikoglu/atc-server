@@ -3,7 +3,7 @@
 **İzleme** sayfası bir siteyi, uygulamayı ya da adresi düzenli olarak ister ve yanıt vermediğinde haber verir.
 
 - **Neye bakılır.** Sitenin kendi adresine. Parola korumalı sitede parola ekranına değil, arkasındaki uygulamaya bakılır. Yayında olmayan ya da bakıma alınan site izlenmez; yalnız yıldızlı adı olan sitede yıldızın yerine `www` konur.
-- **Ne zaman "yanıt vermiyor" sayılır.** Ayarladığınız sayıda deneme art arda başarısız olunca. Bu yüzden bir kesintinin bildirimi, sıklık ile deneme sayısının çarpımı kadar gecikebilir. İlk başarılı denemede "düzeldi" bildirimi gider.
+- **Ne zaman "yanıt vermiyor" sayılır.** Ayarladığınız sayıda deneme art arda başarısız olunca. Bu yüzden bir kesintinin bildirimi, sıklık ile deneme sayısının çarpımı kadar gecikebilir. İlk başarılı denemede "düzeldi" bildirimi gider. Hiç yanıt vermeyen bir hedef giderek seyrek denenir (en çok 15 dakikada bir); aradaki denemeler yüzdeye başarısız olarak sayılır.
 - **Ne başarılı sayılır.** Beklenen kodu boş bırakırsanız 500'den küçük her yanıt; 404 veren bir API de ayakta sayılır. Yalnız belirli bir kodu ya da sayfada geçen bir metni de isteyebilirsiniz.
 - **Neyi göremez.** Denemeler bu sunucudan yapılır: sunucunun kendisi ya da internet bağlantısı kesilirse haber veremez. Bunun için dışarıdan bir gözetim gerekir: [Bildirimler, Dış gözetim](bildirimler.md#dış-gözetim).
 

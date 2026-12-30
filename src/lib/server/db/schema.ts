@@ -436,7 +436,9 @@ export const uptimeSample = sqliteTable(
 		at: text('at').notNull(),
 		ok: integer('ok', { mode: 'boolean' }).notNull(),
 		ms: integer('ms').notNull(),
-		status: integer('status')
+		status: integer('status'),
+		/** Looks left out before this one because the target was down and silent; they count as failed. */
+		skipped: integer('skipped').notNull().default(0)
 	},
 	(t) => [
 		index('uptime_sample_check_at_idx').on(t.checkId, t.at),
@@ -591,6 +593,9 @@ export const stack = sqliteTable('stack', {
 	/** The compose project name (also the directory name). */
 	name: text('name').primaryKey(),
 	dir: text('dir').notNull(),
+	/** JSON { service: containers } of the last start that went well (docker/stack-plan.ts). */
+	copies: text('copies'),
+	copiesAt: text('copies_at'),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });

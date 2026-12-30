@@ -140,7 +140,9 @@
 		<div class="flex min-w-0 flex-col gap-1">
 			<div class="flex flex-wrap items-center gap-1.5">
 				<span>{kindLabel[t.source.source.kind]()}</span>
-				{#if t.pending}
+				{#if t.pending && t.source.error}
+					<StatusBadge tone="warn" text={m.store_source_pending_old()} />
+				{:else if t.pending}
 					<StatusBadge tone="info" text={m.store_source_pending()} />
 				{:else if t.source.error}
 					<StatusBadge tone="warn" text={m.store_source_failed()} />
@@ -321,6 +323,14 @@
 				})
 			)}
 	>
+		{#if t.source?.error && t.pending}
+			<Notice tone="warn" title={m.store_source_old_title()}>
+				{m.store_source_old_desc({
+					found: formatDateTime(t.pending.foundAt),
+					error: t.source.error
+				})}
+			</Notice>
+		{/if}
 		<DiffView label={m.store_source_diff()} before={t.compose} after={t.pending?.compose ?? ''} />
 	</FormDialog>
 {:else if active?.kind === 'remove'}

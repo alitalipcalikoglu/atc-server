@@ -4,7 +4,7 @@ import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { uptimeGap, uptimeHour, uptimeSample } from '#lib/server/db/schema.js';
 import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
-import { listChecks } from '#lib/server/uptime/checks.js';
+import { effectiveInterval, listChecks } from '#lib/server/uptime/checks.js';
 import { gapAfter } from '#lib/server/uptime/probe.js';
 import { UPTIME_RANGES, type UptimeHistoryRange, type UptimeRange } from '#lib/uptime.js';
 import { and, desc, eq, gt, gte, lt, sql } from 'drizzle-orm';
@@ -30,8 +30,8 @@ export function unmeasuredMs(
 	for (const c of listChecks(db)) {
 		if (!c.measuredAt || !c.enabled || !c.targetOn) continue;
 		const last = Date.parse(c.measuredAt);
-		if (now.getTime() - last > gapAfter(c.intervalMin))
-			add(c.id, last + c.intervalMin * 60_000, now.getTime());
+		const every = effectiveInterval(c);
+		if (now.getTime() - last > gapAfter(every)) add(c.id, last + every * 60_000, now.getTime());
 	}
 	return out;
 }
@@ -40,6 +40,8 @@ const HOUR = 3_600_000;
 /** Longer than the longest check (30 s timeout) plus its wait in the queue. */
 export const ROLLUP_GRACE_MS = 120_000;
 const hourStart = (t: number): string => new Date(Math.floor(t / HOUR) * HOUR).toISOString();
+/** A look and those left out before it, which failed as well (`skipped`). */
+const looks = sql<number>`count(*) + sum(${uptimeSample.skipped})`;
 /** The hour key of a sample's ISO time, in SQL (the times are UTC ISO strings). */
 const hourOf = sql`substr(${uptimeSample.at}, 1, 13) || ':00:00.000Z'`;
 
@@ -76,7 +78,7 @@ export function rollupHours(db: Db = getDb(), now = new Date()): void {
 			: current;
 	if (from >= current) return;
 	db.run(sql`insert or ignore into ${uptimeHour} (check_id, at, n, ok, ms_sum)
-		select ${uptimeSample.checkId}, ${hourOf}, count(*), sum(${uptimeSample.ok}),
+		select ${uptimeSample.checkId}, ${hourOf}, ${looks}, sum(${uptimeSample.ok}),
 			sum(case when ${uptimeSample.ok} then ${uptimeSample.ms} else 0 end)
 		from ${uptimeSample}
 		where ${uptimeSample.at} >= ${from} and ${uptimeSample.at} < ${current}
@@ -132,7 +134,8 @@ const BUCKET_MS: Record<UptimeHistoryRange, number> = {
 };
 
 /**
- * Share of successful checks in each range, null when there was no check in it. Exact: hours before
+ * Share of successful checks in each range, null when there was no check in it (one left out while
+ * the target was down counts as failed). Exact: hours before
  * `summedUntil` from their sums, the rest from the samples. The day starts exactly 24 hours ago (its
  * samples are kept); the week and the month start at the top of the hour that began 7 or 30 days
  * ago (the samples of that time are gone, and a share of an hour's sum would be a guess). The cost
@@ -170,7 +173,7 @@ function percentsOf(db: Db, now: Date): Map<string, Record<UptimeRange, number |
 		db
 			.select({
 				checkId: uptimeSample.checkId,
-				n: sql<number>`count(*)`,
+				n: looks,
 				ok: sql<number>`sum(${uptimeSample.ok})`
 			})
 			.from(uptimeSample)
@@ -267,12 +270,17 @@ export function uptimeRange(
 			.all())
 			add(h.at, h.n, h.ok, h.msSum);
 	for (const r of db
-		.select({ at: uptimeSample.at, ok: uptimeSample.ok, ms: uptimeSample.ms })
+		.select({
+			at: uptimeSample.at,
+			ok: uptimeSample.ok,
+			ms: uptimeSample.ms,
+			skipped: uptimeSample.skipped
+		})
 		.from(uptimeSample)
 		.where(and(eq(uptimeSample.checkId, id), gte(uptimeSample.at, rawSince)))
 		.orderBy(uptimeSample.at)
 		.all())
-		add(r.at, 1, r.ok ? 1 : 0, r.ok ? r.ms : 0);
+		add(r.at, 1 + r.skipped, r.ok ? 1 : 0, r.ok ? r.ms : 0);
 	const points = [...buckets.entries()]
 		.sort((a, b) => a[0] - b[0])
 		.map(([key, b]) => ({

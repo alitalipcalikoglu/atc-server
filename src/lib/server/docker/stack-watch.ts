@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { errMessage } from '#lib/shared/error-message.js';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { noteNotReady } from '#lib/server/platform/jobs.js';
-import { serviceCopies } from '#lib/server/store/compose-import.js';
+import { type StackPlan, stackPlan } from '#lib/server/docker/stack-plan.js';
 import * as m from '#lib/paraglide/messages.js';
 
 /**
@@ -22,9 +22,14 @@ export const stackWatch = {
 type ServiceState = NonNullable<
 	Awaited<ReturnType<typeof agent.call<'docker.compose'>>>['services']
 >[number];
-/** Why a container of a stack did not come up; null: it runs, is started again, or has done its work. */
-export function serviceFailure(now: ServiceState): string | null {
+/**
+ * Why a container of a stack did not come up; null: it runs, is started again, or has done its work.
+ * `lasts`: the service never ends by itself, so one that ended without an error is gone as well.
+ */
+export function serviceFailure(now: ServiceState, lasts = false): string | null {
 	const { service } = now;
+	if (lasts && now.state === 'exited' && now.exitCode === 0)
+		return m.stacks_error_service_ended({ service });
 	if ((now.state === 'exited' || now.state === 'dead') && now.exitCode !== 0)
 		return m.stacks_error_service_exit({ service, code: now.exitCode });
 	if (now.health === 'unhealthy') return m.stacks_error_service_unhealthy({ service });
@@ -34,20 +39,22 @@ export function serviceFailure(now: ServiceState): string | null {
 /** States of a container that is there and does nothing. */
 const IDLE = new Set(['created', 'paused']);
 
-/** How many containers each service of the file has once it is up; null: the file could not be read. */
-async function expectedCopies(
+/** What the file asks for; `why`: the file could not be read; neither: the answer says nothing. */
+async function planOf(
 	stack: { project: string; dir: string; file: string },
 	via: AgentLike
-): Promise<Map<string, number> | null> {
+): Promise<{ plan?: StackPlan; why?: string }> {
+	let output: string;
 	try {
-		const { output } = await via.call(
-			'docker.compose',
-			{ ...stack, verb: 'config', removeVolumes: false },
-			{ timeoutMs: 60_000 }
-		);
-		return serviceCopies(output);
+		const config = { ...stack, verb: 'config' as const, removeVolumes: false };
+		({ output } = await via.call('docker.compose', config, { timeoutMs: 60_000 }));
+	} catch (e) {
+		return { why: errMessage(e) };
+	}
+	try {
+		return { plan: stackPlan(output) };
 	} catch {
-		return null;
+		return {};
 	}
 }
 
@@ -58,14 +65,16 @@ async function expectedCopies(
  * stay up fails the job. One that ends with success has done its work. Ending a few times is no
  * failure yet: some programs do after each step of changing their data for a new version, or while
  * their database is not up, and run from then on. A health check that has not settled in time is no
- * failure either: the job ends, and says which services are not ready.
+ * failure either: the job ends, and says which services are not ready. A file that cannot be read is
+ * asked for again: judged by the containers that are there, a service that never began was not missed.
+ * Answers how many containers each service has; null when the file did not say.
  */
 export async function watchServices(
 	stack: { project: string; dir: string; file: string },
 	emit: (line: string) => void,
 	via: AgentLike
-): Promise<void> {
-	const expected = await expectedCopies(stack, via);
+): Promise<Map<string, number> | null> {
+	let read = await planOf(stack, via);
 	const restarts = new Map<string, number>();
 	const began = Date.now();
 	/** Since when every service is up without a new start, and when one was first started again. */
@@ -81,7 +90,7 @@ export async function watchServices(
 			);
 		const now = Date.now();
 		// (an answer without a list: only from a test's stand-in)
-		if (!services) return;
+		if (!services) return null;
 		if (!Array.isArray(services)) {
 			const why = services.error;
 			if (!blind) emit(`-- the state of the services could not be read, asked again: ${why}`);
@@ -99,7 +108,8 @@ export async function watchServices(
 			continue;
 		}
 		// a container that was never started or stands still is no more there than one that is missing
-		const absent = [...(expected ?? new Map(services.map((s) => [s.service, 1])))]
+		const { plan } = read;
+		const absent = [...(plan?.copies ?? new Map(services.map((s) => [s.service, 1])))]
 			.filter(
 				([service, copies]) =>
 					services.filter((s) => s.service === service && !IDLE.has(s.state)).length < copies
@@ -121,7 +131,7 @@ export async function watchServices(
 				steady = now;
 			}
 			const why =
-				serviceFailure(s) ??
+				serviceFailure(s, plan?.lasting.has(s.service)) ??
 				(restarted && again !== null && now - again >= stackWatch.againMs
 					? m.stacks_error_service_restarts({ service: s.service })
 					: null);
@@ -132,6 +142,13 @@ export async function watchServices(
 			for (const l of lines) emit(l.line);
 			throw new Error(why);
 		}
+		if (read.why !== undefined && now - steady >= stackWatch.ms) {
+			if (now - began >= stackWatch.blindMs)
+				throw new Error(m.stacks_error_unread({ why: read.why }));
+			await sleep(stackWatch.everyMs);
+			read = await planOf(stack, via);
+			continue;
+		}
 		const settling = services.filter((s) => s.state === 'running' && s.health === 'starting');
 		if (
 			now - steady >= stackWatch.ms &&
@@ -140,7 +157,7 @@ export async function watchServices(
 			for (const s of settling)
 				emit(`-- ${s.service}: its health check has not said yet whether it is well`);
 			noteNotReady(settling.map((s) => s.service));
-			return;
+			return plan?.copies ?? null;
 		}
 		await sleep(stackWatch.everyMs);
 	}

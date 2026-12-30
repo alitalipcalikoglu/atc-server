@@ -49,6 +49,22 @@ describe('jobs registry', () => {
 		expect(getJob(job.id)).toMatchObject({ status: 'failed', error: 'boom' });
 	});
 
+	// regression: the first to start was the first to be forgotten, however long it had run
+	it('forgets the jobs that ended first, not those that began first', async () => {
+		let end = (): void => undefined;
+		const long = startJob('long', () => new Promise<void>((r) => (end = r)));
+		const first = startJob('t0', () => Promise.resolve());
+		await new Promise((r) => setTimeout(r, 5));
+		for (let i = 1; i < 20; i++) startJob(`t${i}`, () => Promise.resolve());
+		await new Promise((r) => setTimeout(r, 5));
+		end();
+		await tick();
+		startJob('last', () => Promise.resolve());
+		await tick();
+		expect(getJob(long.id)?.status).toBe('ok');
+		expect(getJob(first.id)).toBeUndefined();
+	});
+
 	// a build of Astro wrote `[34m├─[39m` into the job window
 	it('keeps the text of a coloured line, not its codes', async () => {
 		const job = startJob('t', (emit) => {

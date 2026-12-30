@@ -9,11 +9,13 @@ import { type Db, getDb } from '#lib/server/db/index.js';
 import { stack, storeInstall, storeKept } from '#lib/server/db/schema.js';
 import { listVolumes, shownContainers } from '#lib/server/docker/docker.js';
 import { type ImagePins, stackPins } from '#lib/server/docker/image-pins.js';
+import { keptCopies } from '#lib/server/docker/stack-plan.js';
 import {
 	createStack,
 	deleteStack,
 	dropStack,
 	getStack,
+	listStacks,
 	readCompose,
 	resolvedCompose,
 	STACK_JOB,
@@ -32,7 +34,7 @@ import { closeNew, gateOf } from '#lib/server/sites/gate.js';
 import { createSite, deleteSite, getSite } from '#lib/server/sites/sites.js';
 import { exitCode } from '#lib/server/notify/crashes.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
-import { envFile, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
+import { envFile, openAnswers, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
 import {
 	allTemplates,
 	findTemplate,
@@ -45,6 +47,7 @@ import {
 	fillIn,
 	localText,
 	newerVersion,
+	type StoreInstallState,
 	type StoreInstallView,
 	type StoreSource,
 	type StoreTemplate
@@ -69,6 +72,8 @@ export class StoreError extends Error {
 			| 'domain_taken'
 			| 'https_required'
 			| 'running'
+			/** An update did not end, and its way back did not work: it comes first. */
+			| 'unfinished'
 			| 'old_data'
 			| 'open_ports',
 		message: string,
@@ -280,7 +285,7 @@ export async function installTemplate(
 }
 
 /** Writes down the digests the stack's images run with; nothing is lost when they cannot be read. */
-async function recordPins(name: string, db: Db): Promise<void> {
+export async function recordPins(name: string, db: Db): Promise<void> {
 	const pins = await stackPins(name).catch((err: unknown) => {
 		log.warn({ stack: name, err: errMessage(err) }, 'store: the image digests could not be read');
 		return {};
@@ -330,11 +335,32 @@ export function stillWanted<T extends Pick<DockerContainer, 'labels' | 'status'>
 	);
 }
 
+/** How an app stands by its containers; null: Docker did not say. `copies`: see `keptCopies`. */
+export function installState(
+	all: Pick<DockerContainer, 'labels' | 'status' | 'state'>[] | null,
+	copies: Record<string, number> | null
+): Exclude<StoreInstallState, 'busy'> {
+	if (all === null) return 'unknown';
+	const own = stillWanted(all);
+	const up = own.filter((c) => c.state === 'running');
+	if (up.length === 0) return 'stopped';
+	const serviceOf = (c: (typeof own)[number]): string =>
+		c.labels['com.docker.compose.service'] ?? '';
+	const over = new Set(all.filter((c) => !own.includes(c)).map(serviceOf));
+	const short = Object.entries(copies ?? {}).some(
+		([service, n]) => !over.has(service) && up.filter((c) => serviceOf(c) === service).length < n
+	);
+	if (short || up.length < own.length) return 'partial';
+	if (up.some((c) => c.status.includes('(unhealthy)'))) return 'unhealthy';
+	return up.some((c) => c.status.includes('(health: starting)')) ? 'starting' : 'running';
+}
+
 export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]> {
 	const rows = listInstalls(db);
 	if (rows.length === 0) return [];
 	const templates = allTemplates(db);
-	const containers = await shownContainers().catch(() => []);
+	const containers = await shownContainers().catch(() => null);
+	const stacks = new Map(listStacks(db).map((s) => [s.name, s]));
 	// only where a new version would replace the file: is it still the one the panel wrote?
 	const edits = new Map<string, { before: string; after: string }>();
 	await Promise.all(
@@ -353,8 +379,8 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 	return rows.map((r) => {
 		const ref = templateRef(r.source as StoreSource, r.templateId);
 		const t = templates.find((x) => templateRef(x.source, x.template.id) === ref)?.template;
-		const own = stillWanted(containers.filter((c) => c.composeProject === r.stack));
-		const up = own.filter((c) => c.state === 'running').length;
+		const own = containers?.filter((c) => c.composeProject === r.stack) ?? null;
+		const update = t && newerVersion(t.version, r.version) ? t.version : null;
 		const domain = siteDomain(r, db);
 		return {
 			stack: r.stack,
@@ -362,16 +388,13 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 			name: r.name,
 			color: r.color,
 			version: r.version,
-			update: t && newerVersion(t.version, r.version) ? t.version : null,
+			update,
 			imageUpdate: r.imageUpdate,
 			orphan: !t,
 			state: storeWorkRunning(r.stack)
 				? 'busy'
-				: up === 0
-					? 'stopped'
-					: up < own.length
-						? 'partial'
-						: 'running',
+				: installState(own, keptCopies(stacks.get(r.stack), own ?? [])),
+			asks: t && update ? openAnswers(t, readValues(r)) : [],
 			site: r.siteId && domain ? { id: r.siteId, domain, https: siteHttps(r, db) } : null,
 			web: t?.web
 				? {
@@ -388,6 +411,16 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 			edited: edits.get(r.stack) ?? null
 		};
 	});
+}
+
+/** What an update of this install asks first (`openAnswers`); null: there is no new version. */
+export function updateQuestions(
+	row: InstallRow,
+	db: Db = getDb()
+): Pick<StoreTemplate, 'fields' | 'compose'> | null {
+	const t = findTemplate(templateRef(row.source as StoreSource, row.templateId), db)?.template;
+	if (!t || !newerVersion(t.version, row.version)) return null;
+	return { fields: openAnswers(t, readValues(row)), compose: t.compose };
 }
 
 export const savedPins = (row: Pick<InstallRow, 'images'>): ImagePins =>

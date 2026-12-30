@@ -27,7 +27,8 @@ export type FieldType = (typeof FIELD_TYPES)[number];
 export const PANEL_KEYS = ['ATC_DOMAIN', 'ATC_URL', 'ATC_HTTPS', 'ATC_STACK'] as const;
 
 export const STORE_ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
-const ENV_KEY = /^[A-Z][A-Z0-9_]{0,63}$/;
+/** Compose reads names in small letters as well. */
+export const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
 /** A text in the panel's languages; English is the fallback. */
 const text = (max: number) =>
@@ -127,16 +128,16 @@ export type StoreTemplate = z.infer<typeof templateSchema>;
 export function addressKeys(compose: string): Set<string> {
 	const keys = new Set<string>();
 	for (const [, account] of compose.matchAll(/[a-z][a-z0-9+.-]*:\/\/([^\s"'/@]*)@/gi))
-		for (const [, key] of (account ?? '').matchAll(/\$\{([A-Z][A-Z0-9_]*)[^}]*\}/g))
+		for (const [, key] of (account ?? '').matchAll(/\$\{([A-Za-z_]\w*)[^}]*\}/g))
 			if (key) keys.add(key);
 	// the servers of Redis read theirs from a line of settings, where a space or a # ends it
-	for (const [, key] of compose.matchAll(/REDISCLI_AUTH["']?\s*[:=]\s*["']?\$\{([A-Z][A-Z0-9_]*)/g))
+	for (const [, key] of compose.matchAll(/REDISCLI_AUTH["']?\s*[:=]\s*["']?\$\{([A-Za-z_]\w*)/g))
 		if (key) keys.add(key);
 	return keys;
 }
 /** What stands for itself in an address (RFC 3986, unreserved). */
 const PLAIN = /^[A-Za-z0-9._~-]+$/;
-export type AnswerProblem = 'required' | 'invalid' | 'quote' | 'address';
+export type AnswerProblem = 'required' | 'invalid' | 'address';
 
 /** The answers the install form posts, checked against the template's fields. */
 export function answerProblems(
@@ -151,9 +152,7 @@ export function answerProblems(
 			if (f.required && !(f.type === 'password' && f.generate)) out[f.key] = 'required';
 			continue;
 		}
-		// the stack's .env quotes values in single quotes
-		if (v.includes("'")) out[f.key] = 'quote';
-		else if (/[\r\n]/.test(v) || v.length > 500) out[f.key] = 'invalid';
+		if (/[\r\n]/.test(v) || v.length > 500) out[f.key] = 'invalid';
 		else if (inAddress.has(f.key) && !PLAIN.test(v)) out[f.key] = 'address';
 		else if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) out[f.key] = 'invalid';
 		else if (f.type === 'domain' && !isDomain(v)) out[f.key] = 'invalid';
@@ -169,7 +168,7 @@ export const isDomain = (v: string): boolean =>
 
 /** `${KEY}` in text with the given values; unknown keys stay as they are. */
 export const fillIn = (s: string, values: Record<string, string>): string =>
-	s.replace(/\$\{([A-Z][A-Z0-9_]*)\}/g, (all, k: string) => values[k] ?? all);
+	s.replace(/\$\{([A-Za-z_]\w*)\}/g, (all, k: string) => values[k] ?? all);
 
 /** A larger dotted version, numerically: 1.10 > 1.9. */
 export function newerVersion(a: string, b: string): boolean {
@@ -258,6 +257,14 @@ export type StorePage = {
 	categories: StoreCategory[];
 };
 
+/**
+ * `busy`: a job of the store works on it (an install still fetches its images). `partial`: a container
+ * is missing or stands still. `starting`, `unhealthy`: all of them run, and what a health check says.
+ * `unknown`: Docker did not answer, which says nothing about the app.
+ */
+export type StoreInstallState =
+	'running' | 'partial' | 'starting' | 'unhealthy' | 'stopped' | 'busy' | 'unknown';
+
 export type StoreInstallView = {
 	stack: string;
 	ref: string;
@@ -270,9 +277,10 @@ export type StoreInstallView = {
 	imageUpdate: boolean;
 	/** The template is gone from its source. */
 	orphan: boolean;
-	/** `busy`: a job of the store works on it (an install still fetches its images). */
-	state: 'running' | 'partial' | 'stopped' | 'busy';
+	state: StoreInstallState;
 	site: { id: string; domain: string; https: boolean } | null;
+	/** What the new version asks and the answers given so far do not hold; the update waits for them. */
+	asks: StoreField[];
 	/** The app has pages of its own; `offer`: the domain of a site made for it by hand, or empty. */
 	web: { httpsRequired: boolean; offer: string; unclaimed: StoreItem['unclaimed'] } | null;
 	/** The domain or HTTPS of its site changed since its address was written into the app. */

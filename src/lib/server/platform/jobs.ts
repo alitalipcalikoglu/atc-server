@@ -65,7 +65,7 @@ export type JobStore = {
 	/** Throws when the job has no record. */
 	finish(job: Job): void;
 	get(id: string): Job | undefined;
-	/** The newest jobs, newest first. */
+	/** The jobs that run, then those that ended last, newest first. */
 	list(limit: number): Job[];
 };
 let store: JobStore | null = null;
@@ -137,7 +137,10 @@ const stops = new Map<string, AbortController>();
 const listeners = new Map<string, Set<(e: JobEvent) => void>>();
 
 function prune(): void {
-	const finished = [...jobs.values()].filter((j) => j.status !== 'running');
+	// by their end: a job of many hours is older than the short ones that ended before it
+	const finished = [...jobs.values()]
+		.filter((j) => j.status !== 'running')
+		.sort((a, b) => (a.finishedAt ?? '').localeCompare(b.finishedAt ?? ''));
 	for (const j of finished.slice(0, Math.max(0, finished.length - KEEP_FINISHED))) {
 		jobs.delete(j.id);
 		listeners.delete(j.id);

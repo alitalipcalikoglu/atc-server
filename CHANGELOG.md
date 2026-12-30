@@ -2,6 +2,25 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.93.6] - 2026-12-30
+
+### Güvenlik
+
+- Dosyadan ya da adresten alınan bir şablonun varsayılan değerindeki tırnak, yığının `.env` dosyasına istenmeyen satır ekleyebiliyordu. Artık her değer tek bir değer olarak yazılır. Kendi şablonlarınızı dışarıdan alıyorsanız Güncelleyin.
+
+### Düzeltmeler
+
+- **Mağaza, güncelleme.** Yeni sürüm yeni bir bilgi istiyorsa ya da eski cevabınız artık geçersizse güncelleme penceresi o alanları sorar; doldurmadan güncelleme başlamaz. Yedek isteyip deposunu o arada sildiyseniz güncelleme yedeksiz yapılmaz, durur.
+- **Mağaza, adres.** Kurulu bir uygulamaya adres verme yarıda kalırsa ya da başarısız olursa açılan site, ayarlar ve kayıt tümüyle geri alınır; panel o sırada kapanırsa açılınca geri alır.
+- **Mağaza, durum.** Docker yanıt vermeyince uygulamalar "Durdu" değil **Durumu okunamadı** görünür. Sağlık denetimi başarısız olan uygulama **Çalışıyor, sağlıksız**, denetimi süren **Açılıyor** yazar; kapsayıcısı silinmiş bir servis fark edilir.
+- **Mağaza, şablonlar.** Compose dosyasındaki küçük harfli değişkenler de sorulur ve bir değişkenin bütün kullanımlarına bakılır. Dış servislerin verdiği anahtarlar (API anahtarı, posta parolası gibi) rastgele üretilmez, sizden istenir. Kaynağa ulaşılamadığında bekleyen sürümün eski olabileceği yazar.
+- **Yığınlar.** Sürekli çalışması gereken bir servis hata kodu vermeden kapansa da başlatma başarısız sayılır. Compose dosyası okunamazsa yeniden denenir; hiç okunamazsa "çalışıyor" denmez.
+- **İzleme.** Yanıt vermeyen hedefin seyrek denenmesi "ölçülmedi" sayılmaz; aradaki denemeler yüzdeye başarısız olarak girer. Adres ya da ölçüt değişince eski sonuçlar gösterilmez. Durum ile bildirimi birlikte yazılır, bildirim kaybolmaz.
+- **Denetim günlüğü.** Satır yazılamazsa tamamlanmış işlem başarısız görünmez. Dışarı gönderimin ayarı aynı hedef için yenilenince bekleyen satırlar korunur; denenirken durdurulan gönderim geri gelmez.
+- **Arka plan işleri.** Sırada bekleyen iş en son istenen değerlerle çalışır ve iki kez başlamaz. Uzun süren iş bittiği anda listeden düşmez. Sıradan çıkarılan her iş bildirilir.
+- VPN'de izinli bir cihaza kapalı kalmış port yarım saat içinde kendiliğinden düzeltilir.
+- 2000'den çok birimi olan sunucuda da her birimin veri türü yedek için okunur.
+
 ## [1.93.5] - 2026-12-30
 
 ### Güvenlik

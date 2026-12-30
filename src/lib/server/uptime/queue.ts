@@ -4,6 +4,7 @@ import { log } from '#lib/server/log.js';
 import { fire, isOpen, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import {
+	effectiveInterval,
 	getCheck,
 	listChecks,
 	syncChecks,
@@ -72,30 +73,6 @@ export function watchQueue(db: Db = getDb(), now = Date.now()): void {
 		);
 	else if (isOpen('uptime.late', 'queue', db))
 		resolve('uptime.late', 'queue', { title: say('uptime_late_over') }, { db });
-}
-
-/** A target that is down and does not answer at all is asked at most this far apart. */
-export const UPTIME_BACKOFF_MAX_MIN = 15;
-
-/**
- * Minutes until the check runs again. A target that is down and lets every request run into its
- * timeout holds a worker for the whole timeout: hundreds of those would fill the pool every minute
- * and make the live ones late. Such a check waits twice as long after each failure, up to 15 minutes
- * (never less than its own interval); one that answers, even with an error, keeps its interval.
- */
-export function effectiveInterval(
-	row: Pick<
-		UptimeCheckRow,
-		'intervalMin' | 'state' | 'failures' | 'downAfter' | 'lastStatus' | 'lastMs' | 'timeoutMs'
-	>
-): number {
-	const silent = row.lastStatus === null && (row.lastMs ?? 0) >= row.timeoutMs - 1_000;
-	if (row.state !== 'down' || !silent) return row.intervalMin;
-	const over = Math.max(0, row.failures - row.downAfter);
-	return Math.max(
-		row.intervalMin,
-		Math.min(row.intervalMin * 2 ** Math.min(over, 10), UPTIME_BACKOFF_MAX_MIN)
-	);
 }
 
 /** Whether a check is due at `now`: never ran, or its interval passed (a few seconds of slack). */

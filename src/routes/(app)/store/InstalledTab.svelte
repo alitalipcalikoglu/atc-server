@@ -20,6 +20,7 @@
 	import StackDataNotice from '#lib/components/app/StackDataNotice.svelte';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import DomainFields from '#lib/components/store/DomainFields.svelte';
+	import StoreFields from '#lib/components/store/StoreFields.svelte';
 	import StoreTile from '#lib/components/store/StoreTile.svelte';
 	import ComposeReview from '#lib/components/store/ComposeReview.svelte';
 	import { act } from '#lib/action-url.js';
@@ -60,7 +61,10 @@
 	const stateBadge = {
 		running: { tone: 'ok', text: m.store_state_running },
 		partial: { tone: 'warn', text: m.store_state_partial },
+		starting: { tone: 'info', text: m.store_state_starting },
+		unhealthy: { tone: 'err', text: m.store_state_unhealthy },
 		stopped: { tone: 'muted', text: m.store_state_stopped },
+		unknown: { tone: 'warn', text: m.store_state_unknown },
 		busy: { tone: 'info', text: m.store_state_busy }
 	} as const;
 </script>
@@ -188,30 +192,38 @@
 		submitLabel={m.store_update_submit()}
 		onsuccess={follow(m.store_update_job({ name: a.stack }))}
 	>
-		<ComposeReview findings={a.review} />
-		{#if a.edited}
-			<Notice tone="warn" title={m.store_update_edited_title()} testid="store-update-edited">
-				{m.store_update_edited_desc()}
-			</Notice>
-			<DiffView
-				label={m.store_update_edited_diff()}
-				before={a.edited.before}
-				after={a.edited.after}
-			/>
-		{/if}
-		{#if backupRepos > 0}
-			<SwitchField
-				id="store-update-backup"
-				name="backup"
-				values={['on', 'off']}
-				label={m.store_update_backup()}
-				bind:checked={backup}
-			/>
-		{:else}
-			<Notice tone="warn" title={m.store_update_no_backup_title()}>
-				{m.store_update_no_backup_desc()}
-			</Notice>
-		{/if}
+		{#snippet children(errors: Record<string, string>)}
+			<ComposeReview findings={a.review} />
+			{#if a.edited}
+				<Notice tone="warn" title={m.store_update_edited_title()} testid="store-update-edited">
+					{m.store_update_edited_desc()}
+				</Notice>
+				<DiffView
+					label={m.store_update_edited_diff()}
+					before={a.edited.before}
+					after={a.edited.after}
+				/>
+			{/if}
+			{#if a.asks.length}
+				<Notice tone="info" title={m.store_update_asks_title()} testid="store-update-asks">
+					{m.store_update_asks_desc()}
+				</Notice>
+				<StoreFields fields={a.asks} {errors} />
+			{/if}
+			{#if backupRepos > 0}
+				<SwitchField
+					id="store-update-backup"
+					name="backup"
+					values={['on', 'off']}
+					label={m.store_update_backup()}
+					bind:checked={backup}
+				/>
+			{:else}
+				<Notice tone="warn" title={m.store_update_no_backup_title()}>
+					{m.store_update_no_backup_desc()}
+				</Notice>
+			{/if}
+		{/snippet}
 	</FormDialog>
 {:else if active?.kind === 'address'}
 	{@const a = active.app}

@@ -1,15 +1,28 @@
 // The answers an application is installed with: what was typed, what is made up, what the panel fills in.
 import { randomBytes } from 'node:crypto';
-import type { StoreTemplate } from '#lib/store.js';
+import { answerProblems, type StoreField, type StoreTemplate } from '#lib/store.js';
 
 /** A strong URL-safe secret, made in memory. */
 export const generateSecret = (): string => randomBytes(24).toString('base64url');
 
-/** `.env` lines; values are single-quoted, so compose reads them literally (`$` included). */
+/**
+ * A value as compose reads it back literally (`$` included): in single quotes, and one that holds a
+ * single quote or a line break in double quotes, with what means something there marked. A quote in
+ * the default of an imported file ended the value, and what followed was read as lines of its own.
+ */
+const quoted = (v: string): string =>
+	/['\r\n]/.test(v)
+		? `"${v
+				.replace(/[\\"$]/g, '\\$&')
+				.replace(/\r/g, '\\r')
+				.replace(/\n/g, '\\n')}"`
+		: `'${v}'`;
+
+/** `.env` lines. */
 export function envFile(values: Record<string, string>): string {
 	return (
 		Object.entries(values)
-			.map(([k, v]) => `${k}='${v}'`)
+			.map(([k, v]) => `${k}=${quoted(v)}`)
 			.join('\n') + '\n'
 	);
 }
@@ -47,6 +60,27 @@ export function resolveAnswers(
 		} else values[f.key] = f.default ?? '';
 	}
 	return { values, generated };
+}
+
+/**
+ * The questions of a new version the answers given so far do not settle: one that has none and needs
+ * one, one whose answer is no choice or no such value any more, and a password that would be made up
+ * and shown to nobody. An answer that ran until now is not judged by its characters.
+ */
+export function openAnswers(
+	t: Pick<StoreTemplate, 'fields' | 'compose'>,
+	previous: Record<string, string>
+): StoreField[] {
+	const known = Object.fromEntries(
+		t.fields.map((f) => [f.key, (previous[f.key] ?? '').trim() || (f.default ?? '')])
+	);
+	const problems = answerProblems(t, known);
+	return t.fields.filter(
+		(f) =>
+			problems[f.key] === 'required' ||
+			problems[f.key] === 'invalid' ||
+			(f.type === 'password' && f.generate && !known[f.key])
+	);
 }
 
 /** The `.env` with the panel's own keys written anew; every other line stays as it is. */

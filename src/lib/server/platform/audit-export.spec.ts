@@ -15,6 +15,7 @@ import { getSetting, setSetting } from '#lib/server/settings.js';
 import { pruneRecords } from '#lib/server/panel/records.js';
 import { audit, trimAudit } from './audit.js';
 import {
+	ExportChangedError,
 	exportView,
 	sendAudit,
 	startExport,
@@ -111,6 +112,39 @@ describe('sending the audit log by syslog', () => {
 		// what failed has a severity of its own
 		expect(got[2]).toMatch(/^<108>1 /);
 		expect(exportView(db)).toMatchObject({ waiting: 0, error: null });
+	});
+
+	// regression: a new token threw the waiting lines away, and with them the count of the lost ones
+	it('goes on where it was when the same place is saved again', async () => {
+		const { take, actions } = reader();
+		const port = await listen(createServer(take));
+		await startExport(syslog(port), 'admin', db);
+		write('apps.deploy');
+		setSetting('audit_export_state', { ...getSetting('audit_export_state', db)!, lost: 7 }, db);
+		await startExport(syslog(port, { tokenEnc: encryptSecret('new') }), 'admin', db);
+		expect(getSetting('audit_export_state', db)).toMatchObject({ lost: 7 });
+		await sendAudit(db);
+		expect(actions()).toContain('apps.deploy');
+	});
+
+	// regression: a target tried for seconds was stored after somebody had switched the sending off
+	it('does not come back when it was stopped while it was tried', async () => {
+		const { take } = reader();
+		const port = await listen(createServer(take));
+		await startExport(syslog(port), 'admin', db);
+		const tried = startExport(syslog(port, { tokenEnc: encryptSecret('x') }), 'admin', db);
+		stopExport(db);
+		await expect(tried).rejects.toThrow(ExportChangedError);
+		expect(getSetting('audit_export', db)).toBeUndefined();
+	});
+
+	// regression: a finished change answered as a failed one, and a running job came back without its id
+	it('does not let a line that cannot be written undo what it tells of', () => {
+		db.$client.exec(
+			"create trigger full before insert on audit_log begin select raise(abort, 'disk full'); end"
+		);
+		expect(() => write('apps.create')).not.toThrow();
+		expect(db.select().from(auditLog).all()).toEqual([]);
 	});
 
 	it('sends more than one message holds', async () => {

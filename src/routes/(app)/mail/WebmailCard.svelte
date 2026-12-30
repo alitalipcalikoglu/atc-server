@@ -32,7 +32,10 @@
 	const states = {
 		running: m.store_state_running,
 		partial: m.store_state_partial,
+		starting: m.store_state_starting,
+		unhealthy: m.store_state_unhealthy,
 		stopped: m.store_state_stopped,
+		unknown: m.store_state_unknown,
 		busy: m.store_state_busy
 	} as const;
 	const app = $derived(webmail.installed);

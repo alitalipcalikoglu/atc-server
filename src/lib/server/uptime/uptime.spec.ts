@@ -7,6 +7,7 @@ import { createDb } from '#lib/server/db/index.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
+	refuse: false,
 	fired: [] as { kind: string; key: string; title: string }[],
 	resolved: [] as { kind: string; key: string; title: string }[]
 }));
@@ -15,8 +16,10 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	getDb: () => state.db
 }));
 vi.mock('#lib/server/notify/events.js', () => ({
-	fire: (kind: string, key: string, input: { title: string }) =>
-		state.fired.push({ kind, key, title: input.title }),
+	fire: (kind: string, key: string, input: { title: string }) => {
+		if (state.refuse) throw new Error('disk full');
+		state.fired.push({ kind, key, title: input.title });
+	},
 	resolve: (kind: string, key: string, input: { title: string }) =>
 		state.resolved.push({ kind, key, title: input.title }),
 	isOpen: (kind: string, key: string) =>
@@ -56,12 +59,12 @@ import {
 } from '#lib/server/uptime/probe.js';
 import {
 	isDue,
-	effectiveInterval,
 	runDueChecks as queueDueChecks,
 	uptimeSettled,
 	uptimeQueue,
 	watchQueue
 } from '#lib/server/uptime/queue.js';
+import { effectiveInterval } from '#lib/server/uptime/checks.js';
 import {
 	pruneSamples,
 	rollupHours,
@@ -442,6 +445,18 @@ describe('running checks', () => {
 		expect(state.db!.select().from(uptimeSample).all()).toHaveLength(5);
 	});
 
+	// regression: the state was stored and its alert was not; the next look found no change to tell
+	it('stores the state and its alert together or not at all', async () => {
+		await runCheck(getCheck(blog)!, down);
+		state.refuse = true;
+		await runCheck(getCheck(blog)!, down).catch(() => undefined);
+		state.refuse = false;
+		expect(getCheck(blog)).toMatchObject({ state: 'unknown', failures: 1 });
+		expect(state.db!.select().from(uptimeSample).all()).toHaveLength(1);
+		await runCheck(getCheck(blog)!, down);
+		expect(state.fired).toHaveLength(1);
+	});
+
 	// regression: the minute task and "check now" ran the same check side by side
 	it('runs a check once when it is started twice at the same time', async () => {
 		syncChecks();
@@ -542,9 +557,14 @@ describe('running checks', () => {
 		};
 		updateCheck({ ...input, url: row.url });
 		expect(state.resolved).toHaveLength(0);
+		// regression: judged by other rules, it stayed down with the failure the old rules had found
+		updateCheck({ ...input, url: row.url, expectStatus: 401 });
+		expect(getCheck(blog)).toMatchObject({ state: 'unknown', lastError: null, lastAt: null });
+		expect(state.resolved.map((r) => r.title)).toEqual([say('watch_changed', { url: row.url })]);
+		state.db!.update(uptimeCheck).set({ state: 'down', lastStatus: 500, lastMs: 9 }).run();
 		updateCheck({ ...input, url: 'https://elsewhere.example.com' });
-		expect(getCheck(blog)!.state).toBe('unknown');
-		expect(state.resolved).toHaveLength(1);
+		expect(getCheck(blog)).toMatchObject({ state: 'unknown', lastStatus: null, lastMs: null });
+		expect(state.resolved).toHaveLength(2);
 	});
 });
 
@@ -831,6 +851,21 @@ describe('time that was not measured', () => {
 		// open: nothing ran since minute 120
 		expect(unmeasuredMs('24h', state.db!, t(180)).get(blog)).toBe((120 - 18 + 55) * 60_000);
 		expect(uptimeRange(blog, '24h', state.db!, t(121)).unmeasuredMs).toBe((120 - 18) * 60_000);
+	});
+
+	// regression: a silent target is asked every 15 minutes: that was told as time not measured, and
+	// one failed look stood for fifteen minutes of being down
+	it('counts the looks left out while a target is silent as failed, not as a gap', async () => {
+		state.db!.update(uptimeCheck).set({ intervalMin: 1 }).run();
+		for (let m = 0; m < 30; m++) await run(m);
+		for (const m of [30, 31, 32, 34, 38, 46, 61, 76, 91]) await run(m, down);
+		expect(unmeasuredMs('24h', state.db!, t(100)).size).toBe(0);
+		// 30 good looks, then 62 minutes of being down
+		const share = uptimePercents(state.db!, t(91)).get(blog)!['24h']!;
+		expect(share).toBeGreaterThan(31);
+		expect(share).toBeLessThan(34);
+		rollupHours(state.db!, t(200));
+		expect(state.db!.select().from(uptimeHour).all()[0]).toMatchObject({ ok: 30, n: 47 });
 	});
 
 	it('a check that was off is not "not measured"', async () => {

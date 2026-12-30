@@ -1,34 +1,16 @@
-// Changes an installed application: a newer template or another address, taken back when it does not start, and finished after a restart of the panel.
+// Changes an installed application: a newer template or newer images, taken back when it does not start, and finished after a restart of the panel.
 import { setTimeout as sleep } from 'node:timers/promises';
-import { z } from 'zod';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
-import { agent } from '#lib/server/agent/client.js';
-import { listRepos } from '#lib/server/backup/backup-repos.js';
-import { runBackup } from '#lib/server/backup/backups.js';
-import { applyCaddy, caddyAfterUndo } from '#lib/server/caddy/load.js';
-import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
+import { encryptSecret } from '#lib/server/crypto.js';
 import { onDisk } from '#lib/server/db/durable.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { storeInstall } from '#lib/server/db/schema.js';
-import { type ImagePins, stackPins } from '#lib/server/docker/image-pins.js';
-import {
-	getStack,
-	keepPrevious,
-	MAX_COMPOSE_BYTES,
-	prepareStack,
-	readCompose,
-	STACK_ENV,
-	stackImages,
-	stackJob,
-	type StackRow,
-	updateStack
-} from '#lib/server/docker/stacks.js';
+import { type ImagePins } from '#lib/server/docker/image-pins.js';
+import { getStack } from '#lib/server/docker/stacks.js';
 import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
-import { errMessage } from '#lib/shared/error-message.js';
-import { needHeavyPlace } from '#lib/server/platform/heavy-jobs.js';
 import {
 	cancelJob,
 	follow,
@@ -36,131 +18,60 @@ import {
 	noStopFromHere,
 	startJob
 } from '#lib/server/platform/jobs.js';
-import { resolveContainerSites } from '#lib/server/sites/container-sites.js';
-import { domainConflicts, panelSite } from '#lib/server/sites/names.js';
-import { listSites, parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
-import { deleteSite } from '#lib/server/sites/sites.js';
-import {
-	envFile,
-	panelValues,
-	resolveAnswers,
-	withPanelValues
-} from '#lib/server/store/answers.js';
+import { envFile, openAnswers, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
 import {
 	notPinned,
 	pinImages,
 	type PinnedLine,
 	unpinned
 } from '#lib/server/store/compose-import.js';
-import { type Answer, pageAnswers, pageBack } from '#lib/server/store/page-answers.js';
+import { pageBack } from '#lib/server/store/page-answers.js';
 import {
 	editedByHand,
 	fileHash,
 	type InstallRow,
 	listInstalls,
-	looseSites,
-	noOtherWayIn,
 	readValues,
 	savedPins,
 	siteAddress,
 	siteDomain,
-	siteFor,
 	siteHttps,
 	STORE_JOB,
-	StoreError,
-	storeWorkRunning
+	StoreError
 } from '#lib/server/store/store.js';
 import { findTemplate, templateRef } from '#lib/server/store/templates.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
 import { newerVersion, type StoreSource, type StoreTemplate } from '#lib/store.js';
 import { eq } from 'drizzle-orm';
-
-/** What an update does to the stack on the server; tests put their own in. */
-export type UpdateSteps = {
-	/** The backup of the stack and the panel's records before anything changes. */
-	backup: () => Job;
-	/** The compose file and `.env` as they are now. */
-	current: () => Promise<{ compose: string; env: string }>;
-	/** What the stack's containers run now, by digest. */
-	pins: () => Promise<ImagePins>;
-	/**
-	 * Judges the new files and brings their images while the stack runs on with the old ones:
-	 * nothing has changed when this is given up.
-	 */
-	prepare: (
-		compose: string,
-		env: string,
-		emit: (line: string) => void,
-		signal: AbortSignal
-	) => Promise<void>;
-	/** Leaves the files that are about to be replaced beside the new ones (`.previous`). */
-	keep: (compose: string, env: string) => Promise<void>;
-	/** Validates and writes the files. */
-	write: (compose: string, env: string) => Promise<void>;
-	/**
-	 * `update` pulls and recreates; `up` brings the written file up. `within`: the signal of the
-	 * update, which can be given up until the containers change.
-	 */
-	run: (verb: 'update' | 'up', within?: AbortSignal) => Job;
-	/** The image of each service of the written file as compose resolves it; null: not known. */
-	resolved: () => Promise<Record<string, string | null> | null>;
-	/** Whether the web page of the app answers now; null: it has none. Left out: not looked at. */
-	answers?: () => Promise<Answer | null>;
-};
-
-function defaultSteps(
-	row: InstallRow,
-	stackRow: StackRow,
-	db: Db,
-	web: StoreTemplate['web'] = undefined
-): UpdateSteps {
-	const read = (path: string) =>
-		agent
-			.call('fs.read', { path, maxBytes: MAX_COMPOSE_BYTES }, { timeoutMs: 20_000 })
-			.then((r) => r.content);
-	return {
-		backup: () =>
-			runBackup('manual', { repoIds: listRepos(db).map((r) => r.id), stack: row.stack }),
-		current: async () => ({
-			compose: await readCompose(stackRow),
-			// only a file that is not there is an empty one: one that could not be read stops the
-			// update before anything changes, or the way back would write an empty file over the
-			// passwords
-			env: await read(`${stackRow.dir}/${STACK_ENV}`).catch((err: unknown) => {
-				if (err instanceof AgentError && err.code === 'not_found') return '';
-				throw new Error(`${STACK_ENV} could not be read: ${errMessage(err)}`, { cause: err });
-			})
-		}),
-		pins: () => stackPins(row.stack),
-		prepare: (compose, env, emit, signal) => prepareStack(stackRow, compose, env, emit, signal),
-		keep: (compose, env) => keepPrevious(stackRow, compose, env),
-		write: (compose, env) => updateStack(stackRow, compose, env),
-		run: (verb, within) => stackJob(stackRow, verb, false, agent, within),
-		resolved: () => stackImages(stackRow),
-		answers: () => pageAnswers(row.stack, web)
-	};
-}
-
-const errorText = (e: unknown) => errMessage(e);
+import { addressBack } from '#lib/server/store/address.js';
+import {
+	defaultSteps,
+	errorText,
+	journalOf,
+	type UpdateJournal,
+	type UpdateSteps
+} from '#lib/server/store/update-steps.js';
 
 /**
- * What an update that has begun needs to be undone: written to the database before anything
- * changes. In memory only, it was lost with a panel that ended half way; the stack stayed with
- * some services new and some old, and the next try took that half-new state for "the previous
- * one".
+ * Reads what the containers run a few times: right after a start the engine is busy, and without the
+ * digests the version that runs now cannot be brought back exactly.
  */
-const updateJournal = z.object({
-	version: z.string(),
-	compose: z.string(),
-	env: z.string(),
-	pins: z.custom<ImagePins>((v) => typeof v === 'object' && v !== null),
-	at: z.string(),
-	/** The file was edited by hand: what comes back stays known as edited. None: before 1.68.11. */
-	edited: z.boolean().optional()
-});
-export type UpdateJournal = z.infer<typeof updateJournal>;
-const journalOf = (row: Pick<InstallRow, 'pendingUpdate'>): UpdateJournal | null =>
-	row.pendingUpdate ? updateJournal.parse(JSON.parse(decryptSecret(row.pendingUpdate))) : null;
+async function pinsNow(s: UpdateSteps, emit: (line: string) => void): Promise<ImagePins> {
+	for (let left = pinsAgain.tries; ;) {
+		try {
+			// (none at all is an answer too: images built here have no digest)
+			return await s.pins();
+		} catch (e) {
+			if (--left <= 0) {
+				emit(
+					`!! the digests of the new images could not be read (${errorText(e)}): read again tonight`
+				);
+				return {};
+			}
+		}
+		await sleep(pinsAgain.pauseMs);
+	}
+}
+export const pinsAgain = { tries: 4, pauseMs: 3000 };
 
 /**
  * Puts the files of the journal back with their images pinned by digest and brings the stack up
@@ -224,12 +135,21 @@ export function updateInstall(
 	backupFirst: boolean,
 	db: Db = getDb(),
 	steps?: UpdateSteps,
-	opts: { overwrite?: boolean } = {}
+	opts: { overwrite?: boolean; answers?: Record<string, string> } = {}
 ): Job {
 	const found = findTemplate(templateRef(row.source as StoreSource, row.templateId), db);
 	if (!found) throw new StoreError('not_found', 'template not found');
 	const t = found.template;
 	const s = steps ?? defaultSteps(row, getStack(row.stack), db, t.web);
+	const begun = journalOf(row);
+	/** An update that did not end; a change of the address that did not is no version to go back to. */
+	const cut = begun?.address ? null : begun;
+	// newer images of the installed version: the files stay as they are, edits included
+	const rewrite = newerVersion(t.version, row.version) || cut !== null;
+	const { values } = resolveAnswers(t, opts.answers ?? {}, readValues(row));
+	// the old answers are asked of the new version before anything is touched
+	const open = rewrite ? openAnswers(t, values) : [];
+	if (open.length) throw new StoreError('answers', open.map((f) => f.key).join(', '));
 	const set = (values: Partial<InstallRow>): void => {
 		db.update(storeInstall).set(values).where(eq(storeInstall.stack, row.stack)).run();
 	};
@@ -255,7 +175,6 @@ export function updateInstall(
 					.finally(() => signal.removeEventListener('abort', stop));
 			}
 			stopped();
-			const { values } = resolveAnswers(t, {}, readValues(row));
 			const env = envFile({
 				...values,
 				...panelValues(row.stack, siteDomain(row, db), siteHttps(row, db))
@@ -273,7 +192,7 @@ export function updateInstall(
 			// The way back: the files as they are and the exact images running now. An update that
 			// began earlier and never ended has written it down already, and what is on the disk and
 			// running now is its half-done work, not "the previous version".
-			const journal: UpdateJournal = journalOf(row) ?? {
+			const journal: UpdateJournal = cut ?? {
 				version: row.version,
 				compose: bare,
 				env: current.env,
@@ -281,8 +200,6 @@ export function updateInstall(
 				at: new Date().toISOString(),
 				edited
 			};
-			// newer images of the installed version: the files stay as they are, edits included
-			const rewrite = newerVersion(t.version, row.version) || row.pendingUpdate !== null;
 			if (rewrite && edited && !opts.overwrite) throw new Error(m.store_error_edited());
 			emit(`== ${t.name} ${row.version} → ${t.version}`);
 			if (rewrite) await s.prepare(t.compose, env, emit, signal);
@@ -329,7 +246,7 @@ export function updateInstall(
 					cause: e
 				});
 			}
-			const now = await s.pins().catch(() => ({}));
+			const now = await pinsNow(s, emit);
 			set({
 				version: t.version,
 				color: t.color,
@@ -353,82 +270,6 @@ export function updateInstall(
 }
 
 /**
- * Tells an installed app the address it is reached at: the site is made, or tied to it when
- * somebody made it by hand, the address goes into the `.env`, and the app is started with it. An
- * app whose domain came after its installation never learnt it: its links and webhooks had none,
- * and it was removed without its site. With a site already, its own domain and
- * HTTPS are written.
- */
-export async function setInstallAddress(
-	row: InstallRow,
-	given: { domain: string; https: boolean; gate?: boolean },
-	db: Db = getDb(),
-	steps?: UpdateSteps
-): Promise<{ job: Job; domain: string; made: boolean }> {
-	const t = findTemplate(templateRef(row.source as StoreSource, row.templateId), db)?.template;
-	if (!t) throw new StoreError('not_found', 'template not found');
-	if (!t.web) throw new StoreError('domain', 'no web service');
-	const kind = `${STORE_JOB}.update:${row.stack}` as const;
-	needHeavyPlace(kind);
-	if (storeWorkRunning(row.stack)) throw new StoreError('running', row.stack);
-	let made: SiteRow | null = null;
-	if (siteDomain(row, db) === null) {
-		const loose = looseSites(row, t, db).find((s) => parseDomains(s).includes(given.domain));
-		if (!loose && domainConflicts([given.domain], listSites(db), undefined, panelSite(), db).length)
-			throw new StoreError('domain_taken', given.domain);
-		// a site opened by hand counts as it is, not as the form asked
-		if (t.web.https === 'required' && !(loose ? loose.tls !== 'none' : given.https))
-			throw new StoreError('https_required', given.domain);
-		if (!loose && given.gate) await noOtherWayIn(getStack(row.stack));
-		try {
-			made = loose
-				? null
-				: siteFor(t, row.stack, given.domain, given.https, given.gate === true, db);
-			if (made) await applyCaddy();
-		} catch (e) {
-			if (made) {
-				deleteSite(made.id, db);
-				caddyAfterUndo(e);
-			}
-			throw new StoreError('domain', errMessage(e));
-		}
-		row = { ...row, siteId: made?.id ?? loose?.id ?? null };
-		db.update(storeInstall)
-			.set({ siteId: row.siteId })
-			.where(eq(storeInstall.stack, row.stack))
-			.run();
-	}
-	const values = panelValues(row.stack, siteDomain(row, db), siteHttps(row, db));
-	const s = steps ?? defaultSteps(row, getStack(row.stack), db);
-	const job = startJob(
-		kind,
-		async (emit, signal) => {
-			const { compose, env } = await s.current();
-			noStopFromHere(signal);
-			emit(`== ${values.ATC_URL}`);
-			await s.write(compose, withPanelValues(env, values));
-			try {
-				await follow(s.run('up'), emit);
-			} catch (e) {
-				// the app runs on with the address it had
-				emit(`!! ${errorText(e)}`);
-				await s.write(compose, env);
-				await follow(s.run('up'), emit);
-				throw e;
-			}
-			db.update(storeInstall)
-				.set({ siteUrl: values.ATC_URL, updatedAt: new Date().toISOString() })
-				.where(eq(storeInstall.stack, row.stack))
-				.run();
-			await resolveContainerSites().then(() => applyCaddy());
-			return { ok: true };
-		},
-		{ exclusive: true, cancellable: true }
-	);
-	return { job, domain: values.ATC_DOMAIN, made: made !== null };
-}
-
-/**
  * At the start of the panel: an update the last run did not see the end of is put back to the
  * version from before it, and the admin is told. One that cannot be put back keeps its record: the
  * next start, or the next update, begins from it.
@@ -442,17 +283,19 @@ export function recoverStoreUpdates(
 	for (const row of listInstalls(db)) {
 		const journal = journalOf(row);
 		if (!journal) continue;
+		const app = { name: row.name, stack: row.stack };
 		const told = (ok: boolean, body: string): void => {
 			notify(
 				'store.update',
 				{
 					key: `${row.stack}:reverted`,
 					severity: ok ? 'warning' : 'critical',
-					title: say(ok ? 'update_reverted' : 'update_not_reverted', {
-						name: row.name,
-						stack: row.stack,
-						version: journal.version
-					}),
+					title: journal.address
+						? say(ok ? 'address_reverted' : 'address_not_reverted', app)
+						: say(ok ? 'update_reverted' : 'update_not_reverted', {
+								...app,
+								version: journal.version
+							}),
 					body,
 					data: { stack: row.stack, version: journal.version }
 				},
@@ -464,13 +307,17 @@ export function recoverStoreUpdates(
 				startJob(
 					`${STORE_JOB}.update:${row.stack}`,
 					async (emit) => {
-						emit(`== the update begun at ${journal.at} did not end: back to ${journal.version}`);
+						emit(
+							`== the ${journal.address ? 'change of address' : 'update'} begun at ${journal.at} did not end: back to ${journal.address ? 'the address of before' : journal.version}`
+						);
 						try {
 							// right after a start of the server Docker may need longer than the panel
-							let back: Awaited<ReturnType<typeof putBack>> | undefined;
+							let back: Partial<InstallRow> | undefined;
 							for (let left = again.tries; back === undefined;) {
 								try {
-									back = await putBack(stepsOf(row), journal, row, emit);
+									back = journal.address
+										? await addressBack(stepsOf(row), journal, row.stack, emit, db).then(() => ({}))
+										: await putBack(stepsOf(row), journal, row, emit);
 								} catch (e) {
 									if (--left <= 0) throw e;
 									emit(`!! ${errorText(e)}; once more in ${again.pauseMs / 1000} s`);

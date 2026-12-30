@@ -252,6 +252,29 @@ configs:
 		expect(importCompose('name: x\n')).toEqual({ ok: false, problems: [{ code: 'no_services' }] });
 	});
 
+	// regression: small letters were left out, only the first use of a variable counted, and a key
+	// somebody else gives out was made up
+	it('asks for every variable, by all its uses, and makes up no key of others', () => {
+		const fields = composeFields(
+			[
+				'a: ${db_host}',
+				'b: ${PORT:-80}',
+				'c: ${PORT}',
+				'd: ${OPENAI_API_KEY}',
+				'e: ${SMTP_PASSWORD:?set it}',
+				'f: ${DB_PASSWORD}',
+				'g: ${MODE:+x}'
+			].join('\n')
+		)!;
+		const of = (key: string) => fields.find((f) => f.key === key);
+		expect(of('db_host')).toMatchObject({ type: 'text', required: true });
+		expect(of('PORT')).toMatchObject({ required: true, default: '80' });
+		expect(of('OPENAI_API_KEY')).toMatchObject({ generate: false, required: false });
+		expect(of('SMTP_PASSWORD')).toMatchObject({ generate: false, required: true });
+		expect(of('DB_PASSWORD')).toMatchObject({ generate: true, required: false });
+		expect(of('MODE')).toMatchObject({ required: false });
+	});
+
 	it('asks at most thirty questions', () => {
 		const vars = Array.from({ length: 31 }, (_, i) => `      V${i}: \${V${i}}`).join('\n');
 		expect(composeFields(`services:\n  a:\n    environment:\n${vars}\n`)).toBeNull();

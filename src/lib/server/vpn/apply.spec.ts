@@ -278,6 +278,11 @@ describe('a VPN change that cannot be applied', () => {
 		status = { unguarded: [{ port: 8080, proto: 'tcp' }], firewallOff: true, guardsKnown: true };
 		expect(await repairGuards(db, fakeAgent)).toBe(false);
 		expect(applies).toBe(1);
+		// regression: a device that was let in and found the port shut waited for somebody to look
+		db.delete(auditLog).run();
+		status = { unguarded: [], shut: [{ port: 8080, proto: 'tcp' }], guardsKnown: true };
+		expect(await repairGuards(db, fakeAgent)).toBe(true);
+		expect(applies).toBe(2);
 		expect(db.select().from(auditLog).all()).toMatchObject([
 			{ actor: 'system', action: 'vpn.guards.repair', detail: '{"ports":["8080/tcp"]}' }
 		]);

@@ -13,6 +13,7 @@ const OTHERWISE = {
 	'agent/src/ops/docker-compose.ts':
 		'its operations are run by e2e-real/compose-rules.real.spec.ts, loaded with all others',
 	'scripts/os-test/exercise.mjs': 'itself a test: runs against an installed server',
+	'scripts/os-test/faults.mjs': 'itself a test: runs against an installed server',
 	'scripts/os-test/features.mjs': 'itself a test: runs against an installed server',
 	'scripts/screenshots/seed.mjs': 'makes the sample data of the pictures',
 	'scripts/tour/walk.mjs': 'itself a look at an installed panel (npm run tour)',
