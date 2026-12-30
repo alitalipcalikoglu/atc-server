@@ -345,7 +345,7 @@ export const settingSchemas = {
 	 */
 	former_hostnames: z.array(z.string().min(1).max(253)).max(50),
 	/**
-	 * Who this server is in its backups (backup-owner.ts): the identity its snapshots carry, the
+	 * Who this server is in its backups (platform/own-identity.ts): the identity its snapshots carry, the
 	 * machine it belongs to and since when, the identities it had before, and the names under which
 	 * backups without an identity are its own by the word of the administrator.
 	 */

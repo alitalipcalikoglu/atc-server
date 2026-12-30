@@ -1,7 +1,8 @@
 // Whose backups are in a repository two servers of one name write to.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { hostname } from 'node:os';
-import { adoptServer, otherServers, ownedBy, ownerTag, ownIdentity } from './backup-owner.js';
+import { ownIdentity } from '#lib/server/platform/own-identity.js';
+import { adoptServer, otherServers, ownedBy, ownerTag } from './backup-owner.js';
 import type { Db } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 

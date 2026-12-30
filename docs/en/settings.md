@@ -128,8 +128,10 @@ Somebody with root rights on the server can delete the records in the panel's da
 | Syslog | RFC 5424 messages; each begins with its own length (octet counting). With TLS the default port is 6514. `imtcp` of rsyslog and the `syslog()` source of syslog-ng read this. The text of a message is JSON. |
 | JSON over HTTPS | A JSON array of the lines is sent with `POST`; if the server wants a token, it goes as `Authorization: Bearer`. An answer outside 200-299 counts as failed. |
 
-- Every line has its number (`id`), the time, the name of the server, who, the action, the target, the detail, the address and whether it failed.
+- Every line has its number (`id`), its own mark (`uid`), the time, the name and the identity of the server (`serverId`), who, the action, the target, the detail, the address and whether it failed.
+- Tell the lines apart by `uid`. When an older backup of the panel is restored, the numbers count from the old place again, but a `uid` does not repeat. `serverId` tells two servers with the same name apart. It changes when the panel moves to another machine.
 - A test line is sent before saving; if it does not arrive, the setting does not change. Earlier lines are not sent; download the CSV for them.
-- When the log server cannot be reached the lines wait, the panel tries again every minute and sends them in order from where it stopped. After fifteen minutes a [notification](notifications.md) goes out. Lines whose answer was lost can arrive a second time; their number is the same.
+- When the log server cannot be reached the lines wait, the panel tries again every minute and sends them in order from where it stopped. After fifteen minutes a [notification](notifications.md) goes out. Lines whose answer was lost can arrive a second time; their `uid` is the same.
+- Syslog has no receipt: the panel knows that a line went across, not that it was written to a disk. Where this matters, use **JSON over HTTPS**.
 - Waiting lines are not deleted when their storage time is over. If the log reaches its limit of 500,000 lines, the oldest are deleted. This row and a notification say how many lines were deleted before they could be sent.
 - Without TLS only a server in a private network is accepted. For a certificate signed by your own authority, paste the certificate of the authority into the window.

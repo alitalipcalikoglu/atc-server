@@ -445,6 +445,8 @@ export const ENDPOINTS: Endpoint[] = [
 			startedAt: z.string(),
 			finishedAt: nullable(z.string()),
 			error: nullable(z.string()),
+			/** Services it started that run, and had not said that they are well when it ended. */
+			notReady: z.array(z.string()),
 			/** Number of the first line returned, counted over the whole log. */
 			from: z.number(),
 			lines: z.array(z.string()),
@@ -461,6 +463,7 @@ export const ENDPOINTS: Endpoint[] = [
 				startedAt: job.startedAt,
 				finishedAt: job.finishedAt,
 				error: job.error,
+				notReady: job.notReady,
 				from: after,
 				lines,
 				next: after + lines.length

@@ -230,8 +230,8 @@
 | 218 | Python ve Go uygulamaları | bitti (2026-12-30, 1.93.0) |
 | 219 | Kararlı sürüm kanalı ve hazır paket | bitti (2026-12-30, 1.93.0) |
 | 220 | 1.93.1 inceleme belgesi | bitti (2026-12-30, 1.93.2) |
-| 221 | Kayıt güvenilirliği | tamam (2026-12-30) |
-| 222 | Mağaza kaynakları | tamam (2026-12-30) |
-| 223 | Yığınlar, VPN ve kuyruk | tamam (2026-12-30) |
-| 224 | Kalan iddialar | sürüyor |
-| 225 | Denemeler | bekliyor |
+| 221 | Kayıt güvenilirliği | bitti (2026-12-30, 1.93.3) |
+| 222 | Mağaza kaynakları | bitti (2026-12-30, 1.93.3) |
+| 223 | Yığınlar, VPN ve kuyruk | bitti (2026-12-30, 1.93.3) |
+| 224 | Kalan iddialar | bitti (2026-12-30, 1.93.3) |
+| 225 | Denemeler | sürüyor |

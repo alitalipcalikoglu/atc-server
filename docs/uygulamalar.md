@@ -222,6 +222,11 @@ Uygulama › Dağıtım sekmesindeki **"Dağıtımdan önce veritabanını yedek
 - Uygulamanın ortam değişkenlerinde adresi geçen panel veritabanları. Yedek, veritabanının kendi sayfasında görünür ve oradan geri yüklenir.
 - `shared/` klasöründeki SQLite dosyaları (`.db`, `.db3`, `.sqlite`, `.sqlite3`, `.s3db`). Kopyalar `shared/.before-deploy/<sürüm>` klasörüne konur; son 5 kopya saklanır. Kopyalama SQLite'ın kendi yedekleme işleviyle yapılır, uygulama çalışırken de bütün bir kopya çıkar.
 
+Şunlar bu yedeğe girmez:
+
+- Başka bir sunucudaki ya da panelin yönetmediği bir veritabanı. Onu kendi aracıyla yedekleyin; isterseniz dağıtımın ilk adımı olarak.
+- `shared/` dışındaki, altı klasörden derindeki ya da uzantısı listede olmayan SQLite dosyaları. Hangi dosyaların kopyalandığı dağıtımın günlüğünde yazar.
+
 Yedek alınamazsa dağıtım hiçbir şeyi değiştirmeden durur. Panel veritabanını kendiliğinden geri yüklemez; bunu yapıp yapmamak sizin kararınızdır.
 
 Dağıtımdan önce alınan veritabanı yedeklerinden veritabanı başına son 5 tanesi saklanır, daha eskileri panel kendisi siler. Dosya adları `deploy-` ile başlar. Kendi aldığınız ve yüklediğiniz yedeklere dokunulmaz.

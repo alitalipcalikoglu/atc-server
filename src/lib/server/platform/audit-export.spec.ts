@@ -11,7 +11,7 @@ import { encryptSecret } from '#lib/server/crypto.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 import type { Db } from '#lib/server/db/index.js';
 import { auditLog, notificationEvent } from '#lib/server/db/schema.js';
-import { getSetting } from '#lib/server/settings.js';
+import { getSetting, setSetting } from '#lib/server/settings.js';
 import { pruneRecords } from '#lib/server/panel/records.js';
 import { audit, trimAudit } from './audit.js';
 import {
@@ -65,6 +65,36 @@ const write = (action: string, detail?: Record<string, unknown>) =>
 	audit('admin', action, 'hedef', detail, '203.0.113.7', db);
 
 describe('sending the audit log by syslog', () => {
+	// regression: a line was told apart by its number and the name of the server; an older database
+	// put back counts from an old number again, and two servers can have one name
+	it('gives every line a mark of its own, also when the numbers start over', async () => {
+		const { got, take } = reader();
+		const port = await listen(createServer(take));
+		type Sent = { id: number; uid: string; serverId: string };
+		const sent = () => got.map((l) => JSON.parse(l.slice(l.indexOf('\ufeff') + 1)) as Sent);
+		await startExport(syslog(port), 'admin', db);
+		write('apps.create');
+		await sendAudit(db);
+		const older = db;
+		db = testDb();
+		setSetting('server_identity', getSetting('server_identity', older)!, db);
+		await startExport(syslog(port), 'admin', db);
+		write('apps.remove');
+		await sendAudit(db);
+		const lines = sent().filter((l) => l.id > 0);
+		expect(lines.map((l) => l.id)).toEqual([1, 1]);
+		expect(new Set(lines.map((l) => l.uid)).size).toBe(2);
+		expect(new Set(lines.map((l) => l.serverId)).size).toBe(1);
+		// the same line sent again has the same mark
+		setSetting('audit_export_state', { ...getSetting('audit_export_state', db)!, sent: 0 }, db);
+		await sendAudit(db);
+		expect(sent().at(-1)!.uid).toBe(lines[1].uid);
+		// another server of the same name
+		db = testDb();
+		await startExport(syslog(port), 'admin', db);
+		expect(sent().at(-1)!.serverId).not.toBe(lines[0].serverId);
+	});
+
 	it('sends what is written from then on, once and in order', async () => {
 		const { got, take, actions } = reader();
 		const port = await listen(createServer(take));

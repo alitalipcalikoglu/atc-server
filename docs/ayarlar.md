@@ -128,8 +128,10 @@ Sunucuda root yetkisi olan biri panelin veritabanındaki kayıtları silebilir. 
 | Syslog | RFC 5424 iletileri; her ileti kendi uzunluğuyla başlar (octet counting). TLS açıkken varsayılan port 6514'tür. rsyslog'da `imtcp`, syslog-ng'de `syslog()` kaynağı bunu okur. İletinin metni JSON'dur. |
 | HTTPS ile JSON | Satırların JSON dizisi `POST` edilir; sunucu token isterse `Authorization: Bearer` olarak gider. 200-299 dışındaki yanıt başarısız sayılır. |
 
-- Her satırda numara (`id`), zaman, sunucunun adı, kim, işlem, hedef, ayrıntı, adres ve başarısız olup olmadığı bulunur.
+- Her satırda numara (`id`), satırın kendi işareti (`uid`), zaman, sunucunun adı ve kimliği (`serverId`), kim, işlem, hedef, ayrıntı, adres ve başarısız olup olmadığı bulunur.
+- Satırları `uid` ile ayırın. Panelin eski bir yedeği geri yüklenince numaralar eski yerinden sayılır, `uid` yinelenmez. Aynı adlı iki sunucuyu `serverId` ayırır; panel başka bir makineye taşınınca değişir.
 - Kaydetmeden önce bir deneme satırı gönderilir; ulaşmazsa ayar değişmez. Önceki satırlar gönderilmez, onlar için CSV indirin.
-- Günlük sunucusuna ulaşılamazsa satırlar bekler, panel her dakika yeniden dener ve kaldığı yerden sırayla gönderir. On beş dakika ulaşılamazsa [bildirim](bildirimler.md) gider. Yanıtı kaybolan satırlar ikinci kez gelebilir; numaraları aynıdır.
+- Günlük sunucusuna ulaşılamazsa satırlar bekler, panel her dakika yeniden dener ve kaldığı yerden sırayla gönderir. On beş dakika ulaşılamazsa [bildirim](bildirimler.md) gider. Yanıtı kaybolan satırlar ikinci kez gelebilir; `uid` değerleri aynıdır.
+- Syslog alıcıdan onay istemez: panel satırın karşıya geçtiğini bilir, diske yazıldığını bilemez. Bunun önemli olduğu yerde **HTTPS ile JSON** kullanın.
 - Bekleyen satırlar saklama süresi dolsa da silinmez. Günlük 500.000 satırlık üst sınırına ulaşırsa en eskiler silinir; kaç satırın gönderilemeden silindiği bu satırda yazar ve bildirimle söylenir.
 - TLS kapalıyken yalnız özel ağdaki bir sunucu kabul edilir. Kendi yetkilinizin imzaladığı sertifika için yetkilinin sertifikasını pencereye yapıştırın.

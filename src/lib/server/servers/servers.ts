@@ -10,7 +10,7 @@ import { log } from '#lib/server/log.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
 import { readReason, say, storeReason } from '#lib/server/notify/text.js';
 import { publishScopes } from '#lib/server/platform/live.js';
-import { ownIdentity } from '#lib/server/backup/backup-owner.js';
+import { ownIdentity } from '#lib/server/platform/own-identity.js';
 import * as m from '#lib/paraglide/messages.js';
 import { SERVER_DOWN_AFTER, SERVERS_MAX, type ServerState, type ServerView } from '#lib/servers.js';
 import { errMessage } from '#lib/shared/error-message.js';

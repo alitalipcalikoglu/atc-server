@@ -25,4 +25,8 @@ go list -deps -f '{{with .Module}}{{.Path}} {{.Version}} {{.Dir}}{{end}}' . | so
 	find "$dir" -maxdepth 1 -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'notice*' \) | sort |
 		while read -r text; do printf '==== %s %s: %s\n\n' "$path" "$v" "$(basename "$text")"; cat "$text"; printf '\n\n'; done
 done >"$out/atc-caddy-$version-licenses.txt"
+# and the list of the modules, in the form the panel's own packages are listed in
+go list -deps -f '{{with .Module}}{{.Path}} {{.Version}}{{end}}' . | sort -u |
+	node "$root/scripts/go-sbom.mjs" "atc-caddy" "$version" "$(go env GOVERSION)" \
+		>"$out/atc-caddy-$version-sbom.cdx.json"
 exit $bad

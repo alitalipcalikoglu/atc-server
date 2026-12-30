@@ -17,6 +17,7 @@ import { setAsidePorts } from '#lib/server/host/host-ports.js';
 import { vpnGuards, vpnNames } from './access.js';
 import { startJob, type Job } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';
+import { audit } from '#lib/server/platform/audit.js';
 import * as m from '#lib/paraglide/messages.js';
 import {
 	devicePsk,
@@ -203,6 +204,22 @@ export async function guardStandby(
 	} catch (e) {
 		return errText(e);
 	}
+}
+
+/**
+ * The rules of the firewall are the server's, and somebody else can empty them (`ufw reset`, another
+ * tool): ports meant for the VPN alone then stood open until the VPN was saved again. Where one does,
+ * all of them are set again. A firewall that is off stays off: the findings tell of it.
+ */
+export async function repairGuards(db: Db = getDb(), a: AgentLike = agent): Promise<boolean> {
+	if (!getVpn(db) || listRules(db).length === 0) return false;
+	const s = await a.call('vpn.status', {}, { timeoutMs: 20_000 });
+	if (s.firewallOff || !s.unguarded?.length) return false;
+	const ports = s.unguarded.map((g) => `${g.port}/${g.proto}`);
+	const problem = await applyVpnSaid(db, a);
+	const detail = { ports, ...(problem ? { problem } : {}) };
+	audit('system', `vpn.guards.repair${problem ? '.failed' : ''}`, 'vpn', detail, undefined, db);
+	return problem === null;
 }
 
 /** The same for a caller that tries again until it stands. */

@@ -6,7 +6,7 @@ import os from 'node:os';
 import { z } from 'zod';
 import pkg from '../../../../package.json' with { type: 'json' };
 import { isSetupDone } from '#lib/server/auth/users.js';
-import { ownIdentity } from '#lib/server/backup/backup-owner.js';
+import { ownIdentity } from '#lib/server/platform/own-identity.js';
 import { getDb } from '#lib/server/db/index.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import { latestStats, rootDisk } from '#lib/server/host/monitor.js';

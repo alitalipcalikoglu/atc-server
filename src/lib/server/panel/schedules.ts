@@ -45,6 +45,7 @@ import { sendAudit, watchAudit } from '#lib/server/platform/audit-export.js';
 import { retryQueued } from '#lib/server/platform/job-queue.js';
 import { schedule } from '#lib/server/platform/scheduler.js';
 import { readOr, runSteps } from '#lib/server/platform/steps.js';
+import { repairGuards } from '#lib/server/vpn/apply.js';
 import { refreshFindings } from '#lib/server/security/security-view.js';
 import { listCertRows } from '#lib/server/sites/certs.js';
 import { siteTries } from '#lib/server/sites/site-password.js';
@@ -237,7 +238,8 @@ function startTimedRules(): void {
 	// ran every five minutes past its cache on a server where nothing had changed. What
 	// the panel itself changes drops the cache at once; this finds what was changed by hand.
 	schedule('rules.security', '7,37 * * * *', async () => {
-		if (agentReady()) await refreshFindings();
+		if (!agentReady()) return;
+		await runSteps({ vpn: () => repairGuards(), findings: () => refreshFindings() });
 	});
 	schedule('rules.certs-updates', '15 * * * *', () => {
 		const rules = getRules();

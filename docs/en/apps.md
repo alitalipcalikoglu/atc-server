@@ -222,6 +222,11 @@ The **"Back up the database before a deploy"** switch in the Apps › Deploy tab
 - The panel databases whose address appears in the app's environment variables. The backup appears on the database's own page and is restored from there.
 - The SQLite files in the `shared/` folder (`.db`, `.db3`, `.sqlite`, `.sqlite3`, `.s3db`). The copies are put in the `shared/.before-deploy/<release>` folder, and the last 5 copies are kept. The copying is done with SQLite's own backup function, so a whole copy is made even while the app is running.
 
+The following are not in this backup:
+
+- A database on another server, or one that the panel does not manage. Back it up with its own tool; if you want, as the first step of the deploy.
+- SQLite files outside `shared/`, deeper than six folders, or with an extension that is not in the list. The log of the deploy says which files were copied.
+
 If the backup cannot be taken, the deploy stops without changing anything. The panel does not restore the database by itself. Whether to do it or not is your decision.
 
 Of the database backups taken before deploys, the last 5 for each database are kept, and the panel deletes the older ones itself. Their file names start with `deploy-`. The backups that you took and uploaded yourself are not touched.

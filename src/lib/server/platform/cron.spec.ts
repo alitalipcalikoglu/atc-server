@@ -101,11 +101,21 @@ describe('cron', () => {
 			'night'
 		]);
 		await new Promise((r) => setTimeout(r, 0));
-		// only the last CATCH_UP_MS: yesterday's 03:30 is not run again, today's 12:00 is
-		expect(tick(at('2026-12-15T12:30:01'), at('2026-12-14T03:00:00')).sort()).toEqual([
+		// regression: a server off for longer than six hours left out its nightly and weekly work
+		schedule('weekly', '41 4 * * 1', () => (ran.push('weekly'), Promise.resolve()));
+		expect(tick(at('2026-12-19T03:00:01'), at('2026-12-14T04:00:00')).sort()).toEqual([
 			'minute',
-			'noon'
+			'night',
+			'noon',
+			'weekly'
 		]);
+		await new Promise((r) => setTimeout(r, 0));
+		// what lies further back than CATCH_UP_MS waits for its next turn
+		schedule('monthly', '0 5 1 * *', () => (ran.push('monthly'), Promise.resolve()));
+		expect(tick(at('2027-02-20T02:00:01'), at('2026-12-19T03:00:01'))).not.toContain('monthly');
+		await new Promise((r) => setTimeout(r, 0));
+		// a clock set back starts nothing twice, and nothing of the time it went back over
+		expect(tick(at('2027-02-19T02:00:01'), at('2027-02-20T02:00:01'))).toEqual(['minute']);
 		stopScheduler();
 	});
 });

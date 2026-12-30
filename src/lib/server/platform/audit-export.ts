@@ -5,6 +5,8 @@
 // JSON objects by HTTPS. A line can come twice (its answer was lost), never out of order.
 import { connect as connectTcp, type Socket } from 'node:net';
 import { hostname } from 'node:os';
+import { ownIdentity } from '#lib/server/platform/own-identity.js';
+import { createHash } from 'node:crypto';
 import { connect as connectTls } from 'node:tls';
 import { and, asc, count, gt, lte, max } from 'drizzle-orm';
 import { auditFailed } from '#lib/audit.js';
@@ -33,10 +35,21 @@ const SOON_MS = 1500;
 /** The log server is away for this long before anybody is told. */
 export const TELL_AFTER_MS = 15 * 60_000;
 
-const asJson = (l: Line) => ({
+/**
+ * The number of a line starts over with an older database put back, and two servers can have one
+ * name: `serverId` tells the servers apart, `uid` the lines. A line sent twice has the same `uid`.
+ */
+const uid = (l: Line, serverId: string): string =>
+	createHash('sha256')
+		.update(JSON.stringify([serverId, l.id, l.at, l.actor, l.action, l.target, l.detail, l.ip]))
+		.digest('hex')
+		.slice(0, 32);
+const asJson = (l: Line, serverId: string) => ({
 	id: l.id,
+	uid: uid(l, serverId),
 	at: l.at,
 	server: hostname(),
+	serverId,
 	actor: l.actor,
 	action: l.action,
 	target: l.target,
@@ -45,14 +58,14 @@ const asJson = (l: Line) => ({
 	failed: auditFailed(l.action)
 });
 /** Facility 13 (log audit); warning for what failed, else informational. */
-export function syslogLine(l: Line): string {
+export function syslogLine(l: Line, serverId: string): string {
 	const priority = 13 * 8 + (auditFailed(l.action) ? 4 : 6);
 	const host =
 		hostname()
 			.replace(/[^\x21-\x7e]/g, '')
 			.slice(0, 255) || '-';
 	// (the mark in front says that the text is UTF-8)
-	const text = `<${priority}>1 ${l.at} ${host} atc-server - audit - \ufeff${JSON.stringify(asJson(l))}`;
+	const text = `<${priority}>1 ${l.at} ${host} atc-server - audit - \ufeff${JSON.stringify(asJson(l, serverId))}`;
 	// counted, not ended by a line break: RFC 5425, and RFC 6587 for plain TCP
 	return `${Buffer.byteLength(text)} ${text}`;
 }
@@ -73,7 +86,7 @@ function writeAll(open: () => Socket, data: string): Promise<void> {
 	});
 }
 
-async function bySyslog(x: AuditExport, lines: Line[]): Promise<void> {
+async function bySyslog(x: AuditExport, lines: Line[], serverId: string): Promise<void> {
 	const at = x.host.includes(':') ? `[${x.host}]` : x.host;
 	const { addresses } = await checkTarget(
 		`${x.tls ? 'https' : 'http'}://${at}:${x.port}`,
@@ -90,9 +103,9 @@ async function bySyslog(x: AuditExport, lines: Line[]): Promise<void> {
 					...(x.ca ? { ca: x.ca } : {})
 				})
 			: connectTcp(to);
-	await writeAll(open, lines.map(syslogLine).join(''));
+	await writeAll(open, lines.map((l) => syslogLine(l, serverId)).join(''));
 }
-async function byHttps(x: AuditExport, lines: Line[]): Promise<void> {
+async function byHttps(x: AuditExport, lines: Line[], serverId: string): Promise<void> {
 	const res = await safeFetch(
 		x.url,
 		{
@@ -101,15 +114,15 @@ async function byHttps(x: AuditExport, lines: Line[]): Promise<void> {
 				'content-type': 'application/json; charset=utf-8',
 				...(x.tokenEnc ? { authorization: `Bearer ${decryptSecret(x.tokenEnc)}` } : {})
 			},
-			body: JSON.stringify(lines.map(asJson)),
+			body: JSON.stringify(lines.map((l) => asJson(l, serverId))),
 			timeoutMs: TIMEOUT_MS
 		},
 		{ allowPrivate: x.allowPrivate, allowHttp: x.allowPrivate && 'private' }
 	);
 	if (res.status < 200 || res.status > 299) throw new Error(`HTTP ${res.status}`);
 }
-const deliver = (x: AuditExport, lines: Line[]): Promise<void> =>
-	x.kind === 'syslog' ? bySyslog(x, lines) : byHttps(x, lines);
+const deliver = (x: AuditExport, lines: Line[], db: Db): Promise<void> =>
+	(x.kind === 'syslog' ? bySyslog : byHttps)(x, lines, ownIdentity(db).id);
 
 const lastId = (db: Db): number =>
 	db
@@ -121,9 +134,11 @@ const lastId = (db: Db): number =>
 export async function startExport(x: AuditExport, actor: string, db: Db = getDb()): Promise<void> {
 	const at = new Date().toISOString();
 	const target = x.kind === 'syslog' ? `${x.host}:${x.port}` : x.url;
-	await deliver(x, [
-		{ id: 0, at, actor, action: 'settings.audit_export.test', target, detail: null, ip: null }
-	]);
+	await deliver(
+		x,
+		[{ id: 0, at, actor, action: 'settings.audit_export.test', target, detail: null, ip: null }],
+		db
+	);
 	setSetting('audit_export', x, db);
 	setSetting('audit_export_state', { sent: lastId(db), at, error: null, since: null }, db);
 	ended(db);
@@ -157,10 +172,11 @@ async function run(db: Db, now: number): Promise<void> {
 			.all();
 		if (!lines.length) return;
 		let error: string | null = null;
-		await deliver(x, lines).catch((err: unknown) => (error = errMessage(err)));
+		await deliver(x, lines, db).catch((err: unknown) => (error = errMessage(err)));
 		// another target was set, or none, while these were on their way
 		const current = getSetting('audit_export_state', db);
-		if (!current || JSON.stringify(getSetting('audit_export', db)) !== JSON.stringify(x)) return;
+		if (current?.sent !== state.sent) return;
+		if (JSON.stringify(getSetting('audit_export', db)) !== JSON.stringify(x)) return;
 		if (error !== null) return waits(error, current, db, now);
 		const at = new Date(now).toISOString();
 		const sent = lines.at(-1)!.id;

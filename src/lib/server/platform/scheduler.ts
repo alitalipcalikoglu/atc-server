@@ -71,8 +71,12 @@ export const STUCK_HOURS = 12;
 const tasks = new Map<string, Task>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let lastTick: Date | null = null;
-/** How far back missed minutes are looked at. */
-export const CATCH_UP_MS = 6 * 3600_000;
+/**
+ * How far back missed minutes are looked at: over a week, so that a server that was off for a
+ * weekend makes its nightly backup and its weekly check when it is back, and not a night or a week
+ * later. Each task runs once, however many of its turns went by.
+ */
+export const CATCH_UP_MS = 8 * 24 * 3600_000;
 const MINUTE = 60_000;
 
 /** Registers or replaces a task; an invalid or empty expression disables it. */

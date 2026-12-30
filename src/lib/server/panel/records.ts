@@ -172,51 +172,22 @@ export async function pruneRecords(
 
 /** Deploy records beyond the newest `keep` of each app or site (running ones never count). */
 function staleDeployIds(keep: number, db: Db): number[] {
-	const rows = db
-		.select({
-			id: deploy.id,
-			targetKind: deploy.targetKind,
-			targetId: deploy.targetId,
-			startedAt: deploy.startedAt
-		})
-		.from(deploy)
-		.where(ne(deploy.status, 'running'))
-		.all();
-	const byTarget = new Map<string, typeof rows>();
-	for (const r of rows) {
-		const key = `${r.targetKind}:${r.targetId}`;
-		const list = byTarget.get(key);
-		if (list) list.push(r);
-		else byTarget.set(key, [r]);
-	}
-	// what was deployed to is gone: nothing shows these records, and a site made under the same
+	// what was deployed to may be gone: nothing shows these records, and a site made under the same
 	// name later would get them as its own history
-	const there = new Set([
-		...db
-			.select({ id: app.id })
-			.from(app)
-			.all()
-			.map((r) => `app:${r.id}`),
-		...db
-			.select({ id: site.id })
-			.from(site)
-			.all()
-			.map((r) => `site:${r.id}`),
-		...db
-			.select({ id: imageApp.stack })
-			.from(imageApp)
-			.all()
-			.map((r) => `stack:${r.id}`)
-	]);
-	const stale: number[] = [];
-	for (const [key, list] of byTarget) {
-		list.sort(newestFirst);
-		for (const r of there.has(key) ? list.slice(keep) : list) stale.push(r.id);
-	}
-	return stale;
+	return db
+		.all<{ id: number }>(
+			sql`SELECT id FROM (
+				SELECT id, target_kind AS kind, target_id AS target, row_number() OVER (
+					PARTITION BY target_kind, target_id ORDER BY started_at DESC, id DESC
+				) AS place FROM ${deploy} WHERE status <> 'running'
+			) WHERE place > ${keep} OR NOT (
+				(kind = 'app' AND target IN (SELECT id FROM ${app}))
+				OR (kind = 'site' AND target IN (SELECT id FROM ${site}))
+				OR (kind = 'stack' AND target IN (SELECT stack FROM ${imageApp}))
+			)`
+		)
+		.map((r) => r.id);
 }
-const newestFirst = (a: { startedAt: string }, b: { startedAt: string }): number =>
-	a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0;
 
 /**
  * Keeps the newest `max` rows of a table limited by age, whatever their age; rows `spared` names

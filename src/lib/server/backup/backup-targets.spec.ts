@@ -1,7 +1,7 @@
 // The repositories: made, described, chosen, moved; full, busy or on a remote disk.
 import { room, repo, runBackup, done, fakeAgent } from './backups-testing.js';
 import { resetTurns } from '#lib/server/platform/turns.js';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDb, type Db, MIGRATIONS_FOLDER } from '#lib/server/db/index.js';
@@ -333,17 +333,20 @@ describe('the repositories', () => {
 
 	it('stops when asked and records it as stopped', async () => {
 		const inner = fakeAgent([]);
+		let begun = false;
 		const agent: AgentLike = {
-			call: (op, params, options) =>
-				op === 'restic.backup'
-					? new Promise((_, reject) =>
-							options?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
-						)
-					: inner.call(op, params, options)
+			call: (op, params, options) => {
+				if (op !== 'restic.backup') return inner.call(op, params, options);
+				begun = true;
+				return new Promise((_, reject) =>
+					options?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+				);
+			}
 		};
 		await two(agent);
 		const job = runBackup('manual', { db, agent });
-		await new Promise((r) => setTimeout(r, 30));
+		// a moment of 30 ms was too short on a busy machine: the job was stopped before it began
+		await vi.waitFor(() => expect(begun).toBe(true), { timeout: 5000 });
 		expect(cancelJob(job.id)).toBe(true);
 		expect((await done(job)).status).toBe('failed');
 		expect(listRuns(10, db).map((r) => [r.kind, r.status, r.error])).toEqual([

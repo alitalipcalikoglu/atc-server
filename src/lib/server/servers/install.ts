@@ -14,7 +14,7 @@ import { publishScopes } from '#lib/server/platform/live.js';
 import type { RemoteLogin } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { askServer, ServerProblem, type Answer } from './ask.js';
-import { ownIdentity } from '#lib/server/backup/backup-owner.js';
+import { ownIdentity } from '#lib/server/platform/own-identity.js';
 import { addServer, keyOf, listServers, renewKey, type ServerRow } from './servers.js';
 
 const JOB = 'servers.install';

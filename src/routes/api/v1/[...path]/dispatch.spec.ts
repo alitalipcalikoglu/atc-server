@@ -3,7 +3,13 @@ import type { RequestEvent } from '@sveltejs/kit';
 import type { Db } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
-const state = vi.hoisted((): { db: Db | null; agent: Error | null } => ({ db: null, agent: null }));
+const state = vi.hoisted(
+	(): { db: Db | null; agent: Error | null; answers: Record<string, unknown> } => ({
+		db: null,
+		agent: null,
+		answers: {}
+	})
+);
 vi.mock('#lib/server/db/index.js', async (orig) => ({
 	...(await orig<typeof import('#lib/server/db/index.js')>()),
 	getDb: () => state.db
@@ -15,7 +21,10 @@ vi.mock('#lib/server/agent/client.js', async (orig) => {
 		...real,
 		agent: {
 			...real.agent,
-			call: () => Promise.reject(state.agent ?? new Error('no agent in this test'))
+			call: (op: string) =>
+				op in state.answers
+					? Promise.resolve(state.answers[op])
+					: Promise.reject(state.agent ?? new Error(`no agent in this test: ${op}`))
 		}
 	};
 });
@@ -24,6 +33,8 @@ const { AgentError } = await import('#lib/shared/agent/protocol.js');
 const { appInput, createApp } = await import('#lib/server/apps/apps.js');
 const { createSite, siteInput } = await import('#lib/server/sites/sites.js');
 const { GET, POST } = await import('./+server.js');
+const { ENDPOINTS } = await import('./endpoints.js');
+const { startAnyJob } = await import('#lib/server/platform/jobs.js');
 const uptime = await import('../../uptime/[id]/+server.js');
 
 const ALL = [
@@ -32,7 +43,8 @@ const ALL = [
 	'docker:write',
 	'jobs:read',
 	'server:read',
-	'backups:write'
+	'backups:write',
+	'alerts:read'
 ];
 
 /** The request as the hook hands it over: the key is checked, the path decoded once by SvelteKit. */
@@ -63,7 +75,42 @@ async function ask(
 
 beforeEach(() => {
 	state.agent = null;
+	state.answers = {};
 	state.db = testDb();
+});
+
+describe('REST API v1: what it answers', () => {
+	// the document is made of these schemas: a field one of them does not know is one nobody was told of
+	it('answers every reading endpoint with what its document says, field by field', async () => {
+		const app = createApp(
+			appInput.parse({ name: 'Shop', source: { kind: 'archive' }, script: 'index.js' }),
+			state.db!
+		);
+		const site = createSite(
+			siteInput.parse({
+				name: 'shown',
+				domains: 'shown.test',
+				kind: 'proxy',
+				upstream: '127.0.0.1:4010'
+			}),
+			state.db!
+		);
+		const job = startAnyJob('test.api', (emit) => {
+			emit('a line');
+			return Promise.resolve();
+		});
+		await vi.waitFor(() => expect(job.status).toBe('ok'));
+		state.answers['docker.containers'] = { containers: [] };
+		const ids: Record<string, string> = { apps: app.id, sites: site.id, jobs: job.id };
+		for (const e of ENDPOINTS.filter((x) => x.method === 'GET')) {
+			const path = e.path.slice(1);
+			const [status, body] = await ask('GET', path.replace('{id}', ids[path.split('/')[0]] ?? ''));
+			expect(status, `${path} ${JSON.stringify(body)}`).toBe(200);
+			expect(e.response.parse(body), path).toEqual(body);
+			if (Array.isArray(body) && path !== 'containers' && path !== 'alerts')
+				expect(body.length, path).toBeGreaterThan(0);
+		}
+	});
 });
 
 describe('REST API v1: what an address names', () => {

@@ -221,6 +221,45 @@ describe('signing in with a passkey', () => {
 		expect(await checkPasskey(cookies, device.enter(await ask()), db)).toBeNull();
 	});
 
+	it('refuses an answer of another kind, name or question, whatever is right about it', async () => {
+		const device = await withKey();
+		// signed for another name, at the right address
+		expect(
+			await checkPasskey(cookies, device.enter(await ask(), `https://${HOST}`, 'evil.test'), db)
+		).toBeNull();
+		// a page inside another site, and names that only look like this one
+		for (const origin of [
+			`https://${HOST}.evil.test`,
+			`https://evil.test/${HOST}`,
+			`http://${HOST}`,
+			`https://sub.${HOST}`,
+			'null',
+			''
+		])
+			expect(await checkPasskey(cookies, device.enter(await ask(), origin), db), origin).toBeNull();
+		// the question for a new passkey does not open the panel, and neither does none
+		expect(await checkPasskey(cookies, device.enter(await begin()), db)).toBeNull();
+		expect(await checkPasskey(jar(), device.enter(await ask()), db)).toBeNull();
+		// what was asked to be made is no answer to signing in
+		const made = JSON.parse(device.make(await ask())) as { response: { clientDataJSON: string } };
+		const entered = device.enter(await ask());
+		entered.response.clientDataJSON = made.response.clientDataJSON;
+		expect(await checkPasskey(cookies, entered, db)).toBeNull();
+	});
+
+	it('opens the panel once for answers that come at the same moment', async () => {
+		const device = await withKey();
+		const answer = device.enter(await ask());
+		const cookie = cookies.get(PASSKEY_COOKIE)!;
+		const at = () => {
+			const own = jar();
+			own.set(PASSKEY_COOKIE, cookie, { path: '/' });
+			return checkPasskey(own, answer, db);
+		};
+		const all = await Promise.all([at(), at(), at(), at()]);
+		expect(all.filter(Boolean)).toHaveLength(1);
+	});
+
 	it('ends with the passkey and with the account', async () => {
 		const device = await withKey();
 		expect(removePasskey(2, b64(device.id), db)).toBeNull();

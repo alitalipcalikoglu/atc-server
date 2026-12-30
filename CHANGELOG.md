@@ -2,6 +2,22 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.93.3] - 2026-12-30
+
+### Düzeltmeler
+
+- Yalnız VPN'e açık bir port varken güvenlik duvarı panelden kapatılamaz; panel o portları yazar. Daha önce kapatınca bu portlar herkese açılıyordu.
+- Sağlık denetimi iki dakikada sonuçlanmayan bir yığın **Bitti, hazır değil** olarak görünür ve bekleyen servislerin adını yazar. Compose dosyasındaki bir servisin kapsayıcısı eksikse, duraklatılmışsa ya da hiç başlamadıysa başlatma işi hatayla biter.
+- Veritabanı bir an yazılamazsa arka plan işinin kaydı ve günlüğü kaybolmaz, sonra yazılır. Çok uzun süren bir işin kaydı da bittiği anda silinmez.
+- Denetim günlüğünden gönderilmeden silinen satırların sayısı doğru tutulur; gönderilmiş satır kayıp sayılmaz. Günlük, sınırına ulaşmadan kısaltılmaz.
+- Veritabanı değişikliği denetimi, onarılan bir kayıt yüzünden yeni kopan bir kaydı gözden kaçırabiliyordu. Silinmiş izleme denetimlerinden kalan ölçümler temizlenir; başka sahipsiz kayıt varsa haftalık denetim bildirir.
+- Kaynaktan izlenen şablonlarda: Türkçe harfli dal, klasör ve dosya adları okunur; aynı adlı dal ile etiket karışmaz; kaynakta geri çekilen sürüm beklemede kalmaz; denetim sürerken düzenlenen şablonun üzerine yazılmaz; siz incelerken başka sürüm bulunursa o sürüm sorulmadan alınmaz; dosyada değişen web portu izlenir; 30 soruyu aşan güncelleme sessizce kesilmez, bildirilir.
+- Panelin okuyamadığı için sıradan çıkardığı iş artık bildirilir.
+- Uzun süre kapalı kalan bir sunucu, kaçırdığı gecelik ve haftalık işleri (yedek, bakım, denetimler) açılınca bir kez yapar. Daha önce altı saatten eski olanlar atlanıyordu.
+- Yalnız VPN'e açık portların güvenlik duvarı kurallarını başka bir program silerse panel onları yarım saat içinde yeniden koyar.
+- Dışarı gönderilen denetim günlüğü satırları sunucunun kimliğini (`serverId`) ve kendi işaretini (`uid`) taşır; eski bir yedek geri yüklenince satırlar karışmaz.
+- API'de `GET /jobs/{id}`, hazır olmayan servisleri `notReady` alanında söyler.
+
 ## [1.93.2] - 2026-12-30
 
 ### Düzeltmeler

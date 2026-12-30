@@ -14,9 +14,11 @@ import {
 	applyVpnSaid,
 	guardedContainers,
 	guardStandby,
-	startVpnApply
+	repairGuards,
+	startVpnApply,
+	vpnOnlyPorts
 } from './apply.js';
-import { app, site } from '#lib/server/db/schema.js';
+import { app, auditLog, site } from '#lib/server/db/schema.js';
 import { appInput, createApp } from '#lib/server/apps/apps.js';
 import { releasePort, setAsideFor } from '#lib/server/host/host-ports.js';
 import { listSites } from '#lib/server/sites/site-rows.js';
@@ -256,6 +258,37 @@ describe('a VPN change that cannot be applied', () => {
 		status = { unguarded: [], shut: [], firewallOff: false, guardsKnown: true };
 		active = false;
 		await expect(applyVpnChecked(db, fakeAgent)).rejects.toThrow('WireGuard');
+	});
+
+	// regression: rules emptied from outside the panel stayed gone until the VPN was saved again
+	it('sets the guards again when somebody took them away, and leaves a firewall that is off', async () => {
+		setup();
+		let status: object = { unguarded: [{ port: 8080, proto: 'tcp' }], guardsKnown: true };
+		let applies = 0;
+		fakeAgent.call.mockImplementation((op: string) => {
+			if (op === 'vpn.status') return Promise.resolve(status);
+			applies++;
+			status = { unguarded: [], guardsKnown: true };
+			return Promise.resolve({ ok: true, active: true });
+		});
+		expect(await repairGuards(db, fakeAgent)).toBe(false);
+		saveRule('port', '8080/tcp', null, db);
+		expect(await repairGuards(db, fakeAgent)).toBe(true);
+		expect(await repairGuards(db, fakeAgent)).toBe(false);
+		status = { unguarded: [{ port: 8080, proto: 'tcp' }], firewallOff: true, guardsKnown: true };
+		expect(await repairGuards(db, fakeAgent)).toBe(false);
+		expect(applies).toBe(1);
+		expect(db.select().from(auditLog).all()).toMatchObject([
+			{ actor: 'system', action: 'vpn.guards.repair', detail: '{"ports":["8080/tcp"]}' }
+		]);
+	});
+
+	it('names the ports only the VPN may reach', async () => {
+		setup();
+		expect(await vpnOnlyPorts(db)).toEqual([]);
+		saveRule('port', '8080/tcp', null, db);
+		saveRule('port', '9000/udp', null, db);
+		expect(await vpnOnlyPorts(db)).toEqual(['8080/tcp', '9000/udp']);
 	});
 
 	// regression: a change of the VPN ended well whatever the server had in force after it
