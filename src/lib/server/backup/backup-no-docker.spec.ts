@@ -23,6 +23,31 @@ describe('the Docker part of a backup where Docker does not answer', () => {
 		expect(await listDockerSources(db)).toEqual([]);
 	});
 
+	// regression: what lies in the volumes could not be read, the names of the images were gone by,
+	// and the backup was a whole one
+	it('asks twice what lies in the volumes, and says so when it stays unknown', async () => {
+		let asked = 0;
+		const at = '2026-12-30T00:00:00.000Z';
+		db.insert(stack).values({ name: 'shop', dir: '/s/shop', createdAt: at, updatedAt: at }).run();
+		const volume = { name: 'shop_db', mountpoint: '/v/shop_db', labels: {}, driver: 'local' };
+		const answers = (fails: number) =>
+			call.mockImplementation((op: string) => {
+				if (op !== 'docker.dataKinds')
+					return Promise.resolve({ volumes: [volume], containers: [], installed: true });
+				return ++asked <= fails
+					? Promise.reject(new Error('timeout'))
+					: Promise.resolve({ kinds: [] });
+			});
+		const why: string[] = [];
+		answers(1);
+		await listDockerSources(db, undefined, (w) => why.push(w));
+		expect([asked, why]).toEqual([2, []]);
+		asked = 0;
+		answers(9);
+		await listDockerSources(db, undefined, (w) => why.push(w));
+		expect([asked, why]).toEqual([2, ['timeout']]);
+	});
+
 	it('fails where Docker is there and down, cannot be asked, or left its stacks behind', async () => {
 		docker(true);
 		await expect(listDockerSources(db)).rejects.toThrow('ENOENT');

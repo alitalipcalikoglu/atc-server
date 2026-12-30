@@ -45,10 +45,13 @@
 >
 	{#if server}
 		<div class="flex min-w-0 flex-col gap-4">
-			{#if server.state !== 'up' && server.lastError}
+			{#if server.unsure || (server.state !== 'up' && server.lastError)}
 				<Notice tone="warn">
 					{server.lastAt
-						? m.servers_stale({ time: formatDateTime(server.lastAt), reason: server.lastError })
+						? m.servers_stale({
+								time: formatDateTime(server.lastAt),
+								reason: server.lastError ?? ''
+							})
 						: server.lastError}
 				</Notice>
 			{/if}

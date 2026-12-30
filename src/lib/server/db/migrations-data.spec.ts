@@ -376,3 +376,16 @@ it('keeps the rows that point at a table a migration makes anew', () => {
 		1, 77
 	]);
 });
+
+// the figures of before are weighed like the ones to come: each look by the interval of its check
+it('gives the looks of before the time they stand for', () => {
+	const db = createDb(':memory:');
+	runMigrations(db, folderBefore('0090'));
+	const at = '2026-12-30T10:00:00.000Z';
+	seed(db, 'uptime_check', { id: 'c1', interval_min: 5 });
+	seed(db, 'uptime_sample', { check_id: 'c1', at, ok: 1 });
+	seed(db, 'uptime_hour', { check_id: 'c1', at, n: 12, ok: 9 });
+	runMigrations(db);
+	expect(all(db, 'select secs from uptime_sample')).toEqual([{ secs: 300 }]);
+	expect(all(db, 'select secs, ok_secs from uptime_hour')).toEqual([{ secs: 3600, ok_secs: 2700 }]);
+});

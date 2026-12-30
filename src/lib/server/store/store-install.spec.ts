@@ -2,7 +2,7 @@
 // app removed with its data kept needs to come back
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { site, stack, storeInstall, storeKept } from '#lib/server/db/schema.js';
-import { decryptSecret } from '#lib/server/crypto.js';
+import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { HEAVY_JOB_MAX, HEAVY_QUEUE_MAX } from '#lib/server/platform/heavy-jobs.js';
 import { follow, resetJobs, startAnyJob as startJob } from '#lib/server/platform/jobs.js';
 import { BusyError } from '#lib/server/platform/busy.js';
@@ -20,6 +20,7 @@ import {
 	removeInstall,
 	StoreError
 } from '#lib/server/store/store.js';
+import { installFacts } from '#lib/server/store/facts.js';
 import { findTemplate } from '#lib/server/store/templates.js';
 import { setInstallAddress } from '#lib/server/store/address.js';
 import { recoverStoreUpdates } from '#lib/server/store/update.js';
@@ -421,13 +422,80 @@ describe('the address of an installed app', () => {
 		const { disk, steps: s } = steps("ATC_URL=''\n");
 		caddy.away = true;
 		try {
-			await expect(
-				setInstallAddress(getInstall('nocaddy', db)!, add({ domain: 'nocaddy.example.com' }), db, s)
-			).rejects.toMatchObject({ code: 'domain' });
+			const point = vi.fn(() => Promise.resolve({ pointed: [], failed: [] }));
+			const change = await setInstallAddress(
+				getInstall('nocaddy', db)!,
+				{ ...add({ domain: 'nocaddy.example.com' }), point },
+				db,
+				s
+			);
+			await expect(done(change.job)).rejects.toThrow('caddy is away');
+			// regression: the record at the DNS service was made first, and stayed
+			expect(point).not.toHaveBeenCalled();
 		} finally {
 			caddy.away = false;
 		}
 		expect(disk.env).toBe("ATC_URL=''\n");
 		expect(getInstall('nocaddy', db)).toMatchObject({ siteId: null, pendingUpdate: null });
+	});
+
+	it('points the domain once all has worked, and says what the DNS service refused', async () => {
+		await done((await installTemplate(input('dns'), 'en', db)).job);
+		const { disk, steps: s } = steps("ATC_URL=''\n");
+		const point = vi.fn((domain: string) => {
+			expect(disk.env).toContain('dns.example.com');
+			return Promise.resolve({ pointed: [], failed: [{ domain, error: 'no zone' }] });
+		});
+		const change = await setInstallAddress(
+			getInstall('dns', db)!,
+			{ ...add({ domain: 'dns.example.com' }), point },
+			db,
+			s
+		);
+		const lines: string[] = [];
+		await follow(change.job, (l) => lines.push(l));
+		expect(point).toHaveBeenCalledOnce();
+		expect(lines.join('\n')).toContain('no zone');
+	});
+
+	// regression: two requests read the files together, and the second wrote over the way back of the
+	// first
+	it('is changed by one of two requests sent together', async () => {
+		await done((await installTemplate(input('two'), 'en', db)).job);
+		const { steps: s } = steps("ATC_URL=''\n");
+		const row = getInstall('two', db)!;
+		const both = await Promise.allSettled(
+			['a', 'b'].map((x) => setInstallAddress(row, add({ domain: `${x}.two.example.com` }), db, s))
+		);
+		expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+		for (const r of both) if (r.status === 'fulfilled') await done(r.value.job);
+		expect(getInstall('two', db)?.siteId).not.toBeNull();
+	});
+
+	it('is not changed while an update waits to be taken back', async () => {
+		await done((await installTemplate(input('half'), 'en', db)).job);
+		const j = { version: '0.9.0', compose: 'services: {}\n', env: '', pins: {}, at: '' };
+		db.update(storeInstall)
+			.set({ pendingUpdate: encryptSecret(JSON.stringify(j)) })
+			.where(eq(storeInstall.stack, 'half'))
+			.run();
+		const row = getInstall('half', db)!;
+		await expect(
+			setInstallAddress(row, add({ domain: 'half.example.com' }), db, steps('').steps)
+		).rejects.toMatchObject({ code: 'unfinished' });
+		// the row says so, and not "running"
+		expect((await view('half')).state).toBe('unfinished');
+		expect((await installFacts(row, db)).site).toBeNull();
+	});
+
+	// "it runs" says nothing of the page and of the address: each is told by itself
+	it('tells how an app stands, each thing by itself', async () => {
+		const r = await installTemplate({ ...input('facts'), domain: 'facts.example.com' }, 'en', db);
+		await done(r.job);
+		expect(await installFacts(getInstall('facts', db)!, db)).toMatchObject({
+			...{ running: 2, meant: 2, unhealthy: 0, starting: 0 },
+			page: { at: 'web:80' },
+			site: { at: 'https://facts.example.com', ok: true }
+		});
 	});
 });

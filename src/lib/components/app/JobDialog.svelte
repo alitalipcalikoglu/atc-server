@@ -14,7 +14,7 @@
 		jobId: string | null;
 		title: string;
 		/** Called once when the job ends, before the dialog is closed. */
-		onend?: (ok: boolean) => void;
+		onend?: (ok: boolean, result: unknown) => void;
 	} = $props();
 </script>
 

@@ -1,8 +1,9 @@
 // Compose projects and what a compose file may not ask for. Part of docker.ts, which everything imports.
 import { setTimeout as sleep } from 'node:timers/promises';
-import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { AgentError, MAX_FRAME_BYTES } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
 import { composeDangers } from '../../../src/lib/shared/compose-risk.ts';
+import { wireBytes } from '../answer-fit.ts';
 import { exec } from '../exec.ts';
 import { composeEnv } from '../registry-accounts.ts';
 import { HeldProject } from './compose-held.ts';
@@ -66,6 +67,19 @@ export function composeStates(text: string): {
 				]
 			: [];
 	});
+}
+
+/** Room for the rest of the answer beside the resolved file. */
+const CONFIG_BYTES = MAX_FRAME_BYTES - 128 * 1024;
+/**
+ * The resolved file, all of it or none: cut in the middle it was no JSON any more, and whoever asked
+ * what the stack is to look like took that for "nothing is known of it".
+ */
+export function wholeConfig(text: string): string {
+	if (wireBytes(text) <= CONFIG_BYTES) return text;
+	const dense = JSON.stringify(JSON.parse(text));
+	if (wireBytes(dense) <= CONFIG_BYTES) return dense;
+	throw new AgentError('bad_request', 'compose config: the resolved file is too large');
 }
 
 type ComposeParams = OpParams<'docker.compose'>;
@@ -388,7 +402,7 @@ async function composeWithFiles(
 	if (verb === 'config')
 		return {
 			ok: true as const,
-			output: text.slice(0, 256 * 1024),
+			output: wholeConfig(text),
 			...(named.length ? { loopback: named } : {})
 		};
 	// Nothing a build would do: the step is asked for before every start, most stacks have none

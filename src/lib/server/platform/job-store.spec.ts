@@ -328,6 +328,23 @@ describe('queued work', () => {
 		]);
 	});
 
+	// regression: the entry was gone before the word of it was stored: a failure between lost both
+	it('stays when nobody could be told that it was given up', () => {
+		registerQueueHandler(
+			'untold',
+			z.object({}),
+			() => {
+				throw new Error('no image');
+			},
+			() => {
+				throw new Error('disk full');
+			}
+		);
+		enqueue('k9', 'untold', {});
+		for (let i = 0; i < QUEUE_MAX_ATTEMPTS; i++) startQueued('k9');
+		expect(isQueued('k9')).toBe(true);
+	});
+
 	// regression: work of a kind this version does not know, or cannot read, went with a log line only
 	it('tells when queued work cannot be read', () => {
 		registerQueueHandler('strict', z.object({ id: z.string() }), () => 'started');
@@ -366,10 +383,13 @@ describe('queued work', () => {
 			expect(retryQueued(undefined, at)).toBe(1);
 		}
 		postponeQueued('k3', 'still away', undefined, at);
-		// no more by itself, but at the next start of the panel
-		expect(retryQueued(undefined, new Date(at.getTime() + 86_400_000))).toBe(0);
-		expect(resumeQueueOnBoot(undefined, at)).toBe(1);
+		// regression: it waited for the next start of the panel, which may be months away
+		const later = (min: number) => new Date(at.getTime() + min * 60_000);
+		expect(retryQueued(undefined, later(59))).toBe(0);
+		expect(retryQueued(undefined, later(60))).toBe(1);
 		expect(runs).toBe(QUEUE_MAX_ATTEMPTS + 1);
+		postponeQueued('k3', 'still away', undefined, later(60));
+		expect(resumeQueueOnBoot(undefined, later(61))).toBe(1);
 	});
 
 	it('keeps an entry its handler says must still wait, and starts one left half-started at boot', () => {

@@ -54,6 +54,10 @@
 		refused: 'err',
 		changed: 'err'
 	};
+	const stateOf = (s: ServerView): { tone: Tone; text: string } =>
+		s.unsure
+			? { tone: 'warn', text: m.servers_state_unsure() }
+			: { tone: tones[s.state], text: stateLabels[s.state]() };
 
 	const verbs = new RowActions();
 	const check = (s: ServerView) =>
@@ -74,7 +78,7 @@
 		{#if s.id === null}
 			<StatusBadge tone="info" icon={false} text={m.servers_this()} />
 		{:else}
-			<StatusBadge tone={tones[s.state]} text={stateLabels[s.state]()} />
+			<StatusBadge {...stateOf(s)} />
 		{/if}
 		{#if s.firstAccount}<StatusBadge tone="warn" text={m.servers_state_new()} />{/if}
 		{#if now(s)?.openAlerts}
@@ -91,7 +95,7 @@
 	<Muted as="div">
 		<span class="wrap-anywhere">
 			{s.url ?? m.servers_version({ version: s.figures?.version ?? '' })}
-			{#if s.state !== 'up' && s.lastError}· {s.lastError}{/if}
+			{#if (s.state !== 'up' || s.unsure) && s.lastError}· {s.lastError}{/if}
 		</span>
 	</Muted>
 {/snippet}

@@ -7,6 +7,7 @@ import { dnsSettings } from '#lib/server/dns/provider.js';
 import {
 	storeAddressAction,
 	storeInstallAction,
+	storeRecoverAction,
 	storeRemoveAction,
 	storeUpdateAction,
 	templateApplyAction,
@@ -15,6 +16,7 @@ import {
 	templateRemoveAction,
 	templateSaveAction
 } from '#lib/server/store/actions.js';
+import { pendingRules } from '#lib/server/store/source-updates.js';
 import { listOwnTemplates, rowPending, rowSource } from '#lib/server/store/sources.js';
 import { allTemplates, learnReviews, searchStore } from '#lib/server/store/templates.js';
 import { installViews } from '#lib/server/store/store.js';
@@ -51,7 +53,7 @@ export const load: PageServerLoad = async (event) => {
 		templates:
 			tab === 'templates'
 				? listOwnTemplates().map(({ row, template }) =>
-						ownTemplateView(template, rowSource(row), rowPending(row))
+						ownTemplateView(template, rowSource(row), rowPending(row), pendingRules(row))
 					)
 				: null
 	};
@@ -61,6 +63,7 @@ export const actions: Actions = {
 	install: storeInstallAction,
 	update: storeUpdateAction,
 	address: storeAddressAction,
+	recover: storeRecoverAction,
 	remove: storeRemoveAction,
 	templateSave: templateSaveAction,
 	templateRemove: templateRemoveAction,

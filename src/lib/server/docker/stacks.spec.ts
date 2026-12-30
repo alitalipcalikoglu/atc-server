@@ -1,4 +1,4 @@
-import { keptCopies } from '#lib/server/docker/stack-plan.js';
+import { keptCopies, stackPlan } from '#lib/server/docker/stack-plan.js';
 import { describe, expect, it, vi } from 'vitest';
 import { stack } from '#lib/server/db/schema.js';
 import {
@@ -580,6 +580,51 @@ describe('the services of a stack after a start', () => {
 		};
 		await expect(until(1)).rejects.toThrow('db');
 		await expect(until(Infinity)).rejects.toThrow(m.stacks_error_unread({ why: 'no answer' }));
+	});
+
+	// regression: a resolved file cut in the middle was taken for one that asks for nothing
+	it('does not take a broken answer for a file without needs', async () => {
+		Object.assign(stackWatch, { ms: 30, blindMs: 60, everyMs: 10 });
+		await expect(
+			start([{ web: { state: 'running' } }], '{"services":{"web":').done
+		).rejects.toThrow(/JSON/);
+	});
+
+	// regression: a stack with every service at zero copies failed for having no container
+	it('accepts a stack that asks for no container', async () => {
+		fast();
+		const file = '{"services":{"web":{"deploy":{"replicas":0}}}}';
+		await expect(start([{}], file).done).resolves.toBeDefined();
+	});
+
+	it('knows a service that stays by its health check, and one whose work ends', () => {
+		const plan = stackPlan(
+			JSON.stringify({
+				services: {
+					db: { healthcheck: { test: ['CMD', 'true'] } },
+					off: { healthcheck: { disable: true } },
+					app: { depends_on: { cache: { condition: 'service_healthy' } } },
+					cache: {},
+					job: { restart: 'on-failure:3', ports: [{ target: 80 }] }
+				}
+			})
+		);
+		expect([...plan.lasting].sort()).toEqual(['cache', 'db']);
+		expect([...plan.ends]).toEqual(['job']);
+	});
+
+	// a worker whose file says nothing of it may have been meant to stay: only its owner knows
+	it('says which service ended well when the file does not tell whether it may', async () => {
+		fast();
+		const ended = { state: 'exited' };
+		const file = JSON.stringify({
+			services: { web: {}, worker: {}, job: { restart: 'on-failure' } }
+		});
+		const r = start([{ web: { state: 'running' }, worker: ended, job: ended }], file);
+		await r.done;
+		const said = r.lines.join('\n');
+		expect(said).toContain(m.stacks_note_ended({ service: 'worker' }));
+		expect(said).not.toContain(m.stacks_note_ended({ service: 'job' }));
 	});
 
 	it('knows later how many containers a service has, unless they were made since', () => {

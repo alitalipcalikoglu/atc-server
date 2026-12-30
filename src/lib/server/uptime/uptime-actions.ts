@@ -24,7 +24,7 @@ import {
 	editUrlProblem
 } from '#lib/server/uptime/checks.js';
 import { runCheck } from '#lib/server/uptime/probe.js';
-import { unmeasuredMs, uptimePercentsKept, forgetPercents } from '#lib/server/uptime/history.js';
+import { unseenIn, uptimePercentsKept, forgetPercents } from '#lib/server/uptime/history.js';
 import type { UptimeTargets, UptimeView } from '#lib/uptime.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -36,7 +36,7 @@ export function uptimeViews(): UptimeView[] {
 		...listApps().map((a) => [`app:${a.id}`, a.name] as const)
 	]);
 	const percents = uptimePercentsKept();
-	const unmeasured = unmeasuredMs('24h');
+	const unseen = unseenIn('24h');
 	return listChecks()
 		.map((c) => ({
 			id: c.id,
@@ -59,7 +59,8 @@ export function uptimeViews(): UptimeView[] {
 			expectStatus: c.expectStatus,
 			keyword: c.keyword,
 			percent: percents.get(c.id) ?? { '24h': null, '7d': null, '30d': null },
-			unmeasuredMs: unmeasured.get(c.id) ?? 0,
+			unmeasuredMs: unseen.get(c.id)?.unmeasured ?? 0,
+			historyFrom: c.historyFrom,
 			unmeasuredNow: c.lastAt !== null && c.measuredAt !== c.lastAt && c.lastError !== null
 		}))
 		.sort((a, b) => a.name.localeCompare(b.name));

@@ -30,12 +30,27 @@ import {
 	stillWanted,
 	updateQuestions,
 	storeWorkRunning,
-	getInstall
+	getInstall,
+	StoreError
 } from '#lib/server/store/store.js';
+import { createSite, siteInput } from '#lib/server/sites/sites.js';
+import { readShape } from '#lib/server/store/web-target.js';
 import { pageWait } from '#lib/server/store/page-answers.js';
-import { pinsAgain, recoverStoreUpdates, updateInstall } from '#lib/server/store/update.js';
+import {
+	pinsAgain,
+	recoverInstall,
+	recoverStoreUpdates,
+	updateInstall
+} from '#lib/server/store/update.js';
 import { type UpdateSteps } from '#lib/server/store/update-steps.js';
-import { generateSecret, envFile, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
+import {
+	generateSecret,
+	envFile,
+	openAnswers,
+	panelValues,
+	resolveAnswers,
+	setInFile
+} from '#lib/server/store/answers.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import {
 	cancelJob,
@@ -474,6 +489,44 @@ describe('image updates', () => {
 		expect(installState([web, c('db', 'Up 3 seconds (health: starting)')], null)).toBe('starting');
 	});
 
+	// regression: a copy that had ended well made the service "partly running" for ever
+	it('counts a copy whose work is over as there', () => {
+		const c = (service: string, status: string, state: string, wait = '') => ({
+			...{ state, status },
+			labels: {
+				'com.docker.compose.service': service,
+				'com.docker.compose.depends_on': wait
+			}
+		});
+		const all = [
+			c('web', 'Up 2 hours', 'running', 'job:service_completed_successfully:false'),
+			c('job', 'Exited (0) 2 hours ago', 'exited'),
+			c('job', 'Exited (0) 2 hours ago', 'exited')
+		];
+		expect(installState(all, { web: 1, job: 2 })).toBe('running');
+		expect(installState(all, { web: 1, job: 3 })).toBe('partial');
+	});
+
+	// regression: `KEY=''` is a value to Compose: `${KEY-default}` gave nothing
+	it('leaves an open answer out where the file tells empty from not set', () => {
+		const file = 'a: ${A-x}\nb: ${B:-x}\nc: ${C+x}\nd: $D';
+		expect(setInFile(file, { A: '', B: '', C: '', D: '' })).toEqual({ B: '', D: '' });
+		expect(setInFile(file, { A: '1', C: '2' })).toEqual({ A: '1', C: '2' });
+	});
+
+	// regression: a password with a slash went into the address of a database the new version writes
+	it('asks again for a value the new version newly writes into an address', () => {
+		const t = tpl({
+			compose: 'services:\n  web:\n    image: x\n    command: pg://u:${ADMIN_PASSWORD}@db\n'
+		});
+		const had = { ADMIN_PASSWORD: 'a/b@c', ADMIN_USER: 'admin' };
+		const asks = (inAddress?: string[]) => openAnswers(t, had, inAddress).map((f) => f.key);
+		expect(asks([])).toEqual(['ADMIN_PASSWORD']);
+		expect(asks(['ADMIN_PASSWORD'])).toEqual([]);
+		// not known of an older install: what ran until now runs on
+		expect(asks()).toEqual([]);
+	});
+
 	// regression: a quote in the default of an imported file ended the value in the .env, and what
 	// followed was read as a line of its own
 	it('writes every value into the .env as one value', () => {
@@ -511,7 +564,7 @@ describe('image updates', () => {
 					name: 'Ghost',
 					color: '#000000',
 					version: '0.1.0',
-					valuesEnc: encryptSecret('{}'),
+					valuesEnc: encryptSecret('{"DB_PASSWORD":"kept"}'),
 					createdAt: at,
 					updatedAt: at,
 					...over
@@ -568,6 +621,111 @@ describe('image updates', () => {
 			} finally {
 				t.fields.pop();
 			}
+		});
+
+		// regression: a password the new version wants was made up, written down and shown to nobody
+		it('does not begin with a password it would have to make up', () => {
+			resetJobs();
+			const t = findTemplate('builtin/ghost', db)!.template;
+			const made = { key: 'NEW_SECRET', label: 'New', type: 'password' } as const;
+			t.fields.push({ ...made, required: false, generate: true });
+			try {
+				const row = install();
+				expect(updateQuestions(row, db)?.fields.at(-1)).toMatchObject({
+					...{ key: 'NEW_SECRET', required: true, generate: false }
+				});
+				expect(() => updateInstall(row, false, db, steps().s)).toThrow('NEW_SECRET');
+			} finally {
+				t.fields.pop();
+			}
+		});
+
+		// regression: with the running images unread, the ones of the record stood in for them
+		it('changes nothing when the images that run cannot be read', async () => {
+			resetJobs();
+			pinsAgain.pauseMs = 1;
+			const { s, did } = steps({ pins: () => Promise.reject(new Error('busy')) });
+			const row = install({ images: JSON.stringify({ ghost: `ghost@${D}` }) });
+			await expect(end(updateInstall(row, false, db, s))).rejects.toThrow(
+				m.store_update_pins_unread({ why: 'busy' })
+			);
+			expect(did).toEqual([]);
+			expect(saved().pendingUpdate).toBeNull();
+		});
+
+		// regression: the update wrote over the way back of an address change that had not ended
+		it('is refused while a change of the address waits to be taken back', () => {
+			resetJobs();
+			const address = { siteId: null, made: 'x' };
+			const row = install({
+				pendingUpdate: encryptSecret(
+					JSON.stringify({ version: '0.1.0', compose: NOW, env: '', pins: {}, at: '', address })
+				)
+			});
+			expect(() => updateInstall(row, false, db, steps().s)).toThrow(StoreError);
+			expect(saved().pendingUpdate).toBe(row.pendingUpdate);
+		});
+
+		describe('a version whose page is somewhere else', () => {
+			const at = (port: number, name = 'blog') =>
+				createSite(
+					siteInput.parse({
+						...{ name: `${name}-${port}`, domains: `${name}-${port}.example.com` },
+						...{ kind: 'container', container: 'blog/ghost', containerPort: port }
+					}),
+					db
+				);
+			const shape = JSON.stringify({ web: { service: 'ghost', port: 1111 }, inAddress: [] });
+			const target = findTemplate('builtin/ghost', testDb())!.template.web!;
+
+			// regression: the site went on to the old port: installed, and nobody reached it
+			it('takes the sites of its page along, after the start, and no other', async () => {
+				resetJobs();
+				const own = at(1111);
+				at(2222);
+				const moves: unknown[] = [];
+				const { s, did } = steps({
+					move: (move, back) => (did.push('move'), moves.push([move, back]), Promise.resolve())
+				});
+				await end(updateInstall(install({ siteId: own.id, shape }), false, db, s));
+				const to = { service: target.service, port: target.port };
+				const from = { service: 'ghost', port: 1111 };
+				expect(moves).toEqual([[{ from, to, sites: [own.id] }, false]]);
+				expect(did.slice(-2)).toEqual(['up', 'move']);
+				expect(readShape(saved())?.web).toEqual(to);
+			});
+
+			it('gives them back with the version, and asks the page of each where it is', async () => {
+				Object.assign(pageWait, { ms: 20, everyMs: 5 });
+				resetJobs();
+				const own = at(1111);
+				const moves: boolean[] = [];
+				const asked: (number | undefined)[] = [];
+				const { s } = steps({
+					move: (_, back) => (moves.push(back), Promise.resolve()),
+					answers: (web) => (
+						asked.push(web?.port),
+						Promise.resolve({ ok: web?.port === 1111, status: 200 })
+					)
+				});
+				const job = updateInstall(install({ siteId: own.id, shape }), false, db, s);
+				await expect(end(job)).rejects.toThrow('0.1.0');
+				expect(moves).toEqual([false, true]);
+				expect(asked[0]).toBe(1111);
+				expect(new Set(asked.slice(1))).toEqual(new Set([target.port]));
+			});
+		});
+
+		// regression: the app answered inside, its site did not, and that was a success
+		it('goes back when visitors reached it before the update and do not after', async () => {
+			Object.assign(pageWait, { ms: 20, everyMs: 5 });
+			resetJobs();
+			let n = 0;
+			const { s } = steps({
+				visit: () => Promise.resolve({ ok: n++ === 0, status: n === 1 ? 200 : 502 })
+			});
+			await expect(end(updateInstall(install(), false, db, s))).rejects.toThrow('502');
+			expect(saved().version).toBe('0.1.0');
 		});
 
 		// regression: one look right after the start found Docker busy, and the exact way back was gone
@@ -869,6 +1027,7 @@ describe('image updates', () => {
 			// nothing to put back: nothing is started
 			resetJobs();
 			expect(recoverStoreUpdates(db, () => s)).toEqual([]);
+			expect(recoverInstall(saved(), db, () => s)).toBeNull();
 		});
 
 		it('keeps its record when it cannot be put back, and says that too', async () => {

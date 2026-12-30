@@ -1,9 +1,7 @@
 // What a change of an installed application does on the server, and the way back it writes down first.
-import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { listRepos } from '#lib/server/backup/backup-repos.js';
 import { runBackup } from '#lib/server/backup/backups.js';
-import { decryptSecret } from '#lib/server/crypto.js';
 import { type Db } from '#lib/server/db/index.js';
 import { type ImagePins, stackPins } from '#lib/server/docker/image-pins.js';
 import {
@@ -20,7 +18,8 @@ import {
 import { errMessage } from '#lib/shared/error-message.js';
 import { type Job } from '#lib/server/platform/jobs.js';
 import { type Answer, pageAnswers } from '#lib/server/store/page-answers.js';
-import { type InstallRow } from '#lib/server/store/store.js';
+import { moveSites, siteAnswers, type WebMove } from '#lib/server/store/web-target.js';
+import { getInstall, type InstallRow } from '#lib/server/store/store.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { type StoreTemplate } from '#lib/store.js';
 
@@ -53,16 +52,15 @@ export type UpdateSteps = {
 	run: (verb: 'update' | 'up', within?: AbortSignal) => Job;
 	/** The image of each service of the written file as compose resolves it; null: not known. */
 	resolved: () => Promise<Record<string, string | null> | null>;
-	/** Whether the web page of the app answers now; null: it has none. Left out: not looked at. */
-	answers?: () => Promise<Answer | null>;
+	/** Whether the page of the app at `web` answers now; null: it has none. Left out: not looked at. */
+	answers?: (web: StoreTemplate['web']) => Promise<Answer | null>;
+	/** Whether visitors of its site get an answer through the web server; null: it has no site. */
+	visit?: () => Promise<Answer | null>;
+	/** Points the sites of the app at the new place of its page, or back at the old one. */
+	move?: (move: WebMove, back: boolean) => Promise<void>;
 };
 
-export function defaultSteps(
-	row: InstallRow,
-	stackRow: StackRow,
-	db: Db,
-	web: StoreTemplate['web'] = undefined
-): UpdateSteps {
+export function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): UpdateSteps {
 	const read = (path: string) =>
 		agent
 			.call('fs.read', { path, maxBytes: MAX_COMPOSE_BYTES }, { timeoutMs: 20_000 })
@@ -86,29 +84,10 @@ export function defaultSteps(
 		write: (compose, env) => updateStack(stackRow, compose, env),
 		run: (verb, within) => stackJob(stackRow, verb, false, agent, within),
 		resolved: () => stackImages(stackRow),
-		answers: () => pageAnswers(row.stack, web)
+		answers: (web) => pageAnswers(row.stack, web),
+		visit: () => siteAnswers(row.stack, getInstall(row.stack, db)?.siteId ?? null, db),
+		move: (move, back) => moveSites(row.stack, move, back, db)
 	};
 }
 
 export const errorText = (e: unknown) => errMessage(e);
-
-/**
- * What an update that has begun needs to be undone: written to the database before anything
- * changes. In memory only, it was lost with a panel that ended half way; the stack stayed with
- * some services new and some old, and the next try took that half-new state for "the previous
- * one".
- */
-const updateJournal = z.object({
-	version: z.string(),
-	compose: z.string(),
-	env: z.string(),
-	pins: z.custom<ImagePins>((v) => typeof v === 'object' && v !== null),
-	at: z.string(),
-	/** The file was edited by hand: what comes back stays known as edited. None: before 1.68.11. */
-	edited: z.boolean().optional(),
-	/** Another address was being set, not a version: the site before, and the one made for it. */
-	address: z.object({ siteId: z.string().nullable(), made: z.string().nullable() }).optional()
-});
-export type UpdateJournal = z.infer<typeof updateJournal>;
-export const journalOf = (row: Pick<InstallRow, 'pendingUpdate'>): UpdateJournal | null =>
-	row.pendingUpdate ? updateJournal.parse(JSON.parse(decryptSecret(row.pendingUpdate))) : null;

@@ -6,7 +6,7 @@
 import { connect as connectTcp, type Socket } from 'node:net';
 import { hostname } from 'node:os';
 import { ownIdentity } from '#lib/server/platform/own-identity.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { connect as connectTls } from 'node:tls';
 import { and, asc, count, gt, lte, max } from 'drizzle-orm';
 import { auditFailed } from '#lib/audit.js';
@@ -156,7 +156,7 @@ export async function startExport(x: AuditExport, actor: string, db: Db = getDb(
 			throw new ExportChangedError('the target was changed meanwhile');
 		const state = getSetting('audit_export_state', db);
 		const same = now && state && place(now) === place(x);
-		setSetting('audit_export', x, db);
+		setSetting('audit_export', { ...x, rev: randomUUID() }, db);
 		setSetting(
 			'audit_export_state',
 			{ ...(same ? state : { sent: lastId(db) }), at, error: null, since: null },
@@ -278,10 +278,10 @@ export function exportView(db: Db = getDb()): AuditExportView | null {
 	const x = getSetting('audit_export', db);
 	const state = getSetting('audit_export_state', db);
 	if (!x || !state) return null;
-	const { tokenEnc, ca, ...shown } = x;
+	const { kind, url, host, port, tls, allowPrivate, tokenEnc, ca } = x;
 	const left = db.select({ n: count() }).from(auditLog).where(gt(auditLog.id, state.sent)).get();
 	return {
-		...shown,
+		...{ kind, url, host, port, tls, allowPrivate },
 		ca: ca ?? '',
 		hasToken: tokenEnc !== null,
 		at: state.at,

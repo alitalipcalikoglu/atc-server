@@ -1,6 +1,6 @@
 // The answers an application is installed with: what was typed, what is made up, what the panel fills in.
 import { randomBytes } from 'node:crypto';
-import { answerProblems, type StoreField, type StoreTemplate } from '#lib/store.js';
+import { addressKeys, answerProblems, type StoreField, type StoreTemplate } from '#lib/store.js';
 
 /** A strong URL-safe secret, made in memory. */
 export const generateSecret = (): string => randomBytes(24).toString('base64url');
@@ -25,6 +25,16 @@ export function envFile(values: Record<string, string>): string {
 			.map(([k, v]) => `${k}=${quoted(v)}`)
 			.join('\n') + '\n'
 	);
+}
+
+/**
+ * The answers that belong into the `.env` of this file. To Compose an empty value is a value:
+ * `${KEY-default}` gives nothing then, and `${KEY+text}` the text. Where the file makes that
+ * difference, a question left open leaves its line out.
+ */
+export function setInFile(compose: string, values: Record<string, string>): Record<string, string> {
+	const told = new Set([...compose.matchAll(/\$\{([A-Za-z_]\w*)[-+]/g)].map(([, key]) => key));
+	return Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== '' || !told.has(k)));
 }
 
 /** The panel's own keys for a stack with this site domain (or none). */
@@ -65,22 +75,31 @@ export function resolveAnswers(
 /**
  * The questions of a new version the answers given so far do not settle: one that has none and needs
  * one, one whose answer is no choice or no such value any more, and a password that would be made up
- * and shown to nobody. An answer that ran until now is not judged by its characters.
+ * and shown to nobody. An answer that ran until now is not judged by its characters, unless the new
+ * version puts it into an address where it did not stand before (`inAddress`; undefined: not known).
+ * All of them are to be answered: what is left empty cannot be shown to anybody later.
  */
 export function openAnswers(
 	t: Pick<StoreTemplate, 'fields' | 'compose'>,
-	previous: Record<string, string>
+	previous: Record<string, string>,
+	inAddress?: readonly string[]
 ): StoreField[] {
 	const known = Object.fromEntries(
 		t.fields.map((f) => [f.key, (previous[f.key] ?? '').trim() || (f.default ?? '')])
 	);
 	const problems = answerProblems(t, known);
-	return t.fields.filter(
-		(f) =>
-			problems[f.key] === 'required' ||
-			problems[f.key] === 'invalid' ||
-			(f.type === 'password' && f.generate && !known[f.key])
+	const newly = new Set(
+		inAddress ? [...addressKeys(t.compose)].filter((k) => !inAddress.includes(k)) : []
 	);
+	return t.fields
+		.filter(
+			(f) =>
+				problems[f.key] === 'required' ||
+				problems[f.key] === 'invalid' ||
+				(problems[f.key] === 'address' && newly.has(f.key)) ||
+				(f.type === 'password' && f.generate && !known[f.key])
+		)
+		.map((f) => ({ ...f, required: true, generate: false }));
 }
 
 /** The `.env` with the panel's own keys written anew; every other line stays as it is. */

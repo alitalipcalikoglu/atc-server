@@ -26,6 +26,7 @@
 	"stack-rollback.real.spec.ts": 91,
 	"stale-locks.real.spec.ts": 11,
 	"step-leftovers.real.spec.ts": 3,
+	"store-move.real.spec.ts": 62,
 	"terminal-groups.real.spec.ts": 1,
 	"undeletable.real.spec.ts": 30,
 	"volume-hold.real.spec.ts": 1,

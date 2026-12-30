@@ -72,10 +72,19 @@ export async function auditExportSave(event: RequestEvent): Promise<Outcome> {
 			: { host, ca: tls && d.ca ? d.ca : null })
 	};
 	const target = kind === 'https' ? new URL(url).host : `${host}:${port}`;
-	return guarded(
+	return start(event, 'audit_export.save', target, x);
+}
+/** Stores the target once a line has reached it (`startExport`); where the sending stands is kept. */
+const start = (
+	event: RequestEvent,
+	kind: string,
+	target: string,
+	x: AuditExport
+): Promise<Outcome> =>
+	guarded(
 		event,
 		AREA,
-		'audit_export.save',
+		kind,
 		target,
 		() => startExport(x, signedIn(event).username),
 		undefined,
@@ -86,6 +95,16 @@ export async function auditExportSave(event: RequestEvent): Promise<Outcome> {
 					? { error: m.audit_export_changed() }
 					: null
 	);
+/**
+ * Takes the token away and leaves the rest: an empty field keeps the one that is set, and stopping
+ * the sending to be rid of it lost the place where it stood.
+ */
+export async function auditExportDropToken(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const x = getSetting('audit_export');
+	if (x?.kind !== 'https' || x.tokenEnc === null)
+		return invalid('auditExport', m.audit_export_no_token());
+	return start(event, 'audit_export.token_removed', new URL(x.url).host, { ...x, tokenEnc: null });
 }
 export function auditExportStop(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);

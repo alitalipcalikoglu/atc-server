@@ -566,3 +566,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 224 | Kalan iddialar | Güvenlik, API, yedek, sürüm ve arayüz maddeleri kodda tek tek doğrulanır, doğru çıkanlar düzeltilir. |
 | 225 | Denemeler | Boş makineye geri kurma, hata denemeleri, 10/100/500 uygulama ölçümü, bozuk girdi, klavye ve büyütme. |
 | 226 | 1.93.5 inceleme belgesi | Belgede doğrulanan hatalar düzeltilir: mağaza güncellemesi ve adresi, servis durumları, izleme, denetim günlüğü, kuyruk. |
+| 227 | 1.93.6 inceleme belgesi | Modüller arası hatalar düzeltilir: sayfası taşınan uygulama, yarım kalan işlem, birlikte yazılması gereken kayıtlar, süreye göre izleme yüzdesi. |

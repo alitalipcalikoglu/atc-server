@@ -119,6 +119,10 @@ Tarih süzgecindeki günler, panelin saat dilimine göredir.
 - **CSV indir** süzgeçteki kayıtları en yeni önce indirir; en çok 100.000 kayıt. Daha büyük bir günlük için süzgeci daraltın.
 - Anahtarlar, parolalar ve gizli değerler günlüğe yazılmaz. Sayfada satır içi gösterilen dosyalar yazılmaz, indirilenler yazılır.
 
+### Yazılamayan satırlar
+
+Veritabanı bir satırı kabul etmezse (disk doluysa) yapılan işlem geçerlidir. Satır panelin sistem günlüğüne düşer, bellekte bekler ve veritabanı kabul edince sırayla yazılır; sayısı bu sekmenin üstünde yazar. 1000'den çok satır beklerse en eskileri bırakılır ve kaç satırın bırakıldığı günlüğe yazılır. Panel o arada yeniden başlarsa bekleyen satırlar yalnız sistem günlüğünde kalır.
+
 ### Dışarıdaki bir günlük sunucusuna gönderme
 
 Sunucuda root yetkisi olan biri panelin veritabanındaki kayıtları silebilir. **Dışarıdaki bir günlük sunucusuna gönderme** satırındaki **Ayarla…** ile her satır, yazıldıktan hemen sonra başka bir sunucuya da gider.
@@ -131,6 +135,7 @@ Sunucuda root yetkisi olan biri panelin veritabanındaki kayıtları silebilir. 
 - Her satırda numara (`id`), satırın kendi işareti (`uid`), zaman, sunucunun adı ve kimliği (`serverId`), kim, işlem, hedef, ayrıntı, adres ve başarısız olup olmadığı bulunur.
 - Satırları `uid` ile ayırın. Panelin eski bir yedeği geri yüklenince numaralar eski yerinden sayılır, `uid` yinelenmez. Aynı adlı iki sunucuyu `serverId` ayırır; panel başka bir makineye taşınınca değişir.
 - Kaydetmeden önce bir deneme satırı gönderilir; ulaşmazsa ayar değişmez. Önceki satırlar gönderilmez, onlar için CSV indirin.
+- Ayarlı token boş bırakılarak silinmez: **Token'ı kaldır** düğmesini kullanın. Gönderim durmaz, kaldığı yerden token olmadan sürer.
 - Günlük sunucusuna ulaşılamazsa satırlar bekler, panel her dakika yeniden dener ve kaldığı yerden sırayla gönderir. On beş dakika ulaşılamazsa [bildirim](bildirimler.md) gider. Yanıtı kaybolan satırlar ikinci kez gelebilir; `uid` değerleri aynıdır.
 - Syslog alıcıdan onay istemez: panel satırın karşıya geçtiğini bilir, diske yazıldığını bilemez. Bunun önemli olduğu yerde **HTTPS ile JSON** kullanın.
 - Bekleyen satırlar saklama süresi dolsa da silinmez. Günlük 500.000 satırlık üst sınırına ulaşırsa en eskiler silinir; kaç satırın gönderilemeden silindiği bu satırda yazar ve bildirimle söylenir.

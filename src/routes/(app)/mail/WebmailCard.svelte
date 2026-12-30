@@ -36,6 +36,7 @@
 		unhealthy: m.store_state_unhealthy,
 		stopped: m.store_state_stopped,
 		unknown: m.store_state_unknown,
+		unfinished: m.store_state_unfinished,
 		busy: m.store_state_busy
 	} as const;
 	const app = $derived(webmail.installed);

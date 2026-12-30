@@ -197,6 +197,17 @@ In the phone view, the layout files, notifications and the VPN run in full, and 
 - A new table is added to the `backup-coverage.ts` file, a newly installed package to the **Dependencies** list, and a new night job to the `maintenance.spec.ts` file. The tests tell you what is missing.
 - Migrations go only forward: `npx drizzle-kit generate --name <name>`. The panel applies them at start. A migration that is cut off halfway leaves the database as it is.
 
+## Before a stable release
+
+`nightly.yml` and `os-matrix.yml` are switched off, so they do not run for every release. A release reaches the servers that use **Offer settled releases only** after seven days. For a release that is to stay for long, this is done within those seven days. If a step finds a problem, the release is made a pre-release (see below) and the fix comes out with a new number:
+
+1. The two workflows are enabled one by one, started with `gh workflow run <file> --ref v1.2.3`, and disabled again when they end (`gh workflow disable <file>`).
+2. `scripts/os-test/disaster.sh` and `scripts/os-test/scale.sh` are run. In the first one, every line of the `faults` part must say `OK`. In the second one, the memory and p95 values are compared with the last measurement in `docs/decisions`.
+3. The release stays up for at least 24 hours on a server with real work on it. At the start and at the end, the memory of the panel and of the agent, the number of open files, the size of the database and the errors in the system journal are written down. Steady growth counts as a problem.
+4. Installation, update and restore from a backup are tried once on a real server with an AMD64 processor. If mail or DNS code changed, sending, receiving and adding a record are also tried with a real domain name.
+
+A step that is not done is written into the release's line in `docs/decisions`, with the reason.
+
 ## Cutting a release
 
 1. Raise the release number in `package.json` and `package-lock.json`, and add the heading of the same release to `CHANGELOG.md`. If there is a `### Security` section, it must say "Update."

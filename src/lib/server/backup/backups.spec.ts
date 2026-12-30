@@ -462,6 +462,15 @@ describe('a backup', () => {
 				copyPanel: () => Promise.resolve(((copied = names()), '/copy'))
 			})
 		);
+		// regression: volumes nobody could look into were copied as files, and the backup was whole
+		const unsure = await done(
+			runBackup('manual', {
+				db,
+				agent,
+				docker: (_db, _only, unread) => (unread?.('timeout'), Promise.resolve(all))
+			})
+		);
+		expect(unsure.error).toContain('databases in volumes (not looked for)');
 		// the copy of that backup knows the one stack it holds
 		expect(copied).toEqual(['shop']);
 		expect(names()).toEqual(['cache', 'shop']);

@@ -175,6 +175,34 @@ describe('watching', () => {
 		expect(openEvents(state.db!)).toEqual([]);
 	});
 
+	// regression: one missed answer, or figures of an hour ago, still read "running"
+	it('does not claim that a server runs which it cannot confirm now', async () => {
+		const row = add();
+		expect((await serverViews())[1]).toMatchObject({ state: 'up', unsure: false });
+		await watchServers({ ask: down });
+		expect((await serverViews())[1]).toMatchObject({ state: 'up', unsure: true });
+		await watchServers({ ask: () => Promise.resolve(answer) });
+		expect((await serverViews())[1].unsure).toBe(false);
+		state
+			.db!.$client.prepare('update remote_server set last_at = ? where id = ?')
+			.run(new Date(Date.now() - 6 * 60_000).toISOString(), row.id);
+		expect((await serverViews())[1].unsure).toBe(true);
+	});
+
+	// regression: the state was stored, the alert was not, and the next look found no change to tell
+	it('stores a change only together with its alert', async () => {
+		const row = add();
+		state.db!.$client.exec(
+			"create trigger full before insert on notification_event begin select raise(abort, 'disk full'); end"
+		);
+		await watchServers({ ask: refused }).catch(() => undefined);
+		expect(getServer(row.id)?.state).toBe('up');
+		state.db!.$client.exec('drop trigger full');
+		await watchServers({ ask: refused });
+		expect(getServer(row.id)?.state).toBe('refused');
+		expect(openEvents(state.db!)).toHaveLength(1);
+	});
+
 	it('tells at once that a key is no longer accepted', async () => {
 		const row = add();
 		await watchServers({ ask: refused });

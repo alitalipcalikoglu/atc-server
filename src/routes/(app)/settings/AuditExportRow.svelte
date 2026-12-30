@@ -72,6 +72,15 @@
 		{/snippet}
 		{#snippet control()}
 			<Button variant="secondary" class="tap" onclick={setUp}>{m.audit_export_set()}</Button>
+			{#if sending?.hasToken}
+				<ConfirmForm
+					action={act('auditExportDropToken')}
+					label={m.audit_export_drop_token()}
+					title={m.audit_export_drop_token_title()}
+					description={m.audit_export_drop_token_desc()}
+					confirmLabel={m.audit_export_drop_token()}
+				/>
+			{/if}
 			{#if sending}
 				<ConfirmForm
 					action={act('auditExportStop')}

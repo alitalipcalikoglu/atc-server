@@ -10,8 +10,6 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const LONG = 300;
 /** What runs these instead of a test that imports them. */
 const OTHERWISE = {
-	'agent/src/ops/docker-compose.ts':
-		'its operations are run by e2e-real/compose-rules.real.spec.ts, loaded with all others',
 	'scripts/os-test/exercise.mjs': 'itself a test: runs against an installed server',
 	'scripts/os-test/faults.mjs': 'itself a test: runs against an installed server',
 	'scripts/os-test/features.mjs': 'itself a test: runs against an installed server',

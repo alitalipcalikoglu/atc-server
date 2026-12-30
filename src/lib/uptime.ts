@@ -58,6 +58,8 @@ export type UptimeView = {
 	percent: Record<UptimeRange, number | null>;
 	/** How long in the last day the monitor was on but could not measure, in ms. */
 	unmeasuredMs: number;
+	/** Another address or another expected answer since then: the figures begin there. */
+	historyFrom: string | null;
 	/** The last run says nothing about the target (the server's DNS did not answer). */
 	unmeasuredNow: boolean;
 };

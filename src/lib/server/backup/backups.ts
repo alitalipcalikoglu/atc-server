@@ -225,6 +225,11 @@ function noteMissing(run: Run, { mark }: BackupWriter): void {
 		);
 	// a disk or a folder of what is saved that is not: a backup without it is no clean one
 	for (const path of run.missed ?? []) mark(`not in the backup: ${path}`, 'warning');
+	// what lies in the folders was not looked at: a database among them may be there as files only
+	if (run.kindsError !== undefined) {
+		run.emit(`the data in the volumes could not be told apart: ${run.kindsError}`);
+		mark('databases in volumes (not looked for)', 'failed');
+	}
 	// Docker could not be read: that part is missing, not skipped
 	if (run.dockerError !== undefined) {
 		run.emit(`docker failed: ${run.dockerError}`);
@@ -419,12 +424,15 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 					: deps.scope;
 				const settings = only ? only.settings !== false : includeData;
 				let dockerError: string | undefined;
+				let kindsError: string | undefined;
 				const all = (only ? only.docker.size > 0 : includeDocker)
-					? await (deps.docker ?? listDockerSources)(db, stack).catch((e: unknown) => {
-							// not skipped in silence: the Docker part counts as failed
-							dockerError = message(e);
-							return [];
-						})
+					? await (deps.docker ?? listDockerSources)(db, stack, (why) => (kindsError = why)).catch(
+							(e: unknown) => {
+								// not skipped in silence: the Docker part counts as failed
+								dockerError = message(e);
+								return [];
+							}
+						)
 					: [];
 				if (only && dockerError !== undefined)
 					throw new Error(`docker could not be read: ${dockerError}`);
@@ -480,6 +488,7 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 					only,
 					keepAll: deps.keepAll,
 					dockerError,
+					kindsError,
 					unreadSettings
 				};
 				try {

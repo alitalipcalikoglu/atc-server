@@ -77,6 +77,22 @@ describe('the address of a container', () => {
 			containerAddress('web', 80, [container('web', { hostNetwork: true, addresses: [] })])
 		).toBe('127.0.0.1:80');
 	});
+	// regression: the copy first by name was taken, though it stood still or failed its health check
+	it('is the one of a healthy copy while there is one', () => {
+		const copy = (n: number, status: string, state = 'running') =>
+			container(`shop-web-${n}`, {
+				...{ status, state, composeProject: 'shop', addresses: [`172.20.0.${n}`] },
+				labels: { 'com.docker.compose.project': 'shop', 'com.docker.compose.service': 'web' }
+			});
+		const paused = copy(1, 'Up 2 hours (Paused)', 'paused');
+		const ill = copy(2, 'Up 2 hours (unhealthy)');
+		const young = copy(3, 'Up 2 seconds (health: starting)');
+		const well = copy(4, 'Up 2 hours (healthy)');
+		const at = (...all: DockerContainer[]) => containerAddress('shop/web', 80, all);
+		expect(at(paused, ill, young, well)).toBe('172.20.0.4:80');
+		expect(at(paused, ill, young)).toBe('172.20.0.3:80');
+		expect(at(paused, ill)).toBe('172.20.0.2:80');
+	});
 	it('is unknown while it is stopped or gone', () => {
 		expect(containerAddress('web', 80, [container('web', { state: 'exited' })])).toBeNull();
 		expect(containerAddress('web', 80, [])).toBeNull();

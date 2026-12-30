@@ -215,7 +215,7 @@ function store(
 			ok: result.ok,
 			ms: result.ms,
 			status: result.status,
-			skipped: skippedLooks(row, at)
+			secs: secondsOf(row, at)
 		})
 		.run();
 	db.update(uptimeCheck)
@@ -258,32 +258,41 @@ function store(
 /** Runs may come this late before the time counts as not measured (a busy minute, a slow target). */
 export const gapAfter = (intervalMin: number): number => (intervalMin * 1.5 + 1) * 60_000;
 
-/**
- * How many looks of its own interval were left out on purpose before this one: a target that is down
- * and silent is asked less often (`effectiveInterval`). It counted as down for one look where it was
- * down for fifteen, and the share of good answers read better than the time it was there.
- */
-function skippedLooks(row: UptimeCheckRow, at: string): number {
-	const every = effectiveInterval(row);
-	if (!row.measuredAt || every <= row.intervalMin) return 0;
-	const minutes = Math.min(every, (Date.parse(at) - Date.parse(row.measuredAt)) / 60_000);
-	return Math.max(0, Math.round(minutes / row.intervalMin) - 1);
+/** The time a look stands for: since the one before it, at most the interval of the check. */
+function secondsOf(row: UptimeCheckRow, at: string): number {
+	const own = row.intervalMin * 60;
+	if (!row.measuredAt) return own;
+	return Math.max(
+		1,
+		Math.min(own, Math.round((Date.parse(at) - Date.parse(row.measuredAt)) / 1000))
+	);
 }
 
-/** Writes down the stretch before this run in which the check was on but did not measure. */
+/**
+ * Writes down the time before this run no look stands for. A target that is down and silent is asked
+ * less often on purpose (`effectiveInterval`): what lies between two such looks is taken for down, and
+ * kept apart, at its own time. Longer than that, nothing is known: the panel or its DNS was away.
+ */
 function noteGap(row: UptimeCheckRow, at: string, db: Db): void {
 	if (!row.measuredAt) return;
 	const last = Date.parse(row.measuredAt);
+	const now = Date.parse(at);
 	const every = effectiveInterval(row);
-	if (Date.parse(at) - last <= gapAfter(every)) return;
-	db.insert(uptimeGap)
-		.values({
-			checkId: row.id,
-			fromAt: new Date(last + every * 60_000).toISOString(),
-			toAt: at
-		})
-		.onConflictDoNothing()
-		.run();
+	const due = last + every * 60_000;
+	const note = (from: number, to: number, down: boolean) =>
+		db
+			.insert(uptimeGap)
+			.values({
+				checkId: row.id,
+				fromAt: new Date(from).toISOString(),
+				toAt: new Date(to).toISOString(),
+				down
+			})
+			.onConflictDoNothing()
+			.run();
+	const quiet = Math.min(now, due) - row.intervalMin * 60_000;
+	if (every > row.intervalMin && quiet > last) note(last, quiet, true);
+	if (now - last > gapAfter(every)) note(due, now, false);
 }
 
 /** When checks began to find no name server that answers; null while names resolve. */

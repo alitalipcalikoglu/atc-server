@@ -71,7 +71,7 @@ import {
 	uptimeHistory,
 	uptimeRange,
 	uptimePercents,
-	unmeasuredMs
+	unseenIn
 } from '#lib/server/uptime/history.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
@@ -615,7 +615,8 @@ describe('history', () => {
 					at: new Date(now.getTime() - daysAgo * 86_400_000).toISOString(),
 					n: 4,
 					ok,
-					msSum: ok * 100
+					msSum: ok * 100,
+					...{ secs: 1200, okSecs: ok * 300 }
 				})
 				.run();
 		for (const [d, ok] of [
@@ -847,9 +848,9 @@ describe('time that was not measured', () => {
 		await run(5);
 		await run(13); // a late run is no gap
 		await run(120);
-		expect(unmeasuredMs('24h', state.db!, t(121)).get(blog)).toBe((120 - 18) * 60_000);
+		expect(unseenIn('24h', state.db!, t(121)).get(blog)?.unmeasured).toBe((120 - 18) * 60_000);
 		// open: nothing ran since minute 120
-		expect(unmeasuredMs('24h', state.db!, t(180)).get(blog)).toBe((120 - 18 + 55) * 60_000);
+		expect(unseenIn('24h', state.db!, t(180)).get(blog)?.unmeasured).toBe((120 - 18 + 55) * 60_000);
 		expect(uptimeRange(blog, '24h', state.db!, t(121)).unmeasuredMs).toBe((120 - 18) * 60_000);
 	});
 
@@ -859,22 +860,71 @@ describe('time that was not measured', () => {
 		state.db!.update(uptimeCheck).set({ intervalMin: 1 }).run();
 		for (let m = 0; m < 30; m++) await run(m);
 		for (const m of [30, 31, 32, 34, 38, 46, 61, 76, 91]) await run(m, down);
-		expect(unmeasuredMs('24h', state.db!, t(100)).size).toBe(0);
+		// said beside the figure: 53 of the 62 minutes down were not looked at
+		expect(unseenIn('24h', state.db!, t(100)).get(blog)).toEqual({
+			unmeasured: 0,
+			assumed: 53 * 60_000
+		});
 		// 30 good looks, then 62 minutes of being down
 		const share = uptimePercents(state.db!, t(91)).get(blog)!['24h']!;
 		expect(share).toBeGreaterThan(31);
 		expect(share).toBeLessThan(34);
 		rollupHours(state.db!, t(200));
-		expect(state.db!.select().from(uptimeHour).all()[0]).toMatchObject({ ok: 30, n: 47 });
+		expect(state.db!.select().from(uptimeHour).all()[0]).toMatchObject({
+			...{ ok: 30, n: 36 },
+			...{ okSecs: 1800, secs: 2160 }
+		});
+	});
+
+	// regression: 60 looks of a minute weighed twelve times as much as 60 minutes of looks every five
+	it('weighs every look by the time it stands for, also when the interval changes', async () => {
+		state.db!.update(uptimeCheck).set({ intervalMin: 1 }).run();
+		for (let m = 0; m < 30; m++) await run(m);
+		state.db!.update(uptimeCheck).set({ intervalMin: 5, downAfter: 9 }).run();
+		for (let m = 34; m < 64; m += 5) await run(m, down);
+		// half an hour each: 30 looks and 6
+		expect(uptimePercents(state.db!, t(64)).get(blog)?.['24h']).toBe(50);
+	});
+
+	// regression: the panel came back after hours, and all of them were told as down
+	it('takes only the wait it chose itself for down, and what lies past it for not known', async () => {
+		state.db!.update(uptimeCheck).set({ intervalMin: 1 }).run();
+		for (const m of [0, 1, 2, 4, 8, 16, 31]) await run(m, down);
+		const before = unseenIn('24h', state.db!, t(32)).get(blog)!.assumed;
+		await run(331, down);
+		const after = unseenIn('24h', state.db!, t(332)).get(blog)!;
+		expect(after.assumed - before).toBe(14 * 60_000);
+		expect(after.unmeasured).toBe((331 - 46) * 60_000);
+	});
+
+	// regression: another address went on with the figures of the one before
+	it('begins the figures anew when a check asks for something else', async () => {
+		await run(0, down);
+		await run(5, down);
+		const row = getCheck(blog, state.db!)!;
+		const input = {
+			...{ id: blog, name: row.name, url: row.url, interval: 5, timeout: row.timeoutMs / 1000 },
+			...{ downAfter: row.downAfter, expectStatus: row.expectStatus, keyword: row.keyword }
+		};
+		updateCheck({ ...input, timeout: 7 }, state.db!, t(6));
+		expect(getCheck(blog, state.db!)?.historyFrom).toBeNull();
+		updateCheck({ ...input, url: 'https://elsewhere.example.com' }, state.db!, t(7));
+		expect(getCheck(blog, state.db!)?.historyFrom).toBe(t(7).toISOString());
+		await run(10);
+		await run(15);
+		expect(uptimePercents(state.db!, t(16)).get(blog)?.['24h']).toBe(100);
+		expect(uptimeRange(blog, '24h', state.db!, t(16)).percent).toBe(100);
+		rollupHours(state.db!, t(200));
+		expect(uptimeRange(blog, '7d', state.db!, t(200)).percent).toBe(100);
 	});
 
 	it('a check that was off is not "not measured"', async () => {
 		await run(0);
 		setCheckEnabled(blog, false, state.db!);
-		expect(unmeasuredMs('24h', state.db!, t(300)).size).toBe(0);
+		expect(unseenIn('24h', state.db!, t(300)).size).toBe(0);
 		setCheckEnabled(blog, true, state.db!);
 		await run(300);
-		expect(unmeasuredMs('24h', state.db!, t(301)).size).toBe(0);
+		expect(unseenIn('24h', state.db!, t(301)).size).toBe(0);
 	});
 
 	// one minute without DNS sent "not responding" for every site at once
@@ -889,7 +939,7 @@ describe('time that was not measured', () => {
 		expect(state.fired).toEqual([]);
 		expect(uptimePercents(state.db!, t(21)).get(blog)?.['24h']).toBe(100);
 		await run(25);
-		expect(unmeasuredMs('24h', state.db!, t(26)).get(blog)).toBe(20 * 60_000);
+		expect(unseenIn('24h', state.db!, t(26)).get(blog)?.unmeasured).toBe(20 * 60_000);
 	});
 
 	it('is told once for the server, and only when it lasts', async () => {

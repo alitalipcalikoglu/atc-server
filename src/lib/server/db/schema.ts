@@ -409,10 +409,15 @@ export const uptimeCheck = sqliteTable('uptime_check', {
 	measuredAt: text('measured_at'),
 	/** How long the last run waited in the queue before it started. */
 	delayMs: integer('delay_ms'),
+	/** Another address or another idea of a good answer since then: what was measured before is not shown. */
+	historyFrom: text('history_from'),
 	createdAt: text('created_at').notNull()
 });
 
-/** A stretch in which a check was on but did not run: neither up nor down, shown as not measured. */
+/**
+ * A stretch in which a check was on but did not run. Either nothing is known of it (the panel was
+ * off, or this server's DNS), or the target was down and silent and was asked less often on purpose.
+ */
 export const uptimeGap = sqliteTable(
 	'uptime_gap',
 	{
@@ -420,7 +425,9 @@ export const uptimeGap = sqliteTable(
 			.notNull()
 			.references(() => uptimeCheck.id, { onDelete: 'cascade' }),
 		fromAt: text('from_at').notNull(),
-		toAt: text('to_at').notNull()
+		toAt: text('to_at').notNull(),
+		/** The target was down before and after: taken for down, and told apart from what was measured. */
+		down: integer('down', { mode: 'boolean' }).notNull().default(false)
 	},
 	(t) => [primaryKey({ columns: [t.checkId, t.fromAt] }), index('uptime_gap_to_idx').on(t.toAt)]
 );
@@ -437,8 +444,8 @@ export const uptimeSample = sqliteTable(
 		ok: integer('ok', { mode: 'boolean' }).notNull(),
 		ms: integer('ms').notNull(),
 		status: integer('status'),
-		/** Looks left out before this one because the target was down and silent; they count as failed. */
-		skipped: integer('skipped').notNull().default(0)
+		/** The time it stands for: since the look before it, at most the interval of the check. */
+		secs: integer('secs').notNull().default(60)
 	},
 	(t) => [
 		index('uptime_sample_check_at_idx').on(t.checkId, t.at),
@@ -462,7 +469,10 @@ export const uptimeHour = sqliteTable(
 		n: integer('n').notNull(),
 		ok: integer('ok').notNull(),
 		/** Sum of the response times of the successful ones. */
-		msSum: integer('ms_sum').notNull()
+		msSum: integer('ms_sum').notNull(),
+		/** The time its checks stand for, and that of the ones that succeeded. */
+		secs: integer('secs').notNull().default(0),
+		okSecs: integer('ok_secs').notNull().default(0)
 	},
 	(t) => [primaryKey({ columns: [t.checkId, t.at] }), index('uptime_hour_at_idx').on(t.at)]
 );
@@ -1064,6 +1074,11 @@ export const storeInstall = sqliteTable('store_install', {
 	pinned: text('pinned'),
 	/** The address in the app's `.env` (empty: none); null: written before the panel kept it. */
 	siteUrl: text('site_url'),
+	/**
+	 * What the installed version is known by when a newer one is judged against it, JSON
+	 * `InstallShape`: where its page is, and which answers stand in an address.
+	 */
+	shape: text('shape'),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });

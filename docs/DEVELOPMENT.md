@@ -197,6 +197,17 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 - Yeni tablo `backup-coverage.ts` dosyasına, yeni kurulan paket **Bağımlılıklar** listesine, yeni gece işi `maintenance.spec.ts` dosyasına eklenir; testler eksik olanı söyler.
 - Geçişler yalnızca ileri gider: `npx drizzle-kit generate --name <ad>`. Panel onları açılışta uygular; yarıda kesilen geçiş veritabanını olduğu gibi bırakır.
 
+## Kararlı sürümden önce
+
+`nightly.yml` ve `os-matrix.yml` kapalı olduğu için her sürümde koşmaz. **Yalnız oturmuş sürümleri öner** seçeneğini kullanan sunuculara bir sürüm yedi gün sonra gider. Uzun süre kalacak bir sürüm için o yedi gün içinde şunlar yapılır; biri sorun bulursa sürüm ön sürüm yapılır (aşağıda) ve düzeltmesi yeni numarayla çıkar:
+
+1. İki iş akışı tek tek açılır (`gh workflow enable <dosya>`), `gh workflow run <dosya> --ref v1.2.3` ile başlatılır, bitince yeniden kapatılır (`gh workflow disable <dosya>`).
+2. `scripts/os-test/disaster.sh` ve `scripts/os-test/scale.sh` çalıştırılır. İlkinde `faults` bölümünün her satırı `OK` olmalıdır; ikincisinde bellek ve p95 değerleri `docs/decisions` içindeki son ölçümle karşılaştırılır.
+3. Sürüm, dolu bir sunucuda en az 24 saat açık bırakılır. Başında ve sonunda panelin ve ajanın belleği, açık dosya sayısı, veritabanının boyutu ve sistem günlüğündeki hatalar yazılır; sürekli bir artış sorun sayılır.
+4. AMD64 işlemcili gerçek bir sunucuda kurulum, güncelleme ve yedekten dönme bir kez denenir. Posta ya da DNS kodu değiştiyse gerçek bir alan adıyla gönderim, alım ve kayıt ekleme de denenir.
+
+Yapılmayan adım, nedeniyle birlikte sürümün `docs/decisions` satırına yazılır.
+
 ## Sürüm çıkarma
 
 1. Sürüm numarasını `package.json` ve `package-lock.json` içinde yükseltin, `CHANGELOG.md` dosyasına aynı sürümün başlığını ekleyin. `### Güvenlik` bölümü varsa "Güncelleyin." demelidir.

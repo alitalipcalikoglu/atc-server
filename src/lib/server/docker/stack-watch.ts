@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { errMessage } from '#lib/shared/error-message.js';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { noteNotReady } from '#lib/server/platform/jobs.js';
-import { type StackPlan, stackPlan } from '#lib/server/docker/stack-plan.js';
+import { asksForNone, type StackPlan, stackPlan } from '#lib/server/docker/stack-plan.js';
 import * as m from '#lib/paraglide/messages.js';
 
 /**
@@ -36,10 +36,21 @@ export function serviceFailure(now: ServiceState, lasts = false): string | null 
 	return null;
 }
 
+/** Of a service that ended without an error the file may not say whether it was to stay: the reader can. */
+function noteEnded(
+	services: readonly ServiceState[],
+	plan: StackPlan | undefined,
+	emit: (line: string) => void
+): void {
+	const ended = services.filter((s) => s.state === 'exited' && s.exitCode === 0);
+	for (const service of new Set(ended.map((s) => s.service)))
+		if (!plan?.ends.has(service)) emit(`-- ${m.stacks_note_ended({ service })}`);
+}
+
 /** States of a container that is there and does nothing. */
 const IDLE = new Set(['created', 'paused']);
 
-/** What the file asks for; `why`: the file could not be read; neither: the answer says nothing. */
+/** What the file asks for; `why`: it could not be read; neither: the answer says nothing. */
 async function planOf(
 	stack: { project: string; dir: string; file: string },
 	via: AgentLike
@@ -51,10 +62,13 @@ async function planOf(
 	} catch (e) {
 		return { why: errMessage(e) };
 	}
+	// (an answer without a word: only from a test's stand-in)
+	if (!output) return {};
 	try {
 		return { plan: stackPlan(output) };
-	} catch {
-		return {};
+	} catch (e) {
+		// cut or broken is not "asks for nothing": a missing service went unnoticed
+		return { why: errMessage(e) };
 	}
 }
 
@@ -101,8 +115,11 @@ export async function watchServices(
 			continue;
 		}
 		blind = null;
-		// `up` said that it started them: a list without any is not "they run"
+		// `up` said that it started them: a list without any is not "they run", but for a file that asks
+		// for none (each service at zero copies, or run by a program of its own)
 		if (services.length === 0) {
+			const none = asksForNone(read.plan);
+			if (none) return none;
 			if (now - began >= stackWatch.againMs) throw new Error(m.stacks_error_no_container());
 			await sleep(stackWatch.everyMs);
 			continue;
@@ -157,6 +174,7 @@ export async function watchServices(
 			for (const s of settling)
 				emit(`-- ${s.service}: its health check has not said yet whether it is well`);
 			noteNotReady(settling.map((s) => s.service));
+			noteEnded(services, plan, emit);
 			return plan?.copies ?? null;
 		}
 		await sleep(stackWatch.everyMs);

@@ -37,6 +37,8 @@ export type ServerView = {
 	name: string;
 	url: string | null;
 	state: ServerState;
+	/** It answered last time and cannot be asked now, or was not for a while: `up` is of then. */
+	unsure: boolean;
 	since: string | null;
 	lastAt: string | null;
 	lastError: string | null;

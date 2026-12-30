@@ -75,10 +75,23 @@ export const onAudit = (fn: () => void): void => {
 	told = fn;
 };
 
+type NewLine = typeof auditLog.$inferInsert;
+/** Lines the database refused, oldest first, with the time they are of; `lost`: how many went. */
+const refused = new WeakMap<Db, { lines: NewLine[]; lost: number }>();
+/** Past this many the oldest waiting ones go; the journal of the panel has them. */
+const WAITING_MAX = 1000;
+export const auditRetry = { ms: 30_000 };
+/** How many lines are not in the log, those that wait to be written and those that went. */
+export function unwrittenAudit(database: Db = getDb()): number {
+	const r = refused.get(database);
+	return r ? r.lines.length + r.lost : 0;
+}
+
 /**
  * Writes one line. It never throws: the line tells of something that has happened, and a database
  * that refuses it does not undo that. Thrown, it made a finished change answer as a failed one, and
- * a job that runs came back without its id. The line goes to the journal of the panel instead.
+ * a job that runs came back without its id. A refused line goes to the journal of the panel, waits in
+ * memory and is written as soon as the database takes it, before any newer one.
  */
 export function audit(
 	actor: string,
@@ -88,31 +101,67 @@ export function audit(
 	ip?: string,
 	database?: Db
 ): void {
+	const line: NewLine = {
+		at: new Date().toISOString(),
+		actor,
+		action,
+		target: target ?? null,
+		detail: detail === undefined ? null : JSON.stringify(detail),
+		ip: ip ?? null
+	};
+	let db: Db | undefined;
 	try {
-		write(actor, action, target, detail, ip, database ?? getDb());
+		db = database ?? getDb();
+		writeWaiting(db);
+		write(line, db);
 	} catch (err) {
-		log.error({ err, actor, action, target, detail, ip }, 'audit line not written');
+		log.error({ err, ...line }, 'audit line not written');
+		if (db) wait(line, db);
 	}
 }
-function write(
-	actor: string,
-	action: string,
-	target: string | undefined,
-	detail: Record<string, unknown> | undefined,
-	ip: string | undefined,
-	database: Db
-): void {
-	database
-		.insert(auditLog)
-		.values({
-			at: new Date().toISOString(),
-			actor,
-			action,
-			target: target ?? null,
-			detail: detail === undefined ? null : JSON.stringify(detail),
-			ip: ip ?? null
-		})
-		.run();
+function wait(line: NewLine, database: Db): void {
+	const r = refused.get(database) ?? { lines: [], lost: 0 };
+	if (!refused.has(database)) {
+		refused.set(database, r);
+		lookAgain(database);
+	}
+	r.lines.push(line);
+	if (r.lines.length > WAITING_MAX) {
+		r.lines.shift();
+		r.lost++;
+	}
+}
+function lookAgain(database: Db): void {
+	setTimeout(() => {
+		try {
+			writeWaiting(database);
+		} catch {
+			lookAgain(database);
+		}
+	}, auditRetry.ms).unref();
+}
+/** Writes the lines that wait, in order; throws while the database still refuses. */
+function writeWaiting(database: Db): void {
+	const r = refused.get(database);
+	if (!r) return;
+	for (let next = r.lines[0]; next; next = r.lines[0]) {
+		// what could not be kept is said in the log itself, before the lines that came after
+		if (r.lost > 0)
+			write(
+				{
+					...{ at: next.at, actor: 'panel', action: 'system.audit_lost' },
+					detail: JSON.stringify({ lines: r.lost })
+				},
+				database
+			);
+		r.lost = 0;
+		write(next, database);
+		r.lines.shift();
+	}
+	refused.delete(database);
+}
+function write(line: NewLine, database: Db): void {
+	database.insert(auditLog).values(line).run();
 	// the first line after a start looks too: the bound holds across restarts
 	const count = (written.get(database) ?? LOOK_EVERY - 1) + 1;
 	written.set(database, count % LOOK_EVERY);
@@ -121,6 +170,6 @@ function write(
 			log.warn({ err }, 'the audit log was not brought within its bound')
 		);
 	// open pages (other tabs, other admins) show the change without a reload
-	publishScopes(scopesOfAction(action));
+	publishScopes(scopesOfAction(line.action));
 	told?.();
 }

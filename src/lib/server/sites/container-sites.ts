@@ -4,6 +4,7 @@
 // running, so that an address given to another container meanwhile is never served under this domain.
 import { fake } from '#lib/server/fake.js';
 import http from 'node:http';
+import https from 'node:https';
 import { eq } from 'drizzle-orm';
 import { containerRef, webPorts, type LinkedSite, type SiteTarget } from '#lib/docker.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -41,9 +42,20 @@ export function siteTargets(containers: readonly DockerContainer[]): SiteTarget[
 export const containerTargets = (): Promise<SiteTarget[]> =>
 	shownContainers().then(siteTargets, () => []);
 
+/** The better of several copies of a service has the lower number. */
+const standing = (c: DockerContainer): number =>
+	c.state === 'paused'
+		? 3
+		: c.status.includes('(unhealthy)')
+			? 2
+			: c.status.includes('(health: starting)')
+				? 1
+				: 0;
+
 /**
- * Where the container answers right now, or null. A port published on the server comes first: it
- * works with every network driver and stays the same when the container is recreated.
+ * Where the container answers right now, or null. Of a service with several copies a healthy one is
+ * taken, a paused or unhealthy one only when there is no other. A port published on the server comes
+ * first: it works with every network driver and stays the same when the container is recreated.
  */
 export function containerAddress(
 	ref: string,
@@ -52,7 +64,7 @@ export function containerAddress(
 ): string | null {
 	const c = containers
 		.filter((x) => containerRef(x) === ref && running(x))
-		.sort((a, b) => a.name.localeCompare(b.name))[0];
+		.sort((a, b) => standing(a) - standing(b) || a.name.localeCompare(b.name))[0];
 	if (!c) return null;
 	if (c.hostNetwork) return `127.0.0.1:${port}`;
 	const published = c.ports.find(
@@ -314,19 +326,51 @@ export function readAnswer(
 	return own ? { kind: 'ok' } : { kind: 'redirect', to: to.origin };
 }
 
+/** E2E seam: no container and no web server answers there. */
+const played = <T>(answer: () => T, ask: () => Promise<T>): Promise<T> =>
+	fake() ? Promise.resolve(answer()) : ask();
+
+/** The first page of `name` at an address of this machine; no redirect is followed. Null: no answer. */
+export const askHttp = (
+	to: { host: string; port: number },
+	name: string,
+	tls: boolean
+): Promise<{ ok: boolean; status: number | null }> =>
+	played<{ ok: boolean; status: number | null }>(
+		() => ({ ok: true, status: 200 }),
+		() =>
+			new Promise((resolve) => {
+				const options = { ...to, path: '/', timeout: 10_000, headers: { host: name } };
+				const answer = (res: http.IncomingMessage): void => {
+					const status = res.statusCode ?? 0;
+					res.destroy();
+					resolve({ ok: status > 0 && status < 500, status });
+				};
+				const req = tls
+					? // whether browsers trust the certificate is told elsewhere; the way is asked here
+						https.get({ ...options, servername: name, rejectUnauthorized: false }, answer)
+					: http.get(options, answer);
+				req.on('timeout', () => req.destroy(new Error('timeout')));
+				req.on('error', () => resolve({ ok: false, status: null }));
+			})
+	);
+
 /** Asks the container for its first page under the site's domain. */
 export function probeSite(
 	upstream: string,
 	domains: readonly string[],
 	tls: boolean
 ): Promise<Probe> {
-	// E2E seam: no container answers there; a domain says which answer it plays
-	if (fake())
-		return Promise.resolve(
+	return played<Probe>(
+		// a domain says which answer it plays
+		() =>
 			domains[0].startsWith('moved-')
 				? { kind: 'redirect', to: 'http://localhost:8090' }
-				: { kind: 'ok' }
-		);
+				: { kind: 'ok' },
+		() => probe(upstream, domains, tls)
+	);
+}
+function probe(upstream: string, domains: readonly string[], tls: boolean): Promise<Probe> {
 	const i = upstream.lastIndexOf(':');
 	return new Promise((resolve) => {
 		const req = http.get(

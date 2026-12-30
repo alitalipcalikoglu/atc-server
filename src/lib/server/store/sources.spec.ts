@@ -18,7 +18,13 @@ import {
 	SourceError,
 	templateProblem
 } from './sources.js';
-import { applyPending, checkTemplateSource, checkTemplateSources } from './source-updates.js';
+import {
+	applyPending,
+	checkTemplateSource,
+	checkTemplateSources,
+	nextFields,
+	pendingRules
+} from './source-updates.js';
 import { SourceFetchError } from './source.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
@@ -212,6 +218,41 @@ describe('following the source', () => {
 		expect(rowPending(row)).toBeNull();
 		expect(rowSource(row)?.source).toMatchObject({ revision: 'e'.repeat(40) });
 		expect(() => applyPending('notes', 'e'.repeat(40), db)).toThrow(SourceError);
+	});
+
+	// regression: `:-x` in the new file, and the question kept the default of the old one
+	it('lets the questions follow the file, but for what the admin wrote otherwise', async () => {
+		await imported();
+		const t = findTemplate('custom/notes', db)!.template;
+		const has = (key: string) => t.fields.find((f) => f.key === key)!;
+		const title = has('NOTES_TITLE');
+		const v2 = FAKE_COMPOSE.replace(/\$\{NOTES_TITLE[^}]*\}/, '${NOTES_TITLE:-Other}');
+		const { fields, rules } = nextFields(t, v2);
+		expect(rules).toEqual({ added: [], changed: ['NOTES_TITLE'] });
+		expect(fields.find((f) => f.key === 'NOTES_TITLE')).toMatchObject({
+			...{ label: title.label, default: 'Other' }
+		});
+		const own = t.fields.map((f) => (f === title ? { ...f, default: 'Mine' } : f));
+		expect(nextFields({ ...t, fields: own }, v2).rules.changed).toEqual([]);
+		// what waits says so before it is taken
+		expect(pendingRules(getOwnTemplate('notes', db)!)).toBeNull();
+		await checkTemplateSource(getOwnTemplate('notes', db)!, db, () =>
+			Promise.resolve({ revision: 'e'.repeat(40), compose: v2 })
+		);
+		expect(pendingRules(getOwnTemplate('notes', db)!)).toEqual(rules);
+	});
+
+	// regression: the new version was on record and nobody was told, now or later
+	it('keeps what it found only together with the word of it', async () => {
+		await imported();
+		const v2 = FAKE_COMPOSE.replace('1.27-alpine', '1.28-alpine');
+		db.$client.exec(
+			"create trigger full before insert on notification_event begin select raise(abort, 'disk full'); end"
+		);
+		await checkTemplateSource(now(), db, waiting(v2)).catch(() => undefined);
+		expect(rowPending(now())).toBeNull();
+		db.$client.exec('drop trigger full');
+		expect(await checkTemplateSource(now(), db, waiting(v2))).toBe('pending');
 	});
 
 	const waiting =

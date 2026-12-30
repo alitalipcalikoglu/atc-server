@@ -2,10 +2,12 @@
 	import { jobIdOf } from '#lib/job-id.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	// Store › Installed: the stacks made from templates, their state, site and template updates.
+	import ActivityIcon from '@lucide/svelte/icons/activity';
 	import ArrowUpCircleIcon from '@lucide/svelte/icons/circle-arrow-up';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import PackageIcon from '@lucide/svelte/icons/package';
+	import Undo2Icon from '@lucide/svelte/icons/undo-2';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import DiffView from '#lib/components/app/DiffView.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -19,6 +21,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import StackDataNotice from '#lib/components/app/StackDataNotice.svelte';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
+	import AppFacts from '#lib/components/store/AppFacts.svelte';
 	import DomainFields from '#lib/components/store/DomainFields.svelte';
 	import StoreFields from '#lib/components/store/StoreFields.svelte';
 	import StoreTile from '#lib/components/store/StoreTile.svelte';
@@ -37,7 +40,7 @@
 		dnsReady
 	}: { installs: StoreInstallView[]; backupRepos: number; dnsReady: boolean } = $props();
 
-	type Kind = 'update' | 'address' | 'remove';
+	type Kind = 'update' | 'address' | 'recover' | 'remove' | 'facts';
 	type Active = { kind: Kind; app: StoreInstallView } | null;
 	let active = $state<Active>(null);
 	const dialogs = dialogsOf(
@@ -65,7 +68,8 @@
 		unhealthy: { tone: 'err', text: m.store_state_unhealthy },
 		stopped: { tone: 'muted', text: m.store_state_stopped },
 		unknown: { tone: 'warn', text: m.store_state_unknown },
-		busy: { tone: 'info', text: m.store_state_busy }
+		busy: { tone: 'info', text: m.store_state_busy },
+		unfinished: { tone: 'err', text: m.store_state_unfinished }
 	} as const;
 </script>
 
@@ -95,6 +99,7 @@
 		{/if}
 		<!-- here, not beside the site: that column is left out on a phone -->
 		{#if a.addressOld}<StatusBadge tone="warn" text={m.store_address_old()} />{/if}
+		{#if a.changed}<StatusBadge tone="warn" text={m.store_changed_outside()} />{/if}
 	</div>
 {/snippet}
 
@@ -141,14 +146,26 @@
 	>
 		{#snippet actions(a: StoreInstallView)}
 			<RowMenu label={m.store_menu({ name: a.stack })}>
-				{#if a.update || a.imageUpdate || a.pinned}
+				<RowMenuItem
+					icon={ActivityIcon}
+					label={m.store_facts_open()}
+					onselect={() => open('facts', a)}
+				/>
+				{#if a.unfinished}
+					<RowMenuItem
+						icon={Undo2Icon}
+						label={m.store_recover()}
+						onselect={() => open('recover', a)}
+					/>
+				{/if}
+				{#if a.unfinished !== 'address' && (a.update || a.imageUpdate || a.pinned)}
 					<RowMenuItem
 						icon={ArrowUpCircleIcon}
 						label={m.store_update()}
 						onselect={() => open('update', a)}
 					/>
 				{/if}
-				{#if a.web && (!a.site || a.addressOld)}
+				{#if a.web && a.unfinished !== 'update' && (!a.site || a.addressOld)}
 					<RowMenuItem
 						icon={GlobeIcon}
 						label={a.site ? m.store_address_write() : m.store_address_add()}
@@ -171,9 +188,15 @@
 	</RecordTable>
 </SectionCard>
 
-<JobDialog bind:jobId title={jobTitle} />
+<JobDialog
+	bind:jobId
+	title={jobTitle}
+	onend={(_ok, result) => showDnsResult((result as { dns?: unknown } | null)?.dns)}
+/>
 
-{#if active?.kind === 'update'}
+{#if active?.kind === 'facts'}
+	<AppFacts bind:open={dialogs.facts.open} stack={active.app.stack} />
+{:else if active?.kind === 'update'}
 	{@const a = active.app}
 	<FormDialog
 		bind:open={dialogs.update.open}
@@ -237,10 +260,7 @@
 		action={act('address')}
 		fields={{ stack: a.stack }}
 		submitLabel={m.store_address_submit()}
-		onsuccess={(data: Record<string, unknown>) => {
-			showDnsResult(data.dns);
-			written(data);
-		}}
+		onsuccess={written}
 	>
 		{#snippet children(errors: Record<string, string>)}
 			{#if !a.site}
@@ -256,6 +276,19 @@
 			{/if}
 		{/snippet}
 	</FormDialog>
+{:else if active?.kind === 'recover'}
+	{@const a = active.app}
+	<FormDialog
+		bind:open={dialogs.recover.open}
+		title={m.store_recover_title({ name: a.stack })}
+		description={a.unfinished === 'address'
+			? m.store_recover_desc_address()
+			: m.store_recover_desc_update()}
+		action={act('recover')}
+		fields={{ stack: a.stack }}
+		submitLabel={m.store_recover_submit()}
+		onsuccess={follow(m.store_recover_job({ name: a.stack }))}
+	/>
 {:else if active?.kind === 'remove'}
 	{@const a = active.app}
 	<FormDialog

@@ -18,7 +18,13 @@ import {
 	noStopFromHere,
 	startJob
 } from '#lib/server/platform/jobs.js';
-import { envFile, openAnswers, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
+import {
+	envFile,
+	openAnswers,
+	panelValues,
+	resolveAnswers,
+	setInFile
+} from '#lib/server/store/answers.js';
 import {
 	notPinned,
 	pinImages,
@@ -43,35 +49,46 @@ import { findTemplate, templateRef } from '#lib/server/store/templates.js';
 import { newerVersion, type StoreSource, type StoreTemplate } from '#lib/store.js';
 import { eq } from 'drizzle-orm';
 import { addressBack } from '#lib/server/store/address.js';
-import {
-	defaultSteps,
-	errorText,
-	journalOf,
-	type UpdateJournal,
-	type UpdateSteps
-} from '#lib/server/store/update-steps.js';
+import { journalOf, type UpdateJournal } from '#lib/server/store/update-journal.js';
+import { defaultSteps, errorText, type UpdateSteps } from '#lib/server/store/update-steps.js';
+import { plannedMove, readShape, shapeOf, webNow } from '#lib/server/store/web-target.js';
 
 /**
  * Reads what the containers run a few times: right after a start the engine is busy, and without the
  * digests the version that runs now cannot be brought back exactly.
  */
-async function pinsNow(s: UpdateSteps, emit: (line: string) => void): Promise<ImagePins> {
+async function pinsNow(s: UpdateSteps): Promise<ImagePins> {
 	for (let left = pinsAgain.tries; ;) {
 		try {
 			// (none at all is an answer too: images built here have no digest)
 			return await s.pins();
 		} catch (e) {
-			if (--left <= 0) {
-				emit(
-					`!! the digests of the new images could not be read (${errorText(e)}): read again tonight`
-				);
-				return {};
-			}
+			if (--left <= 0) throw e;
 		}
 		await sleep(pinsAgain.pauseMs);
 	}
 }
 export const pinsAgain = { tries: 4, pauseMs: 3000 };
+
+/**
+ * The images an update has to come back to. Unread, the ones of the record stood in for them, and an
+ * app somebody changed outside the panel went back to a version that had not run: then nothing is
+ * begun. A service without a container is known by the record alone, which is said.
+ */
+async function pinsBefore(
+	s: UpdateSteps,
+	row: InstallRow,
+	emit: (line: string) => void
+): Promise<ImagePins> {
+	const running = await pinsNow(s).catch((e: unknown) => {
+		throw new Error(m.store_update_pins_unread({ why: errorText(e) }), { cause: e });
+	});
+	const saved = savedPins(row);
+	const alone = Object.keys(saved).filter((k) => !(k in running));
+	if (alone.length)
+		emit(`-- not running, known from the last start only: ${alone.sort().join(', ')}`);
+	return { ...saved, ...running };
+}
 
 /**
  * Puts the files of the journal back with their images pinned by digest and brings the stack up
@@ -81,7 +98,7 @@ export const pinsAgain = { tries: 4, pauseMs: 3000 };
  */
 async function putBack(
 	s: UpdateSteps,
-	j: Pick<UpdateJournal, 'compose' | 'env' | 'pins' | 'edited'>,
+	j: Pick<UpdateJournal, 'compose' | 'env' | 'pins' | 'edited' | 'web'>,
 	row: Pick<InstallRow, 'fileHash'>,
 	emit: (line: string) => void
 ): Promise<Pick<InstallRow, 'fileHash' | 'pinned'>> {
@@ -96,6 +113,7 @@ async function putBack(
 	const wrong = notPinned((await s.resolved()) ?? {}, j.pins);
 	if (wrong.length > 0) throw new Error(`images not pinned: ${wrong.join(', ')}`);
 	await follow(s.run('up'), emit);
+	if (j.web) await s.move?.(j.web, true);
 	return {
 		fileHash: (j.edited ?? editedByHand(row, j.compose)) ? row.fileHash : fileHash(pinned.yaml),
 		pinned: pinned.lines.length ? JSON.stringify(pinned.lines) : null
@@ -129,6 +147,8 @@ function withoutPins(
  * update can be stopped. When it fails, the previous compose file and `.env` come back with the
  * previous images pinned by digest and the stack is brought up again; the job fails and says
  * whether the way back worked. `overwrite`: the admin was shown that the file was edited by hand.
+ * A version whose page is at another service or port takes the sites of the app along; the old page
+ * is looked at where it was, the new one where it is, and both the way a visitor comes.
  */
 export function updateInstall(
 	row: InstallRow,
@@ -140,16 +160,21 @@ export function updateInstall(
 	const found = findTemplate(templateRef(row.source as StoreSource, row.templateId), db);
 	if (!found) throw new StoreError('not_found', 'template not found');
 	const t = found.template;
-	const s = steps ?? defaultSteps(row, getStack(row.stack), db, t.web);
-	const begun = journalOf(row);
-	/** An update that did not end; a change of the address that did not is no version to go back to. */
-	const cut = begun?.address ? null : begun;
+	const s = steps ?? defaultSteps(row, getStack(row.stack), db);
+	/** An update that did not end: its way back is still the one that counts. */
+	const cut = journalOf(row);
+	// a change of the address that did not end is no version to go back to: written over, the site
+	// made for it and the settings of before were lost
+	if (cut?.address) throw new StoreError('unfinished', row.stack);
 	// newer images of the installed version: the files stay as they are, edits included
 	const rewrite = newerVersion(t.version, row.version) || cut !== null;
-	const { values } = resolveAnswers(t, opts.answers ?? {}, readValues(row));
-	// the old answers are asked of the new version before anything is touched
-	const open = rewrite ? openAnswers(t, values) : [];
-	if (open.length) throw new StoreError('answers', open.map((f) => f.key).join(', '));
+	const { values, generated } = resolveAnswers(t, opts.answers ?? {}, readValues(row));
+	// The old answers are asked of the new version before anything is touched. A password made up here
+	// would be shown to nobody.
+	const open = rewrite
+		? [...openAnswers(t, values, readShape(row)?.inAddress).map((f) => f.key), ...generated]
+		: [];
+	if (open.length) throw new StoreError('answers', open.join(', '));
 	const set = (values: Partial<InstallRow>): void => {
 		db.update(storeInstall).set(values).where(eq(storeInstall.stack, row.stack)).run();
 	};
@@ -176,17 +201,11 @@ export function updateInstall(
 			}
 			stopped();
 			const env = envFile({
-				...values,
+				...setInFile(t.compose, values),
 				...panelValues(row.stack, siteDomain(row, db), siteHttps(row, db))
 			});
 			const current = await s.current();
-			const pins = {
-				...savedPins(row),
-				...(await s.pins().catch((e: unknown) => {
-					emit(`-- the running images could not be read: ${errorText(e)}`);
-					return {};
-				}))
-			};
+			const pins = cut ? cut.pins : await pinsBefore(s, row, emit);
 			const edited = editedByHand(row, current.compose);
 			const bare = withoutPins(row, current.compose, t, pins);
 			// The way back: the files as they are and the exact images running now. An update that
@@ -201,12 +220,17 @@ export function updateInstall(
 				edited
 			};
 			if (rewrite && edited && !opts.overwrite) throw new Error(m.store_error_edited());
+			const old = webNow(row, t, db);
 			emit(`== ${t.name} ${row.version} → ${t.version}`);
 			if (rewrite) await s.prepare(t.compose, env, emit, signal);
 			stopped();
 			// a page that did not answer before says nothing about the new version
-			const answered = (await s.answers?.().catch(() => null))?.ok === true;
-			set({ pendingUpdate: encryptSecret(JSON.stringify(journal)) });
+			const answered = (await s.answers?.(old).catch(() => null))?.ok === true;
+			const visited = (await s.visit?.().catch(() => null))?.ok === true;
+			// (sites an update that did not end had moved already are taken back first)
+			if (cut?.web) await s.move?.(cut.web, true);
+			const web = rewrite ? (plannedMove(row, journal.compose, t, db) ?? undefined) : undefined;
+			set({ pendingUpdate: encryptSecret(JSON.stringify({ ...journal, web })) });
 			// the way back has to outlive a power cut from here on
 			await onDisk(db);
 			try {
@@ -223,7 +247,12 @@ export function updateInstall(
 					}
 					await follow(s.run('update', signal), emit);
 				}
-				if (answered) await pageBack(s.answers, emit);
+				if (web) {
+					emit(`-- its page is at ${web.to.service}:${web.to.port} now: its sites follow`);
+					await s.move?.(web, false);
+				}
+				if (answered) await pageBack(() => s.answers?.(rewrite ? t.web : old), emit);
+				if (visited) await pageBack(() => s.visit?.(), emit, 'its site');
 			} catch (e) {
 				// given up while the images came: nothing was changed but the pins taken out
 				if (signal.aborted) {
@@ -235,7 +264,7 @@ export function updateInstall(
 				emit(`== rollback to ${journal.version}`);
 				let back: Awaited<ReturnType<typeof putBack>>;
 				try {
-					back = await putBack(s, journal, row, emit);
+					back = await putBack(s, { ...journal, web }, row, emit);
 				} catch (err) {
 					throw new Error(m.store_update_lost({ why: errorText(e), back: errorText(err) }), {
 						cause: err
@@ -246,16 +275,25 @@ export function updateInstall(
 					cause: e
 				});
 			}
-			const now = await pinsNow(s, emit);
+			const now = await pinsNow(s).catch((e: unknown) => {
+				emit(
+					`!! the digests of the new images could not be read (${errorText(e)}): read again tonight`
+				);
+				return {};
+			});
 			set({
 				version: t.version,
 				color: t.color,
-				valuesEnc: encryptSecret(JSON.stringify(values)),
 				// the images were just pulled
 				imageUpdate: false,
 				images: Object.keys(now).length ? JSON.stringify(now) : null,
 				...(rewrite
-					? { fileHash: fileHash(t.compose), siteUrl: siteAddress(row, db) }
+					? {
+							valuesEnc: encryptSecret(JSON.stringify(values)),
+							fileHash: fileHash(t.compose),
+							siteUrl: siteAddress(row, db),
+							shape: shapeOf(t)
+						}
 					: bare !== current.compose && !edited
 						? { fileHash: fileHash(bare) }
 						: {}),
@@ -270,77 +308,98 @@ export function updateInstall(
 }
 
 /**
- * At the start of the panel: an update the last run did not see the end of is put back to the
- * version from before it, and the admin is told. One that cannot be put back keeps its record: the
- * next start, or the next update, begins from it.
+ * Puts a change of an app that did not end back to what was before it, and tells the admin. One that
+ * cannot be put back keeps its record: the next start, or the next update, begins from it. Null:
+ * nothing waits.
  */
-export function recoverStoreUpdates(
+export function recoverInstall(
+	row: InstallRow,
 	db: Db = getDb(),
 	stepsOf: (row: InstallRow) => UpdateSteps = (row) => defaultSteps(row, getStack(row.stack), db),
 	again = { tries: 4, pauseMs: 15_000 }
+): Job | null {
+	const journal = journalOf(row);
+	if (!journal) return null;
+	const app = { name: row.name, stack: row.stack };
+	const told = (ok: boolean, body: string): void => {
+		notify(
+			'store.update',
+			{
+				key: `${row.stack}:reverted`,
+				severity: ok ? 'warning' : 'critical',
+				title: journal.address
+					? say(ok ? 'address_reverted' : 'address_not_reverted', app)
+					: say(ok ? 'update_reverted' : 'update_not_reverted', {
+							...app,
+							version: journal.version
+						}),
+				body,
+				data: { stack: row.stack, version: journal.version }
+			},
+			{ db }
+		);
+	};
+	return startJob(
+		`${STORE_JOB}.update:${row.stack}`,
+		async (emit) => {
+			emit(
+				`== the ${journal.address ? 'change of address' : 'update'} begun at ${journal.at} did not end: back to ${journal.address ? 'the address of before' : journal.version}`
+			);
+			try {
+				// right after a start of the server Docker may need longer than the panel
+				let back: Partial<InstallRow> | undefined;
+				for (let left = again.tries; back === undefined;) {
+					try {
+						back = journal.address
+							? await addressBack(stepsOf(row), journal, row.stack, emit, db).then(() => ({}))
+							: await putBack(stepsOf(row), journal, row, emit);
+					} catch (e) {
+						if (--left <= 0) throw e;
+						emit(`!! ${errorText(e)}; once more in ${again.pauseMs / 1000} s`);
+						await sleep(again.pauseMs);
+					}
+				}
+				db.update(storeInstall)
+					.set({ pendingUpdate: null, ...back })
+					.where(eq(storeInstall.stack, row.stack))
+					.run();
+				told(true, '');
+			} catch (e) {
+				told(false, errorText(e));
+				throw e;
+			}
+			return { ok: true };
+		},
+		{ exclusive: true }
+	);
+}
+
+/** At the start of the panel: whatever the last run did not see the end of. */
+export function recoverStoreUpdates(
+	db: Db = getDb(),
+	stepsOf?: (row: InstallRow) => UpdateSteps,
+	again?: { tries: number; pauseMs: number }
 ): Job[] {
-	const jobs: Job[] = [];
-	for (const row of listInstalls(db)) {
-		const journal = journalOf(row);
-		if (!journal) continue;
-		const app = { name: row.name, stack: row.stack };
-		const told = (ok: boolean, body: string): void => {
-			notify(
-				'store.update',
-				{
-					key: `${row.stack}:reverted`,
-					severity: ok ? 'warning' : 'critical',
-					title: journal.address
-						? say(ok ? 'address_reverted' : 'address_not_reverted', app)
-						: say(ok ? 'update_reverted' : 'update_not_reverted', {
-								...app,
-								version: journal.version
-							}),
-					body,
-					data: { stack: row.stack, version: journal.version }
-				},
-				{ db }
-			);
-		};
+	keepShapes(db);
+	return listInstalls(db).flatMap((row) => {
 		try {
-			jobs.push(
-				startJob(
-					`${STORE_JOB}.update:${row.stack}`,
-					async (emit) => {
-						emit(
-							`== the ${journal.address ? 'change of address' : 'update'} begun at ${journal.at} did not end: back to ${journal.address ? 'the address of before' : journal.version}`
-						);
-						try {
-							// right after a start of the server Docker may need longer than the panel
-							let back: Partial<InstallRow> | undefined;
-							for (let left = again.tries; back === undefined;) {
-								try {
-									back = journal.address
-										? await addressBack(stepsOf(row), journal, row.stack, emit, db).then(() => ({}))
-										: await putBack(stepsOf(row), journal, row, emit);
-								} catch (e) {
-									if (--left <= 0) throw e;
-									emit(`!! ${errorText(e)}; once more in ${again.pauseMs / 1000} s`);
-									await sleep(again.pauseMs);
-								}
-							}
-							db.update(storeInstall)
-								.set({ pendingUpdate: null, ...back })
-								.where(eq(storeInstall.stack, row.stack))
-								.run();
-							told(true, '');
-						} catch (e) {
-							told(false, errorText(e));
-							throw e;
-						}
-						return { ok: true };
-					},
-					{ exclusive: true }
-				)
-			);
+			return recoverInstall(row, db, stepsOf, again) ?? [];
 		} catch (err) {
 			log.warn({ err, stack: row.stack }, 'store update not put back');
+			return [];
 		}
+	});
+}
+
+/** Apps from before the panel kept it: what their version is known by, while its template is here. */
+function keepShapes(db: Db): void {
+	for (const row of listInstalls(db)) {
+		if (row.shape !== null) continue;
+		const t = findTemplate(templateRef(row.source as StoreSource, row.templateId), db)?.template;
+		if (t?.version === row.version)
+			db.update(storeInstall)
+				.set({ shape: shapeOf(t) })
+				.where(eq(storeInstall.stack, row.stack))
+				.run();
 	}
-	return jobs;
 }

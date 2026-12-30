@@ -171,7 +171,7 @@ export type Deps = {
 	db?: Db;
 	agent?: AgentLike;
 	now?: () => Date;
-	docker?: (db: Db, only?: string) => Promise<DockerSource[]>;
+	docker?: (db: Db, only?: string, unread?: (why: string) => void) => Promise<DockerSource[]>;
 	/** What this server has that the plan does not save. */
 	gaps?: (db: Db, docker: readonly DockerSource[]) => Promise<BackupGap[]>;
 	/** Writes the consistent copy of the panel database; returns where. */
@@ -299,6 +299,8 @@ export type Run = {
 	only?: BackupScope;
 	/** Why the Docker part could not be read; it counts as a failed part in every repository. */
 	dockerError?: string;
+	/** Why the kinds of data in the volumes could not be read. */
+	kindsError?: string;
 	/** What belongs to saved things and is in no backup, one line each (backup-gaps.ts). */
 	missed?: string[];
 	/** The server settings that could not be read for this backup, one line each. */

@@ -9,7 +9,9 @@ import { notify } from '#lib/server/notify/events.js';
 import { composeServices } from '#lib/server/docker/stacks.js';
 import {
 	templateSchema,
+	type PendingRules,
 	type PendingSource,
+	type StoreField,
 	type TemplateSourceState,
 	type StoreTemplate
 } from '#lib/store.js';
@@ -118,19 +120,22 @@ async function checkSource(
 		return save({ source, checkedAt: at, error: null }, null) ? 'same' : 'skipped';
 	}
 	const found = { revision: file.revision, compose: got.value.compose, web: got.value.web };
-	if (!save({ checkedAt: at, error: null }, { ...found, foundAt: at })) return 'skipped';
-	notify(
-		'store.update',
-		{
-			key: `template:${row.id}`,
-			severity: 'info',
-			title: say('template_update', { name: template.name, id: row.id }),
-			body: src.kind === 'git' ? `${src.repo} ${file.revision.slice(0, 12)}` : src.url,
-			data: { template: row.id, revision: file.revision }
-		},
-		{ db }
-	);
-	return 'pending';
+	// Both or neither: the next look finds this revision waiting and says nothing of it any more
+	return db.transaction(() => {
+		if (!save({ checkedAt: at, error: null }, { ...found, foundAt: at })) return 'skipped';
+		notify(
+			'store.update',
+			{
+				key: `template:${row.id}`,
+				severity: 'info',
+				title: say('template_update', { name: template.name, id: row.id }),
+				body: src.kind === 'git' ? `${src.repo} ${file.revision.slice(0, 12)}` : src.url,
+				data: { template: row.id, revision: file.revision }
+			},
+			{ db }
+		);
+		return 'pending';
+	});
 }
 
 /** Every followed source, one after another; a failing one only records its error. */
@@ -145,8 +150,44 @@ export async function checkTemplateSources(
 }
 
 /**
- * Takes the compose file waiting at the source: its new variables become questions (the ones the
- * admin wrote stay as written), the version goes up one patch so installed copies are offered the
+ * The questions of a template as the next file asks them. One the file still made the rules of
+ * follows it (needed or not, what is filled in, made up or not); what the admin wrote otherwise stays.
+ */
+export function nextFields(
+	t: Pick<StoreTemplate, 'fields' | 'compose'>,
+	compose: string
+): { fields: StoreField[]; rules: PendingRules } {
+	const before = new Map((composeFields(t.compose) ?? []).map((f) => [f.key, f]));
+	const now = composeFields(compose) ?? [];
+	const known = new Set(t.fields.map((f) => f.key));
+	const changed: string[] = [];
+	const fields = t.fields.map((f) => {
+		const was = before.get(f.key);
+		const is = now.find((x) => x.key === f.key);
+		if (!was || !is) return f;
+		const next = { ...f };
+		if (is.required !== was.required && f.required === was.required) next.required = is.required;
+		if (is.generate !== was.generate && f.generate === was.generate && f.type === 'password')
+			next.generate = is.generate;
+		if (is.default !== was.default && f.default === was.default) next.default = is.default;
+		if (JSON.stringify(next) !== JSON.stringify(f)) changed.push(f.key);
+		return next;
+	});
+	const added = now.filter((f) => !known.has(f.key));
+	return { fields: [...fields, ...added], rules: { added: added.map((f) => f.key), changed } };
+}
+
+/** What the waiting version changes in the questions; null: none waits. */
+export function pendingRules(row: OwnTemplateRow): PendingRules | null {
+	const pending = rowPending(row);
+	return pending
+		? nextFields(templateSchema.parse(JSON.parse(row.template)), pending.compose).rules
+		: null;
+}
+
+/**
+ * Takes the compose file waiting at the source: its new variables become questions, the ones that
+ * are there follow it (`nextFields`), the version goes up one patch so installed copies are offered the
  * update, and the source moves to the new revision. `revision` is the one the admin looked at.
  */
 export function applyPending(id: string, revision: string, db: Db = getDb()): StoreTemplate {
@@ -159,8 +200,6 @@ export function applyPending(id: string, revision: string, db: Db = getDb()): St
 	if (pending.revision !== revision)
 		throw new SourceError('changed', 'another version waits by now');
 	const t = templateSchema.parse(JSON.parse(row.template));
-	const known = new Set(t.fields.map((f) => f.key));
-	const added = (composeFields(pending.compose) ?? []).filter((f) => !known.has(f.key));
 	const services = composeServices(pending.compose);
 	// a port the file gave and has no more follows the file; one the admin chose stays
 	const { web: now } = t;
@@ -175,7 +214,7 @@ export function applyPending(id: string, revision: string, db: Db = getDb()): St
 			: pending.web
 				? { ...pending.web, domain: t.web?.domain ?? 'optional' }
 				: undefined;
-	let fields = [...t.fields, ...added];
+	let { fields } = nextFields(t, pending.compose);
 	if (fields.length > FIELDS_MAX) {
 		// room is made by questions nothing asks for any more, never by leaving out new ones unseen
 		const rest = JSON.stringify({ ...t, fields: [], compose: pending.compose });

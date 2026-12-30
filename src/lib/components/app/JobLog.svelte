@@ -19,7 +19,12 @@
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 
 	const MAX_LINES = 2000;
-	type JobEnd = { status: 'ok' | 'failed'; error: string | null; notReady: string[] };
+	type JobEnd = {
+		status: 'ok' | 'failed';
+		error: string | null;
+		notReady: string[];
+		result?: unknown;
+	};
 
 	let {
 		jobId,
@@ -28,7 +33,7 @@
 	}: {
 		jobId: string;
 		/** Called once when the job ends while it is shown; not for one that had ended before. */
-		onend?: (ok: boolean) => void;
+		onend?: (ok: boolean, result: unknown) => void;
 		/** Height of the output pane. */
 		logClass?: string;
 	} = $props();
@@ -82,7 +87,7 @@
 				end: (data, close) => {
 					log.flush();
 					end = JSON.parse(data) as JobEnd;
-					onend?.(end.status === 'ok');
+					onend?.(end.status === 'ok', end.result);
 					close();
 					// the page loads its data again, once (`live.jobsEnded`); the tray shows the end
 					live.jobsEnded([id]);

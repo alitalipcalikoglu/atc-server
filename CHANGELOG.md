@@ -2,6 +2,28 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.93.7] - 2026-12-31
+
+### Düzeltmeler
+
+- **Mağaza, yer değiştiren uygulama.** Yeni sürümün web sayfası başka bir serviste ya da portta açılıyorsa uygulamanın siteleri de oraya geçer; sürüm geri alınırsa siteler de döner. Daha önce güncelleme başarılı görünüyor, site eski porta gittiği için açılmıyordu.
+- **Mağaza, güncelleme denetimi.** Güncellemeden sonra yalnız uygulamanın iç sayfasına değil, ziyaretçinin geldiği yoldan sitesine de bakılır; önceden açılıp şimdi açılmıyorsa eski sürüme dönülür. Çalışan imajlar okunamıyorsa güncelleme hiç başlamaz.
+- **Mağaza, yarım kalan işlem.** Bitmemiş bir güncelleme ya da adres değişikliği satırda **Yarım kaldı** yazar ve menüden geri alınabilir; daha önce panelin yeniden başlaması gerekiyordu. Adres değişikliği yarım kalmışken başlatılan güncelleme onun geri dönüş kaydını silmez.
+- **Mağaza, sorular.** Yeni sürümün istediği parola gizlice üretilmez, sizden istenir. Bir değeri ilk kez bağlantı adresinin içine yazan sürüm, orada geçersiz karakter varsa o değeri yeniden sorar. Boş bıraktığınız bir cevap, dosyadaki varsayılanın yerine geçmez.
+- **Mağaza, şablonlar.** Kaynaktaki dosyada kuralı ya da varsayılanı değişen sorular da izlenir ve almadan önce gösterilir. Bulunan sürüm ile bildirimi birlikte kaydedilir.
+- **Mağaza, adres.** Alan adının DNS kaydı ancak uygulama yeni adresle açılınca eklenir; başarısız değişiklikten geriye kayıt kalmaz.
+- **Yığınlar.** 256 KB'tan büyük çözülmüş Compose dosyası ortadan kesilmez. Hiç kapsayıcı istemeyen yığının başlatılması hata sayılmaz. Sağlık denetimi olan servis kapanırsa başlatma başarısız sayılır; hatasız kapanan başka servisin adı günlüğe yazılır.
+- **Siteler.** Birden çok kopyası olan servise giden site, duraklatılmış ya da sağlıksız kopya yerine sağlıklı olanı seçer.
+- **İzleme.** Her deneme temsil ettiği süre kadar sayılır; sıklığı değiştirmek yüzdeyi bozmaz. Panelin kapalı olduğu saatler kesinti sayılmaz. Adres ya da beklenen yanıt değişince yüzde yeniden başlar.
+- **Sunucular.** Son yanıtı eski ya da başarısız olan sunucu "Yanıt veriyor" değil **Şu an doğrulanamıyor** yazar. Durum değişikliği ile bildirimi birlikte kaydedilir.
+- **Denetim günlüğü.** Veritabanının kabul etmediği satırlar bekletilir, sonra sırayla yazılır ve sayısı sekmede görünür. Dışarı gönderimdeki token, gönderim durdurulmadan kaldırılabilir.
+- **Arka plan işleri.** Bütün denemeleri biten iş bir saat sonra yeniden denenir; daha önce panelin yeniden başlamasını bekliyordu. Vazgeçilen iş, bildirimi yazılamadıysa kaybolmaz.
+- **Yedekler.** Docker birimlerinin içinde ne olduğu okunamazsa yedek "başarılı" değil **Eksik** biter.
+
+### Yeni
+
+- **Kurulu › Durumunu gör…**: bir mağaza uygulamasının konteynerlerini, sağlık denetimini, iç sayfasını ve yayındaki adresini ayrı ayrı sorar.
+
 ## [1.93.6] - 2026-12-30
 
 ### Güvenlik

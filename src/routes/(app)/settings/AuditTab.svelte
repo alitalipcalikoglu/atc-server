@@ -17,6 +17,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import {
 		AUDIT_AREA_IDS,
@@ -48,6 +49,8 @@
 			actors: string[];
 			filter: Filter;
 			sending: AuditExportView | null;
+			/** Lines the database refused: they wait in memory. */
+			unwritten: number;
 		};
 	} = $props();
 
@@ -117,6 +120,11 @@
 	<span class="font-mono text-sm">{r.ip ?? m.docker_value_none()}</span>
 {/snippet}
 
+{#if audit.unwritten}
+	<Notice tone="warn" title={m.audit_unwritten_title()} testid="audit-unwritten">
+		{m.audit_unwritten_desc({ lines: audit.unwritten })}
+	</Notice>
+{/if}
 <SectionCard title={m.audit_title()} description={m.audit_desc()} layout="stack">
 	{#snippet tools()}
 		<RefreshButton scope="settings" />

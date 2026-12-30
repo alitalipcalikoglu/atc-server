@@ -15,6 +15,7 @@ import type { MailDnsRemoval, MailDnsView } from '#lib/mail.js';
 import type { SearchItem } from '#lib/search-pages.js';
 import type { BansPage } from '#lib/security.js';
 import type { RuntimeEnv } from '#lib/server/apps/app-runtime.js';
+import type { StoreFacts } from '#lib/store.js';
 import type { SiteDns } from '#lib/server/dns/records.js';
 import type { ImageHit } from '#lib/server/docker/docker.js';
 import type { EditFile } from '#lib/server/host/file-edit.js';
@@ -60,6 +61,7 @@ export type Replies = {
 	'security/bans': BansPage;
 	'sites/dns': SiteDns;
 	'stats/history': { range: RangeValue; points: MetricPoint[] };
+	'store/state': StoreFacts;
 	'tasks/runs': { runs: TaskRunView[] };
 	'terminal/sessions': TerminalList;
 };

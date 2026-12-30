@@ -347,24 +347,23 @@ export function deleteCheck(id: string, db: Db = getDb()): boolean {
 	return true;
 }
 
-export function updateCheck(input: CheckInput, db: Db = getDb()): void {
+export function updateCheck(input: CheckInput, db: Db = getDb(), now = new Date()): void {
 	const row = getCheck(input.id, db);
 	if (!row) return;
 	const auto = autoUrl(row, db);
 	// an emptied address goes back to the target's own
 	const url = input.url || auto || row.url;
 	const moved = url !== row.url;
-	const other =
-		moved ||
-		input.expectStatus !== row.expectStatus ||
-		input.keyword !== row.keyword ||
-		input.timeout * 1000 !== row.timeoutMs;
+	// what was measured before is of another address, or judged by another idea of a good answer
+	const another = moved || input.expectStatus !== row.expectStatus || input.keyword !== row.keyword;
+	const other = another || input.timeout * 1000 !== row.timeoutMs;
 	db.update(uptimeCheck)
 		.set({
 			name: input.name || row.name,
 			url,
 			urlCustom: auto !== null && url !== auto,
 			// what the old interval left unmeasured says nothing about the new one
+			...(another ? { historyFrom: now.toISOString() } : {}),
 			...(other ? FORGOTTEN : input.interval !== row.intervalMin ? { measuredAt: null } : {}),
 			intervalMin: input.interval,
 			downAfter: input.downAfter,

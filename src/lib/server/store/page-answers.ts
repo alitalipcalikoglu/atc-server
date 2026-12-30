@@ -36,21 +36,22 @@ export const pageWait = { ms: 10 * 60_000, everyMs: 2000 };
 
 /** Waits until the page answers as it did before the update; throws when it does not in time. */
 export async function pageBack(
-	ask: (() => Promise<Answer | null>) | undefined,
-	emit: (line: string) => void
+	ask: () => Promise<Answer | null> | undefined,
+	emit: (line: string) => void,
+	what = 'its page'
 ): Promise<void> {
 	const until = Date.now() + pageWait.ms;
-	for (let said = false; ask; said = true) {
+	for (let said = false; ; said = true) {
 		const now = await ask();
-		if (now === null) return;
-		if (now.ok) return emit(`-- its page answers (${now.status})`);
+		if (!now) return;
+		if (now.ok) return emit(`-- ${what} answers (${now.status})`);
 		if (Date.now() >= until)
 			throw new Error(
 				now.status === null
 					? m.store_update_silent()
 					: m.store_update_page_error({ status: now.status })
 			);
-		if (!said) emit('-- waiting until its page answers');
+		if (!said) emit(`-- waiting until ${what} answers`);
 		await sleep(pageWait.everyMs);
 	}
 }

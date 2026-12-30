@@ -85,6 +85,7 @@ export const ACCESS: Readonly<Record<string, Rule>> = {
 	'/api/refresh': { writes: ['POST'] },
 	'/api/stats/history': {},
 	'/api/stats/stream': {},
+	'/api/store/[stack]': 'admin',
 	'/api/uptime/[id]': {},
 	'/api/servers': {},
 

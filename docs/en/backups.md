@@ -16,6 +16,7 @@ It shows the last backup, the time of the next backup, the size of the repositor
 | Failed | No part could be saved (the repository did not open, there is no disk…). |
 
 - If Docker cannot be read (the service is off, it does not answer), the Docker part counts as not taken, and the backup ends incomplete.
+- If the panel cannot see what lies in the Docker volumes, it tries once more. If that fails too, the volumes are copied as files, but the backup ends incomplete: there may be a database among them that needs a dump.
 - If a database's dump cannot be taken, the live files in its volume are still copied, but this copy carries the **"May be inconsistent"** label: files taken while the database was writing may not open, or may be missing its last operations. The dump part counts as not taken, and the backup ends incomplete.
 - The retention rule runs after every backup that has at least one part saved. A backup that ends with warnings or incomplete cannot take the place of full backups. The rule is also applied to full backups among themselves, so the last full backups (as many as the rule counts) always stay. At most twice the rule's number of backups stay in the repository. After a backup that has no part saved, retention does not run.
 - If the backup taken before a store update ends incomplete, the update does not start.

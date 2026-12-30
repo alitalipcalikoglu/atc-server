@@ -332,6 +332,12 @@
 			</Notice>
 		{/if}
 		<DiffView label={m.store_source_diff()} before={t.compose} after={t.pending?.compose ?? ''} />
+		{#if t.rules?.added.length}
+			<Muted>{m.store_source_fields_new({ keys: t.rules.added.join(', ') })}</Muted>
+		{/if}
+		{#if t.rules?.changed.length}
+			<Muted>{m.store_source_fields_changed({ keys: t.rules.changed.join(', ') })}</Muted>
+		{/if}
 	</FormDialog>
 {:else if active?.kind === 'remove'}
 	{@const t = active.template}

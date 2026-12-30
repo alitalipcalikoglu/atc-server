@@ -6,14 +6,14 @@ import { createServer, type AddressInfo, type Server, type Socket } from 'node:n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer as createTls } from 'node:tls';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 import type { Db } from '#lib/server/db/index.js';
 import { auditLog, notificationEvent } from '#lib/server/db/schema.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { pruneRecords } from '#lib/server/panel/records.js';
-import { audit, trimAudit } from './audit.js';
+import { audit, auditRetry, trimAudit, unwrittenAudit } from './audit.js';
 import {
 	ExportChangedError,
 	exportView,
@@ -145,6 +145,46 @@ describe('sending the audit log by syslog', () => {
 		);
 		expect(() => write('apps.create')).not.toThrow();
 		expect(db.select().from(auditLog).all()).toEqual([]);
+		// regression: the line was in the journal of the panel only, and nobody was told
+		write('apps.remove');
+		expect(unwrittenAudit(db)).toBe(2);
+		db.$client.exec('drop trigger full');
+		write('apps.stop');
+		expect(unwrittenAudit(db)).toBe(0);
+		expect(
+			db
+				.select()
+				.from(auditLog)
+				.all()
+				.map((l) => l.action)
+		).toEqual(['apps.create', 'apps.remove', 'apps.stop']);
+	});
+
+	it('writes waiting lines by itself, and says how many it could not keep', async () => {
+		auditRetry.ms = 5;
+		db.$client.exec(
+			"create trigger full before insert on audit_log begin select raise(abort, 'disk full'); end"
+		);
+		for (let i = 0; i < 1003; i++) write(`x.n${i}`);
+		expect(unwrittenAudit(db)).toBe(1003);
+		db.$client.exec('drop trigger full');
+		await vi.waitFor(() => expect(unwrittenAudit(db)).toBe(0));
+		const lines = db.select().from(auditLog).all();
+		expect(lines).toHaveLength(1001);
+		expect(lines[0]).toMatchObject({ action: 'system.audit_lost', detail: '{"lines":3}' });
+		expect(lines[1].action).toBe('x.n3');
+	});
+
+	// regression: the same settings saved twice were one and the same: the try of the first ended as
+	// if nobody had saved since
+	it('tells two saves of the same target apart', async () => {
+		const { take } = reader();
+		const port = await listen(createServer(take));
+		await startExport(syslog(port), 'admin', db);
+		const first = getSetting('audit_export', db)!.rev;
+		await startExport(syslog(port), 'admin', db);
+		expect(getSetting('audit_export', db)!.rev).not.toBe(first);
+		expect(exportView(db)).not.toHaveProperty('rev');
 	});
 
 	it('sends more than one message holds', async () => {

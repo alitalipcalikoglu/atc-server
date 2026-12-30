@@ -37,7 +37,7 @@ import {
 	updateQuestions
 } from '#lib/server/store/store.js';
 import { setInstallAddress } from '#lib/server/store/address.js';
-import { updateInstall } from '#lib/server/store/update.js';
+import { recoverInstall, updateInstall } from '#lib/server/store/update.js';
 import {
 	draftFromSource,
 	getOwnTemplate,
@@ -221,7 +221,8 @@ export async function storeAddressAction(event: RequestEvent): Promise<Outcome> 
 		const r = await setInstallAddress(row, {
 			domain,
 			https,
-			gate: p.data.gate === undefined ? Boolean(view?.web?.unclaimed) : p.data.gate === '1'
+			gate: p.data.gate === undefined ? Boolean(view?.web?.unclaimed) : p.data.gate === '1',
+			...(p.data.dns === '1' ? { point: (d: string) => pointDomains([d]) } : {})
 		});
 		audit(
 			signedIn(event).username,
@@ -230,8 +231,7 @@ export async function storeAddressAction(event: RequestEvent): Promise<Outcome> 
 			{ domain: r.domain, site: r.made ? 'made' : 'there' },
 			event.getClientAddress()
 		);
-		const dns = r.made && p.data.dns === '1' ? await pointDomains([domain]) : null;
-		return { kind: 'storeAddress', ok: true, jobId: r.job.id, dns };
+		return { kind: 'storeAddress', ok: true, jobId: r.job.id };
 	} catch (e) {
 		if (e instanceof StoreError) {
 			const text = domainProblem(e);
@@ -291,7 +291,12 @@ export async function storeUpdateAction(event: RequestEvent): Promise<Outcome> {
 				return updateInstall(row, backup, undefined, undefined, { overwrite, answers });
 			} catch (e) {
 				if (e instanceof StoreError)
-					refused = e.code === 'answers' ? m.store_error_answers() : m.store_error_template_gone();
+					refused =
+						e.code === 'answers'
+							? m.store_error_answers()
+							: e.code === 'unfinished'
+								? m.store_error_unfinished()
+								: m.store_error_template_gone();
 				throw e;
 			}
 		},
@@ -299,6 +304,30 @@ export async function storeUpdateAction(event: RequestEvent): Promise<Outcome> {
 		{ from: row.version, backup }
 	);
 	return refused ? invalid('storeUpdate', refused) : started;
+}
+
+/** Puts a change that did not end back, without waiting for the next start of the panel. */
+export async function storeRecoverAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(
+		event.request,
+		z.object({ stack: z.string().regex(STACK_NAME) }).strict()
+	);
+	const row = p.data && getInstall(p.data.stack);
+	if (!row) return invalid('storeRecover', m.store_error_install_gone());
+	if (!row.pendingUpdate) return invalid('storeRecover', m.store_error_nothing_waits());
+	return startAudited(
+		event,
+		AREA,
+		'recover',
+		row.stack,
+		() => {
+			const job = recoverInstall(row);
+			if (!job) throw new Error(m.store_error_nothing_waits());
+			return job;
+		},
+		m.store_error_busy()
+	);
 }
 
 export async function storeRemoveAction(event: RequestEvent): Promise<Outcome> {

@@ -119,6 +119,10 @@ The days in the date filter follow the panel's time zone.
 - **Download CSV** downloads the records in the filter, newest first. At most 100,000 records. For a bigger log, narrow the filter.
 - Keys, passwords and secret values are not written to the log. Files that are shown inline on a page are not written. Those that are downloaded are written.
 
+### Lines that could not be written
+
+If the database refuses a line (the disk is full), what was done still holds. The line goes to the system journal of the panel, waits in memory and is written in order once the database takes it. The top of this tab says how many there are. If more than 1000 lines wait, the oldest are dropped, and the log says how many. If the panel restarts in the meantime, the waiting lines are only in the system journal.
+
 ### Sending to a log server elsewhere
 
 Somebody with root rights on the server can delete the records in the panel's database. With **Set up…** in the row **Sending to a log server elsewhere**, every line also goes to another server right after it is written.
@@ -131,6 +135,7 @@ Somebody with root rights on the server can delete the records in the panel's da
 - Every line has its number (`id`), its own mark (`uid`), the time, the name and the identity of the server (`serverId`), who, the action, the target, the detail, the address and whether it failed.
 - Tell the lines apart by `uid`. When an older backup of the panel is restored, the numbers count from the old place again, but a `uid` does not repeat. `serverId` tells two servers with the same name apart. It changes when the panel moves to another machine.
 - A test line is sent before saving; if it does not arrive, the setting does not change. Earlier lines are not sent; download the CSV for them.
+- Leaving the field empty does not delete a token that is set. Use the **Remove the token** button. The sending does not stop; it goes on from where it was, without a token.
 - When the log server cannot be reached the lines wait, the panel tries again every minute and sends them in order from where it stopped. After fifteen minutes a [notification](notifications.md) goes out. Lines whose answer was lost can arrive a second time; their `uid` is the same.
 - Syslog has no receipt: the panel knows that a line went across, not that it was written to a disk. Where this matters, use **JSON over HTTPS**.
 - Waiting lines are not deleted when their storage time is over. If the log reaches its limit of 500,000 lines, the oldest are deleted. This row and a notification say how many lines were deleted before they could be sent.

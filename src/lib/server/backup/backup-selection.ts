@@ -41,6 +41,7 @@ import {
 	type DockerSource,
 	dockerSources
 } from '#lib/server/backup/backup-docker.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { log } from '#lib/server/log.js';
 
 export const DEFAULT_PLAN: BackupPlan = settingSchemas.backup_plan.parse({});
@@ -187,20 +188,23 @@ const INSPECT_PARALLEL = 4;
 
 /**
  * What the files of the folders tell of. An agent that cannot say (one from before this, during
- * an update) leaves the names of the images to go by, as it was.
+ * an update) leaves the names of the images to go by, as it was. Folders that could not be looked
+ * into are asked about once more, and told of then: a database among them may be copied as files.
  */
-async function dataKinds(paths: string[]): Promise<Map<string, DataKind>> {
+async function dataKinds(
+	paths: string[],
+	unread: (why: string) => void
+): Promise<Map<string, DataKind>> {
 	const out = new Map<string, DataKind>();
 	// (the agent takes this many at once; before, the rest was left out without a word)
 	for (let i = 0; i < paths.length; i += KINDS_AT_ONCE) {
-		const answer = await agent
-			.call(
-				'docker.dataKinds',
-				{ paths: paths.slice(i, i + KINDS_AT_ONCE) },
-				{ timeoutMs: 120_000 }
-			)
+		const some = paths.slice(i, i + KINDS_AT_ONCE);
+		const ask = () => agent.call('docker.dataKinds', { paths: some }, { timeoutMs: 120_000 });
+		const answer = await ask()
+			.catch(ask)
 			.catch((err: unknown) => {
 				log.warn({ err }, 'the kinds of data in the volumes could not be read');
+				unread(errMessage(err));
 				return { kinds: [] };
 			});
 		for (const k of answer.kinds) out.set(k.path, k.kind);
@@ -227,8 +231,13 @@ export async function inspectAll(
 /**
  * The stacks and containers of the panel that hold data; none without a running Docker. With
  * `only`, just that stack and its containers are inspected (a backup before a store update).
+ * `unread` hears why the data of some folders could not be told: the backup is no whole one then.
  */
-export async function listDockerSources(db: Db = getDb(), only?: string): Promise<DockerSource[]> {
+export async function listDockerSources(
+	db: Db = getDb(),
+	only?: string,
+	unread: (why: string) => void = () => undefined
+): Promise<DockerSource[]> {
 	const stacks = listStacks(db).filter((s) => only === undefined || s.name === only);
 	const every = await listContainers(true).catch(async (err: unknown) => {
 		// a server that never had Docker has nothing of it to save, and its backup is whole; one that
@@ -256,7 +265,7 @@ export async function listDockerSources(db: Db = getDb(), only?: string): Promis
 		containers,
 		volumes,
 		details,
-		await dataKinds([...new Set(folders)])
+		await dataKinds([...new Set(folders)], unread)
 	);
 	return mapLimit(sources, INSPECT_PARALLEL, async (s) => {
 		const image = containers.find(

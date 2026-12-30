@@ -2,36 +2,57 @@
 import { newestBehindClock } from '#lib/server/db/ahead-of-clock.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
-import { uptimeGap, uptimeHour, uptimeSample } from '#lib/server/db/schema.js';
+import { uptimeCheck, uptimeGap, uptimeHour, uptimeSample } from '#lib/server/db/schema.js';
 import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
-import { effectiveInterval, listChecks } from '#lib/server/uptime/checks.js';
+import {
+	effectiveInterval,
+	getCheck,
+	listChecks,
+	type UptimeCheckRow
+} from '#lib/server/uptime/checks.js';
 import { gapAfter } from '#lib/server/uptime/probe.js';
 import { UPTIME_RANGES, type UptimeHistoryRange, type UptimeRange } from '#lib/uptime.js';
 import { and, desc, eq, gt, gte, lt, sql } from 'drizzle-orm';
 
-/** Milliseconds of the range in which each check was on but not measured, the open stretch too. */
-export function unmeasuredMs(
+/** How much of a range no look of a check stands for, in milliseconds. */
+export type Unseen = {
+	/** Nothing is known of it: the panel was off, or this server's DNS; the open stretch too. */
+	unmeasured: number;
+	/** The target was down and silent and was asked less often: taken for down. */
+	assumed: number;
+};
+/** From when on the samples of a check are of the address and the answer it asks for now. */
+const since = (c: Pick<UptimeCheckRow, 'historyFrom'>, from: number): number =>
+	Math.max(from, c.historyFrom ? Date.parse(c.historyFrom) : 0);
+
+export function unseenIn(
 	range: UptimeHistoryRange,
 	db: Db = getDb(),
 	now = new Date()
-): Map<string, number> {
+): Map<string, Unseen> {
 	const from = now.getTime() - RANGE_MS[range];
-	const out = new Map<string, number>();
-	const add = (id: string, a: number, b: number) => {
-		const ms = Math.min(b, now.getTime()) - Math.max(a, from);
-		if (ms > 0) out.set(id, (out.get(id) ?? 0) + ms);
+	const out = new Map<string, Unseen>();
+	const checks = new Map(listChecks(db).map((c) => [c.id, c]));
+	const add = (id: string, a: number, b: number, kind: keyof Unseen) => {
+		const c = checks.get(id);
+		const ms = c ? Math.min(b, now.getTime()) - Math.max(a, since(c, from)) : 0;
+		if (ms <= 0) return;
+		const v = out.get(id) ?? { unmeasured: 0, assumed: 0 };
+		v[kind] += ms;
+		out.set(id, v);
 	};
 	for (const g of db
 		.select()
 		.from(uptimeGap)
 		.where(gt(uptimeGap.toAt, new Date(from).toISOString()))
 		.all())
-		add(g.checkId, Date.parse(g.fromAt), Date.parse(g.toAt));
-	for (const c of listChecks(db)) {
+		add(g.checkId, Date.parse(g.fromAt), Date.parse(g.toAt), g.down ? 'assumed' : 'unmeasured');
+	for (const c of checks.values()) {
 		if (!c.measuredAt || !c.enabled || !c.targetOn) continue;
 		const last = Date.parse(c.measuredAt);
 		const every = effectiveInterval(c);
-		if (now.getTime() - last > gapAfter(every)) add(c.id, last + every * 60_000, now.getTime());
+		if (now.getTime() - last > gapAfter(every))
+			add(c.id, last + every * 60_000, now.getTime(), 'unmeasured');
 	}
 	return out;
 }
@@ -40,8 +61,10 @@ const HOUR = 3_600_000;
 /** Longer than the longest check (30 s timeout) plus its wait in the queue. */
 export const ROLLUP_GRACE_MS = 120_000;
 const hourStart = (t: number): string => new Date(Math.floor(t / HOUR) * HOUR).toISOString();
-/** A look and those left out before it, which failed as well (`skipped`). */
-const looks = sql<number>`count(*) + sum(${uptimeSample.skipped})`;
+/** Only what was measured since the check asks what it asks now (`historyFrom`). */
+const sampleCounts = sql`${uptimeSample.at} >= coalesce(${uptimeCheck.historyFrom}, '')`;
+const hourCounts = sql`${uptimeHour.at} >= coalesce(substr(${uptimeCheck.historyFrom}, 1, 13), '')`;
+const okSecs = sql<number>`sum(case when ${uptimeSample.ok} then ${uptimeSample.secs} else 0 end)`;
 /** The hour key of a sample's ISO time, in SQL (the times are UTC ISO strings). */
 const hourOf = sql`substr(${uptimeSample.at}, 1, 13) || ':00:00.000Z'`;
 
@@ -77,11 +100,12 @@ export function rollupHours(db: Db = getDb(), now = new Date()): void {
 			? hourStart(Date.parse(oldest))
 			: current;
 	if (from >= current) return;
-	db.run(sql`insert or ignore into ${uptimeHour} (check_id, at, n, ok, ms_sum)
-		select ${uptimeSample.checkId}, ${hourOf}, ${looks}, sum(${uptimeSample.ok}),
-			sum(case when ${uptimeSample.ok} then ${uptimeSample.ms} else 0 end)
-		from ${uptimeSample}
-		where ${uptimeSample.at} >= ${from} and ${uptimeSample.at} < ${current}
+	db.run(sql`insert or ignore into ${uptimeHour} (check_id, at, n, ok, ms_sum, secs, ok_secs)
+		select ${uptimeSample.checkId}, ${hourOf}, count(*), sum(${uptimeSample.ok}),
+			sum(case when ${uptimeSample.ok} then ${uptimeSample.ms} else 0 end),
+			sum(${uptimeSample.secs}), ${okSecs}
+		from ${uptimeSample} inner join ${uptimeCheck} on ${uptimeCheck.id} = ${uptimeSample.checkId}
+		where ${sampleCounts} and ${uptimeSample.at} >= ${from} and ${uptimeSample.at} < ${current}
 		group by ${uptimeSample.checkId}, ${hourOf}`);
 }
 
@@ -134,8 +158,9 @@ const BUCKET_MS: Record<UptimeHistoryRange, number> = {
 };
 
 /**
- * Share of successful checks in each range, null when there was no check in it (one left out while
- * the target was down counts as failed). Exact: hours before
+ * Share of the time in each range the target answered, null when there was no check in it. Each look
+ * stands for its own time, so a change of the interval gives neither period more weight; the time a
+ * silent target was asked less often counts as down. Exact: hours before
  * `summedUntil` from their sums, the rest from the samples. The day starts exactly 24 hours ago (its
  * samples are kept); the week and the month start at the top of the hour that began 7 or 30 days
  * ago (the samples of that time are gone, and a share of an hour's sum would be a guess). The cost
@@ -173,17 +198,17 @@ function percentsOf(db: Db, now: Date): Map<string, Record<UptimeRange, number |
 		db
 			.select({
 				checkId: uptimeSample.checkId,
-				n: looks,
-				ok: sql<number>`sum(${uptimeSample.ok})`
+				n: sql<number>`sum(${uptimeSample.secs})`,
+				ok: okSecs
 			})
 			.from(uptimeSample)
+			.innerJoin(uptimeCheck, eq(uptimeCheck.id, uptimeSample.checkId))
 			.where(
-				to === null
-					? gte(uptimeSample.at, new Date(from).toISOString())
-					: and(
-							gte(uptimeSample.at, new Date(from).toISOString()),
-							lt(uptimeSample.at, new Date(to).toISOString())
-						)
+				and(
+					sampleCounts,
+					gte(uptimeSample.at, new Date(from).toISOString()),
+					...(to === null ? [] : [lt(uptimeSample.at, new Date(to).toISOString())])
+				)
 			)
 			.groupBy(uptimeSample.checkId)
 			.all();
@@ -202,18 +227,25 @@ function percentsOf(db: Db, now: Date): Map<string, Record<UptimeRange, number |
 			for (const r of db
 				.select({
 					checkId: uptimeHour.checkId,
-					n: sql<number>`sum(${uptimeHour.n})`,
-					ok: sql<number>`sum(${uptimeHour.ok})`
+					n: sql<number>`sum(${uptimeHour.secs})`,
+					ok: sql<number>`sum(${uptimeHour.okSecs})`
 				})
 				.from(uptimeHour)
+				.innerJoin(uptimeCheck, eq(uptimeCheck.id, uptimeHour.checkId))
 				.where(
-					and(gte(uptimeHour.at, new Date(firstHour).toISOString()), lt(uptimeHour.at, boundary))
+					and(
+						hourCounts,
+						gte(uptimeHour.at, new Date(firstHour).toISOString()),
+						lt(uptimeHour.at, boundary)
+					)
 				)
 				.groupBy(uptimeHour.checkId)
 				.all())
 				add(r.checkId, r.n, r.ok);
 		}
 		for (const r of samples(Math.max(start, bound), null)) add(r.checkId, r.n, r.ok);
+		for (const [id, { assumed }] of unseenIn(range, db, now))
+			if (assumed && sums.has(id)) add(id, assumed / 1000, 0);
 		for (const [id, v] of sums) {
 			const entry = out.get(id) ?? { '24h': null, '7d': null, '30d': null };
 			entry[range] = v.n > 0 ? Math.round((v.ok / v.n) * 10_000) / 100 : null;
@@ -239,13 +271,20 @@ export function uptimeRange(
 	range: UptimeHistoryRange,
 	db: Db = getDb(),
 	now = new Date()
-): { points: UptimePoint[]; percent: number | null; unmeasuredMs: number } {
+): {
+	points: UptimePoint[];
+	percent: number | null;
+	unmeasuredMs: number;
+	assumedMs: number;
+} {
 	const size = BUCKET_MS[range];
-	const buckets = new Map<number, { n: number; ok: number; ms: number }>();
-	const add = (at: string, n: number, ok: number, ms: number) => {
+	const from = getCheck(id, db)?.historyFrom ?? '';
+	const buckets = new Map<number, { secs: number; okSecs: number; ok: number; ms: number }>();
+	const add = (at: string, secs: number, okSecs: number, ok: number, ms: number) => {
 		const key = Math.floor(Date.parse(at) / size) * size;
-		const b = buckets.get(key) ?? { n: 0, ok: 0, ms: 0 };
-		b.n += n;
+		const b = buckets.get(key) ?? { secs: 0, okSecs: 0, ok: 0, ms: 0 };
+		b.secs += secs;
+		b.okSecs += okSecs;
 		b.ok += ok;
 		b.ms += ms;
 		buckets.set(key, b);
@@ -262,41 +301,46 @@ export function uptimeRange(
 			.where(
 				and(
 					eq(uptimeHour.checkId, id),
+					gte(uptimeHour.at, from.slice(0, 13)),
 					gte(uptimeHour.at, hourStart(now.getTime() - RANGE_MS[range])),
 					lt(uptimeHour.at, current)
 				)
 			)
 			.orderBy(uptimeHour.at)
 			.all())
-			add(h.at, h.n, h.ok, h.msSum);
+			add(h.at, h.secs, h.okSecs, h.ok, h.msSum);
 	for (const r of db
 		.select({
 			at: uptimeSample.at,
 			ok: uptimeSample.ok,
 			ms: uptimeSample.ms,
-			skipped: uptimeSample.skipped
+			secs: uptimeSample.secs
 		})
 		.from(uptimeSample)
-		.where(and(eq(uptimeSample.checkId, id), gte(uptimeSample.at, rawSince)))
+		.where(
+			and(eq(uptimeSample.checkId, id), gte(uptimeSample.at, from), gte(uptimeSample.at, rawSince))
+		)
 		.orderBy(uptimeSample.at)
 		.all())
-		add(r.at, 1 + r.skipped, r.ok ? 1 : 0, r.ok ? r.ms : 0);
+		add(r.at, r.secs, r.ok ? r.secs : 0, r.ok ? 1 : 0, r.ok ? r.ms : 0);
 	const points = [...buckets.entries()]
 		.sort((a, b) => a[0] - b[0])
 		.map(([key, b]) => ({
 			at: new Date(key).toISOString(),
 			ms: b.ok > 0 ? Math.round(b.ms / b.ok) : 0,
-			up: Math.round((b.ok / b.n) * 100)
+			up: b.secs > 0 ? Math.round((b.okSecs / b.secs) * 100) : 0
 		}));
-	let n = 0;
+	const unseen = unseenIn(range, db, now).get(id) ?? { unmeasured: 0, assumed: 0 };
+	let all = unseen.assumed / 1000;
 	let ok = 0;
 	for (const b of buckets.values()) {
-		n += b.n;
-		ok += b.ok;
+		all += b.secs;
+		ok += b.okSecs;
 	}
 	return {
 		points,
-		percent: n > 0 ? Math.round((ok / n) * 10_000) / 100 : null,
-		unmeasuredMs: unmeasuredMs(range, db, now).get(id) ?? 0
+		percent: buckets.size > 0 && all > 0 ? Math.round((ok / all) * 10_000) / 100 : null,
+		unmeasuredMs: unseen.unmeasured,
+		assumedMs: unseen.assumed
 	};
 }

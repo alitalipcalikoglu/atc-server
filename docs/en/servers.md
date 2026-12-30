@@ -46,6 +46,8 @@ The other server's own alerts (disk, service, backup) are only visible here. Tha
 
 **Details…** shows the last answer: the panel version, uptime, load, use and open alerts. For a server that does not answer, these belong to the moment the last answer was received.
 
+If the last attempt failed, or the last answer is older than five minutes, the state reads **Cannot be confirmed now**. After three failed attempts in a row it reads **Not responding**, and a notification goes out.
+
 ## Removing from the list
 
 **Remove from the list…** ends the monitoring and deletes the saved key. Nothing changes on the other server. Revoke the key separately in the **Settings › API** tab there.

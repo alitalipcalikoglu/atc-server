@@ -15,6 +15,7 @@ import {
 	deleteStack,
 	dropStack,
 	getStack,
+	learnCopies,
 	listStacks,
 	readCompose,
 	resolvedCompose,
@@ -34,7 +35,15 @@ import { closeNew, gateOf } from '#lib/server/sites/gate.js';
 import { createSite, deleteSite, getSite } from '#lib/server/sites/sites.js';
 import { exitCode } from '#lib/server/notify/crashes.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
-import { envFile, openAnswers, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
+import {
+	envFile,
+	openAnswers,
+	panelValues,
+	resolveAnswers,
+	setInFile
+} from '#lib/server/store/answers.js';
+import { journalOf } from '#lib/server/store/update-journal.js';
+import { readShape, shapeOf } from '#lib/server/store/web-target.js';
 import {
 	allTemplates,
 	findTemplate,
@@ -72,7 +81,7 @@ export class StoreError extends Error {
 			| 'domain_taken'
 			| 'https_required'
 			| 'running'
-			/** An update did not end, and its way back did not work: it comes first. */
+			/** A change of it did not end, and its way back did not work: that comes first. */
 			| 'unfinished'
 			| 'old_data'
 			| 'open_ports',
@@ -208,7 +217,10 @@ export async function installTemplate(
 	// a domain another site or the panel uses is said before anything is made
 	if (domain && domainConflicts([domain], listSites(db), undefined, panelSite(), db).length)
 		throw new StoreError('domain_taken', domain);
-	const env = envFile({ ...values, ...panelValues(input.stack, domain, input.https) });
+	const env = envFile({
+		...setInFile(t.compose, values),
+		...panelValues(input.stack, domain, input.https)
+	});
 	// the stack first: its validation rejects a template the agent does not allow before a site exists
 	const row = await createStack(input.stack, t.compose, env);
 	let site: SiteRow | null = null;
@@ -236,6 +248,7 @@ export async function installTemplate(
 				siteId: site?.id ?? null,
 				fileHash: fileHash(t.compose),
 				siteUrl: panelValues(input.stack, domain, input.https).ATC_URL,
+				shape: shapeOf(t),
 				createdAt: now,
 				updatedAt: now
 			})
@@ -339,16 +352,17 @@ export function stillWanted<T extends Pick<DockerContainer, 'labels' | 'status'>
 export function installState(
 	all: Pick<DockerContainer, 'labels' | 'status' | 'state'>[] | null,
 	copies: Record<string, number> | null
-): Exclude<StoreInstallState, 'busy'> {
+): Exclude<StoreInstallState, 'busy' | 'unfinished'> {
 	if (all === null) return 'unknown';
 	const own = stillWanted(all);
 	const up = own.filter((c) => c.state === 'running');
+	const over = all.filter((c) => !own.includes(c));
 	if (up.length === 0) return 'stopped';
 	const serviceOf = (c: (typeof own)[number]): string =>
 		c.labels['com.docker.compose.service'] ?? '';
-	const over = new Set(all.filter((c) => !own.includes(c)).map(serviceOf));
+	// a copy whose work is over counts as there, the ones that were never made do not
 	const short = Object.entries(copies ?? {}).some(
-		([service, n]) => !over.has(service) && up.filter((c) => serviceOf(c) === service).length < n
+		([service, n]) => [...up, ...over].filter((c) => serviceOf(c) === service).length < n
 	);
 	if (short || up.length < own.length) return 'partial';
 	if (up.some((c) => c.status.includes('(unhealthy)'))) return 'unhealthy';
@@ -361,7 +375,8 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 	const templates = allTemplates(db);
 	const containers = await shownContainers().catch(() => null);
 	const stacks = new Map(listStacks(db).map((s) => [s.name, s]));
-	// only where a new version would replace the file: is it still the one the panel wrote?
+	// is the file still the one the panel wrote?
+	const changed = new Set<string>();
 	const edits = new Map<string, { before: string; after: string }>();
 	await Promise.all(
 		rows.map(async (r) => {
@@ -370,9 +385,12 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 					templateRef(x.source, x.template.id) ===
 					templateRef(r.source as StoreSource, r.templateId)
 			)?.template;
-			if (!t || r.fileHash === null || !newerVersion(t.version, r.version)) return;
+			if (r.fileHash === null) return;
 			const now = await readCompose(getStack(r.stack)).catch(() => null);
-			if (now !== null && editedByHand(r, now))
+			if (now === null || !editedByHand(r, now)) return;
+			changed.add(r.stack);
+			// only where a new version would replace it is the difference shown
+			if (t && newerVersion(t.version, r.version))
 				edits.set(r.stack, { before: now, after: t.compose });
 		})
 	);
@@ -382,6 +400,10 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 		const own = containers?.filter((c) => c.composeProject === r.stack) ?? null;
 		const update = t && newerVersion(t.version, r.version) ? t.version : null;
 		const domain = siteDomain(r, db);
+		const row = stacks.get(r.stack);
+		const copies = keptCopies(row, own ?? []);
+		if (row && own?.length && copies === null) learnCopies(row);
+		const journal = journalOf(r);
 		return {
 			stack: r.stack,
 			ref,
@@ -393,8 +415,11 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 			orphan: !t,
 			state: storeWorkRunning(r.stack)
 				? 'busy'
-				: installState(own, keptCopies(stacks.get(r.stack), own ?? [])),
-			asks: t && update ? openAnswers(t, readValues(r)) : [],
+				: journal
+					? 'unfinished'
+					: installState(own, copies),
+			unfinished: journal && (journal.address ? 'address' : 'update'),
+			asks: t && update ? openAnswers(t, readValues(r), readShape(r)?.inAddress) : [],
 			site: r.siteId && domain ? { id: r.siteId, domain, https: siteHttps(r, db) } : null,
 			web: t?.web
 				? {
@@ -408,6 +433,7 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 			pinned: r.pinned !== null,
 			installedAt: r.createdAt,
 			review: t ? reviewOf(r.source as StoreSource, t) : [],
+			changed: changed.has(r.stack),
 			edited: edits.get(r.stack) ?? null
 		};
 	});
@@ -420,7 +446,10 @@ export function updateQuestions(
 ): Pick<StoreTemplate, 'fields' | 'compose'> | null {
 	const t = findTemplate(templateRef(row.source as StoreSource, row.templateId), db)?.template;
 	if (!t || !newerVersion(t.version, row.version)) return null;
-	return { fields: openAnswers(t, readValues(row)), compose: t.compose };
+	return {
+		fields: openAnswers(t, readValues(row), readShape(row)?.inAddress),
+		compose: t.compose
+	};
 }
 
 export const savedPins = (row: Pick<InstallRow, 'images'>): ImagePins =>

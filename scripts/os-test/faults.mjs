@@ -69,7 +69,33 @@ const at = (id, seen, what) =>
 		120_000,
 		50
 	);
-const packing = () => sh('pgrep -x restic || true') !== '';
+/**
+ * The restic a job runs: started by the agent, with what the job is about in its command. By the name
+ * alone, a look at the snapshots counted as the backup, and the fault came before the work did.
+ */
+const resticOf = (...words) => {
+	const agent = sh('systemctl show atc-agent -p MainPID --value');
+	const parents = new Map(
+		sh('ps -eo pid=,ppid=')
+			.split('\n')
+			.map((l) => l.trim().split(/\s+/))
+	);
+	const ofAgent = (pid) => {
+		for (let p = pid; p && p !== '1'; p = parents.get(p)) if (p === agent) return true;
+		return false;
+	};
+	return sh('pgrep -x restic -a || true')
+		.split('\n')
+		.filter((l) => words.every((w) => l.split(' ').includes(w)))
+		.map((l) => l.split(' ')[0])
+		.filter(ofAgent);
+};
+/** The container of a database of the panel that dumps with a program of its own, and its processes. */
+const dumped = () => {
+	const name = ask("select container_name c from database where engine = 'postgres' limit 1")?.c;
+	must(name, 'no PostgreSQL to dump on this system');
+	return { name, pids: sh(`docker top ${name} -eo pid | tail -n +2`).split('\n').join(' ') };
+};
 const releases = (app) => sh(`ls -1 /srv/apps/${app}/releases`).split('\n');
 /** A release that was not there before has its modules, or some of them. */
 const building = (app, before) => () =>
@@ -108,7 +134,7 @@ const EXPRESS = 'Hello from Render';
 await run({
 	'the agent is killed in the middle of a backup': async () => {
 		const id = await backup();
-		await at(id, packing, 'restic at work');
+		await at(id, () => resticOf('backup').length > 0, 'its restic at work');
 		kill('atc-agent');
 		const end = await ended(id);
 		must(end.status === 'failed', `a backup cut short ended as "${end.status}"`);
@@ -146,9 +172,12 @@ await run({
 		return `${end.status}: ${end.error ?? ''}`;
 	},
 	'Docker stops in the middle of a backup': async () => {
+		// a database that stands still holds its dump until Docker is gone: a stop before the dumps or
+		// after them would try nothing
+		const db = dumped();
+		sh(`kill -STOP ${db.pids}`);
 		const id = await backup();
-		// before the dumps are over: a stop after them would try nothing
-		await at(id, () => true, 'its first step');
+		await at(id, () => sh(`pgrep -af 'docker exec .*${db.name}' || true`) !== '', 'the dump');
 		sh('systemctl stop docker docker.socket');
 		const end = await ended(id, 400_000);
 		must(end.status === 'failed', `a backup without its databases ended as "${end.status}"`);
@@ -182,6 +211,11 @@ await run({
 			sh(`umount ${at}`);
 		}
 		must(end.status === 'failed', `a restore without room ended as "${end.status}"`);
+		// refused for another reason it says nothing about a full disk
+		must(
+			/yeterli yer yok|no room for this work|no space left/i.test(end.error ?? ''),
+			`not for want of room: ${end.error}`
+		);
 		await shows('git-express.test', EXPRESS);
 		await job((await action('/backups?/restore', { repo, snapshot })).jobId);
 		return (end.error ?? '').slice(0, 160);
@@ -192,13 +226,20 @@ await run({
 		for (const r of (await page('/backups?tab=snapshots')).restores)
 			await action('/backups?/deleteRestore', { id: r.id });
 		const id = (await action('/backups?/restore', { repo, snapshot })).jobId;
-		await at(id, packing, 'restic at work');
+		const own = await at(
+			id,
+			() => {
+				const pids = resticOf('restore');
+				return pids.length > 0 && pids.join(' ');
+			},
+			'its restic at work'
+		);
 		// held still for as long as the folder takes to go: so little is read in no time
-		sh('pkill -STOP -x restic');
+		sh(`kill -STOP ${own}`);
 		sh(`mv ${path} ${path}.gone`);
 		let end;
 		try {
-			sh('pkill -CONT -x restic');
+			sh(`kill -CONT ${own}`);
 			end = await ended(id);
 		} finally {
 			sh(`rm -rf ${path}; mv ${path}.gone ${path}`);

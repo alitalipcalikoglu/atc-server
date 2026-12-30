@@ -1,3 +1,4 @@
+import { createCipheriv, randomBytes } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
 import { auditActions, noHorizontalOverflow, withDb } from './auth';
 import { fillTwice, expect, ownTest, rowMenu, isPhone } from './fixtures';
@@ -14,6 +15,14 @@ async function setCode(dialog: Locator, name: string, text: string): Promise<voi
 		(el as HTMLTextAreaElement).value = v;
 		el.dispatchEvent(new Event('input', { bubbles: true }));
 	}, text);
+}
+
+/** As the panel of the tests encrypts (`src/lib/server/crypto.ts`, the key of playwright.config.ts). */
+function sealed(text: string): string {
+	const iv = randomBytes(12);
+	const c = createCipheriv('aes-256-gcm', Buffer.alloc(32, 42), iv);
+	const body = Buffer.concat([c.update(text, 'utf8'), c.final()]);
+	return ['v1', ...[iv, c.getAuthTag(), body].map((b) => b.toString('base64'))].join(':');
 }
 
 function cleanUp(): void {
@@ -395,6 +404,14 @@ ownTest('an installed app gets its domain later', async ({ own }, t) => {
 	await page.reload();
 	await expect(installed).toContainText('Uygulama yeni adresi bilmiyor');
 	await noHorizontalOverflow(page);
+	// how it stands, each thing by itself
+	await rowMenu(installed, 'Durumunu gör…');
+	const facts = page.getByTestId('store-facts');
+	await expect(facts).toContainText('1/1 çalışıyor');
+	await expect(facts).toContainText('Yanıt veriyor (200)');
+	await noHorizontalOverflow(page);
+	await page.keyboard.press('Escape');
+	await expect(facts).toBeHidden();
 	await rowMenu(installed, 'Adresi uygulamaya yaz…');
 	await dialog.getByRole('button', { name: 'Adresi yaz ve yeniden başlat' }).click();
 	await expect(job).toContainText('https://addr2.store.e2e.test');
@@ -402,6 +419,25 @@ ownTest('an installed app gets its domain later', async ({ own }, t) => {
 	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(installed).not.toContainText('Uygulama yeni adresi bilmiyor');
 	expect(auditActions().slice(-2)).toEqual(['store.address', 'store.address']);
+	// regression: a change that did not end waited for the next start of the panel, and the row read
+	// "running" until then
+	const half = JSON.stringify({
+		...{ version: '1.0.0', compose: 'services:\n  grafana:\n    image: grafana/grafana:13\n' },
+		...{ env: '', pins: {}, at: new Date().toISOString() }
+	});
+	withDb((db) =>
+		db
+			.prepare(`update store_install set pending_update = ? where stack = 'e2e-store-addr'`)
+			.run(sealed(half))
+	);
+	await page.reload();
+	await expect(installed).toContainText('Yarım kaldı');
+	await rowMenu(installed, 'Yarım kalanı geri al…');
+	await page.getByRole('button', { name: 'Geri al ve yeniden başlat' }).click();
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
+	await expect(installed).not.toContainText('Yarım kaldı');
+	expect(auditActions().at(-1)).toBe('store.recover');
 	cleanUp();
 });
 

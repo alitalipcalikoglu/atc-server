@@ -41,13 +41,18 @@ function lastAnswer(row: ServerRow): Answer | null {
  */
 const setupOpen = (row: ServerRow): boolean => row.setupSecret !== null && row.state === 'up';
 
-const viewOf = (row: ServerRow, full: boolean): ServerView => {
+/** Asked every minute: an answer older than this is no word on how the server stands now. */
+const FRESH_MS = 5 * 60_000;
+const viewOf = (row: ServerRow, full: boolean, now = Date.now()): ServerView => {
 	const answer = lastAnswer(row);
 	return {
 		id: row.id,
 		name: row.name,
 		url: row.url,
 		state: row.state,
+		unsure:
+			row.state === 'up' &&
+			(row.lastError !== null || now - Date.parse(row.lastAt ?? '') > FRESH_MS),
 		since: row.since,
 		lastAt: row.lastAt,
 		lastError: readReason(row.lastError),
@@ -66,6 +71,7 @@ export async function serverViews(full = true): Promise<ServerView[]> {
 		name: figures.hostname,
 		url: null,
 		state: 'up',
+		unsure: false,
 		since: null,
 		lastAt: null,
 		lastError: null,
@@ -201,8 +207,13 @@ const titles: Partial<Record<ServerState, 'server_refused' | 'server_changed'>> 
 	changed: 'server_changed'
 };
 
-/** Writes down an answer or a problem and tells when the state changes. */
-function record(id: string, said: Answer | ServerProblem, now: Date, db: Db): void {
+/**
+ * Writes down an answer or a problem and tells when the state changes. Both or neither: a state that
+ * was stored and an alert that was not would never be told, since the next look finds no change.
+ */
+const record = (id: string, said: Answer | ServerProblem, now: Date, db: Db): void =>
+	db.transaction(() => write(id, said, now, db));
+function write(id: string, said: Answer | ServerProblem, now: Date, db: Db): void {
 	const row = getServer(id, db);
 	if (!row) return;
 	// a rebuilt server, or an address that leads elsewhere now: its figures are not this server's

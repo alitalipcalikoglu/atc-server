@@ -88,6 +88,12 @@ export const SHOTS = [
 	['magaza', 'Uygulama mağazası', '/store'],
 	['magaza-kur', 'Uygulama mağazası › Kur', '/store', 'Kur…'],
 	['magaza-kurulu', 'Uygulama mağazası › Kurulu', '/store?tab=installed'],
+	[
+		'magaza-uygulama-durumu',
+		'Uygulama mağazası › Uygulamanın durumu',
+		'/store?tab=installed',
+		['uptime-kuma için işlemler', 'menuitem:Durumunu gör…']
+	],
 	['magaza-sablonlar', 'Uygulama mağazası › Şablonlarım', '/store?tab=templates'],
 	['magaza-sablon-duzenle', 'Uygulama mağazası › Şablon', '/store?tab=templates', 'Şablon ekle…'],
 	[

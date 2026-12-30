@@ -16,7 +16,7 @@ import {
 	sessionMax
 } from '#lib/server/auth/sessions.js';
 import { getUserById, twoFactorSummary } from '#lib/server/auth/users.js';
-import { audit } from '#lib/server/platform/audit.js';
+import { audit, unwrittenAudit } from '#lib/server/platform/audit.js';
 import { applyDateTimePrefs, loadDateTimePrefs } from '#lib/server/platform/datetime-prefs.js';
 import { CLOCKS, DATE_STYLES, validZone, zoneOptions } from '#lib/datetime.js';
 import { parseForm, type FieldErrors } from '#lib/server/platform/forms.js';
@@ -44,7 +44,11 @@ import { dnsCheckAction, dnsRemoveAction, dnsSaveAction } from '#lib/server/dns/
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import * as m from '#lib/paraglide/messages.js';
 import { exportView } from '#lib/server/platform/audit-export.js';
-import { auditExportSave, auditExportStop } from '#lib/server/platform/audit-export-actions.js';
+import {
+	auditExportDropToken,
+	auditExportSave,
+	auditExportStop
+} from '#lib/server/platform/audit-export-actions.js';
 import { auditActors, listAudit, parseAuditFilter } from '#lib/server/platform/audit-view.js';
 import { apiKeyCreateAction, apiKeyRevokeAction } from '#lib/server/api/actions.js';
 import { apiKeyView, listApiKeys } from '#lib/server/api/keys.js';
@@ -115,6 +119,7 @@ export const load: PageServerLoad = async (event) => {
 			? {
 					...listAudit(auditFilter),
 					actors: auditActors(),
+					unwritten: unwrittenAudit(),
 					sending: exportView(),
 					filter: {
 						area: auditFilter.area,
@@ -170,6 +175,7 @@ export const actions = {
 		updateFlag: sourceFlagAction,
 		auditExportSave,
 		auditExportStop,
+		auditExportDropToken,
 		dnsSave: dnsSaveAction,
 		dnsCheck: dnsCheckAction,
 		dnsRemove: dnsRemoveAction,

@@ -6,7 +6,6 @@ import { onDisk } from '#lib/server/db/durable.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { storeInstall } from '#lib/server/db/schema.js';
 import { getStack } from '#lib/server/docker/stacks.js';
-import { errMessage } from '#lib/shared/error-message.js';
 import { needHeavyPlace } from '#lib/server/platform/heavy-jobs.js';
 import { follow, type Job, startJob } from '#lib/server/platform/jobs.js';
 import { resolveContainerSites } from '#lib/server/sites/container-sites.js';
@@ -29,13 +28,11 @@ import {
 import { findTemplate, templateRef } from '#lib/server/store/templates.js';
 import { type StoreSource } from '#lib/store.js';
 import { eq } from 'drizzle-orm';
-import {
-	defaultSteps,
-	errorText,
-	journalOf,
-	type UpdateJournal,
-	type UpdateSteps
-} from '#lib/server/store/update-steps.js';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { journalOf, type UpdateJournal } from '#lib/server/store/update-journal.js';
+import { defaultSteps, errorText, type UpdateSteps } from '#lib/server/store/update-steps.js';
+
+type Pointed = { pointed: string[]; failed: { domain: string; error: string }[] };
 /**
  * Tells an installed app the address it is reached at: the site is made, or tied to it when
  * somebody made it by hand, the address goes into the `.env`, and the app is started with it. An
@@ -46,7 +43,13 @@ import {
  */
 export async function setInstallAddress(
 	row: InstallRow,
-	given: { domain: string; https: boolean; gate?: boolean },
+	given: {
+		domain: string;
+		https: boolean;
+		gate?: boolean;
+		/** Points the domain of a site made here at this server, once all of it has worked. */
+		point?: (domain: string) => Promise<Pointed>;
+	},
 	db: Db = getDb(),
 	steps?: UpdateSteps
 ): Promise<{ job: Job; domain: string; made: boolean }> {
@@ -83,42 +86,40 @@ export async function setInstallAddress(
 			throw new StoreError('https_required', given.domain);
 		if (!loose && given.gate) await noOtherWayIn(getStack(row.stack));
 	}
-	// one change: a panel that ended between them left a site that belonged to nothing
-	const { journal, made, written } = db.transaction(() => {
+	// One change: a panel that ended between them left a site that belonged to nothing. From here to
+	// the job nothing is waited for, so no other work on the app comes between.
+	const { journal, made } = db.transaction(() => {
 		// another request was faster while the files were read
-		if ((getInstall(row.stack, db)?.pendingUpdate ?? null) !== row.pendingUpdate)
+		if (
+			storeWorkRunning(row.stack) ||
+			(getInstall(row.stack, db)?.pendingUpdate ?? null) !== row.pendingUpdate
+		)
 			throw new StoreError('running', row.stack);
 		const made =
 			siteDomain(row, db) === null && !loose
 				? siteFor(t, row.stack, given.domain, given.https, given.gate === true, db)
 				: null;
 		const journal = journalWith(made?.id ?? null);
-		const written = encryptSecret(JSON.stringify(journal));
-		set({ siteId: made?.id ?? loose?.id ?? row.siteId, pendingUpdate: written });
-		return { journal, made, written };
+		set({
+			siteId: made?.id ?? loose?.id ?? row.siteId,
+			pendingUpdate: encryptSecret(JSON.stringify(journal))
+		});
+		return { journal, made };
 	});
-	const { stack, pendingUpdate: before } = row;
-	const back = async (): Promise<void> => {
-		// (an update that began meanwhile has written down its own way back)
-		if (getInstall(stack, db)?.pendingUpdate !== written) return;
-		await dropAddress(stack, { siteId: row.siteId, made: made?.id ?? null }, before, db);
-	};
-	await onDisk(db);
-	try {
-		if (made) await applyCaddy();
-	} catch (e) {
-		await back();
-		throw new StoreError('domain', errMessage(e));
-	}
-	row = getInstall(stack, db) ?? row;
-	const values = panelValues(row.stack, siteDomain(row, db), siteHttps(row, db));
+	const tied = getInstall(row.stack, db) ?? row;
+	const values = panelValues(row.stack, siteDomain(tied, db), siteHttps(tied, db));
 	let job: Job;
 	try {
 		job = startJob(
 			kind,
 			async (emit) => {
 				emit(`== ${values.ATC_URL}`);
+				let changed = false;
 				try {
+					// the way back has to outlive a power cut from here on
+					await onDisk(db);
+					if (made) await applyCaddy();
+					changed = true;
 					await s.write(now.compose, withPanelValues(now.env, values));
 					await follow(s.run('up'), emit);
 					await resolveContainerSites().then(() => applyCaddy());
@@ -126,7 +127,8 @@ export async function setInstallAddress(
 					// all of it goes back: the app runs on with the address it had, and without the new site
 					emit(`!! ${errorText(e)}`);
 					try {
-						await addressBack(s, journal, stack, emit, db);
+						if (changed) await addressBack(s, journal, row.stack, emit, db);
+						else await dropAddress(row.stack, before(), row.pendingUpdate, db);
 					} catch (err) {
 						throw new Error(m.store_address_lost({ why: errorText(e), back: errorText(err) }), {
 							cause: err
@@ -139,17 +141,41 @@ export async function setInstallAddress(
 					pendingUpdate: null,
 					updatedAt: new Date().toISOString()
 				});
-				return { ok: true };
+				await tellVisit(s, emit);
+				// only now: a record made for a change that was taken back stayed at the DNS service
+				const dns = made && given.point ? await given.point(given.domain) : null;
+				for (const f of dns?.failed ?? []) emit(`!! DNS ${f.domain}: ${f.error}`);
+				return { ok: true, dns };
 			},
 			// not to be given up while it waits for its turn: the site is there by now
 			{ exclusive: true }
 		);
 	} catch (e) {
-		await back();
+		await dropAddress(row.stack, before(), row.pendingUpdate, db);
 		throw e;
 	}
 	return { job, domain: values.ATC_DOMAIN, made: made !== null };
+
+	/** What the record said when this began; `row` is never written to. */
+	function before(): { siteId: string | null; made: string | null } {
+		return { siteId: row.siteId, made: made?.id ?? null };
+	}
 }
+
+/** A new site may wait for its certificate for a while: said, and no reason to take it back. */
+async function tellVisit(s: UpdateSteps, emit: (line: string) => void): Promise<void> {
+	for (let left = visitWait.tries; ;) {
+		const now = await s.visit?.().catch(() => null);
+		if (!now) return;
+		if (now.ok) return emit(`-- the address answers (${now.status})`);
+		if (--left <= 0)
+			return emit(
+				`!! the address does not answer visitors yet (${now.status === null ? 'no connection; its certificate may still be on its way' : `HTTP ${now.status}`})`
+			);
+		await sleep(visitWait.pauseMs);
+	}
+}
+export const visitWait = { tries: 5, pauseMs: 2000 };
 
 /** The record of before a change of the address; the site made for it goes. */
 async function dropAddress(

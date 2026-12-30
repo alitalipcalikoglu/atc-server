@@ -70,6 +70,8 @@
 	const source = (c: UptimeView): string => `/api/uptime/${encodeURIComponent(c.id)}`;
 	/** Time in the range shown that the monitor was on but measured nothing. */
 	const unmeasured = $derived(history.shown?.unmeasuredMs ?? 0);
+	/** Time in it the target was taken for down between two looks. */
+	const assumed = $derived(history.shown?.assumedMs ?? 0);
 
 	const stateText = (c: UptimeView): string =>
 		!c.targetOn
@@ -293,6 +295,16 @@
 						{m.uptime_unmeasured({ duration: formatDuration(unmeasured / 1000) })}
 					</Muted>
 				</span>
+				<span class={assumed < 60_000 ? 'invisible' : undefined}>
+					<Muted as="span">
+						{m.uptime_assumed({ duration: formatDuration(assumed / 1000) })}
+					</Muted>
+				</span>
+				{#if viewing.historyFrom}
+					<Muted as="span">
+						{m.uptime_history_from({ time: formatDateTime(viewing.historyFrom) })}
+					</Muted>
+				{/if}
 				{#if viewing.since}
 					<Muted as="span">
 						{m.uptime_since({ state: stateText(viewing), time: formatDateTime(viewing.since) })}

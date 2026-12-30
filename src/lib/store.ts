@@ -263,7 +263,15 @@ export type StorePage = {
  * `unknown`: Docker did not answer, which says nothing about the app.
  */
 export type StoreInstallState =
-	'running' | 'partial' | 'starting' | 'unhealthy' | 'stopped' | 'busy' | 'unknown';
+	| 'running'
+	| 'partial'
+	| 'starting'
+	| 'unhealthy'
+	| 'stopped'
+	| 'busy'
+	/** A change of it did not end and was not taken back yet. */
+	| 'unfinished'
+	| 'unknown';
 
 export type StoreInstallView = {
 	stack: string;
@@ -288,6 +296,10 @@ export type StoreInstallView = {
 	/** A failed update left its images pinned to the ones from before. */
 	pinned: boolean;
 	installedAt: string;
+	/** What did not end: an update, or a change of its address. */
+	unfinished: 'update' | 'address' | null;
+	/** Its compose file is not the one the panel wrote: what the template says may not hold. */
+	changed: boolean;
 	/** Security review of the compose file an update would write (own templates). */
 	review: ComposeFinding[];
 	/**
@@ -295,6 +307,20 @@ export type StoreInstallView = {
 	 * it: the file as it is and the one it would become. Null: not edited, or no new version.
 	 */
 	edited: { before: string; after: string } | null;
+};
+
+type StoreAnswer = { at: string; ok: boolean; status: number | null };
+/** How an installed app stands, each thing by itself. */
+export type StoreFacts = {
+	running: number;
+	meant: number;
+	healthy: number;
+	unhealthy: number;
+	starting: number;
+	/** Its page, asked from this server; null: it has none. */
+	page: StoreAnswer | null;
+	/** Its address, asked through the web server; null: it has none, or it is closed on purpose. */
+	site: StoreAnswer | null;
 };
 
 export const STORE_TABS = ['catalog', 'installed', 'templates'] as const;
@@ -342,8 +368,12 @@ export type PendingSource = {
 export const sourceAddress = (s: TemplateSource): string =>
 	s.kind === 'image' ? s.image : s.kind === 'url' ? s.url : `${s.repo} · ${s.branch} · ${s.path}`;
 
+/** What the version waiting at the source changes in the questions, by their keys. */
+export type PendingRules = { added: string[]; changed: string[] };
+
 /** An own template as the editor shows it: `app.json` without the compose file, and the file. */
 export type OwnTemplateView = {
+	rules: PendingRules | null;
 	id: string;
 	name: string;
 	version: string;
@@ -357,12 +387,14 @@ export type OwnTemplateView = {
 export function ownTemplateView(
 	t: StoreTemplate,
 	source: TemplateSourceState | null = null,
-	pending: PendingSource | null = null
+	pending: PendingSource | null = null,
+	rules: PendingRules | null = null
 ): OwnTemplateView {
 	const { compose, ...app } = t;
 	return {
 		source,
 		pending,
+		rules,
 		id: t.id,
 		name: t.name,
 		version: t.version,

@@ -33,6 +33,8 @@ const handlers = new Map<string, Handler>();
 /** Failed starts before an entry is given up. */
 export const QUEUE_MAX_ATTEMPTS = 5;
 const MAX_WAIT_MS = 30 * 60_000;
+/** The rest after a whole round of tries (`postponeQueued`). */
+const REST_MS = 60 * 60_000;
 /** Wait before the next try after `attempts` failures: 1, 2, 4, 8… minutes, at most 30. */
 export const queueBackoffMs = (attempts: number): number =>
 	Math.min(MAX_WAIT_MS, 2 ** Math.max(0, attempts - 1) * 60_000);
@@ -113,7 +115,8 @@ function finish(key: string, db: Db, now: Date): boolean {
 
 /**
  * The job started for `key` ended without doing what it was for: tried again later, each time after
- * a longer wait. Past the last try the entry still stays, for the next start of the panel.
+ * a longer wait. Past the last try it rests for an hour and begins anew: what was in the way may be
+ * gone by then, and nobody restarts the panel to find out.
  */
 export function postponeQueued(
 	key: string,
@@ -130,7 +133,7 @@ export function postponeQueued(
 			status: 'waiting',
 			attempts: last ? 0 : tries,
 			lastError: error.slice(0, 500),
-			nextAt: last ? null : new Date(now.getTime() + queueBackoffMs(tries)).toISOString()
+			nextAt: new Date(now.getTime() + (last ? REST_MS : queueBackoffMs(tries))).toISOString()
 		})
 		.where(eq(jobQueue.key, key))
 		.run();
@@ -207,19 +210,27 @@ export function startQueued(key: string, db: Db = getDb(), now = new Date()): bo
 		const error = errMessage(err);
 		if (attempts >= QUEUE_MAX_ATTEMPTS) {
 			log.error({ err, key, attempts }, 'queued work given up after failed starts');
-			drop(key, db);
-			// work nobody else tells of is not to end in the journal alone
-			if (handler.gaveUp) handler.gaveUp(parsed.data, error);
-			else
-				notify(
-					'schedule.failed',
-					{
-						severity: 'warning',
-						title: say('queue_given_up', { work: key, tries: attempts }),
-						body: error
-					},
-					{ db }
-				);
+			// Both or neither: gone and told by nobody, it would have vanished. Refused, the entry stays
+			// as `starting`, and the minute task comes back to it.
+			try {
+				db.transaction(() => {
+					drop(key, db);
+					// work nobody else tells of is not to end in the journal alone
+					if (handler.gaveUp) handler.gaveUp(parsed.data, error);
+					else
+						notify(
+							'schedule.failed',
+							{
+								severity: 'warning',
+								title: say('queue_given_up', { work: key, tries: attempts }),
+								body: error
+							},
+							{ db }
+						);
+				});
+			} catch (untold) {
+				log.warn({ err: untold, key }, 'the end of queued work could not be told; tried again');
+			}
 		} else {
 			log.warn({ err, key, attempts }, 'queued work failed to start; tried again later');
 			db.update(jobQueue)
@@ -288,7 +299,7 @@ export function retryQueued(db: Db = getDb(), now = new Date()): number {
 				or(
 					lte(jobQueue.nextAt, now.toISOString()),
 					// further off than any wait: written while the clock was ahead
-					gt(jobQueue.nextAt, new Date(now.getTime() + MAX_WAIT_MS + 60_000).toISOString())
+					gt(jobQueue.nextAt, new Date(now.getTime() + REST_MS + 60_000).toISOString())
 				)
 			)
 		)

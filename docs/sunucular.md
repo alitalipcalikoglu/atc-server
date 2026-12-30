@@ -46,6 +46,8 @@ Her sunucuya dakikada bir sorulur. Üç kez üst üste yanıt gelmezse ya da ana
 
 **Ayrıntılar…** son yanıtı gösterir: panel sürümü, çalışma süresi, yük, kullanım ve açık uyarılar. Yanıt vermeyen sunucuda bunlar son yanıtın alındığı ana aittir.
 
+Son deneme başarısız olduysa ya da son yanıt beş dakikadan eskiyse durum **Şu an doğrulanamıyor** olarak görünür. Üç deneme art arda başarısız olunca **Yanıt vermiyor** yazar ve bildirim gider.
+
 ## Listeden çıkarmak
 
 **Listeden çıkar…** izlemeyi bitirir ve kayıtlı anahtarı siler. Öteki sunucuda hiçbir şey değişmez; anahtarı oradaki **Ayarlar › API** sekmesinden ayrıca iptal edin.

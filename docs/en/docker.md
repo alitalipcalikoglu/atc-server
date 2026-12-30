@@ -33,6 +33,7 @@ A stack is one or more containers defined by a Docker Compose file. You paste th
 - **What is refused**: settings that give a container root rights on the server. `privileged`, the server's network (`network_mode: host`), the Docker socket (`docker.sock`) and mounting folders outside the stack's folder are among them.
 - **Settings taken from other files** (`include`, `extends`, `env_file`, `label_file`) go through the same check. The panel reads the files once and gives Compose the versions it has checked. Even if the file changes while it starts, the checked version is used.
 - **When a start counts as done**: the panel watches the services. If a service of the file has no container, did not start or does not stay up, the job ends with an error. If the services run but a health check has not settled in two minutes, the job is shown as **Completed, not ready** and names those services. Nothing is rolled back.
+- **A service that ends by itself**: if a service ends without an error and the file does not say that it stays, the job succeeds and the log names the service. Add `restart: unless-stopped` or a health check to a service that is meant to keep running. Its end then counts as an error.
 - **Download and apply updates…** creates again only the containers whose image has changed.
 - **Stop…** removes the containers. The files and volumes stay, and they come back with **Start…**. **Delete…** removes the file too. The data in volumes is deleted only if you choose it separately.
 

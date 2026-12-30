@@ -156,6 +156,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { callOp } from './op-call.ts';
+import { wholeConfig } from './docker-compose.ts';
 
 const port = (o: Record<string, unknown>) => ({ mode: 'ingress', protocol: 'tcp', ...o });
 const STACK = {
@@ -747,5 +748,20 @@ describe('the files a service takes its values from', () => {
 		expect(host.ran.map((r) => r.args.at(-1))).toEqual(['stop']);
 		host.onRun = undefined;
 		host.mounts = [];
+	});
+});
+
+// regression: a resolved file past 256 KB was cut in the middle, and was no JSON any more
+describe('the resolved file', () => {
+	const file = (n: number, pad?: number) =>
+		JSON.stringify({ services: { web: { labels: { x: 'a'.repeat(n) } } } }, null, pad);
+	it('goes whole, without its spaces when it is long, or not at all', () => {
+		expect(wholeConfig(file(300_000, 2))).toBe(file(300_000, 2));
+		const many = {
+			services: Object.fromEntries(Array.from({ length: 60_000 }, (_, i) => [i, {}]))
+		};
+		const dense = wholeConfig(JSON.stringify(many, null, 10));
+		expect(JSON.parse(dense)).toEqual(many);
+		expect(() => wholeConfig(file(20_000_000))).toThrow('too large');
 	});
 });

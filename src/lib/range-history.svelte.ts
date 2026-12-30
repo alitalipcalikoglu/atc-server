@@ -6,7 +6,12 @@ import { HIDDEN_GRACE_MS } from '#lib/sse-client.svelte.js';
 import { whenVisible } from '#lib/visible.js';
 import type { MetricRow } from '#lib/components/app/MetricChart.svelte';
 
-type Answer<P> = { points: P[]; percent?: number | null; unmeasuredMs?: number };
+type Answer<P> = {
+	points: P[];
+	percent?: number | null;
+	unmeasuredMs?: number;
+	assumedMs?: number;
+};
 
 export class RangeHistory<R extends string, P = MetricRow> {
 	/** The range the user chose: the buttons follow it at once. */

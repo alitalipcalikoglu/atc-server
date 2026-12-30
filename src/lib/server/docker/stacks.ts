@@ -3,6 +3,8 @@
 // show up in the container list under the project label.
 import { parseCompose } from '#lib/shared/compose-raw.js';
 import { errMessage } from '#lib/shared/error-message.js';
+import { log } from '#lib/server/log.js';
+import { publishScopes } from '#lib/server/platform/live.js';
 import { needRoom } from '#lib/server/platform/room.js';
 import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -10,7 +12,7 @@ import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { imageApp, stack } from '#lib/server/db/schema.js';
-import { keepCopies } from './stack-plan.js';
+import { keepCopies, stackPlan } from './stack-plan.js';
 import { watchServices } from './stack-watch.js';
 import { followContainers } from '#lib/server/sites/container-sites.js';
 import { resolvedImages } from '#lib/server/store/compose-import.js';
@@ -129,6 +131,28 @@ export async function resolvedCompose(row: Pick<StackRow, 'name' | 'dir'>): Prom
 	);
 	return r.output;
 }
+
+/** When the file of a stack was last asked for by `learnCopies`: one that cannot be read waits. */
+const learnt = new Map<string, number>();
+const LEARN_AGAIN_MS = 10 * 60_000;
+/**
+ * Reads what a stack is to look like anew when its containers were made since the last start from
+ * here (compose by hand) or before the panel kept it: until then a missing service goes unnoticed.
+ * Nobody waits for it; the page is told when it is known.
+ */
+export function learnCopies(row: Pick<StackRow, 'name' | 'dir'>, now = Date.now()): void {
+	if (now - (learnt.get(row.name) ?? -Infinity) < LEARN_AGAIN_MS) return;
+	learnt.set(row.name, now);
+	void resolvedCompose(row)
+		.then((config) => {
+			keepCopies(row.name, stackPlan(config).copies);
+			publishScopes(['store']);
+		})
+		.catch((err: unknown) =>
+			log.warn({ err, stack: row.name }, 'the file of a stack was not read')
+		);
+}
+
 /** The image of each service of a stack's file as compose resolves it. */
 export const stackImages = async (
 	row: Pick<StackRow, 'name' | 'dir'>

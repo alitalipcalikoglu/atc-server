@@ -491,7 +491,9 @@ export const settingSchemas = {
 		allowPrivate: z.boolean(),
 		tokenEnc: z.string().nullable(),
 		/** The authority of its certificate, when it is not one everybody knows (PEM). */
-		ca: z.string().nullable()
+		ca: z.string().nullable(),
+		/** Another one with each save: the same values set again are told from ones nobody touched. */
+		rev: z.string().optional()
 	}),
 	/** The last line that reached it, and since when and why the next ones wait. */
 	audit_export_state: z.object({
