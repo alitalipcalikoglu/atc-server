@@ -80,7 +80,9 @@
 				? m.store_source_checked_pending({ id: t.id })
 				: d.result === 'error'
 					? void toast.error(m.store_source_checked_error({ id: t.id }))
-					: m.store_source_checked_same({ id: t.id })
+					: d.result === 'skipped'
+						? void toast.warning(m.store_source_checked_skipped({ id: t.id }))
+						: m.store_source_checked_same({ id: t.id })
 		);
 
 	const kindLabel: Record<TemplateSource['kind'], () => string> = {
@@ -309,7 +311,7 @@
 		title={m.store_source_review_title({ id: t.id })}
 		description={m.store_source_review_desc({ version: nextVersion(t.version) })}
 		action={act('templateApply')}
-		fields={{ id: t.id }}
+		fields={{ id: t.id, revision: t.pending?.revision ?? '' }}
 		submitLabel={m.store_source_review_submit()}
 		onsuccess={(d: Record<string, unknown>) =>
 			toast.success(

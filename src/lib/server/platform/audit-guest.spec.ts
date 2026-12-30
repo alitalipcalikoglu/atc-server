@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { asc } from 'drizzle-orm';
-import { AUDIT_ROWS_MAX, audit, trimAudit } from './audit.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { asc, sql } from 'drizzle-orm';
+import { AUDIT_GUEST_ROWS_MAX, AUDIT_ROWS_MAX, audit, trimAudit } from './audit.js';
 import {
 	auditGuest,
 	countGuest,
@@ -87,6 +87,12 @@ describe('the bound of the audit log', () => {
 		expect(await trimAudit(db, 4)).toBe(6);
 		expect(lines().map((l) => l.split(' ')[0])).toEqual(['a.21', 'a.22', 'a.23', 'a.24']);
 		expect(await trimAudit(db, 4)).toBe(0);
+		// regression: with holes between them the span of the ids is longer than the list, and lines
+		// went although there were fewer than are kept
+		db.run(sql`DELETE FROM audit_log WHERE action IN ('a.22', 'a.23')`);
+		audit('admin', 'a.25', undefined, undefined, undefined, db);
+		expect(await trimAudit(db, 3)).toBe(0);
+		expect(await trimAudit(db, 2)).toBe(1);
 	});
 
 	// regression: under the one bound the lines anybody can cause pushed out what the
@@ -112,17 +118,13 @@ describe('the bound of the audit log', () => {
 	it('is looked at as lines are written, the first one after a start too', async () => {
 		expect(AUDIT_ROWS_MAX).toBeGreaterThanOrEqual(100_000);
 		const fresh = testDb();
-		// as if an earlier run had left more than the bound: ids far apart
+		// an earlier run left more than the bound of what a request without a session causes
 		fresh.$client.exec(
-			`insert into audit_log (id, at, actor, action) values (1, 'x', 'a', 'old'), (${AUDIT_ROWS_MAX + 5}, 'x', 'a', 'new')`
+			`with recursive n(i) as (select 1 union all select i + 1 from n where i < ${AUDIT_GUEST_ROWS_MAX + 5})
+			insert into audit_log (at, actor, action) select 'x', 'a', 'auth.login.fail' from n`
 		);
 		audit('admin', 'first.after.start', undefined, undefined, undefined, fresh);
-		await new Promise((r) => setTimeout(r, 20));
-		const left = fresh
-			.select({ action: auditLog.action })
-			.from(auditLog)
-			.orderBy(asc(auditLog.id))
-			.all();
-		expect(left.map((r) => r.action)).toEqual(['new', 'first.after.start']);
+		const left = () => fresh.$client.prepare('select count(*) from audit_log').pluck().get();
+		await vi.waitFor(() => expect(left()).toBe(AUDIT_GUEST_ROWS_MAX + 1));
 	});
 });

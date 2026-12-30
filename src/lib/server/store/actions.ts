@@ -35,8 +35,6 @@ import {
 } from '#lib/server/store/store.js';
 import { setInstallAddress, updateInstall } from '#lib/server/store/update.js';
 import {
-	applyPending,
-	checkTemplateSource,
 	draftFromSource,
 	getOwnTemplate,
 	ImportError,
@@ -46,6 +44,7 @@ import {
 	templateProblem,
 	type ImportDeps
 } from './sources.js';
+import { applyPending, checkTemplateSource } from './source-updates.js';
 import { agent } from '#lib/server/agent/client.js';
 import { readSource } from './source.js';
 import { ownTemplateView, templateSourceSchema, type TemplateSource } from '#lib/store.js';
@@ -500,12 +499,15 @@ export async function templateCheckAction(event: RequestEvent): Promise<Outcome>
 /** Takes the compose file waiting at the source into the template. */
 export async function templateApplyAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
-	const p = await parseForm(event.request, z.object({ id: z.string().regex(STORE_ID) }).strict());
+	const p = await parseForm(
+		event.request,
+		z.object({ id: z.string().regex(STORE_ID), revision: z.string().max(64) }).strict()
+	);
 	const row = p.data && getOwnTemplate(p.data.id);
-	if (!row) return invalid('templateApply', m.store_template_error_gone());
+	if (!p.data || !row) return invalid('templateApply', m.store_template_error_gone());
 	const actor = signedIn(event).username;
 	try {
-		const t = applyPending(row.id);
+		const t = applyPending(row.id, p.data.revision);
 		audit(
 			actor,
 			`${AREA}.template.source.apply`,
@@ -527,7 +529,11 @@ export async function templateApplyAction(event: RequestEvent): Promise<Outcome>
 			'templateApply',
 			e.code === 'no_pending'
 				? m.store_source_nothing()
-				: m.store_import_error_invalid({ detail: e.message })
+				: e.code === 'changed'
+					? m.store_source_changed()
+					: e.code === 'fields'
+						? m.store_import_problem_fields()
+						: m.store_import_error_invalid({ detail: e.message })
 		);
 	}
 }

@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { endedJobs, jobLabel, sortJobs } from './jobs.js';
+import { endedJobs, jobLabel, jobState, sortJobs } from './jobs.js';
+import * as m from '#lib/paraglide/messages.js';
 
 describe('job tray helpers', () => {
+	it('shows a job that ended before its services were ready as such', () => {
+		const ok = { status: 'ok' as const, error: null };
+		expect(jobState({ ...ok, notReady: ['db'] })).toEqual({
+			tone: 'warn',
+			text: m.job_not_ready()
+		});
+		expect(jobState({ ...ok, notReady: [] }).tone).toBe('ok');
+	});
+
 	it('labels known kinds, keeps the image name and falls back to the raw kind', () => {
 		expect(jobLabel('apt.upgrade')).toBe('Paket güncellemesi');
 		expect(jobLabel('docker.pull:nginx:1.27')).toBe('İmaj indirme: nginx:1.27');

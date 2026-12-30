@@ -32,6 +32,7 @@ A stack is one or more containers defined by a Docker Compose file. You paste th
 - **A port written without an address** (`8080:80`) is opened only on `127.0.0.1`. To open it to every address, write `0.0.0.0:8080:80`. Docker lets this port pass before the firewall.
 - **What is refused**: settings that give a container root rights on the server. `privileged`, the server's network (`network_mode: host`), the Docker socket (`docker.sock`) and mounting folders outside the stack's folder are among them.
 - **Settings taken from other files** (`include`, `extends`, `env_file`, `label_file`) go through the same check. The panel reads the files once and gives Compose the versions it has checked. Even if the file changes while it starts, the checked version is used.
+- **When a start counts as done**: the panel watches the services. If a service of the file has no container, did not start or does not stay up, the job ends with an error. If the services run but a health check has not settled in two minutes, the job is shown as **Completed, not ready** and names those services. Nothing is rolled back.
 - **Download and apply updates…** creates again only the containers whose image has changed.
 - **Stop…** removes the containers. The files and volumes stay, and they come back with **Start…**. **Delete…** removes the file too. The data in volumes is deleted only if you choose it separately.
 

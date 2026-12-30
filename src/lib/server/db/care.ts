@@ -78,6 +78,18 @@ export async function copyAside(db: Db, target: string): Promise<void> {
 		);
 }
 
+/** Tables with rows that point at a row that is not there: `quick_check` does not look at those. */
+async function brokenLinks(db: Db): Promise<string[]> {
+	const file = db.$client.name;
+	const look = "db.pragma('foreign_key_check').map((r) => r.table)";
+	const tables = inMemory(file)
+		? (db.$client.pragma('foreign_key_check') as { table: string }[]).map((r) => r.table)
+		: await onOwnThread<string[]>(file, `return ${look};`, true);
+	const rows = new Map<string, number>();
+	for (const t of tables) rows.set(t, (rows.get(t) ?? 0) + 1);
+	return [...rows].map(([t, n]) => `${t} (${n})`);
+}
+
 type Checkpoint = { busy: number; log: number; checkpointed: number };
 /**
  * Folds the write-ahead log back and empties it beside the panel's work. The long part (PASSIVE)
@@ -191,6 +203,20 @@ export async function careForDb(
 					title: say('db_broken'),
 					body: say('db_broken_body', { problems: out.check }),
 					data: { problems: problems.slice(0, 20) }
+				},
+				{ db }
+			);
+		const links = await brokenLinks(db);
+		if (links.length === 0) resolve('db.integrity', 'links', { title: say('db_links_ok') }, { db });
+		else
+			fire(
+				'db.integrity',
+				'links',
+				{
+					severity: 'warning',
+					title: say('db_links'),
+					body: say('db_links_body', { tables: links.slice(0, 20).join(', ') }),
+					data: { tables: links.slice(0, 20) }
 				},
 				{ db }
 			);

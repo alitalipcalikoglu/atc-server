@@ -19,7 +19,7 @@
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 
 	const MAX_LINES = 2000;
-	type JobEnd = { status: 'ok' | 'failed'; error: string | null };
+	type JobEnd = { status: 'ok' | 'failed'; error: string | null; notReady: string[] };
 
 	let {
 		jobId,
@@ -46,7 +46,9 @@
 	// an ended job shows its state at once, not "running" until the stream says so
 	const job = $derived(
 		end ??
-			(listed && listed.status !== 'running' ? listed : { status: 'running' as const, error: null })
+			(listed && listed.status !== 'running'
+				? listed
+				: { status: 'running' as const, error: null, notReady: [] })
 	);
 	const stoppable = $derived(job.status === 'running' && listed?.cancellable === true);
 	const badge = $derived(
@@ -129,6 +131,13 @@
 		{/if}
 	{:else if job.status === 'failed' && job.error === JOB_INTERRUPTED}
 		<Notice tone="warn" title={m.job_interrupted_desc()} testid="job-interrupted" />
+	{/if}
+	{#if job.status === 'ok' && job.notReady.length > 0}
+		<Notice
+			tone="warn"
+			title={m.job_not_ready_desc({ services: job.notReady.join(', ') })}
+			testid="job-not-ready"
+		/>
 	{/if}
 	<LogView
 		rows={log.rows}

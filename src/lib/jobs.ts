@@ -11,6 +11,8 @@ export type JobSummary = {
 	startedAt: string;
 	finishedAt: string | null;
 	error: string | null;
+	/** Services it started whose health check had not settled when it ended. */
+	notReady: string[];
 	/** The user may stop it. */
 	cancellable: boolean;
 };
@@ -55,7 +57,10 @@ const states: Record<JobSummary['status'], { tone: Tone; text: () => string }> =
 export const jobFailed = (j: Pick<JobSummary, 'status' | 'error'>): boolean =>
 	j.status === 'failed' && j.error !== JOB_STOPPED && j.error !== JOB_INTERRUPTED;
 /** Badge of a job. */
-export function jobState(j: Pick<JobSummary, 'status' | 'error'>): { tone: Tone; text: string } {
+export function jobState(
+	j: Pick<JobSummary, 'status' | 'error'> & { notReady?: readonly string[] }
+): { tone: Tone; text: string } {
+	if (j.status === 'ok' && j.notReady?.length) return { tone: 'warn', text: m.job_not_ready() };
 	if (j.status === 'failed' && j.error === JOB_INTERRUPTED)
 		return { tone: 'warn', text: m.job_interrupted() };
 	if (j.status === 'failed' && !jobFailed(j)) return { tone: 'muted', text: m.job_stopped() };

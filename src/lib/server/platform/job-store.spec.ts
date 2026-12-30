@@ -10,7 +10,7 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 }));
 
 import { JOB_INTERRUPTED } from '#lib/jobs.js';
-import { deploy, jobQueue } from '#lib/server/db/schema.js';
+import { deploy, jobQueue, notificationEvent } from '#lib/server/db/schema.js';
 import {
 	enqueue,
 	finishQueued,
@@ -78,7 +78,15 @@ describe('jobs kept across a restart', () => {
 				finishedAt: null,
 				status: 'running' as const
 			};
-			return { ...made, lines: [], dropped: 0, result: null, error: null, cancellable: false };
+			return {
+				...made,
+				lines: [],
+				dropped: 0,
+				result: null,
+				error: null,
+				notReady: [],
+				cancellable: false
+			};
 		};
 		store.insert(one('long', 0));
 		store.append('long', 0, ['first line'], 100);
@@ -90,6 +98,17 @@ describe('jobs kept across a restart', () => {
 		expect(store.get('long')).toMatchObject({ status: 'running', lines: ['first line'] });
 		expect(store.get('j5')).toBeUndefined();
 		expect(store.get('j6')).toBeDefined();
+		// and not the moment it ends either, though it began before all of them
+		store.finish({ ...one('long', 0), status: 'ok', finishedAt: at(1000), notReady: ['db'] });
+		expect(store.get('long')).toMatchObject({
+			status: 'ok',
+			notReady: ['db'],
+			lines: ['first line']
+		});
+		expect(store.get('j6')).toBeUndefined();
+		expect(() => store.finish({ ...one('none', 1), status: 'ok', finishedAt: at(1) })).toThrow(
+			'no record'
+		);
 	});
 
 	it('ends a job and its deploy record as interrupted when the panel stopped while it ran', () => {
@@ -267,6 +286,20 @@ describe('queued work', () => {
 		for (let i = 0; i < QUEUE_MAX_ATTEMPTS; i++) startQueued('k3');
 		expect(isQueued('k3')).toBe(false);
 		expect(gaveUp).toEqual(['shop: no such app']);
+	});
+
+	// regression: work of a kind this version does not know, or cannot read, went with a log line only
+	it('tells when queued work cannot be read', () => {
+		registerQueueHandler('strict', z.object({ id: z.string() }), () => 'started');
+		enqueue('deploy:site:a', 'strict', { other: 1 });
+		enqueue('deploy:site:b', 'unknown', {});
+		for (const key of ['deploy:site:a', 'deploy:site:b']) {
+			expect(startQueued(key)).toBe(false);
+			expect(isQueued(key)).toBe(false);
+		}
+		const told = state.db!.select().from(notificationEvent).all();
+		expect(told.map((e) => e.kind)).toEqual(['schedule.failed', 'schedule.failed']);
+		expect(told[1]?.title).toContain('deploy:site:b');
 	});
 
 	// regression: a wait written while the clock was ahead held the work until that date

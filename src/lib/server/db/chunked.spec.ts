@@ -19,7 +19,9 @@ describe('deleteInChunks', () => {
 				.run();
 		let turns = 0;
 		const ticking = setInterval(() => turns++, 0);
-		const gone = await deleteInChunks(db, auditLog, lt(auditLog.at, rows[2_000].at), 300);
+		const gone = await deleteInChunks(db, auditLog, lt(auditLog.at, rows[2_000].at), {
+			chunk: 300
+		});
 		clearInterval(ticking);
 		expect(gone).toBe(2_000);
 		expect(db.select().from(auditLog).all()).toHaveLength(500);

@@ -275,6 +275,18 @@ function webService(lines: Line[], list: Service[]): Web | null {
 	return null;
 }
 
+/** Whether a service of the file publishes or exposes the port. */
+export function listsPort(yaml: string, service: string, port: number): boolean {
+	const lines = toLines(yaml);
+	const keys = servicesOf(lines).find((s) => s.name === service)?.keys;
+	return ['ports', 'expose'].some((key) => {
+		const at = keys?.get(key);
+		return (
+			at !== undefined && listItems(lines, at).some((i) => containerPort(i.text)?.port === port)
+		);
+	});
+}
+
 /** Each mounted folder a named volume, listed under `volumes:`. */
 function volumeEdits(lines: Line[], folders: Map<number, Folder>): Edit[] {
 	const edits: Edit[] = [];
@@ -542,6 +554,23 @@ export function resolvedImages(config: string): Record<string, string | null> {
 			name,
 			typeof s.image === 'string' ? s.image : null
 		])
+	);
+}
+
+/** How many containers `up` makes for each service of a resolved file. */
+export function serviceCopies(config: string): Map<string, number> {
+	const parsed = JSON.parse(config) as {
+		services?: Record<
+			string,
+			{ scale?: unknown; deploy?: { replicas?: unknown }; provider?: unknown }
+		>;
+	};
+	const number = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+	return new Map(
+		Object.entries(parsed.services ?? {})
+			// (a `provider` service is run by a program of its own and has no container)
+			.filter(([, s]) => !s.provider)
+			.map(([name, s]) => [name, number(s.scale) ?? number(s.deploy?.replicas) ?? 1])
 	);
 }
 

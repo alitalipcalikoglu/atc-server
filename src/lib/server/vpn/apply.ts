@@ -89,6 +89,14 @@ export async function vpnState(vpn: VpnSettings, db: Db = getDb()): Promise<OpPa
 	};
 }
 
+/** The ports only the VPN may reach (`51000/tcp`); they stand open while the firewall is off. */
+export async function vpnOnlyPorts(db: Db = getDb()): Promise<string[]> {
+	const vpn = getVpn(db);
+	if (!vpn || listRules(db).length === 0) return [];
+	const { guards } = await vpnState(vpn, db);
+	return [...new Set(guards.map((g) => `${g.port}/${g.proto}`))];
+}
+
 /**
  * Applies the VPN on the server; a VPN never set up is left alone. Applies run in turn with every
  * other firewall change, and each reads the state when its turn comes: an apply that started

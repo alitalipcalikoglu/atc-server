@@ -120,6 +120,59 @@ describe('reading a source', () => {
 		expect(r.head).toBe('trunk');
 		expect(r.refs.get('refs/heads/dev')).toBe(C2);
 		expect(r.refs.get('refs/tags/v1^{}')).toBe(C2);
+		expect(r.whole).toBe(true);
+		// regression: `12zz` was read as a length, and a line that ends early as a whole one
+		for (const broken of [refsText().slice(0, -30), `${refsText()}12zz${C1} refs/heads/x\n`])
+			expect(parseRefs(broken).whole, broken.slice(-20)).toBe(false);
+	});
+
+	// regression: only names of ASCII letters were taken; a branch and a tag of one name were mixed
+	it('reads names in any script, and a tag beside a branch of the same name', async () => {
+		const repo = 'https://github.com/acme/notes';
+		const text =
+			refsText().replace(/0000$/, '') +
+			pkt(`${C1} refs/heads/özellik/giriş\n`) +
+			pkt(`${C1} refs/heads/both\n`) +
+			pkt(`${C2} refs/tags/both\n`) +
+			'0000';
+		const raw = 'https://raw.githubusercontent.com/acme/notes';
+		const file = { status: 200, text: 'services: {}\n' };
+		const { get } = fakeGet({
+			[`${repo}.git/info/refs?service=git-upload-pack`]: { status: 200, text },
+			[`${raw}/${C1}/${encodeURIComponent('dağıtım')}/a%20b%23.yaml`]: file,
+			[`${raw}/${C1}/compose.yaml`]: file,
+			[`${raw}/${C2}/compose.yaml`]: file
+		});
+		const read = (address: string) => readSource(parseSource(address) as never, get);
+		expect(await read(`${repo}/blob/özellik/giriş/dağıtım/a%20b%23.yaml`)).toMatchObject({
+			branch: 'özellik/giriş',
+			path: 'dağıtım/a b#.yaml',
+			ref: 'heads'
+		});
+		expect(await read(`${raw}/refs/tags/both/compose.yaml`)).toMatchObject({
+			revision: C2,
+			ref: 'tags'
+		});
+		expect(await read(`${raw}/refs/heads/both/compose.yaml`)).toMatchObject({ revision: C1 });
+		// what was stored is read as it was stored, not guessed again
+		const src = { kind: 'git' as const, repo, known: true as const };
+		expect(
+			await readSource({ ...src, branch: 'both', path: 'compose.yaml', ref: 'tags' }, get)
+		).toMatchObject({ revision: C2, branch: 'both' });
+		await expect(
+			readSource({ ...src, branch: 'both/gone', path: 'compose.yaml' }, get)
+		).rejects.toThrow('branch both/gone not found');
+	});
+
+	it('says when the list of branches was cut or is broken', async () => {
+		const repo = 'https://github.com/acme/notes';
+		const text = refsText().slice(0, -30);
+		const at = (truncated: boolean) =>
+			fakeGet({
+				[`${repo}.git/info/refs?service=git-upload-pack`]: { status: 200, text, truncated }
+			}).get;
+		await expect(gitHead(repo, 'gone', at(true))).rejects.toThrow('part of the long list');
+		await expect(gitHead(repo, 'gone', at(false))).rejects.toMatchObject({ code: 'not_git' });
 	});
 
 	it('follows the default branch or a named one', async () => {
@@ -209,7 +262,8 @@ describe('reading a source', () => {
 			revision: C1,
 			compose: 'services: {}\n',
 			branch: 'main',
-			path: 'docker-compose.yml'
+			path: 'docker-compose.yml',
+			ref: 'heads'
 		});
 		expect(asked).toContain(`${repo}/raw/${C1}/compose.yml`);
 	});

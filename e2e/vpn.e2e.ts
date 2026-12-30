@@ -240,6 +240,17 @@ ownTest('VPN-only rules close a site and refuse to lock the panel out', async ({
 		await expect(page.getByTestId(notice)).toContainText(text);
 		await expectNoOverflow(page);
 		await closeToasts(page);
+		if (port === '64999') {
+			// regression: turning the firewall off opened the port to everyone
+			await page.goto('/security?tab=firewall');
+			await page.getByRole('switch', { name: 'Güvenlik duvarı' }).click();
+			const off = page.getByRole('alertdialog');
+			await off.getByRole('button', { name: 'Duvarı kapat' }).click();
+			await expect(off).toContainText(`yalnız VPN'e açık şu portlar internete açılırdı`);
+			await expect(off).toContainText('64999/tcp');
+			await off.getByRole('button', { name: 'Vazgeç' }).click();
+			await page.goto('/server?tab=vpn');
+		}
 		await page.getByRole('button', { name: `Port: ${port}/tcp için işlemler` }).click();
 		await page.getByRole('menuitem', { name: 'Kaldır…' }).click();
 		await page.getByRole('alertdialog').getByRole('button', { name: 'Kaldır' }).click();

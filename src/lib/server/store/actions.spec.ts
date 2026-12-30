@@ -85,16 +85,19 @@ vi.mock('./update.js', async (orig) => ({
 		return { id: 'job-2' };
 	}
 }));
+vi.mock('./source-updates.js', async (orig) => ({
+	...(await orig<typeof import('./source-updates.js')>()),
+	applyPending: (id: string) => {
+		step('apply', id);
+		return { id, version: '2' };
+	}
+}));
 vi.mock('./sources.js', async (orig) => ({
 	...(await orig<typeof import('./sources.js')>()),
 	getOwnTemplate: (id: string) => (state.own ? { id } : undefined),
 	saveOwnTemplate: (t: { id: string }, previous: string | null, _db: unknown, source: unknown) =>
 		step('save', t.id, previous, source),
 	removeOwnTemplate: (id: string) => step('removeTemplate', id),
-	applyPending: (id: string) => {
-		step('apply', id);
-		return { id, version: '2' };
-	},
 	draftFromSource: () => Promise.reject(state.fail ?? new Error('no draft in this test'))
 }));
 
@@ -292,16 +295,21 @@ describe('templates of one’s own', () => {
 	});
 
 	it('takes what waits at the source, and keeps a failure in the audit log', async () => {
-		expect(await actions.templateApplyAction(event({ id: 'mine' }))).toMatchObject({
+		expect(await actions.templateApplyAction(event({ id: 'mine', revision: 'r1' }))).toMatchObject({
 			ok: true,
 			version: '2'
 		});
 		state.fail = new SourceError('no_pending', 'mine');
-		expect(await actions.templateApplyAction(event({ id: 'mine' }))).toMatchObject({
+		expect(await actions.templateApplyAction(event({ id: 'mine', revision: 'r1' }))).toMatchObject({
 			error: m.store_source_nothing()
+		});
+		state.fail = new SourceError('changed', 'mine');
+		expect(await actions.templateApplyAction(event({ id: 'mine', revision: 'r1' }))).toMatchObject({
+			error: m.store_source_changed()
 		});
 		expect(audited()).toEqual([
 			'store.template.source.apply',
+			'store.template.source.apply.failed',
 			'store.template.source.apply.failed'
 		]);
 	});

@@ -559,3 +559,9 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 217 | Denetim günlüğünün dışarı aktarılması | Her satır, sunucunun dışındaki bir günlük sunucusuna da gönderilir. |
 | 218 | Python ve Go uygulamaları | Dockerfile'ı olmayan Python ve Go depoları tanınır ve çalıştırılır. |
 | 219 | Kararlı sürüm kanalı ve hazır paket | Panel yalnız kararlı sürümleri önerebilir; güncellemede sunucuda derleme yapılmaz. |
+| 220 | 1.93.1 inceleme belgesi | Belgede doğrulanan hatalar düzeltilir. |
+| 221 | Kayıt güvenilirliği | Geçiş denetimi satır satır bakar, eski kopuk kayıtlar bulunup bildirilir; denetim günlüğünün sayacı ve sınırı doğru çalışır; işin kaydı ve günlüğü veritabanı hatasında kaybolmaz. |
+| 222 | Mağaza kaynakları | Dal ve etiket kesin okunur, denetimler yarışmaz, yönetici yalnız gördüğü güncellemeyi alır, yeni sorular sessizce kesilmez. |
+| 223 | Yığınlar, VPN ve kuyruk | Eksik, duraklatılmış ya da henüz hazır olmayan servis görünür; VPN'e özel port varken güvenlik duvarı kapatılamaz; atılan kuyruk işi bildirilir. |
+| 224 | Kalan iddialar | Güvenlik, API, yedek, sürüm ve arayüz maddeleri kodda tek tek doğrulanır, doğru çıkanlar düzeltilir. |
+| 225 | Denemeler | Boş makineye geri kurma, hata denemeleri, 10/100/500 uygulama ölçümü, bozuk girdi, klavye ve büyütme. |

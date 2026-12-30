@@ -32,6 +32,7 @@ Yığın, bir Docker Compose dosyasıyla tanımlanan bir ya da daha çok kapsay�
 - **Adres yazılmamış port** (`8080:80`) yalnız `127.0.0.1` üzerinde açılır. Her adrese açmak için `0.0.0.0:8080:80` yazın; Docker bu portu güvenlik duvarından önce geçirir.
 - **Reddedilenler**: kapsayıcıya sunucuda root yetkisi veren ayarlar. `privileged`, sunucunun ağı (`network_mode: host`), Docker soketi (`docker.sock`) ve yığının klasörü dışındaki klasörleri bağlamak bunlardandır.
 - **Başka dosyalardan alınan ayarlar** (`include`, `extends`, `env_file`, `label_file`) da aynı denetimden geçer. Panel dosyaları bir kez okur ve Compose'a denetlediği hâllerini verir; dosya başlatma sırasında değişse de denetlenmiş hâli kullanılır.
+- **Başlatma ne zaman bitmiş sayılır**: panel servisleri izler. Dosyadaki bir servisin kapsayıcısı eksikse, başlamadıysa ya da ayakta kalmıyorsa iş hatayla biter. Servisler çalışıyor ama bir sağlık denetimi iki dakikada sonuçlanmadıysa iş **Bitti, hazır değil** olarak görünür ve o servislerin adını yazar; hiçbir şey geri alınmaz.
 - **Güncellemeleri indir ve uygula…** yalnız imajı değişen kapsayıcıları yeniden oluşturur.
 - **Durdur…** kapsayıcıları kaldırır; dosya ve birimler kalır, **Başlat…** ile geri gelir. **Sil…** dosyayı da kaldırır. Birimlerdeki veriler ancak ayrıca seçerseniz silinir.
 

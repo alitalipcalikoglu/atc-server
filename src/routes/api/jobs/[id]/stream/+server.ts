@@ -14,7 +14,8 @@ export const GET: RequestHandler = ({ request, params }) => {
 			(e) => {
 				if (e.type === 'line') send('line', e.line);
 				else {
-					send('end', { status: e.status, result: e.result, error: e.error });
+					const { status, result, error, notReady } = e;
+					send('end', { status, result, error, notReady });
 					// let the client read `end` before the stream closes
 					setTimeout(close, 50);
 				}
@@ -23,7 +24,7 @@ export const GET: RequestHandler = ({ request, params }) => {
 			(lines) => replay(lines.map((line) => ['line', line] as const))
 		);
 		if (!stop) {
-			send('end', { status: 'failed', result: null, error: 'not_found' });
+			send('end', { status: 'failed', result: null, error: 'not_found', notReady: [] });
 			setTimeout(close, 50);
 			return () => {};
 		}

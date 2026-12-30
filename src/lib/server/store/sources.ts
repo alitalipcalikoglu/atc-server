@@ -3,11 +3,9 @@
 // again; a changed compose file waits as `pending` until the admin looks at the difference and
 // takes it, so nothing on the server changes on its own.
 import { errMessage } from '#lib/shared/error-message.js';
-import { say } from '#lib/server/notify/text.js';
-import { eq, isNotNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { storeTemplate } from '#lib/server/db/schema.js';
-import { notify } from '#lib/server/notify/events.js';
 import { composeServices } from '#lib/server/docker/stacks.js';
 import {
 	STORE_ID,
@@ -19,10 +17,9 @@ import {
 	type TemplateSource,
 	type TemplateSourceState
 } from '#lib/store.js';
-import { addExpose, composeFields, importCompose, type ComposeProblem } from './compose-import.js';
+import { addExpose, importCompose, type ComposeProblem } from './compose-import.js';
 import {
 	parseSource,
-	readSource,
 	SourceFetchError,
 	sourceName,
 	type SourceFile,
@@ -33,7 +30,7 @@ export const OWN_TEMPLATES_MAX = 100;
 
 export class SourceError extends Error {
 	constructor(
-		readonly code: 'exists' | 'limit' | 'not_found' | 'no_pending',
+		readonly code: 'exists' | 'limit' | 'not_found' | 'no_pending' | 'changed' | 'fields',
 		message: string
 	) {
 		super(message);
@@ -301,6 +298,7 @@ export async function draftFromSource(
 						repo: src.repo,
 						branch: file.branch ?? src.branch ?? 'HEAD',
 						path: file.path ?? src.path ?? 'compose.yaml',
+						...(file.ref ? { ref: file.ref } : {}),
 						revision: file.revision
 					}
 				: { kind: 'url', url: src.url, revision: file.revision };
@@ -334,133 +332,4 @@ export async function draftFromSource(
 				compose
 			} as StoreTemplate);
 	return { template, source };
-}
-
-// ---- following the source -------------------------------------------------------------------------
-
-const bump = (v: string): string => {
-	const p = v.split('.').map(Number);
-	while (p.length < 3) p.push(0);
-	p[2] += 1;
-	return p.join('.');
-};
-
-/** Reads one template's source again; a changed compose file is kept as `pending`. */
-export async function checkTemplateSource(
-	row: OwnTemplateRow,
-	db: Db = getDb(),
-	read: ImportDeps['read'] = readSource,
-	now = new Date()
-): Promise<'same' | 'pending' | 'error' | 'skipped'> {
-	const state = rowSource(row);
-	if (!state || state.source.kind === 'image') return 'skipped';
-	const src = state.source;
-	const save = (next: Partial<TemplateSourceState>, pending?: PendingSource | null) =>
-		db
-			.update(storeTemplate)
-			.set({
-				source: JSON.stringify({ ...state, ...next }),
-				...(pending !== undefined ? { pending: pending ? JSON.stringify(pending) : null } : {})
-			})
-			.where(eq(storeTemplate.id, row.id))
-			.run();
-	const at = now.toISOString();
-	let file: SourceFile;
-	try {
-		file = await read(
-			src.kind === 'git'
-				? { kind: 'git', repo: src.repo, branch: src.branch, path: src.path }
-				: { kind: 'url', url: src.url }
-		);
-	} catch (e) {
-		save({ checkedAt: at, error: errMessage(e) });
-		return 'error';
-	}
-	const pendingNow = rowPending(row);
-	if (file.revision === src.revision || file.revision === pendingNow?.revision) {
-		save({ checkedAt: at, error: null });
-		return pendingNow ? 'pending' : 'same';
-	}
-	const got = importCompose(file.compose);
-	if (!got.ok) {
-		save({ checkedAt: at, error: got.problems.map((p) => p.code).join(', ') });
-		return 'error';
-	}
-	const template = templateSchema.parse(JSON.parse(row.template));
-	if (got.value.compose === template.compose) {
-		// a commit that did not touch the file
-		save({ source: { ...src, revision: file.revision }, checkedAt: at, error: null }, null);
-		return 'same';
-	}
-	save(
-		{ checkedAt: at, error: null },
-		{ revision: file.revision, compose: got.value.compose, web: got.value.web, foundAt: at }
-	);
-	notify(
-		'store.update',
-		{
-			key: `template:${row.id}`,
-			severity: 'info',
-			title: say('template_update', { name: template.name, id: row.id }),
-			body: src.kind === 'git' ? `${src.repo} ${file.revision.slice(0, 12)}` : src.url,
-			data: { template: row.id, revision: file.revision }
-		},
-		{ db }
-	);
-	return 'pending';
-}
-
-/** Every followed source, one after another; a failing one only records its error. */
-export async function checkTemplateSources(
-	db: Db = getDb(),
-	read: ImportDeps['read'] = readSource
-): Promise<number> {
-	let pending = 0;
-	for (const row of db.select().from(storeTemplate).where(isNotNull(storeTemplate.source)).all())
-		if ((await checkTemplateSource(row, db, read)) === 'pending') pending++;
-	return pending;
-}
-
-/**
- * Takes the compose file waiting at the source: its new variables become questions (the ones the
- * admin wrote stay as written), the version goes up one patch so installed copies are offered the
- * update, and the source moves to the new revision.
- */
-export function applyPending(id: string, db: Db = getDb()): StoreTemplate {
-	const row = getOwnTemplate(id, db);
-	if (!row) throw new SourceError('not_found', 'template not found');
-	const pending = rowPending(row);
-	const state = rowSource(row);
-	if (!pending || !state || state.source.kind === 'image')
-		throw new SourceError('no_pending', 'nothing waits at the source');
-	const t = templateSchema.parse(JSON.parse(row.template));
-	const known = new Set(t.fields.map((f) => f.key));
-	const added = (composeFields(pending.compose) ?? []).filter((f) => !known.has(f.key));
-	const services = composeServices(pending.compose);
-	const web =
-		t.web && services.includes(t.web.service)
-			? t.web
-			: pending.web
-				? { ...pending.web, domain: t.web?.domain ?? 'optional' }
-				: undefined;
-	const next = templateSchema.parse({
-		...t,
-		version: bump(t.version),
-		fields: [...t.fields, ...added].slice(0, 30),
-		...(web ? { web } : { web: undefined }),
-		compose: pending.compose
-	});
-	const problem = templateProblem(next);
-	if (problem) throw new SourceError('not_found', problem);
-	const source = { ...state.source, revision: pending.revision };
-	db.update(storeTemplate)
-		.set({
-			template: JSON.stringify(next),
-			source: JSON.stringify({ ...state, source, error: null }),
-			pending: null,
-			updatedAt: new Date().toISOString()
-		})
-		.where(eq(storeTemplate.id, id))
-		.run();
-	return next;
 }

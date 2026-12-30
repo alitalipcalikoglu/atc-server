@@ -632,6 +632,17 @@ ownTest(
 		await expect(result).toContainText('Üretilen parolalar bir daha gösterilmez');
 		await result.getByRole('button', { name: 'Parolaları aldım, kapat' }).click();
 
+		// started, and a service has not said yet that it is well
+		await page.unroute(stream);
+		const slow = { status: 'ok', error: null, notReady: ['grafana'] };
+		await answer(`event: end\ndata: ${JSON.stringify(slow)}\n\n`);
+		await install('e2e-store-slow');
+		await expect(job).toContainText('Bitti, hazır değil');
+		await expect(job.getByTestId('job-not-ready')).toContainText('sonuçlanmadı: grafana');
+		await noHorizontalOverflow(page);
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
+		await result.getByRole('button', { name: 'Parolaları aldım, kapat' }).click();
+
 		// the job's window closed before its end: neither the one nor the other is known
 		await page.unroute(stream);
 		await answer('event: line\ndata: "pulling"\n\n');

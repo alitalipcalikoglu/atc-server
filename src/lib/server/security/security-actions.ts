@@ -50,7 +50,7 @@ import {
 	ROOT_LOGIN_MODES,
 	validPortSpec
 } from '#lib/security.js';
-import { applyVpnSaid, vpnWarning } from '#lib/server/vpn/apply.js';
+import { applyVpnSaid, vpnOnlyPorts, vpnWarning } from '#lib/server/vpn/apply.js';
 import { getVpn, listRules } from '#lib/server/vpn/store.js';
 import { accountPassword, unixName } from '#lib/shared/agent/ops/schemas.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
@@ -152,6 +152,9 @@ export const firewallAction = readingFirst(
 			active ? 'firewall.enable' : 'firewall.disable',
 			status.tool,
 			async () => {
+				const ports = active ? [] : await vpnOnlyPorts();
+				if (ports.length > 0)
+					throw new Error(m.security_error_firewall_vpn_ports({ ports: ports.join(', ') }));
 				await refusalSaid(setFirewall(active));
 				// a VPN changed while the firewall was off: its port and guards as they are now
 				const vpn = active && getVpn() ? vpnWarning(await applyVpnSaid()) : {};

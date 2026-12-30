@@ -279,6 +279,18 @@ describe('migrations over a database that holds rows', () => {
 	});
 });
 
+// regression: 0024 deleted checks with foreign keys off; servers that had passed it kept the rows
+it('0087: what was measured for a check that is gone goes', () => {
+	const db = before('0087_uptime_without_check');
+	seed(db, 'uptime_check', { id: 'there' });
+	for (const check_id of ['there', 'gone'])
+		for (const table of ['uptime_sample', 'uptime_hour', 'uptime_gap'])
+			seed(db, table, { check_id });
+	finish(db);
+	for (const table of ['uptime_sample', 'uptime_hour', 'uptime_gap'])
+		expect(all(db, `select check_id from ${table}`), table).toEqual([{ check_id: 'there' }]);
+});
+
 // regression: a power cut in the middle of an update had no test. Each migration is broken off
 // at its end once: nothing of it may stay, and the next start goes through
 it('a migration that is cut off leaves the database as it was, and the next start finishes it', () => {
@@ -314,7 +326,8 @@ it('keeps the rows that point at a table a migration makes anew', () => {
 			'DROP TABLE owner;--> statement-breakpoint\n' +
 			'ALTER TABLE __new_owner RENAME TO owner;--> statement-breakpoint\n' +
 			'PRAGMA foreign_keys=ON;',
-		"DELETE FROM owner WHERE name = 'gone';"
+		"DELETE FROM owner WHERE name = 'gone';",
+		'DELETE FROM thing WHERE owner_id = 77;--> statement-breakpoint\nDELETE FROM owner WHERE id = 1;'
 	];
 	const upTo = (n: number) => {
 		files.slice(0, n).forEach((sql, i) => writeFileSync(join(dir, `000${i}_x.sql`), sql));
@@ -344,7 +357,7 @@ it('keeps the rows that point at a table a migration makes anew', () => {
 	// panel went on with them
 	db.$client.exec("insert into owner values (2, 'gone'); insert into thing values (3, 2)");
 	upTo(3);
-	expect(() => runMigrations(db, dir)).toThrow('thing (1)');
+	expect(() => runMigrations(db, dir)).toThrow('they belong to in thing');
 	expect(db.$client.prepare('select count(*) from owner').pluck().get()).toBe(2);
 	expect(db.$client.pragma('foreign_keys', { simple: true })).toBe(1);
 	// one that was there before is not the migration's doing
@@ -354,4 +367,12 @@ it('keeps the rows that point at a table a migration makes anew', () => {
 	db.$client.pragma('foreign_keys = ON');
 	runMigrations(db, dir);
 	expect(db.$client.prepare('select count(*) from owner').pluck().get()).toBe(1);
+
+	// regression: counted by table, a link that was repaired hid one that was broken
+	db.$client.exec('delete from thing where id = 2');
+	upTo(4);
+	expect(() => runMigrations(db, dir)).toThrow('they belong to in thing');
+	expect(db.$client.prepare('select owner_id from thing order by id').pluck().all()).toEqual([
+		1, 77
+	]);
 });

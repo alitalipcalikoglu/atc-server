@@ -152,6 +152,27 @@ describe('sending the audit log by syslog', () => {
 		expect(told()).toHaveLength(1);
 	});
 
+	// regression: two trims at once counted the same lines twice, and lines that were on their way when
+	// they went from the log were counted although they arrived
+	it('counts a lost line once, and none that arrived', async () => {
+		const first = reader();
+		const server = createServer(first.take);
+		const port = await listen(server);
+		await startExport(syslog(port), 'admin', db);
+		await new Promise((r) => server.close(r));
+		for (let i = 0; i < 10; i++) write(`apps.n${i}`);
+		await Promise.all([trimAudit(db, 8), trimAudit(db, 6), trimAudit(db, 6)]);
+		expect(exportView(db)).toMatchObject({ waiting: 6, lost: 4 });
+		const again = reader();
+		await listen(createServer(again.take), port);
+		const sending = sendAudit(db);
+		await trimAudit(db, 3);
+		expect(exportView(db)).toMatchObject({ lost: 7 });
+		await sending;
+		expect(again.actions()).toHaveLength(6);
+		expect(exportView(db)).toMatchObject({ waiting: 0, lost: 4 });
+	});
+
 	it('is not set when nobody listens, and unencrypted only inside a private network', async () => {
 		const port = await listen(createServer());
 		await new Promise((r) => servers.pop()!.close(r));

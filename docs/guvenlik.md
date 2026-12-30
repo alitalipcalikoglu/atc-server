@@ -45,7 +45,7 @@ Güvenlik duvarı `ufw` ile yönetilir.
 - Kural: port (tek, liste ya da aralık), protokol, işlem (İzin ver, Engelle, Sınırla), isteğe bağlı kaynak adresi ve not. **Sınırla** aynı adresten 30 saniyede 6'dan fazla bağlantıyı engeller.
 - **Kilitlenme denetimleri**: SSH portları okunamıyorsa güvenlik duvarı açılmaz. Elle eklenmiş bir kural SSH'yi herkese kapatıyorsa güvenlik duvarı açılmaz ve silinecek kural gösterilir. SSH portuna izin veren kuralı silerken uyarı çıkar.
 - Güvenlik duvarını açmak, engelleyen bir kural eklemek ve izin veren bir kuralı silmek [deneme süresine](#deneme-süresi) girer: onaylanmazsa güvenlik duvarı önceki kurallarına ve durumuna döner.
-- Güvenlik duvarı kapatılırsa bütün portlar açık kalır; kurallar saklanır ama uygulanmaz. Yalnız VPN'e açılan hedefler için ([VPN](vpn.md)) güvenlik duvarının açık olması gerekir.
+- Güvenlik duvarı kapatılırsa bütün portlar açık kalır; kurallar saklanır ama uygulanmaz. Yalnız VPN'e açılan bir port varken ([VPN](vpn.md)) panel güvenlik duvarını kapatmaz.
 
 ## SSH
 

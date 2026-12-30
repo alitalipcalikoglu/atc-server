@@ -1,17 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { stack } from '#lib/server/db/schema.js';
-import { cancelJob, follow, resetJobs } from '#lib/server/platform/jobs.js';
+import {
+	cancelJob,
+	follow,
+	resetJobs,
+	startAnyJob as startJob
+} from '#lib/server/platform/jobs.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import {
 	composeServices,
 	createStack,
 	deleteStack,
 	groupByProject,
-	serviceFailure,
 	stackJob,
-	stackWatch,
 	updateStack
 } from './stacks.js';
+import { serviceFailure, stackWatch } from './stack-watch.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -304,6 +308,7 @@ describe('the steps of a stack that is started', () => {
 			['pull', true],
 			['build', undefined],
 			['up', undefined],
+			['config', undefined],
 			['ps', undefined]
 		]);
 		// no limit on the whole time of a step that says how it is getting on
@@ -314,6 +319,7 @@ describe('the steps of a stack that is started', () => {
 			['pull', false],
 			['build', undefined],
 			['up', undefined],
+			['config', undefined],
 			['ps', undefined]
 		]);
 	});
@@ -387,7 +393,7 @@ describe('the services of a stack after a start', () => {
 		health: s.health ?? null,
 		restarts: s.restarts ?? 0
 	});
-	const start = (looks: Record<string, State>[]) => {
+	const start = (looks: Record<string, State>[], config = '') => {
 		resetJobs();
 		let n = 0;
 		const logs: string[] = [];
@@ -398,7 +404,7 @@ describe('the services of a stack after a start', () => {
 					return Promise.resolve({ lines: [{ line: 'Error: no such table' }] });
 				}
 				if (op !== 'docker.compose' || params.verb !== 'ps')
-					return Promise.resolve({ ok: true, output: '' });
+					return Promise.resolve({ ok: true, output: params.verb === 'config' ? config : '' });
 				const look = looks[Math.min(n++, looks.length - 1)];
 				return Promise.resolve({
 					ok: true,
@@ -409,7 +415,7 @@ describe('the services of a stack after a start', () => {
 		};
 		const lines: string[] = [];
 		const done = follow(stackJob(row, 'up', false, via), (l) => lines.push(l));
-		return { done, lines, logs, looks: () => n };
+		return { done, lines, logs, via, looks: () => n };
 	};
 	const fast = () => Object.assign(stackWatch, { ms: 40, againMs: 80, healthMs: 200, everyMs: 10 });
 
@@ -503,6 +509,40 @@ describe('the services of a stack after a start', () => {
 		fast();
 		await expect(start([{}]).done).rejects.toThrow(m.stacks_error_no_container());
 		await start([{}, {}, { web: { state: 'running' } }]).done;
+	});
+
+	// regression: only the containers that were there were looked at, and a created one passed for up
+	it('fails when a service of the file has fewer containers than it asks for', async () => {
+		fast();
+		const file = JSON.stringify({
+			services: {
+				web: { deploy: { replicas: 1 } },
+				db: {},
+				off: { scale: 0 },
+				ext: { provider: {} }
+			}
+		});
+		const up = { state: 'running' };
+		await start([{ web: up }, { web: up, db: up }], file).done;
+		await expect(start([{ web: up }], file).done).rejects.toThrow(
+			m.stacks_error_service_absent({ services: 'db' })
+		);
+		for (const state of ['created', 'paused'])
+			await expect(start([{ web: up, db: { state } }]).done).rejects.toThrow('db');
+	});
+
+	// regression: a job whose service had not said that it is well ended like any other
+	it('ends as done and names the services that are not ready, also in the job that waited', async () => {
+		fast();
+		const { via, done } = start([{ db: { state: 'running', health: 'starting' } }]);
+		await done;
+		const outer = startJob(
+			'store.install:x',
+			(emit) => follow(stackJob(row, 'up', false, via), emit),
+			{}
+		);
+		await follow(outer, () => undefined);
+		expect(outer).toMatchObject({ status: 'ok', notReady: ['db'] });
 	});
 
 	it('waits for a health check to settle, but not for ever', async () => {

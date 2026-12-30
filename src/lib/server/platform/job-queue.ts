@@ -17,6 +17,8 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { isBusy } from '#lib/server/platform/busy.js';
 import { jobQueue } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
+import { notify } from '#lib/server/notify/events.js';
+import { say } from '#lib/server/notify/text.js';
 
 /** `started`: done with; `wait`: keep it until the next try; `gone`: no longer wanted. */
 export type QueueOutcome = 'started' | 'wait' | 'gone';
@@ -171,7 +173,19 @@ export function startQueued(key: string, db: Db = getDb(), now = new Date()): bo
 	const parsed = handler?.schema.safeParse(payload);
 	if (!handler || !parsed?.success) {
 		log.warn({ key, handler: row.handler }, 'queued work dropped: no handler or bad parameters');
-		drop(key, db);
+		// nobody else can say it: what would have told of it is the handler that is missing
+		db.transaction(() => {
+			drop(key, db);
+			notify(
+				'schedule.failed',
+				{
+					severity: 'warning',
+					title: say('queue_dropped', { work: key }),
+					body: say('queue_dropped_body')
+				},
+				{ db }
+			);
+		});
 		return false;
 	}
 	db.update(jobQueue).set({ status: 'starting' }).where(eq(jobQueue.key, key)).run();

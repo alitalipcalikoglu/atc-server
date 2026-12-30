@@ -7,7 +7,7 @@ import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { serviceImages } from '#lib/server/store/compose-import.js';
-import { checkTemplateSources } from '#lib/server/store/sources.js';
+import { checkTemplateSources } from '#lib/server/store/source-updates.js';
 import { type InstallRow, listInstalls, savedPins } from '#lib/server/store/store.js';
 import { findTemplate, templateRef } from '#lib/server/store/templates.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';

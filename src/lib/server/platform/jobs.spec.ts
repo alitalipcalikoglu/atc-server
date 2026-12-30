@@ -431,6 +431,44 @@ describe('the record of a job when the database cannot be written', () => {
 		}
 	});
 
+	// regression: a job whose first write was refused never got a record, and lines of a refused write
+	// were gone from the log
+	it('writes the record and the lines later when the database refused them', async () => {
+		resetJobs();
+		const kept = { jobs: [] as string[], lines: [] as string[], ends: [] as string[] };
+		let refuse = true;
+		const take = (fn: () => void) => () => {
+			if (refuse) throw new Error('database is locked');
+			fn();
+		};
+		setJobStore({
+			insert: (j) => take(() => kept.jobs.push(j.id))(),
+			append: (_id, from, lines) =>
+				take(() => {
+					expect(from).toBe(kept.lines.length);
+					kept.lines.push(...lines);
+				})(),
+			finish: (j) => take(() => kept.ends.push(j.id))(),
+			get: () => undefined,
+			list: () => []
+		});
+		try {
+			const job = startJob('test.refused', (emit) => {
+				emit('one');
+				emit('two');
+				return Promise.resolve();
+			});
+			await settle();
+			expect(kept).toEqual({ jobs: [], lines: [], ends: [] });
+			refuse = false;
+			saveUnsavedEnds();
+			expect(kept).toEqual({ jobs: [job.id], lines: ['one', 'two'], ends: [job.id] });
+		} finally {
+			setJobStore(null);
+			resetJobs();
+		}
+	});
+
 	it('goes on when what follows a job throws, also later', async () => {
 		resetJobs();
 		const seen: string[] = [];

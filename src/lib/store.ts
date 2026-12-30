@@ -301,6 +301,8 @@ export const templateSourceSchema = z.discriminatedUnion('kind', [
 			repo: z.string().startsWith('https://').max(500),
 			branch: z.string().min(1).max(200),
 			path: z.string().min(1).max(300),
+			/** What `branch` names; left out by older panels: a branch, or a tag when there is none. */
+			ref: z.enum(['heads', 'tags']).optional(),
 			revision: z.string().regex(/^[0-9a-f]{40}$|^[0-9a-f]{64}$/)
 		})
 		.strict(),

@@ -8,9 +8,6 @@ import { notificationEvent, storeTemplate } from '#lib/server/db/schema.js';
 import { findTemplate } from '#lib/server/store/templates.js';
 import { FAKE_COMPOSE, FAKE_IMAGE, FAKE_REPO, FAKE_REVISION, fakeSources } from './fake-source.js';
 import {
-	applyPending,
-	checkTemplateSource,
-	checkTemplateSources,
 	draftFromSource,
 	getOwnTemplate,
 	imageCompose,
@@ -21,6 +18,7 @@ import {
 	SourceError,
 	templateProblem
 } from './sources.js';
+import { applyPending, checkTemplateSource, checkTemplateSources } from './source-updates.js';
 import { SourceFetchError } from './source.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
@@ -201,7 +199,9 @@ describe('following the source', () => {
 			'notes',
 			db
 		);
-		const t = applyPending('notes', db);
+		// regression: another version found while the difference was being read was taken unseen
+		expect(() => applyPending('notes', 'd'.repeat(40), db)).toThrow('another version');
+		const t = applyPending('notes', 'e'.repeat(40), db);
 		expect(t.version).toBe('1.0.1');
 		expect(t.fields.map((f) => [f.key, f.label])).toEqual([
 			['NOTES_TITLE', 'Title'],
@@ -211,7 +211,74 @@ describe('following the source', () => {
 		const row = getOwnTemplate('notes', db)!;
 		expect(rowPending(row)).toBeNull();
 		expect(rowSource(row)?.source).toMatchObject({ revision: 'e'.repeat(40) });
-		expect(() => applyPending('notes', db)).toThrow(SourceError);
+		expect(() => applyPending('notes', 'e'.repeat(40), db)).toThrow(SourceError);
+	});
+
+	const waiting =
+		(compose: string, revision = 'e'.repeat(40)) =>
+		() =>
+			Promise.resolve({ revision, compose });
+	const now = () => getOwnTemplate('notes', db)!;
+
+	// regression: a version that was withdrawn at the source kept waiting, and could be taken
+	it('forgets what waited when the source is back at the version taken', async () => {
+		await imported();
+		const v2 = FAKE_COMPOSE.replace('1.27-alpine', '1.28-alpine');
+		await checkTemplateSource(now(), db, waiting(v2));
+		expect(await checkTemplateSource(now(), db, deps.read)).toBe('same');
+		expect(rowPending(now())).toBeNull();
+	});
+
+	// regression: the answer was written by the name alone, over a template edited or made anew
+	it('drops an answer for a template that changed while the source was read, and asks once', async () => {
+		await imported();
+		const v2 = FAKE_COMPOSE.replace('1.27-alpine', '1.28-alpine');
+		let answer = () => {};
+		let asked = 0;
+		const slow = () => {
+			asked++;
+			return new Promise<{ revision: string; compose: string }>((done) => {
+				answer = () => done({ revision: 'e'.repeat(40), compose: v2 });
+			});
+		};
+		const looks = [checkTemplateSource(now(), db, slow), checkTemplateSource(now(), db, slow)];
+		expect(asked).toBe(1);
+		const { template } = findTemplate('custom/notes', db)!;
+		await new Promise((r) => setTimeout(r, 5));
+		saveOwnTemplate({ ...template, name: 'My notes' }, 'notes', db);
+		answer();
+		expect(await Promise.all(looks)).toEqual(['skipped', 'skipped']);
+		expect(rowPending(now())).toBeNull();
+	});
+
+	// regression: the site went on to the port the file had before
+	it('follows a port that moved in the file, and leaves one the admin chose', async () => {
+		await imported();
+		const v2 = FAKE_COMPOSE.replace('"8088:80"', '"8088:8080"');
+		await checkTemplateSource(now(), db, waiting(v2));
+		expect(applyPending('notes', 'e'.repeat(40), db).web).toMatchObject({ port: 8080 });
+		const { template } = findTemplate('custom/notes', db)!;
+		saveOwnTemplate({ ...template, web: { ...template.web!, port: 9000 } }, 'notes', db);
+		await checkTemplateSource(now(), db, waiting(FAKE_COMPOSE, 'f'.repeat(40)));
+		expect(applyPending('notes', 'f'.repeat(40), db).web).toMatchObject({ port: 9000 });
+	});
+
+	// regression: questions past the thirtieth were left out without a word
+	it('makes room by questions the file has no more, else says there are too many', async () => {
+		await imported();
+		const ask = (names: string[]) =>
+			FAKE_COMPOSE.replace(
+				/ {6}NOTES_TITLE[^\n]*\n {6}NOTES_SECRET[^\n]*\n/,
+				names.map((n) => `      ${n}: \${${n}:-x}\n`).join('')
+			);
+		const names = Array.from(
+			{ length: 30 },
+			(_, i) => `Q_${String.fromCharCode(65 + (i % 26))}${i}`
+		);
+		await checkTemplateSource(now(), db, waiting(ask(names)));
+		expect(applyPending('notes', 'e'.repeat(40), db).fields.map((f) => f.key)).toEqual(names);
+		await checkTemplateSource(now(), db, waiting(ask([...names, 'MORE']), 'f'.repeat(40)));
+		expect(rowSource(now())?.error).toBe('too_many_fields');
 	});
 
 	it('does not follow an image: its updates are the registry digests of the installs', async () => {

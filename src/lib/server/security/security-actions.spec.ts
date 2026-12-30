@@ -11,13 +11,15 @@ vi.mock('#lib/server/platform/audit.js', () => ({
 const vpn = vi.hoisted(() => ({
 	rules: [] as { kind: string }[],
 	applied: 0,
-	problem: null as string | null
+	problem: null as string | null,
+	ports: [] as string[]
 }));
 vi.mock('#lib/server/vpn/store.js', () => ({
 	listRules: () => vpn.rules,
 	getVpn: () => (vpn.rules.length ? { enabled: true } : undefined)
 }));
 vi.mock('#lib/server/vpn/apply.js', () => ({
+	vpnOnlyPorts: () => Promise.resolve(vpn.ports),
 	applyVpnSaid: () => (vpn.applied++, Promise.resolve(vpn.problem)),
 	vpnWarning: (problem: string | null) => (problem ? { warning: `vpn: ${problem}` } : {})
 }));
@@ -317,6 +319,14 @@ describe('security actions', () => {
 		vpn.applied = 0;
 		expect(await firewallAction(event({ active: 'true' }))).toMatchObject({ ok: true });
 		expect(vpn.applied).toBe(1);
+		// regression: ports meant for the VPN alone stood open to everyone
+		vpn.ports = ['51000/tcp', '9000/udp'];
+		expect(await firewallAction(event({ active: 'false' }))).toMatchObject({
+			ok: false,
+			error: m.security_error_firewall_vpn_ports({ ports: '51000/tcp, 9000/udp' })
+		});
+		expect(fakeSecurity().firewall.active).toBe(true);
+		vpn.ports = [];
 		expect(await firewallAction(event({ active: 'false' }))).toMatchObject({ ok: true });
 		expect(vpn.applied).toBe(1);
 		vpn.rules = [];

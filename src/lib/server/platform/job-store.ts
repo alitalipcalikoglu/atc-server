@@ -37,6 +37,7 @@ const toJob = (r: JobRow, lines: string[] = []): Job => ({
 	dropped: r.dropped,
 	result: fromJson(r.result),
 	error: r.error,
+	notReady: (fromJson(r.notReady) as string[] | null) ?? [],
 	cancellable: false
 });
 
@@ -44,7 +45,8 @@ export function dbJobStore(db: Db = getDb()): JobStore {
 	return {
 		insert(j) {
 			db.insert(job)
-				.values({ id: j.id, kind: j.kind, status: j.status, startedAt: j.startedAt })
+				.values({ id: j.id, kind: j.kind, status: 'running', startedAt: j.startedAt })
+				.onConflictDoNothing()
 				.run();
 		},
 		append(id, from, lines, max) {
@@ -61,16 +63,19 @@ export function dbJobStore(db: Db = getDb()): JobStore {
 			});
 		},
 		finish(j) {
-			db.update(job)
+			const { changes } = db
+				.update(job)
 				.set({
 					status: j.status,
 					finishedAt: j.finishedAt,
 					error: j.error,
+					notReady: j.notReady.length > 0 ? toJson(j.notReady) : null,
 					result: toJson(j.result),
 					dropped: j.dropped
 				})
 				.where(eq(job.id, j.id))
 				.run();
+			if (changes === 0) throw new Error('the job has no record');
 			prune(db);
 		},
 		get(id) {
@@ -104,7 +109,8 @@ function prune(db: Db): void {
 		.select({ id: job.id })
 		.from(job)
 		.where(ended)
-		.orderBy(desc(job.startedAt))
+		// by their end: a job of many hours would go the moment it ended
+		.orderBy(desc(job.finishedAt))
 		.limit(KEEP_JOBS)
 		.all()
 		.map((r) => r.id);

@@ -5,7 +5,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import { and, count, desc, eq, inArray, lt, lte, min, ne, sql, type SQL } from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { countPrunableRuns, pruneRuns } from '#lib/server/backup/backup-runs.js';
-import { DELETE_CHUNK, deleteInChunks } from '#lib/server/db/chunked.js';
+import { DELETE_CHUNK, deleteInChunks, edgeOf } from '#lib/server/db/chunked.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import {
 	app,
@@ -185,7 +185,9 @@ function staleDeployIds(keep: number, db: Db): number[] {
 	const byTarget = new Map<string, typeof rows>();
 	for (const r of rows) {
 		const key = `${r.targetKind}:${r.targetId}`;
-		byTarget.set(key, [...(byTarget.get(key) ?? []), r]);
+		const list = byTarget.get(key);
+		if (list) list.push(r);
+		else byTarget.set(key, [r]);
 	}
 	// what was deployed to is gone: nothing shows these records, and a site made under the same
 	// name later would get them as its own history
@@ -227,11 +229,9 @@ export async function capRows(
 	removable: SQL,
 	kind: string
 ): Promise<number> {
-	const span = db.get<{ lo: number | null; hi: number | null }>(
-		sql`SELECT min(id) AS lo, max(id) AS hi FROM ${table}`
-	);
-	if (span?.lo == null || span.hi == null || span.hi - span.lo < max) return 0;
-	const gone = await deleteInChunks(db, table, sql`id <= ${span.hi - max} AND ${removable}`);
+	const edge = edgeOf(db, table, max);
+	if (edge === null) return 0;
+	const gone = await deleteInChunks(db, table, sql`id <= ${edge} AND ${removable}`);
 	if (gone > 0)
 		log.warn({ kind, rows: gone, max }, 'more records than are kept: the oldest were removed');
 	return gone;

@@ -9,13 +9,8 @@ import { deploy, imageApp, jobQueue, notificationEvent } from '#lib/server/db/sc
 import { listContainers } from '#lib/server/docker/docker.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
-import {
-	dropStack,
-	getStack,
-	stackHooks,
-	stackJob,
-	stackWatch
-} from '#lib/server/docker/stacks.js';
+import { dropStack, getStack, stackHooks, stackJob } from '#lib/server/docker/stacks.js';
+import { stackWatch } from '#lib/server/docker/stack-watch.js';
 import { follow, type Job, JobConflictError, resetJobs } from '#lib/server/platform/jobs.js';
 import { DEFAULT_MAINTENANCE } from '#lib/server/platform/maintenance-settings.js';
 import { setSetting } from '#lib/server/settings.js';

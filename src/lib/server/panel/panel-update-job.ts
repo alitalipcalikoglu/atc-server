@@ -26,6 +26,7 @@ export async function panelUpdateJobs(
 			// the agent stamps the run at every change: the last stamp of an ended run is its end
 			finishedAt: running ? null : (st.at ?? last.startedAt),
 			error: running || st.status === 'done' ? null : (st.error ?? st.status),
+			notReady: [],
 			cancellable: false
 		}
 	];

@@ -32,7 +32,7 @@ vi.mock('#lib/server/caddy/load.js', async (orig) => ({
 }));
 
 import { encryptSecret } from '#lib/server/crypto.js';
-import { stackWatch } from '#lib/server/docker/stacks.js';
+import { stackWatch } from '#lib/server/docker/stack-watch.js';
 import { buildCaddyConfig } from '#lib/server/caddy/load.js';
 import { domainConflicts, servedNames } from '#lib/server/sites/names.js';
 import { mailCompose, mailFiles, roleAliases } from './files.js';

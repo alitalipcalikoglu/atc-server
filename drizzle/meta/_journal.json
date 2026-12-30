@@ -610,6 +610,20 @@
       "when": 1798579315549,
       "tag": "0086_passkeys",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "6",
+      "when": 1798643394848,
+      "tag": "0087_uptime_without_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "6",
+      "when": 1798644536963,
+      "tag": "0088_job_not_ready",
+      "breakpoints": true
     }
   ]
 }

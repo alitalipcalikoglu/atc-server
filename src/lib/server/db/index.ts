@@ -68,21 +68,49 @@ export function runMigrations(target: Db, folder = MIGRATIONS_FOLDER): void {
 			}
 			// Rows that lost the row they belong to end the migration and nothing of it stays: the update
 			// goes back to the release before, whose data is whole. What was so already is not its doing.
-			const lost = [...orphans(client)].filter(([table, n]) => n > (before.get(table) ?? 0));
+			const lost = [...orphans(client)].filter(([key, o]) => o.rows > (before.get(key)?.rows ?? 0));
 			if (lost.length > 0)
 				throw new Error(
-					`the migration was taken back: rows without the row they belong to in ${lost.map(([table, n]) => `${table} (${n})`).join(', ')}`
+					`the migration was taken back: rows without the row they belong to in ${[...new Set(lost.map(([, o]) => o.table))].join(', ')}`
 				);
 		})();
 	} finally {
 		client.pragma('foreign_keys = ON');
 	}
 }
-/** How many rows of each table point at a row that is not there. */
-function orphans(client: Db['$client']): Map<string, number> {
-	const found = new Map<string, number>();
-	for (const { table } of client.pragma('foreign_key_check') as { table: string }[])
-		found.set(table, (found.get(table) ?? 0) + 1);
+/**
+ * The rows that point at a row that is not there, by what they look for: a table made anew gives its
+ * rows new numbers, and a count for each table would hide a new one behind an old one that went.
+ */
+function orphans(client: Db['$client']): Map<string, { table: string; rows: number }> {
+	const found = new Map<string, { table: string; rows: number }>();
+	const readers = new Map<string, (rowid: number) => unknown>();
+	const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
+	for (const { table, rowid, parent, fkid } of client.pragma('foreign_key_check') as {
+		table: string;
+		rowid: number | null;
+		parent: string;
+		fkid: number;
+	}[]) {
+		const link = `${table} ${parent} ${fkid}`;
+		let read = readers.get(link);
+		if (!read) {
+			const columns = (
+				client.pragma(`foreign_key_list(${quoted(table)})`) as { id: number; from: string }[]
+			).filter((c) => c.id === fkid);
+			const row = client
+				.prepare(
+					`SELECT ${columns.map((c) => quoted(c.from)).join(', ')} FROM ${quoted(table)} WHERE rowid = ?`
+				)
+				.raw();
+			read = (id) => row.get(id);
+			readers.set(link, read);
+		}
+		const key = `${table} ${parent} ${JSON.stringify(rowid === null ? null : read(rowid))}`;
+		const seen = found.get(key);
+		if (seen) seen.rows++;
+		else found.set(key, { table, rows: 1 });
+	}
 	return found;
 }
 

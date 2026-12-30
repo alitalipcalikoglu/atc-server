@@ -45,7 +45,7 @@ The firewall is managed with `ufw`.
 - Rule: port (single, list or range), protocol, action (Allow, Deny, Limit), optional source address and a note. **Limit** blocks more than 6 connections from the same address in 30 seconds.
 - **Lockout checks**: if the SSH ports cannot be read, the firewall is not turned on. If a rule added by hand closes SSH to everyone, the firewall is not turned on, and the rule to delete is shown. When you delete the rule that allows the SSH port, a warning appears.
 - Turning on the firewall, adding a rule that blocks, and deleting a rule that allows enter the [trial period](#trial-period). If they are not confirmed, the firewall goes back to its earlier rules and state.
-- If the firewall is turned off, all ports stay open. The rules are kept but not applied. For targets that are opened only to the VPN ([VPN](vpn.md)), the firewall must be on.
+- If the firewall is turned off, all ports stay open. The rules are kept but not applied. While a port is open only to the VPN ([VPN](vpn.md)), the panel does not turn the firewall off.
 
 ## SSH
 

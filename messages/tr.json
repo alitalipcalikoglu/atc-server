@@ -2505,7 +2505,7 @@
 	"security_firewall_enable_desc": "{port} numaralı SSH portuna ve panelin kullandığı 80/443 web portlarına otomatik izin verilir; kurallarda izinli olmayan diğer tüm gelen portlar kapanır. Mevcut SSH oturumları kopmaz.",
 	"security_firewall_enable_submit": "Duvarı aç",
 	"security_firewall_disable_title": "Güvenlik duvarı kapatılsın mı?",
-	"security_firewall_disable_desc": "Sunucudaki tüm portlar internetten erişilebilir olur; yalnız VPN'den açılan portlar da buna dahildir. Kurallar saklanır ama uygulanmaz. Yeniden açana kadar sunucu tamamen açıkta kalır.",
+	"security_firewall_disable_desc": "Sunucudaki tüm portlar internetten erişilebilir olur. Kurallar saklanır ama uygulanmaz. Yeniden açana kadar sunucu tamamen açıkta kalır.",
 	"security_firewall_disable_submit": "Duvarı kapat",
 	"security_firewall_enabled": "Güvenlik duvarı açıldı",
 	"security_firewall_disabled": "Güvenlik duvarı kapatıldı",
@@ -6735,5 +6735,16 @@
 	"stacks_error_no_container": "Başlatma bitti ama yığının hiçbir kapsayıcısı yok. Compose dosyasındaki servislerin bir profile bağlı ya da sıfır kopyayla tanımlı olmadığını denetleyin.",
 	"audit_export_lost": "Gönderilemeden silinen satır: {count} (günlük üst sınırına ulaştı).",
 	"event_audit_export_lost": "Denetim günlüğünün bazı satırları gönderilemeden silindi",
-	"event_audit_export_lost_body": "Silinen satır: {count}. Günlük sunucusuna uzun süre ulaşılamadığı için günlük üst sınırına ulaştı ve en eski satırlar silindi. Günlük sunucusunun çalıştığını denetleyin."
+	"event_audit_export_lost_body": "Silinen satır: {count}. Günlük sunucusuna uzun süre ulaşılamadığı için günlük üst sınırına ulaştı ve en eski satırlar silindi. Günlük sunucusunun çalıştığını denetleyin.",
+	"event_db_links": "Panel veritabanında sahibi silinmiş kayıtlar var",
+	"event_db_links_body": "Tablolar: {tables}. Panel çalışmayı sürdürür, ama bu kayıtlar sayfalarda görünmeyebilir. Lütfen bu iletiyi bir hata kaydıyla bildirin.",
+	"event_db_links_ok": "Panel veritabanındaki sahipsiz kayıtlar giderildi",
+	"store_source_changed": "Siz incelerken kaynakta başka bir sürüm bulundu. Pencereyi kapatıp yeni farkı inceleyin.",
+	"store_source_checked_skipped": "{id}: denetim sürerken şablon değişti, yeniden deneyin",
+	"job_not_ready": "Bitti, hazır değil",
+	"job_not_ready_desc": "Şu servisler çalışıyor, ancak sağlık denetimleri iki dakikada sonuçlanmadı: {services}. Durumlarını Docker sayfasından izleyin.",
+	"stacks_error_service_absent": "Başlatma bitti ama şu servislerin kapsayıcısı eksik ya da çalışmıyor: {services}. Docker sayfasından bakın.",
+	"security_error_firewall_vpn_ports": "Güvenlik duvarı kapatılmadı: yalnız VPN'e açık şu portlar internete açılırdı: {ports}. Önce bunların kurallarını Sunucu › VPN sekmesinden kaldırın.",
+	"event_queue_dropped": "Sırada bekleyen iş başlatılamadı: {work}",
+	"event_queue_dropped_body": "Panelin bu sürümü işin kaydını okuyamıyor, bu yüzden iş sıradan çıkarıldı. Gerekiyorsa işi elle başlatın."
 }

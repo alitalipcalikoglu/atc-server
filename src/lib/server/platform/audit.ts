@@ -1,5 +1,5 @@
 import { AUDIT_ROWS_MAX } from '#lib/maintenance.js';
-import { and, count, gt, lte, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deleteInChunks, keepNewest } from '#lib/server/db/chunked.js';
 import { auditLog } from '#lib/server/db/schema.js';
@@ -42,25 +42,15 @@ export const auditSentTo = (database: Db): number | null =>
  * counted, and told (`audit-export.ts`).
  */
 export async function trimAudit(database: Db = getDb(), max = AUDIT_ROWS_MAX): Promise<number> {
-	const sent = auditSentTo(database);
-	if (sent === null) return trim(database, max);
-	const newest = database.get<{ id: number | null }>(sql`SELECT max(id) AS id FROM ${auditLog}`);
-	const waiting = () =>
-		database
-			.select({ n: count() })
-			.from(auditLog)
-			.where(and(gt(auditLog.id, sent), lte(auditLog.id, newest?.id ?? 0)))
-			.get()?.n ?? 0;
-	const before = waiting();
-	const gone = await trim(database, max);
-	const lost = before - waiting();
-	const state = getSetting('audit_export_state', database);
-	if (lost > 0 && state)
-		setSetting('audit_export_state', { ...state, lost: (state.lost ?? 0) + lost }, database);
-	return gone;
-}
-async function trim(database: Db, max: number): Promise<number> {
-	let gone = await keepNewest(database, auditLog, max);
+	// counted as they go, against what was sent by then: a count before and after took lines for lost
+	// that another trim had counted, or that were sent meanwhile
+	const going = (ids: number[]): void => {
+		const state = getSetting('audit_export_state', database);
+		const lost = state ? ids.filter((id) => id > state.sent).length : 0;
+		if (state && lost > 0)
+			setSetting('audit_export_state', { ...state, lost: (state.lost ?? 0) + lost }, database);
+	};
+	let gone = await keepNewest(database, auditLog, max, going);
 	const guestMax = Math.min(AUDIT_GUEST_ROWS_MAX, Math.max(1, Math.floor(max / 10)));
 	for (const action of GUEST_ACTIONS) {
 		// read off the index of the action, newest first: nothing is counted
@@ -71,7 +61,8 @@ async function trim(database: Db, max: number): Promise<number> {
 			gone += await deleteInChunks(
 				database,
 				auditLog,
-				sql`action = ${action} AND id <= ${edge.id}`
+				sql`action = ${action} AND id <= ${edge.id}`,
+				{ going }
 			);
 	}
 	if (gone > 0) log.warn({ gone, max }, 'the audit log was over its bound: the oldest lines went');

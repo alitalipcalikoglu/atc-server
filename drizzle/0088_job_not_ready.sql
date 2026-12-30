@@ -1,0 +1,1 @@
+ALTER TABLE `job` ADD `not_ready` text;

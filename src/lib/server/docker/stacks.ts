@@ -10,6 +10,7 @@ import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { imageApp, stack } from '#lib/server/db/schema.js';
+import { watchServices } from './stack-watch.js';
 import { followContainers } from '#lib/server/sites/container-sites.js';
 import { resolvedImages } from '#lib/server/store/compose-import.js';
 import {
@@ -21,7 +22,6 @@ import {
 	type Job
 } from '#lib/server/platform/jobs.js';
 import { JOB_STOPPED } from '#lib/jobs.js';
-import { setTimeout as sleep } from 'node:timers/promises';
 import * as m from '#lib/paraglide/messages.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 
@@ -438,7 +438,7 @@ export async function startServices(
 		{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'up', removeVolumes: false },
 		{ idleMs: STACK_IDLE_MS, onEvent: (_event, data) => emit(lineOf(data)) }
 	);
-	await watchServices(row, emit, via);
+	await watchServices({ project: row.name, dir: row.dir, file: STACK_FILE }, emit, via);
 }
 
 /** Throws while the stack is being deployed: its containers are not touched by hand meanwhile. */
@@ -489,117 +489,8 @@ async function runStack(
 	noStop();
 	// new images only take effect once the containers are recreated; `up` touches just the changed ones
 	await compose('up');
-	await watchServices(row, emit, via);
+	await watchServices({ project: row.name, dir: row.dir, file: STACK_FILE }, emit, via);
 	return { ok: true };
-}
-
-/**
- * How long the services must stay up after a start, how long one that ends and is started again may
- * take to get there, and how long a health check may take to settle.
- */
-export const stackWatch = {
-	ms: 10_000,
-	againMs: 45_000,
-	healthMs: 120_000,
-	/** How long the state of the services may stay unreadable. */
-	blindMs: 60_000,
-	everyMs: 1000
-};
-
-type ServiceState = NonNullable<
-	Awaited<ReturnType<typeof agent.call<'docker.compose'>>>['services']
->[number];
-/** Why a container of a stack did not come up; null: it runs, is started again, or has done its work. */
-export function serviceFailure(now: ServiceState): string | null {
-	const { service } = now;
-	if ((now.state === 'exited' || now.state === 'dead') && now.exitCode !== 0)
-		return m.stacks_error_service_exit({ service, code: now.exitCode });
-	if (now.health === 'unhealthy') return m.stacks_error_service_unhealthy({ service });
-	return null;
-}
-
-/**
- * `up -d` ends when the containers are started, not when their programs run: a new version that
- * ends a moment later left the job "done", the update recorded and the way back unused.
- * The services are watched for a while: one that ends with an error, is found unhealthy or does not
- * stay up fails the job. One that ends with success has done its work. Ending a few times is no
- * failure yet: some programs do after each step of changing their data for a new version, or while
- * their database is not up, and run from then on.
- */
-async function watchServices(
-	row: StackRow,
-	emit: (line: string) => void,
-	via: AgentLike
-): Promise<void> {
-	const restarts = new Map<string, number>();
-	const began = Date.now();
-	/** Since when every service is up without a new start, and when one was first started again. */
-	let steady = began;
-	let again: number | null = null;
-	let blind: { since: number; why: string } | null = null;
-	for (;;) {
-		const services = await via
-			.call(
-				'docker.compose',
-				{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'ps', removeVolumes: false },
-				{ timeoutMs: 60_000 }
-			)
-			.then(
-				(r) => r.services,
-				(e: unknown) => ({ error: errMessage(e) })
-			);
-		const now = Date.now();
-		// (an answer without a list: only from a test's stand-in)
-		if (!services) return;
-		if (!Array.isArray(services)) {
-			const why = services.error;
-			if (!blind) emit(`-- the state of the services could not be read, asked again: ${why}`);
-			blind ??= { since: now, why };
-			// not known is not "they run": a new version that had ended was recorded as installed
-			if (now - blind.since >= stackWatch.blindMs) throw new Error(m.stacks_error_unread({ why }));
-			await sleep(stackWatch.everyMs);
-			continue;
-		}
-		blind = null;
-		// `up` said that it started them: a list without any is not "they run"
-		if (services.length === 0) {
-			if (now - began >= stackWatch.againMs) throw new Error(m.stacks_error_no_container());
-			await sleep(stackWatch.everyMs);
-			continue;
-		}
-		for (const s of services) {
-			const restarted =
-				s.state === 'restarting' || s.restarts > (restarts.get(s.name) ?? s.restarts);
-			restarts.set(s.name, s.restarts);
-			if (restarted) {
-				if (again === null)
-					emit(`-- ${s.service}: it ended and is started again; watched until it stays up`);
-				again ??= now;
-				steady = now;
-			}
-			const why =
-				serviceFailure(s) ??
-				(restarted && again !== null && now - again >= stackWatch.againMs
-					? m.stacks_error_service_restarts({ service: s.service })
-					: null);
-			if (!why) continue;
-			const { lines } = await via
-				.call('docker.logs', { id: s.name, tail: 20 }, { timeoutMs: 20_000 })
-				.catch(() => ({ lines: [] }));
-			for (const l of lines) emit(l.line);
-			throw new Error(why);
-		}
-		const settling = services.filter((s) => s.state === 'running' && s.health === 'starting');
-		if (
-			now - steady >= stackWatch.ms &&
-			(settling.length === 0 || now - began >= stackWatch.healthMs)
-		) {
-			for (const s of settling)
-				emit(`-- ${s.service}: its health check has not said yet whether it is well`);
-			return;
-		}
-		await sleep(stackWatch.everyMs);
-	}
 }
 
 /** The panel's own files in the folder of a stack, with those an update or a check left there. */

@@ -99,6 +99,24 @@ describe('database care', () => {
 		db.$client.close();
 	});
 
+	// regression: rows whose owner is gone were never looked for
+	it('tells once a week of rows that point at a row that is not there', async () => {
+		const file = join(mkdtempSync(join(tmpdir(), 'atc-care-')), 'panel.db');
+		const db = createDb(file);
+		runMigrations(db);
+		const sunday = () => careForDb(db, new Date('2026-12-20T03:30:00Z'), { pauseMs: 1 });
+		const told = () => vi.mocked(fire).mock.calls.filter((c) => c[1] === 'links');
+		vi.mocked(fire).mockClear();
+		await sunday();
+		expect(told()).toEqual([]);
+		db.$client.pragma('foreign_keys = OFF');
+		db.$client.exec("insert into job_line (job_id, seq, line) values ('gone', 0, 'x')");
+		db.$client.pragma('foreign_keys = ON');
+		await sunday();
+		expect(told()).toHaveLength(1);
+		expect(told()[0]?.[2].data).toEqual({ tables: ['job_line (1)'] });
+	});
+
 	// the log was folded back on the panel's own thread, and a "busy" answer went unread
 	it('empties the write-ahead log beside the panel, which keeps writing meanwhile', async () => {
 		const file = join(mkdtempSync(join(tmpdir(), 'atc-care-')), 'panel.db');

@@ -3121,7 +3121,7 @@
 	"security_firewall_enable_desc": "SSH port {port} and the panel's web ports 80/443 are allowed automatically; every other incoming port without an allow rule closes. Open SSH sessions stay connected.",
 	"security_firewall_enable_submit": "Turn on",
 	"security_firewall_disable_title": "Turn the firewall off?",
-	"security_firewall_disable_desc": "Every port of the server can be reached from the internet, including the ports open only from the VPN. The rules are kept but not applied. The server stays fully exposed until you turn the firewall on again.",
+	"security_firewall_disable_desc": "Every port of the server can be reached from the internet. The rules are kept but not applied. The server stays fully exposed until you turn the firewall on again.",
 	"security_firewall_disable_submit": "Turn off",
 	"security_firewall_enabled": "Firewall turned on",
 	"security_firewall_disabled": "Firewall turned off",
@@ -8336,5 +8336,16 @@
 	"stacks_error_no_container": "The start ended, but the stack has no container. Check that the services in the compose file do not belong to a profile and are not set to zero replicas.",
 	"audit_export_lost": "Lines deleted before they could be sent: {count} (the log reached its limit).",
 	"event_audit_export_lost": "Some audit log lines were deleted before they could be sent",
-	"event_audit_export_lost_body": "Lines deleted: {count}. The log server could not be reached for a long time, so the log reached its limit and the oldest lines were deleted. Check that the log server works."
+	"event_audit_export_lost_body": "Lines deleted: {count}. The log server could not be reached for a long time, so the log reached its limit and the oldest lines were deleted. Check that the log server works.",
+	"event_db_links": "The panel's database has records whose owner is gone",
+	"event_db_links_body": "Tables: {tables}. The panel keeps working, but these records may not show on the pages. Please report this message as an issue.",
+	"event_db_links_ok": "The records without an owner in the panel's database are gone",
+	"store_source_changed": "Another version was found at the source while you were reviewing. Close the window and review the new difference.",
+	"store_source_checked_skipped": "{id}: the template changed during the check, try again",
+	"job_not_ready": "Completed, not ready",
+	"job_not_ready_desc": "These services are running, but their health checks did not settle in two minutes: {services}. Watch their state on the Docker page.",
+	"stacks_error_service_absent": "The start ended, but the containers of these services are missing or not running: {services}. See the Docker page.",
+	"security_error_firewall_vpn_ports": "The firewall was not turned off: these ports, open only to the VPN, would be open to the internet: {ports}. First remove their rules in the Server › VPN tab.",
+	"event_queue_dropped": "Queued work could not be started: {work}",
+	"event_queue_dropped_body": "This version of the panel cannot read the record of the work, so it was taken off the queue. Start it by hand if you need it."
 }

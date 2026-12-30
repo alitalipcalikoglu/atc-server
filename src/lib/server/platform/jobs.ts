@@ -3,6 +3,7 @@
 // Running jobs live in memory; with a store (the panel database, set on boot) every job and its
 // lines are also kept, so the tray and job windows still show them after a restart.
 import type { JobKind } from '#lib/job-kinds.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
 import { JOB_STOPPED } from '#lib/jobs.js';
@@ -32,13 +33,18 @@ export type Job = {
 	dropped: number;
 	result: unknown;
 	error: string | null;
+	/** Services it started whose health check had not settled when it ended (`noteNotReady`). */
+	notReady: string[];
 	/** The user may stop it (cancelJob). */
 	cancellable: boolean;
 };
 
 export type JobEvent =
 	| { type: 'line'; line: string }
-	| { type: 'end'; status: Exclude<JobStatus, 'running'>; result: unknown; error: string | null };
+	| ({ type: 'end'; status: Exclude<JobStatus, 'running'> } & Pick<
+			Job,
+			'result' | 'error' | 'notReady'
+	  >);
 
 export class JobConflictError extends Error {
 	constructor(
@@ -52,9 +58,11 @@ export class JobConflictError extends Error {
 
 /** Where jobs are kept beyond this process; see `job-store.ts`. */
 export type JobStore = {
+	/** The record of a running job; one that is there stays as it is. */
 	insert(job: Job): void;
 	/** Lines `from`… (0-based sequence numbers) of a running job; keeps the newest `max`. */
 	append(id: string, from: number, lines: readonly string[], max: number): void;
+	/** Throws when the job has no record. */
 	finish(job: Job): void;
 	get(id: string): Job | undefined;
 	/** The newest jobs, newest first. */
@@ -88,13 +96,14 @@ const stored = <T>(fn: (s: JobStore) => T, id = ''): T | undefined => {
  * The ends that could not be written. Left alone, the row stays `running` and the next start of
  * the panel calls a job that went well "interrupted": they are tried again.
  */
-const unsaved = new Map<string, { job: Job; tries: number }>();
+const unsaved = new Map<string, { job: Job; write: () => void; tries: number }>();
 export const endRetry = { ms: 5000, tries: 60 };
 let endTimer: ReturnType<typeof setTimeout> | null = null;
-function saveEnd(job: Job): void {
+/** `write`: everything of the job that is not in the database yet, its end last. */
+function saveEnd(job: Job, write: () => void): void {
 	if (!store) return;
 	try {
-		store.finish(job);
+		write();
 		unsaved.delete(job.id);
 		storeFailed.delete(job.id);
 	} catch (err) {
@@ -106,7 +115,7 @@ function saveEnd(job: Job): void {
 				{ job: job.id, kind: job.kind, status: job.status },
 				'jobs: the end of a job was never written; it will show as interrupted'
 			);
-		} else unsaved.set(job.id, { job, tries });
+		} else unsaved.set(job.id, { job, write, tries });
 	}
 	if (unsaved.size && !endTimer) {
 		endTimer = setTimeout(saveUnsavedEnds, endRetry.ms);
@@ -116,10 +125,12 @@ function saveEnd(job: Job): void {
 /** Writes the ends that wait; on a timer, and by name for a test. */
 export function saveUnsavedEnds(): void {
 	endTimer = null;
-	for (const { job } of [...unsaved.values()]) saveEnd(job);
+	for (const { job, write } of [...unsaved.values()]) saveEnd(job, write);
 }
 /** Lines are written in batches, not one statement per line. */
 const FLUSH_MS = 300;
+/** The wait before lines the database refused are written again. */
+const FLUSH_AGAIN_MS = 5000;
 
 const jobs = new Map<string, Job>();
 const stops = new Map<string, AbortController>();
@@ -143,13 +154,14 @@ export const listJobs = (): Omit<Job, 'lines' | 'dropped' | 'result'>[] => {
 	const seen = new Set(live.map((j) => j.id));
 	const kept = (stored((s) => s.list(KEEP_FINISHED)) ?? []).filter((j) => !seen.has(j.id));
 	return [...kept.reverse(), ...live].map(
-		({ id, kind, startedAt, finishedAt, status, error, cancellable }) => ({
+		({ id, kind, startedAt, finishedAt, status, error, notReady, cancellable }) => ({
 			id,
 			kind,
 			startedAt,
 			finishedAt,
 			status,
 			error,
+			notReady,
 			cancellable
 		})
 	);
@@ -188,10 +200,11 @@ export function startAnyJob(
 		dropped: 0,
 		result: null,
 		error: null,
+		notReady: [],
 		cancellable: opts.cancellable ?? false
 	};
 	jobs.set(job.id, job);
-	stored((s) => s.insert(job), job.id);
+	let recorded = stored((s) => (s.insert(job), true), job.id) ?? false;
 	const controller = new AbortController();
 	if (job.cancellable) stops.set(job.id, controller);
 	bySignal.set(controller.signal, job);
@@ -201,15 +214,28 @@ export function startAnyJob(
 	// characters held in job.lines
 	let chars = 0;
 	let timer: ReturnType<typeof setTimeout> | null = null;
+	/** Writes what the database does not have yet, the record first; throws when it refuses. */
+	const write = (): void => {
+		if (!store) return;
+		if (!recorded) store.insert(job);
+		recorded = true;
+		if (!pending.length) return;
+		// the database keeps what memory keeps: the same tail of lines
+		store.append(job.id, written, pending, Math.max(1, job.lines.length));
+		written += pending.length;
+		pending = [];
+	};
 	const flush = (): void => {
 		if (timer) clearTimeout(timer);
 		timer = null;
-		if (!pending.length) return;
-		const batch = pending;
-		pending = [];
-		// the database keeps what memory keeps: the same tail of lines
-		stored((s) => s.append(job.id, written, batch, Math.max(1, job.lines.length)), job.id);
-		written += batch.length;
+		try {
+			write();
+		} catch (err) {
+			// the lines stay, as many as memory keeps, and go with the next ones or a while later
+			storeTrouble(job.id, err);
+			timer = setTimeout(flush, FLUSH_AGAIN_MS);
+			timer.unref();
+		}
 	};
 	const emit = (said: string): void => {
 		if (job.status !== 'running') return;
@@ -249,9 +275,13 @@ export function startAnyJob(
 		job.finishedAt = new Date().toISOString();
 		job.cancellable = false;
 		stops.delete(job.id);
-		flush();
-		saveEnd(job);
-		notify(job.id, { type: 'end', status, result, error });
+		if (timer) clearTimeout(timer);
+		timer = null;
+		saveEnd(job, () => {
+			write();
+			store?.finish(job);
+		});
+		notify(job.id, { type: 'end', status, result, error, notReady: job.notReady });
 		for (const fn of jobHooks.finished) {
 			// a hook must not break the job bookkeeping, and must not fail unseen either: the next
 			// deploy in the line is started by one
@@ -272,7 +302,13 @@ export function startAnyJob(
 	// a job outlives the request that started it
 	void detached(() =>
 		Promise.resolve().then(() =>
-			inSlot(kind, emit, controller.signal, () => run(emit, controller.signal), opts.urgent)
+			inSlot(
+				kind,
+				emit,
+				controller.signal,
+				() => inJob.run(job, () => run(emit, controller.signal)),
+				opts.urgent
+			)
 		)
 	).then(
 		(result) => finish('ok', result ?? null, null),
@@ -292,6 +328,17 @@ export function noStopFromHere(signal: AbortSignal): void {
 	job.cancellable = false;
 	stops.delete(job.id);
 }
+/** The job the running code belongs to. */
+const inJob = new AsyncLocalStorage<Job>();
+function addNotReady(job: Job | undefined, services: readonly string[]): void {
+	if (job) job.notReady = [...new Set([...job.notReady, ...services])];
+}
+/**
+ * Called from inside a job that started services which run but have not said yet that they are well:
+ * the job ends as done, and shows them. A job that followed this one shows them too.
+ */
+export const noteNotReady = (services: readonly string[]): void =>
+	addNotReady(inJob.getStore(), services);
 const bySignal = new WeakMap<AbortSignal, Job>();
 
 /** Asks a running job to stop; false when it has ended or cannot be stopped. */
@@ -317,7 +364,8 @@ export function observeJob(
 	if (replay) replay([...job.lines]);
 	else for (const line of job.lines) fn({ type: 'line', line });
 	if (job.status !== 'running') {
-		fn({ type: 'end', status: job.status, result: job.result, error: job.error });
+		const { status, result, error, notReady } = job;
+		fn({ type: 'end', status, result, error, notReady });
 		return () => {};
 	}
 	let set = listeners.get(id);
@@ -357,11 +405,14 @@ export async function handOver(
 
 /** Waits for a job started by another one: its lines go to `emit`, its failure is thrown. */
 export function follow(job: Job, emit: (line: string) => void): Promise<unknown> {
+	const outer = inJob.getStore();
 	return new Promise((done, fail) => {
 		observeJob(job.id, (e) => {
 			if (e.type === 'line') emit(e.line);
-			else if (e.status === 'ok') done(e.result);
-			else fail(new Error(e.error ?? e.status));
+			else if (e.status === 'ok') {
+				addNotReady(outer, e.notReady);
+				done(e.result);
+			} else fail(new Error(e.error ?? e.status));
 		});
 	});
 }

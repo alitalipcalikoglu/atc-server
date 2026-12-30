@@ -6,7 +6,7 @@
 import { connect as connectTcp, type Socket } from 'node:net';
 import { hostname } from 'node:os';
 import { connect as connectTls } from 'node:tls';
-import { asc, count, gt, max } from 'drizzle-orm';
+import { and, asc, count, gt, lte, max } from 'drizzle-orm';
 import { auditFailed } from '#lib/audit.js';
 import type { AuditExportView } from '#lib/audit-export.js';
 import { decryptSecret } from '#lib/server/crypto.js';
@@ -163,9 +163,17 @@ async function run(db: Db, now: number): Promise<void> {
 		if (!current || JSON.stringify(getSetting('audit_export', db)) !== JSON.stringify(x)) return;
 		if (error !== null) return waits(error, current, db, now);
 		const at = new Date(now).toISOString();
+		const sent = lines.at(-1)!.id;
+		// a line that went from the log while it was on its way was counted as lost, and did arrive
+		const there = db
+			.select({ n: count() })
+			.from(auditLog)
+			.where(and(gt(auditLog.id, state.sent), lte(auditLog.id, sent)))
+			.get();
+		const lost = Math.max(0, (current.lost ?? 0) - (lines.length - (there?.n ?? 0)));
 		setSetting(
 			'audit_export_state',
-			{ ...current, sent: lines.at(-1)!.id, at, error: null, since: null },
+			{ ...current, sent, at, error: null, since: null, ...(lost || current.lost ? { lost } : {}) },
 			db
 		);
 		if (current.since) ended(db);
@@ -176,16 +184,19 @@ async function run(db: Db, now: number): Promise<void> {
 function tellLost(state: SettingValue<'audit_export_state'>, db: Db): void {
 	const { lost = 0, lostTold = 0 } = state;
 	if (lost <= lostTold) return;
-	setSetting('audit_export_state', { ...state, lostTold: lost }, db);
-	notify(
-		'audit.export',
-		{
-			severity: 'critical',
-			title: say('audit_export_lost'),
-			body: say('audit_export_lost_body', { count: lost - lostTold })
-		},
-		{ db }
-	);
+	// both or neither: a notice that could not be written is not one that was given
+	db.transaction(() => {
+		setSetting('audit_export_state', { ...state, lostTold: lost }, db);
+		notify(
+			'audit.export',
+			{
+				severity: 'critical',
+				title: say('audit_export_lost'),
+				body: say('audit_export_lost_body', { count: lost - lostTold })
+			},
+			{ db }
+		);
+	});
 }
 function waits(
 	error: string,
