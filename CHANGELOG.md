@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.93.1] - 2026-12-30
+
+### Güvenlik
+
+- İstek sınırı ve WAF için kullanılan Caddy derlemesinde, OpenTelemetry izleme kitaplıklarında yeni duyurulan üç açık kapatıldı. Panel izlemeyi kullanmaz; açıklar yalnız Caddy'de izlemeyi kendisi açanları etkiler. Güncelleyin; bu korumalar açıksa ardından **Ayarlar › Bağımlılıklar** sekmesinde Caddy koruma derlemesini de güncelleyin.
+
 ## [1.93.0] - 2026-12-30
 
 ### Eklenenler

@@ -222,7 +222,7 @@
 | 210 | Eski yedekler ve Docker temizliği | bitti (2026-12-29, 1.90.0) |
 | 211 | Mağaza denemesi ve sürüm koruması | bitti (2026-12-29, 1.90.0) |
 | 212 | Sürüm imzasının kaldırılması | bitti (2026-12-29, 1.91.1) |
-| 213 | Uzun testler, Caddy ve bağımlılıklar | sürüyor |
+| 213 | Uzun testler, Caddy ve bağımlılıklar | bitti (2026-12-30, 1.93.1) |
 | 214 | MongoDB replica set | bitti (2026-12-30, 1.92.0) |
 | 215 | Başka DNS sağlayıcıları | bitti (2026-12-30, 1.93.0) |
 | 216 | Geçiş anahtarıyla giriş | bitti (2026-12-30, 1.93.0) |
