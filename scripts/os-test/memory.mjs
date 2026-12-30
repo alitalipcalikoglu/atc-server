@@ -299,6 +299,18 @@ async function atRest() {
 }
 
 let rounds = 0;
+/** Work on the backups by hand: a long run meets the backup of the night, and the panel refuses a second. */
+async function backupJob(path, fields) {
+	for (let left = 60; ; left--) {
+		try {
+			return await job((await action(path, fields)).jobId);
+		} catch (e) {
+			if (left === 0 || !/"reason":"conflict"/.test(e.message)) throw e;
+			await sleep(5000);
+		}
+	}
+}
+
 async function round(repos) {
 	const listed = repos.map((r) =>
 		until(
@@ -320,15 +332,13 @@ async function round(repos) {
 	});
 	// something new to save each time
 	writeFileSync(`${HOSTED}/shared/big`, randomBytes(30 * MB));
-	const backup = action('/backups?/run', { repos: repos[0].id }).then((r) => job(r.jobId));
+	const backup = backupJob('/backups?/run', { repos: repos[0].id });
 	await Promise.all([...listed, signIns(), build, backup]);
 	// a server keeps its images and the plan its backups; this one would fill the disk under the test
 	// (it did, once, and with it the server the test ran on)
 	sh('docker image prune -f; docker builder prune -af');
 	if (++rounds % 10 === 0)
-		await job(
-			(await action('/backups?/deleteAllSnapshots', { repo: repos[0].id, filter: 'all' })).jobId
-		);
+		await backupJob('/backups?/deleteAllSnapshots', { repo: repos[0].id, filter: 'all' });
 	const left = Number(sh('df -B1 --output=avail / | tail -1')) / MB;
 	must(left > 4096, `only ${Math.round(left)} MB are left on the disk under this test`);
 }
@@ -370,6 +380,7 @@ const load = {
 					nextRest = Date.now() + REST_EVERY_MS;
 				} else if (Date.now() > nextRest && Date.now() < end) {
 					calms.push(await afterRest());
+					heaps.push(await liveHeaps());
 					nextRest = Date.now() + REST_EVERY_MS;
 				}
 			} while (Date.now() < end || (MINUTES > 0 && rests.length < WARM_UP));
