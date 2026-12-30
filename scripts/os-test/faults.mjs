@@ -188,10 +188,17 @@ await run({
 	},
 	'the repository goes away in the middle of a restore': async () => {
 		const { repo, snapshot, path } = await newest();
+		// opened by the check before this one; the panel opens a copy once
+		for (const r of (await page('/backups?tab=snapshots')).restores)
+			await action('/backups?/deleteRestore', { id: r.id });
 		const id = (await action('/backups?/restore', { repo, snapshot })).jobId;
+		await at(id, packing, 'restic at work');
+		// held still for as long as the folder takes to go: so little is read in no time
+		sh('pkill -STOP -x restic');
 		sh(`mv ${path} ${path}.gone`);
 		let end;
 		try {
+			sh('pkill -CONT -x restic');
 			end = await ended(id);
 		} finally {
 			sh(`rm -rf ${path}; mv ${path}.gone ${path}`);
