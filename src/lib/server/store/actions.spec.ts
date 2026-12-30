@@ -164,10 +164,14 @@ describe('installing a template', () => {
 
 	// found on a new server 2026-12-25: an unhandled error, told as "the server cannot be reached"
 	it('says that Docker is missing before anything is made', async () => {
-		for (const docker of [{ running: false }, null]) {
-			state.docker = docker;
-			expect(await install()).toMatchObject({ ok: false, error: m.db_error_no_docker() });
-		}
+		state.docker = { running: false };
+		expect(await install()).toMatchObject({ ok: false, error: m.db_error_no_docker() });
+		// no answer is not "Docker is not installed"
+		state.docker = null;
+		expect(await install()).toMatchObject({
+			ok: false,
+			error: m.action_unread({ reason: 'gone' })
+		});
 		expect([state.calls, audited()]).toEqual([[], []]);
 	});
 

@@ -25,6 +25,8 @@ export type Outcome =
 			reason?: FailureReason;
 	  };
 
+type Refused = Extract<Outcome, { ok: false }>;
+
 /** `reason`, when the error has one. */
 const reasonOf = (err: unknown): { reason?: FailureReason } => {
 	const reason = failureReason(err);
@@ -35,10 +37,10 @@ export const invalid = (
 	kind: string,
 	error: string,
 	fieldErrors: Record<string, string> = {}
-): Outcome => ({ kind, ok: false, error, fieldErrors });
+): Refused => ({ kind, ok: false, error, fieldErrors });
 
 /** An action refused for a reason the API answers with its own status. */
-export const refusedAs = (reason: FailureReason, kind: string, error: string): Outcome => ({
+export const refusedAs = (reason: FailureReason, kind: string, error: string): Refused => ({
 	kind,
 	ok: false,
 	error,
@@ -164,6 +166,29 @@ export const preRead = <T>(what: string, work: Promise<T>): Promise<T> =>
 		throw new UnreadError(m.action_unread({ reason: errText(err) }), { cause: err });
 	});
 
+const unread = (kind: string, err: UnreadError): Refused => ({
+	...invalid(kind, err.message),
+	...reasonOf(err.cause)
+});
+
+/**
+ * Null when what an action needs (Docker, restic) is there; `missing` when it is not. No answer is
+ * neither: before, a backup asked for while the agent was starting again read "install restic
+ * first".
+ */
+export async function lacking(
+	what: string,
+	there: Promise<boolean>,
+	missing: Refused
+): Promise<Refused | null> {
+	try {
+		return (await preRead(what, there)) ? null : missing;
+	} catch (err) {
+		if (err instanceof UnreadError) return unread(missing.kind, err);
+		throw err;
+	}
+}
+
 /** An action whose `preRead`s end it, unanswered, with what could not be read. */
 export const readingFirst =
 	<E>(kind: string, act: (event: E) => Promise<Outcome>) =>
@@ -171,8 +196,7 @@ export const readingFirst =
 		try {
 			return await act(event);
 		} catch (err) {
-			if (err instanceof UnreadError)
-				return { ...invalid(kind, err.message), ...reasonOf(err.cause) };
+			if (err instanceof UnreadError) return unread(kind, err);
 			throw err;
 		}
 	};

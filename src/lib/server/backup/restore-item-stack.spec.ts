@@ -16,6 +16,7 @@ import {
 	ok,
 	place
 } from './restore-item-testing.js';
+import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
@@ -50,7 +51,10 @@ describe('a stack', () => {
 		Object.assign(world, { containers: ['shop-web-1'], volumes: ['shop_data'] });
 	};
 
-	it('comes back with its volumes', async () => {
+	// regression: on a server that never had a stack every one of them failed with
+	// "/var/lib/atc-server/stacks: not found"; the stand-in made the folder on the way
+	it('comes back with its volumes on a new server', async () => {
+		expect(existsSync(dirname(dirname(file())))).toBe(false);
 		await place('docker', 'stack:shop');
 		expect(read(`${volumeDir('shop_data')}/file`)).toBe('volume of the backup');
 		expect(read(`${volumeDir('shop_data')}/fresh`)).toBeNull();

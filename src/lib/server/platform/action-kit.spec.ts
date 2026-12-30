@@ -1,7 +1,7 @@
 // regression: an action whose first read timed out told the user that the container, the
 // account or the firewall was not there
 import { describe, expect, it } from 'vitest';
-import { invalid, preRead, readingFirst } from './action-kit.js';
+import { invalid, lacking, preRead, readingFirst } from './action-kit.js';
 
 describe('what an action reads before it acts', () => {
 	const act = (list: Promise<string[]>) =>
@@ -28,5 +28,15 @@ describe('what an action reads before it acts', () => {
 	it('lets every other failure through as it is', async () => {
 		const broken = readingFirst('x', () => Promise.reject(new Error('a bug')));
 		await expect(broken(null)).rejects.toThrow('a bug');
+	});
+
+	// regression: a backup asked for while the agent was starting again read "install restic first"
+	it('says of a program that it is missing only when that is the answer', async () => {
+		const missing = invalid('run', 'install it first');
+		expect(await lacking('restic', Promise.resolve(true), missing)).toBeNull();
+		expect(await lacking('restic', Promise.resolve(false), missing)).toEqual(missing);
+		const out = await lacking('restic', Promise.reject(new Error('ECONNREFUSED')), missing);
+		expect(out).toMatchObject({ kind: 'run', ok: false });
+		expect(out?.error).toMatch(/okunamadı.*ECONNREFUSED/);
 	});
 });

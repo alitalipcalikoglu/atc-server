@@ -2,6 +2,14 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.93.4] - 2026-12-30
+
+### Düzeltmeler
+
+- Hiç yığını olmamış yeni bir sunucuya yedekten Docker yığını geri yüklenemiyordu (`/var/lib/atc-server/stacks: not found`). Artık yüklenir. Boş bir sunucuya geri kurma baştan sona denendi.
+- Panel yeni uygulamalara 4045 ve 4190 portlarını vermez. Tarayıcılar ve panelin sağlık denetimi bu portlara bağlanmaz; sunucudaki 46. uygulama bu yüzden dağıtılamıyordu. Bu portu almış bir uygulamanız varsa silip yeniden ekleyin.
+- Panelin sunucudaki yardımcı servisi (ajan) yeniden başlarken istenen işlem artık "Önce restic kurulmalı" ya da "Docker çalışmıyor" demez, durumun okunamadığını yazar.
+
 ## [1.93.3] - 2026-12-30
 
 ### Düzeltmeler

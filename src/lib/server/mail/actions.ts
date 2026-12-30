@@ -6,6 +6,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { getDb } from '#lib/server/db/index.js';
 import { shownContainers } from '#lib/server/docker/docker.js';
 import { statusFor } from '#lib/server/docker/docker-actions.js';
+import { needsDocker } from '#lib/server/docker/needs-docker.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { domainConflicts, panelSite } from '#lib/server/sites/names.js';
 import { listSites } from '#lib/server/sites/site-rows.js';
@@ -120,8 +121,8 @@ export async function mailInstallAction(event: RequestEvent): Promise<Outcome> {
 		else if (password !== confirm) errors.confirm = m.account_password_mismatch();
 	}
 	if (Object.keys(errors).length) return invalid(kind, m.error_form_invalid(), errors);
-	if (!(await statusFor(event).catch(() => null))?.running)
-		return invalid(kind, m.db_error_no_docker());
+	const noDocker = await needsDocker(kind, statusFor(event));
+	if (noDocker) return noDocker;
 	const busy = await busyMailPorts();
 	if (busy.length) return invalid(kind, m.mail_error_ports({ ports: busy.join(', ') }));
 	return guarded(event, AREA, 'install', hostname, async () => ({

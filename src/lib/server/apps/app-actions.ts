@@ -27,7 +27,7 @@ import {
 	wordpressInput
 } from '#lib/server/apps/wordpress.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
-import { dockerStatus } from '#lib/server/docker/docker.js';
+import { needsDocker } from '#lib/server/docker/needs-docker.js';
 import { appWorkRunning } from '#lib/server/apps/app-scripts.js';
 import { envProblems, overlay, readRaw } from '#lib/server/apps/app-form.js';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
@@ -158,8 +158,8 @@ async function createWordpress(
 	const { databaseId, name } = parsed.data;
 	if (databaseId && !wordpressDatabases().some((d) => d.id === databaseId))
 		return invalid('create', { wpDatabase: m.apps_wp_error_database() });
-	if (!databaseId && !(await dockerStatus().catch(() => null))?.running)
-		return invalid('create', { wpDatabase: m.db_error_no_docker() });
+	const noDocker = databaseId ? null : await needsDocker('create');
+	if (noDocker) return invalid('create', { wpDatabase: noDocker.error });
 	return guarded(event, 'create', name, async () => {
 		const { id, job } = await installWordpress(parsed.data, signedIn(event).username);
 		return { id, jobId: job.id };

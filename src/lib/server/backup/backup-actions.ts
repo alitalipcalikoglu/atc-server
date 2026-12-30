@@ -13,6 +13,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	guarded,
 	invalid,
+	lacking,
 	refusedAs,
 	startAudited,
 	type Outcome
@@ -124,10 +125,12 @@ const REPO_FIELD_ERRORS: Record<string, () => string> = {
 
 const WRONG_PASSWORD = /wrong password|no key found/i;
 const DEPOT_REFUSED = /backup server refused the user or password/;
-const notReady = async (kind: string): Promise<Outcome | null> =>
-	(await resticStatus().catch(() => null))?.installed
-		? null
-		: refusedAs('conflict', kind, m.backup_error_not_installed());
+const notReady = (kind: string): Promise<Outcome | null> =>
+	lacking(
+		'restic.status',
+		resticStatus().then((s) => s.installed),
+		refusedAs('conflict', kind, m.backup_error_not_installed())
+	);
 
 export function installAction(event: RequestEvent): Outcome {
 	requireSudo(event);

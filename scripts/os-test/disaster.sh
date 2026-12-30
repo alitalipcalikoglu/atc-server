@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The server is lost, its backups are not: one system with sites, apps, databases and stacks, its
 # backup repository carried to a second, empty one with another name and another key, and everything
-# brought back there through the panel. Says how long each part took.
+# brought back there through the panel. Says how long each part took. Then parts of the new one are
+# killed and cut off in the middle of their work (faults.mjs).
 # Usage: bash scripts/os-test/disaster.sh [ubuntu:24.04]   (needs Docker and root; KEEP=1 leaves the
 # second system for a look)
 set -uo pipefail
@@ -37,5 +38,6 @@ echo "from an empty server to everything answering: $((SECONDS - from)) s"
 $docker exec "$new" atc doctor | grep -v '^OK'
 $docker restart "$new" >/dev/null; booted "$new"
 inside "$new" features after 'sites after a restart' 'databases after a restart' 'stack after a restart'
+inside "$new" faults
 if [ -n "${KEEP:-}" ]; then echo "kept for a look: $new"; else $docker rm -fv "$new" >/dev/null; fi
 [ -z "$failed" ]

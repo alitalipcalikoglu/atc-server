@@ -72,6 +72,36 @@ describe('apps', () => {
 		expect(allocatePort([4000, 4001, 4003])).toBe(4002);
 		expect(() => allocatePort([], { min: 1, max: 0 })).toThrow('no free port');
 	});
+
+	// regression: the 46th app of a server got 4045, which fetch refuses ("bad port"): it ran, and
+	// every deploy of it ended with "health check failed (status none)"
+	it('gives no port that fetch refuses to talk to', async () => {
+		// nothing is connected to: what fetch does not refuse itself ends at this dispatcher
+		const dispatcher = {
+			dispatch: () => {
+				throw new Error('asked');
+			}
+		};
+		const refused = (port: number) =>
+			fetch(`http://127.0.0.1:${port}/`, { dispatcher } as unknown as RequestInit).then(
+				() => false,
+				(e: Error) => (e.cause as Error | undefined)?.message === 'bad port'
+			);
+		const given: number[] = [];
+		for (;;) {
+			try {
+				given.push(allocatePort(given));
+			} catch {
+				break;
+			}
+		}
+		expect(given).toHaveLength(998);
+		const all = Array.from({ length: 1000 }, (_, i) => 4000 + i);
+		const bad: number[] = [];
+		for (const port of all) if (await refused(port)) bad.push(port);
+		expect(bad).toEqual([4045, 4190]);
+		expect(given.filter((p) => bad.includes(p))).toEqual([]);
+	});
 	it('creates apps with encrypted env, unique slugs and detaches sites on delete', () => {
 		const db = testDb();
 		const a = createApp(

@@ -15,7 +15,8 @@ import {
 	sourceForm
 } from '#lib/server/apps/source-input.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { dockerStatus, networkNames } from '#lib/server/docker/docker.js';
+import { networkNames } from '#lib/server/docker/docker.js';
+import { needsDocker } from '#lib/server/docker/needs-docker.js';
 import { dropStack, getStack } from '#lib/server/docker/stacks.js';
 import { removeMirror } from '#lib/server/git/git-access.js';
 import {
@@ -116,8 +117,8 @@ export async function createImageAction(event: RequestEvent): Promise<Outcome> {
 			...(settings.ok ? {} : settings.errors)
 		});
 	const { source } = read;
-	if (!(await dockerStatus().catch(() => null))?.running)
-		return invalid(kind, m.images_error_docker());
+	const noDocker = await needsDocker(kind, undefined, m.images_error_docker());
+	if (noDocker) return noDocker;
 	const direct = source.accountId !== undefined || source.url.startsWith('https://');
 	const made = await guarded(event, AREA, kind, name, async () => {
 		if (direct) needHeavyPlace(deployJobKind('stack', name));

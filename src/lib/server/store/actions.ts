@@ -13,6 +13,7 @@ import { BusyError } from '#lib/server/platform/busy.js';
 import { listRepos } from '#lib/server/backup/backup-repos.js';
 import { StackError } from '#lib/server/docker/stacks.js';
 import { statusFor } from '#lib/server/docker/docker-actions.js';
+import { needsDocker } from '#lib/server/docker/needs-docker.js';
 import { pointDomains } from '#lib/server/sites/site-actions.js';
 import { STACK_NAME } from '#lib/docker.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
@@ -117,8 +118,8 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 	const gate = sent.gate === undefined ? Boolean(found.template.web?.unclaimed) : sent.gate === '1';
 	// said before anything is made: without Docker the first question to it was an error page, which
 	// the window could only tell as "the server cannot be reached" (found on a new server, 2026-12-25)
-	if (!(await statusFor(event).catch(() => null))?.running)
-		return invalid('storeInstall', m.db_error_no_docker());
+	const noDocker = await needsDocker('storeInstall', statusFor(event));
+	if (noDocker) return noDocker;
 	try {
 		const r = await installTemplate(
 			{ ref, stack, domain: domain || null, https: get('https') === 'on', answers, gate },

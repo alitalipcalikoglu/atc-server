@@ -86,6 +86,8 @@ Birim testi, sınadığı dosyanın yanındadır (`x.ts` → `x.spec.ts`, ajanda
 | `db:generate`, `db:migrate`, `db:push`, `db:studio` | drizzle-kit komutları; geçiş yalnız `db:generate` ile yapılır. |
 | `setup`, `start`, `stop`, `logs`, `doctor`, `update`, `backup`, `restore`, `recover` | Kurulu sunucunun komutları; `sudo atc …` ile de çağrılır. |
 
+Elle çalıştırılan iki uzun deneme daha vardır (Docker ve root gerekir). `scripts/os-test/disaster.sh` dolu bir sistemin yedeğini boş bir sisteme geri kurar, sonra iş ortasında ajanı, paneli, Docker'ı ve ağı keser. `scripts/os-test/scale.sh` 10, 100 ve 500 uygulamayla paneli ölçer.
+
 ## Arayüz turu
 
 `npm run tour` kurulu bir paneli bir kullanıcı gibi gezer: menüdeki her sayfa, her sekme, düğmelerin ve satır menülerinin açtığı her pencere. Kendiliğinden hiç çalışmaz; ne sürüm denetiminin ne GitHub denetimlerinin parçasıdır.

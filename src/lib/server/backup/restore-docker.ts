@@ -430,6 +430,9 @@ async function bringOut(ctx: RestoreContext, source: DockerSource, dir: string):
 		);
 		dumps.push({ database: d, file });
 	}
+	// a server that never had a stack has no folder for them
+	if (source.kind === 'stack' && !(await exists(a, dirname(dir))))
+		await a.call('fs.mkdir', { path: dirname(dir), mode: 0o750 });
 	const folder = source.kind === 'stack' ? await bringFolder(ctx, dir) : null;
 	if (folder && !folder.found) throw new Error(m.restore_error_no_data());
 

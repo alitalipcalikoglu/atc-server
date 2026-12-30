@@ -95,6 +95,8 @@ Bütün sunucuyu taşımak için:
 5. Aynı sayfadaki listeyi tamamlayın: DNS kayıtları, panel kullanıcıları, API anahtarları, uzak diskler ve yedek depoları.
 6. **Anlık görüntüler** sekmesi eski sunucunun yedeklerini başka bir sunucunun yedekleri olarak gösterir. Eski sunucu artık yedek almıyorsa **Bu sunucunun say…** ile üstlenin, yoksa saklama kuralı o yedekleri hiç seyreltmez.
 
+Ne kadar sürer: denemede üç site, üç uygulama, dört veritabanı ve iki yığın boş bir sunucuda 6 dakika 38 saniyede yeniden çalıştı. Bunun yaklaşık 2 dakikası panelin kurulumu, 3 dakikası geri yüklemeydi (arm64, 11 çekirdek, depo aynı makinede, veriler birkaç megabayt). Sizde süreyi verinin boyutu ve depoyla aranızdaki bağlantının hızı belirler. Kaybedebileceğiniz en çok veri, son başarılı yedekten sonra yazılanlardır; planı buna göre seçin.
+
 #### Farklı mimari ve işletim sistemi sürümü
 
 Yeni sunucu eskisinden farklı bir işlemci mimarisinde (arm64 yerine amd64 ya da tersi) ya da farklı bir Ubuntu/Debian sürümünde olabilir. Neyin olduğu gibi geldiği, neyin gelmediği yedeğin nasıl alındığına bağlıdır:

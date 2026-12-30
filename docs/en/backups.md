@@ -95,6 +95,8 @@ To move the whole server:
 5. Complete the list on the same page: DNS records, panel users, API keys, remote disks and backup repositories.
 6. The **Snapshots** tab shows the old server's backups as the backups of another server. If the old server no longer takes backups, take them over with **Count as this server's…**. Otherwise the retention rule never thins out those backups.
 
+How long it takes: in a trial, three sites, three applications, four databases and two stacks were running again on an empty server after 6 minutes 38 seconds. About 2 minutes of that were the installation of the panel and 3 minutes the restore (arm64, 11 cores, the repository on the same machine, a few megabytes of data). For you, the size of the data and the speed of the connection to the repository decide. The most you can lose is what was written after the last successful backup; choose the plan with that in mind.
+
 #### Different architecture and operating system version
 
 The new server may have a different CPU architecture from the old one (amd64 instead of arm64, or the other way round), or a different Ubuntu/Debian version. What comes as it is and what does not depends on how the backup was taken:

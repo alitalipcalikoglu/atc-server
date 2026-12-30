@@ -43,7 +43,8 @@ import {
 import { restoreDatabase, restoreToNewDatabase } from '#lib/server/databases/load.js';
 import { testConnection } from '#lib/server/databases/connection.js';
 import { changeVersion } from '#lib/server/databases/database-upgrade.js';
-import { containerAction, dockerStatus } from '#lib/server/docker/docker.js';
+import { containerAction } from '#lib/server/docker/docker.js';
+import { needsDocker } from '#lib/server/docker/needs-docker.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { runningJob } from '#lib/server/platform/jobs.js';
 import { ENGINES, IMAGE_TAG, imageVersion, isReservedName } from '#lib/databases.js';
@@ -109,8 +110,8 @@ export async function createDatabaseAction(event: RequestEvent): Promise<Outcome
 		}
 		return invalid('create', m.db_error_invalid(), fieldErrors);
 	}
-	if (!(await dockerStatus().catch(() => null))?.running)
-		return invalid('create', m.db_error_no_docker());
+	const noDocker = await needsDocker('create');
+	if (noDocker) return noDocker;
 	const missing = await processorMissing(result.data.engine);
 	if (missing) return invalid('create', m.db_error_invalid(), { engine: missing });
 	const busy = result.data.expose ? await busyDbPorts(recordedPorts()) : [];
@@ -269,8 +270,8 @@ export async function restoreNewAction(event: RequestEvent): Promise<Outcome> {
 	const row = ownDatabase(parsed.data.id);
 	const dump = getDump(row.id, parsed.data.dumpId);
 	if (!dump || dump.status !== 'ok') return invalid('restoreNew', m.db_error_dump_missing());
-	if (!(await dockerStatus().catch(() => null))?.running)
-		return invalid('restoreNew', m.db_error_no_docker());
+	const noDocker = await needsDocker('restoreNew');
+	if (noDocker) return noDocker;
 	const { name, version } = parsed.data;
 	return guarded(
 		event,

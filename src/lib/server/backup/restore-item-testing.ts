@@ -191,7 +191,9 @@ export async function call(op: string, params: unknown, opts?: unknown): Promise
 		case 'fs.transfer': {
 			const p = params as OpParams<'fs.transfer'>;
 			if (existsSync(real(p.to))) throw new Error('exists');
-			mkdirSync(dirname(real(p.to)), { recursive: true });
+			// as the agent: the folder it goes into is not made on the way
+			if (!existsSync(dirname(real(p.to))))
+				throw new AgentError('not_found', `${dirname(p.to)}: not found`);
 			if (p.move) renameSync(real(p.from), real(p.to));
 			else cpSync(real(p.from), real(p.to), { recursive: true });
 			return {};
@@ -381,6 +383,8 @@ export const panelStartsAgain = () => {
 beforeEach(() => {
 	resetPathClaims();
 	state.root = mkdtempSync(join(tmpdir(), 'atc-place-'));
+	// what the installer makes, and nothing else: a new server never had a stack
+	for (const dir of ['/srv/apps', '/srv/sites']) mkdirSync(real(dir), { recursive: true });
 	state.call = call;
 	db = testDb();
 	state.db = db;

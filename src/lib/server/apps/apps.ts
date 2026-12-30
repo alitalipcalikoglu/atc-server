@@ -205,12 +205,17 @@ export class AppError extends Error {
 
 export const appUser = (id: string) => `app-${id}`.slice(0, 32);
 export const appDir = (id: string) => `${APPS_DIR}/${id}`;
+/**
+ * Ports of the range that `fetch` and every browser refuse to talk to (the "bad ports" of the Fetch
+ * standard): an app there runs, and its health check never gets through.
+ */
+const REFUSED_PORTS: readonly number[] = [4045, 4190];
 /** Lowest free port in the range. */
 export function allocatePort(
 	used: number[],
 	range: { min: number; max: number } = PORT_RANGE
 ): number {
-	const taken = new Set(used);
+	const taken = new Set([...used, ...REFUSED_PORTS]);
 	for (let p = range.min; p <= range.max; p++) if (!taken.has(p)) return p;
 	throw new AppError('port', 'no free port');
 }

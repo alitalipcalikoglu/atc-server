@@ -1,5 +1,6 @@
 // The two halves of disaster.sh. `old`: the last backup of a server that will be lost, to a
 // repository of its own. `new`: on an empty server, everything out of that repository.
+import { call } from './agent.mjs';
 import { action, job, page, run, shows, site, upload } from './panel.mjs';
 import { must, sh, until, zip } from './kit.mjs';
 
@@ -27,7 +28,20 @@ const docker = {
 	}
 };
 
+const fail2ban = async () => job((await action('/security?/f2bInstall')).jobId);
+
 const old = {
+	'what is set on the server': async () => {
+		await fail2ban();
+		await call('firewall.rule.add', {
+			action: 'allow',
+			port: '7777',
+			proto: 'tcp',
+			comment: 'mine'
+		});
+		await call('firewall.set', { active: true });
+		await call('undo.keep', { area: 'firewall' });
+	},
 	'the last backup': async () => {
 		sh(`mkdir -p ${DEPOT}`);
 		const repo = await connect();
@@ -67,10 +81,14 @@ const fresh = {
 		await shows('stack-site.test', 'nginx');
 	},
 	'the settings of the server': async () => {
+		await fail2ban();
 		for (const id of ['firewall', 'ssh', 'fail2ban'])
 			await job((await action(`${contents}?/place`, { kind: 'server', id })).jobId);
 		for (const area of ['firewall', 'ssh']) await action('/security?/keepChange', { area });
-		must(sh('ufw status').includes('22/tcp'), 'the firewall lost the SSH port');
+		const firewall = sh('ufw status');
+		for (const port of ['22/tcp', '7777/tcp'])
+			must(firewall.includes(port), `the firewall does not let ${port} in: ${firewall}`);
+		must(sh('systemctl is-active fail2ban') === 'active', 'fail2ban does not run');
 	},
 	// more than being there: what was brought back is worked with
 	'the app takes a new release': async () => {

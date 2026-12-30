@@ -234,4 +234,4 @@
 | 222 | Mağaza kaynakları | bitti (2026-12-30, 1.93.3) |
 | 223 | Yığınlar, VPN ve kuyruk | bitti (2026-12-30, 1.93.3) |
 | 224 | Kalan iddialar | bitti (2026-12-30, 1.93.3) |
-| 225 | Denemeler | sürüyor |
+| 225 | Denemeler | bitti (2026-12-30, 1.93.4) |

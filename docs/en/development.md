@@ -86,6 +86,8 @@ A unit test is next to the file it tests (`x.ts` → `x.spec.ts`, `x.test.ts` in
 | `db:generate`, `db:migrate`, `db:push`, `db:studio` | drizzle-kit commands. A migration is made only with `db:generate`. |
 | `setup`, `start`, `stop`, `logs`, `doctor`, `update`, `backup`, `restore`, `recover` | Commands of the installed server. They are also called with `sudo atc …`. |
 
+Two more long tests are run by hand (they need Docker and root). `scripts/os-test/disaster.sh` restores the backup of a full system onto an empty one, then cuts off the agent, the panel, Docker and the network in the middle of a job. `scripts/os-test/scale.sh` measures the panel with 10, 100 and 500 applications.
+
 ## UI tour
 
 `npm run tour` goes through an installed panel like a user: every page in the menu, every tab, every window that the buttons and row menus open. It never runs by itself. It is part of neither the release check nor the GitHub checks.
