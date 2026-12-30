@@ -177,9 +177,15 @@ await run({
 		const db = dumped();
 		sh(`kill -STOP ${db.pids}`);
 		const id = await backup();
-		await at(id, () => sh(`pgrep -af 'docker exec .*${db.name}' || true`) !== '', 'the dump');
-		sh('systemctl stop docker docker.socket');
-		const end = await ended(id, 400_000);
+		let end;
+		try {
+			await at(id, () => sh(`pgrep -af 'docker exec .*${db.name}' || true`) !== '', 'the dump');
+			sh('systemctl stop docker docker.socket');
+			end = await ended(id, 400_000);
+		} finally {
+			// the containers live on without Docker, so the database would stand still for good
+			sh(`kill -CONT ${db.pids} || true`);
+		}
 		must(end.status === 'failed', `a backup without its databases ended as "${end.status}"`);
 		await shows('git-express.test', EXPRESS);
 		must((await page('/docker')).status?.running !== true, 'the page says that Docker runs');
