@@ -1,3 +1,5 @@
+import { ANSWER_MS } from './standstill.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { settledNow } from '#lib/server/platform/turns-testing.js';
 import * as m from '#lib/paraglide/messages.js';
 import { MARIA_LOAD, MYSQL_LOAD, PG_LOAD } from './db-load.js';
@@ -389,6 +391,29 @@ describe('managed databases', () => {
 		const rows = listDumps(row.id, 10, db);
 		expect(rows[0]).toMatchObject({ status: 'ok', size: 777 });
 		expect(rows[0].path).toMatch(/\/dumps\/shop\/20261214T180000Z\.dump$/);
+	});
+
+	// regression: a database that took the connection and never answered held its dump for good
+	it('does not start the dump of a database that stands still', async () => {
+		const db = testDb();
+		const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
+		const asked: { timeoutMs: number; stdoutFile?: string }[] = [];
+		const agent = {
+			call: (op: OpName, params: { timeoutMs: number; stdoutFile?: string }) => {
+				if (op !== 'docker.exec') return Promise.resolve({ ok: true });
+				asked.push(params);
+				return Promise.reject(new AgentError('timeout', 'docker exec timed out'));
+			}
+		} as never;
+		const job = dumpDatabase(row, { db, agent });
+		await vi.waitFor(() => expect(getJob(job.id)?.status).toBe('failed'));
+		expect(asked).toHaveLength(1);
+		expect(asked[0]).toMatchObject({ timeoutMs: ANSWER_MS });
+		expect(asked[0].stdoutFile).toBeUndefined();
+		expect(listDumps(row.id, 5, db)[0]).toMatchObject({
+			status: 'failed',
+			error: expect.stringContaining('did not answer') as string
+		});
 	});
 
 	// regression: a dump before every deploy and nothing that ever removed one; an app

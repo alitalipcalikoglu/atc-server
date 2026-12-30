@@ -240,8 +240,8 @@ describe('a dump loaded into a database in use', () => {
 	it('saves what is there before a load', async () => {
 		const a = head('-- PostgreSQL database cluster dump');
 		await untilDone(() => restoreDatabase(row, dumpOf(row), { db, agent: a }));
-		// the dump of what was there, then the load
-		expect(did('docker.exec')).toHaveLength(2);
+		// whether it answers, the dump of what was there, then the load
+		expect(did('docker.exec')).toHaveLength(3);
 		expect(dumps().map((d) => d.status)).toEqual(['ok']);
 	});
 
@@ -266,8 +266,8 @@ describe('a dump loaded into a database in use', () => {
 		await expect(
 			untilDone(() => restoreDatabase(row, dumpOf(row), { db, agent: a }))
 		).rejects.toThrow(/no space left/);
-		// only the dump was tried: the load never began
-		expect(did('docker.exec')).toHaveLength(1);
+		// only the dump was tried, after the question before it: the load never began
+		expect(did('docker.exec')).toHaveLength(2);
 		expect(dumps().map((d) => d.status)).toEqual(['failed']);
 		delete fail['docker.exec'];
 		calls = [];

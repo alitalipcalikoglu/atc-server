@@ -31,6 +31,7 @@ import {
 	partsWindow,
 	type BackupPart
 } from '#lib/server/backup/backup-runs.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { listRepos } from './backup-repos.js';
 import type { Db } from '#lib/server/db/index.js';
@@ -433,6 +434,47 @@ describe('a backup', () => {
 		// nobody can tell: the files come along
 		says = [];
 		expect(await run()).toEqual([[], ['/v/blog_db']]);
+	});
+
+	// regression: found by the fault test: a database that stood still held the backup until somebody
+	// cancelled it, and no later one ran
+	it('goes on without a database that stands still', async () => {
+		addDatabase(db);
+		const [row] = listDatabases(db);
+		const source = {
+			kind: 'stack' as const,
+			name: 'blog',
+			volumes: [{ name: 'blog_db', path: '/v/blog_db' }],
+			databases: [
+				{
+					service: 'db',
+					containerName: 'blog-db-1',
+					engine: 'postgres' as const,
+					volumes: ['blog_db']
+				}
+			]
+		};
+		const calls: { op: string; params: unknown }[] = [];
+		const inner = fakeAgent(calls, new Set(), false);
+		const agent: AgentLike = {
+			call: (op, params, o) =>
+				op === 'docker.exec'
+					? Promise.reject(new AgentError('timeout', 'docker exec timed out'))
+					: inner.call(op, params, o)
+		};
+		await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeData: false }, db);
+		await done(runBackup('manual', { db, agent, docker: () => Promise.resolve([source]) }));
+		const saved = calls.flatMap((c) =>
+			c.op === 'restic.backup' ? [c.params as { stdinCommand?: string[]; paths: string[] }] : []
+		);
+		// no dump was begun; the files of the stack's own database came along, and so did the rest
+		expect(saved.filter((p) => p.stdinCommand)).toEqual([]);
+		expect(saved.some((p) => p.paths.includes('/v/blog_db'))).toBe(true);
+		expect(lastBackup(db)?.status).toBe('partial');
+		expect(listRuns(9, db).find((r) => r.kind === `db:${row.id}`)?.error).toContain(
+			'did not answer'
+		);
 	});
 
 	// regression: after the backup of one stack the plan page took the others for deleted

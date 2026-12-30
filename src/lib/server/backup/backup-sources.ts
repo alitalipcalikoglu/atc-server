@@ -6,6 +6,7 @@ import { PARTIAL_TAG } from '#lib/backups.js';
 import { formatBytes } from '#lib/format.js';
 import { openRepo } from '#lib/server/backup/backup-connect.js';
 import {
+	askOf,
 	dumpStdin,
 	OTHER_SCHEMAS_SCRIPT,
 	otherSchemas,
@@ -27,6 +28,7 @@ import {
 import { SQLITE_COPIES } from '#lib/server/backup/backup-selection.js';
 import type { BackupWriter } from '#lib/server/backup/backup-writer.js';
 import { answers } from '#lib/server/databases/containers.js';
+import { assertAnswers } from '#lib/server/databases/standstill.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { imageMarks, imageToSave, SAVED_IMAGE } from '#lib/server/images/image-saved.js';
 import { log } from '#lib/server/log.js';
@@ -152,14 +154,17 @@ export async function takeSource(
 	/** Why the files of a database that was dumped come along. */
 	const more: string[] = [];
 	for (const d of source.databases) {
-		const s = dumpStdin(d);
-		const ok = await attempt(tag, `docker ${source.name}/${d.service}`, {
-			paths: [],
-			exclude: [],
-			tags: ['docker', tag, serviceTag(d.service), ...partial],
-			stdinCommand: s.command,
-			stdinFilename: s.filename
-		});
+		const ok = await attempt(
+			tag,
+			`docker ${source.name}/${d.service}`,
+			{
+				paths: [],
+				exclude: [],
+				tags: ['docker', tag, serviceTag(d.service), ...partial],
+				...dumpStdin(d)
+			},
+			{ ready: () => assertAnswers(a, askOf(d), run.signal) }
+		);
 		const beyond = ok ? await notDumped(run, d) : null;
 		if (beyond) {
 			emit(`docker ${source.name}/${d.service}: ${beyond}`);

@@ -55,9 +55,11 @@ import { setStatus } from '#lib/server/backup/backup-sets.js';
 import { say } from '#lib/server/notify/text.js';
 import { schedule } from '#lib/server/platform/scheduler.js';
 import { type BackupRepo, listRepos, describeRepo } from '#lib/server/backup/backup-repos.js';
+import { signInTo } from '#lib/server/databases/connection.js';
 import { DatabaseBusyError, shareDatabase } from '#lib/server/databases/holds.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { listDatabases } from '#lib/server/databases/rows.js';
+import { assertAnswers } from '#lib/server/databases/standstill.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { type Job, startJob, untilDone } from '#lib/server/platform/jobs.js';
 import {
@@ -153,14 +155,19 @@ function takeDatabase(
 			run,
 			row,
 			() =>
-				attempt(dbTag(row.id), `db ${row.name}`, {
-					paths: [],
-					exclude: [],
-					tags: ['db', dbTag(row.id)],
-					stdinCommand: s.command,
-					stdinEnv: s.env,
-					stdinFilename: s.filename
-				}),
+				attempt(
+					dbTag(row.id),
+					`db ${row.name}`,
+					{
+						paths: [],
+						exclude: [],
+						tags: ['db', dbTag(row.id)],
+						stdinCommand: s.command,
+						stdinEnv: s.env,
+						stdinFilename: s.filename
+					},
+					{ ready: () => assertAnswers(run.a, signInTo(row), run.signal) }
+				),
 			() => {
 				mark(`db ${row.name}: left running, not stopped again`, 'warning', true);
 			}

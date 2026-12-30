@@ -158,18 +158,34 @@ export function otherSchemas(lines: readonly string[]): string[] | null {
 		.filter((n) => !own.includes(n.toLowerCase()));
 }
 
+const POSTGRES_LOGIN = [
+	// the official image trusts its own socket; others (bitnami) ask for the password there too
+	'PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-${POSTGRESQL_POSTGRES_PASSWORD:-${POSTGRESQL_PASSWORD:-}}}}"',
+	'[ -z "$PGPASSWORD" ] || export PGPASSWORD'
+];
 /** Shell lines run inside the database's container, so no password ever leaves it. */
 export const DUMP_SCRIPT: Record<DockerEngine, string> = {
 	postgres: [
-		// the official image trusts its own socket; others (bitnami) ask for the password there too
-		'PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-${POSTGRESQL_POSTGRES_PASSWORD:-${POSTGRESQL_PASSWORD:-}}}}"',
-		'[ -z "$PGPASSWORD" ] || export PGPASSWORD',
+		...POSTGRES_LOGIN,
 		'exec pg_dumpall -U "${POSTGRES_USER:-postgres}" --clean --if-exists'
 	].join('\n'),
 	mysql: [
 		...MYSQL_LOGIN,
 		'bin="$(command -v mariadb-dump || command -v mysqldump)"',
 		'exec "$bin" -u"$user" --single-transaction --no-tablespaces --routines --events --triggers $what'
+	].join('\n')
+};
+
+/** The smallest question with the same login: whether the server answers at all. */
+const ASK_SCRIPT: Record<DockerEngine, string> = {
+	postgres: [
+		...POSTGRES_LOGIN,
+		'exec psql -U "${POSTGRES_USER:-postgres}" -d postgres -tAc "select 1"'
+	].join('\n'),
+	mysql: [
+		...MYSQL_LOGIN,
+		'bin="$(command -v mariadb || command -v mysql)"',
+		'exec "$bin" -u"$user" -e "select 1"'
 	].join('\n')
 };
 
@@ -196,10 +212,16 @@ export const READY_SCRIPT: Record<DockerEngine, string> = {
 		'bin="$(command -v mariadb-admin || command -v mysqladmin)"; "$bin" -h127.0.0.1 ping >/dev/null 2>&1'
 };
 
-export function dumpStdin(d: DockerDatabase): { command: string[]; filename: string } {
+export const askOf = (d: DockerDatabase) => ({
+	id: d.containerName,
+	cmd: ['sh', '-c', ASK_SCRIPT[d.engine]],
+	env: []
+});
+
+export function dumpStdin(d: DockerDatabase): { stdinCommand: string[]; stdinFilename: string } {
 	return {
-		command: ['docker', 'exec', d.containerName, 'sh', '-c', DUMP_SCRIPT[d.engine]],
-		filename: `docker/${d.service}.sql`
+		stdinCommand: ['docker', 'exec', d.containerName, 'sh', '-c', DUMP_SCRIPT[d.engine]],
+		stdinFilename: `docker/${d.service}.sql`
 	};
 }
 

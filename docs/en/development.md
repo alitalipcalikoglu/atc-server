@@ -231,7 +231,9 @@ From then on the panels and the installation command take the release before it 
 | --- | --- | --- |
 | `yaml` | This package reads the Compose file before Docker does, and the security decision is made accordingly. A release that changes how it reads must not come in unnoticed. | It is not lifted. When you upgrade, `compose-raw.spec.ts` and `compose-risk.spec.ts` are run. |
 | `typescript` | typescript-eslint does not accept a version newer than 6.0. | When typescript-eslint supports the new major version. |
+| `pm2 > js-yaml` | The old version that pm2 asks for has a known vulnerability. | When pm2 itself asks for the fixed version. |
 | `pm2 > semver` | The old version that pm2 asks for has a known vulnerability. | When pm2 itself asks for the fixed version. |
+| `pm2 > ws` | The old version that pm2 asks for has a known vulnerability. | When pm2 itself asks for the fixed version. |
 | `@esbuild-kit/core-utils > esbuild` | drizzle-kit's loader brings an old esbuild with a known vulnerability. | When drizzle-kit drops this loader. |
 
 To upgrade the Caddy build: in `caddy/`, upgrade the modules with `go get` and run `go mod tidy`. In `src/lib/shared/caddy-filter.ts`, raise the build number, and write the release that will come out in `release`. `scripts/caddy-build.sh <folder>` tells you the new digests. Write them too. The release workflow adds the files to that release, and `e2e-real/caddy-front.real.spec.ts` and `caddy-filter.real.spec.ts` test the build.

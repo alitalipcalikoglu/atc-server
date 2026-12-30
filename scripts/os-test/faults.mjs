@@ -92,9 +92,17 @@ const resticOf = (...words) => {
 };
 /** The container of a database of the panel that dumps with a program of its own, and its processes. */
 const dumped = () => {
-	const name = ask("select container_name c from database where engine = 'postgres' limit 1")?.c;
-	must(name, 'no PostgreSQL to dump on this system');
-	return { name, pids: sh(`docker top ${name} -eo pid | tail -n +2`).split('\n').join(' ') };
+	const row = ask(
+		"select container_name name, db_user user, db_name db from database where engine = 'postgres' limit 1"
+	);
+	must(row?.name, 'no PostgreSQL to dump on this system');
+	const user = row.user ?? 'postgres';
+	return {
+		name: row.name,
+		pids: sh(`docker top ${row.name} -eo pid | tail -n +2`).split('\n').join(' '),
+		sql: (text, more = '') =>
+			sh(`docker exec ${more} ${row.name} psql -U ${user} -d ${row.db ?? user} -c "${text}"`)
+	};
 };
 const releases = (app) => sh(`ls -1 /srv/apps/${app}/releases`).split('\n');
 /** A release that was not there before has its modules, or some of them. */
@@ -171,25 +179,42 @@ await run({
 		await job(await deploy('git-sveltekit'));
 		return `${end.status}: ${end.error ?? ''}`;
 	},
-	'Docker stops in the middle of a backup': async () => {
-		// a database that stands still holds its dump until Docker is gone: a stop before the dumps or
-		// after them would try nothing
+	'a database stands still during a backup': async () => {
 		const db = dumped();
 		sh(`kill -STOP ${db.pids}`);
-		const id = await backup();
 		let end;
 		try {
-			await at(id, () => sh(`pgrep -af 'docker exec .*${db.name}' || true`) !== '', 'the dump');
-			sh('systemctl stop docker docker.socket');
-			end = await ended(id, 400_000);
+			end = await ended(await backup(), 300_000);
 		} finally {
-			// the containers live on without Docker, so the database would stand still for good
-			sh(`kill -CONT ${db.pids} || true`);
+			sh(`kill -CONT ${db.pids}`);
 		}
+		must(end.status === 'failed', `a backup without a database ended as "${end.status}"`);
+		await job(await backup());
+		return `${end.status}: ${(end.error ?? '').slice(0, 160)}`;
+	},
+	'Docker stops in the middle of a backup': async () => {
+		// a table somebody holds keeps the dump waiting until Docker is gone: a stop before the dumps
+		// or after them would try nothing
+		const db = dumped();
+		db.sql('create table if not exists held_by_test (n int)');
+		db.sql('begin; lock table held_by_test; select pg_sleep(600)', '-d');
+		const id = await backup();
+		await at(
+			id,
+			() => sh(`pgrep -af 'docker exec .*${db.name}.*pg_dump' || true`) !== '',
+			'the dump'
+		);
+		sh('systemctl stop docker docker.socket');
+		const end = await ended(id, 400_000);
 		must(end.status === 'failed', `a backup without its databases ended as "${end.status}"`);
 		await shows('git-express.test', EXPRESS);
 		must((await page('/docker')).status?.running !== true, 'the page says that Docker runs');
 		sh('systemctl start docker');
+		// the containers live on without Docker, and so does the one that holds the table
+		db.sql(
+			"select pg_terminate_backend(pid) from pg_stat_activity where query like '%pg_sleep(600)%' and pid <> pg_backend_pid()"
+		);
+		db.sql('drop table held_by_test');
 		await shows('stack-site.test', 'nginx', '/', 90_000);
 		await until(
 			async () => {

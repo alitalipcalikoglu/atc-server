@@ -170,8 +170,15 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 		{
 			files = false,
 			inconsistent = false,
-			notes = []
-		}: { files?: boolean; inconsistent?: boolean; notes?: readonly string[] } = {}
+			notes = [],
+			ready
+		}: {
+			files?: boolean;
+			inconsistent?: boolean;
+			notes?: readonly string[];
+			/** Asked first; what it throws is why this part failed. */
+			ready?: () => Promise<void>;
+		} = {}
 	): Promise<boolean> => {
 		const startedAt = run.now().toISOString();
 		try {
@@ -179,6 +186,7 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 			const { status } = await recorded(part, repo.id, kind, trigger, async () => {
 				// also finds out at once that the disk or server is away, before anything is read
 				if (files) await openRepo(repo, { db, agent: a }, signal);
+				await ready?.();
 				emit(`${label}: ${params.paths.join(' ') || 'dump'}`);
 				const r = await a.call(
 					'restic.backup',

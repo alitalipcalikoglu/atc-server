@@ -51,18 +51,23 @@ export type ConnectionTest = {
 	detail: string | null;
 };
 
+/** The app's own login, as a command inside the container. */
+export const signInTo = (row: DatabaseRow) => ({
+	id: row.containerName,
+	...engineOf(row).signIn(row, secretsOf(row))
+});
+
 /** Tests what an app needs: the login inside the container, and the loopback port when there is one. */
 export async function testConnection(
 	row: DatabaseRow,
 	a: AgentLike = agent
 ): Promise<ConnectionTest> {
-	const { cmd, env } = engineOf(row).signIn(row, secretsOf(row));
 	const lines: string[] = [];
 	const [r, hostPort] = await Promise.all([
 		a
 			.call(
 				'docker.exec',
-				{ id: row.containerName, cmd, env, timeoutMs: 15_000 },
+				{ ...signInTo(row), timeoutMs: 15_000 },
 				{
 					timeoutMs: 30_000,
 					onEvent: (e, d) => {

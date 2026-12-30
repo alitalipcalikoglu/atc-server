@@ -291,7 +291,7 @@ describe('what of Docker is backed up', () => {
 		expect(run({ POSTGRESQL_PASSWORD: 'b', POSTGRESQL_POSTGRES_PASSWORD: 'c' })).toBe('pw=c');
 	});
 	it('reads the password inside the container', () => {
-		const { command } = dumpStdin({
+		const { stdinCommand: command } = dumpStdin({
 			service: 'db',
 			containerName: 'shop-db-1',
 			engine: 'mysql',

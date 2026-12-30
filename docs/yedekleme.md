@@ -18,6 +18,7 @@ Son yedeği, sıradaki yedeğin zamanını, depoların boyutunu ve son çalışm
 - Docker okunamazsa (servis kapalı, cevap vermiyor) Docker parçası alınamamış sayılır; yedek eksik biter.
 - Docker birimlerinin içinde ne olduğu okunamazsa bir kez daha denenir; yine okunamazsa birimler dosya olarak kopyalanır ama yedek eksik biter. Aralarında dökümü alınması gereken bir veritabanı olabilir.
 - Bir veritabanının dökümü alınamazsa birimindeki canlı dosyalar yine de kopyalanır, ama bu kopya **"Tutarsız olabilir"** etiketini taşır: veritabanı yazarken alınmış dosyalar açılmayabilir ya da son işlemleri eksik olabilir. Döküm parçası alınamamış sayılır; yedek eksik biter.
+- Bir veritabanı bir dakika içinde hiç yanıt vermezse dökümü başlatılmaz ve o parça alınamamış sayılır; yedek onu beklemez, geri kalanıyla sürer.
 - Saklama kuralı, en az bir parçası kaydedilen her yedekten sonra çalışır. Uyarıyla biten ya da eksik bir yedek, tam yedeklerin yerini alamaz: kural tam yedeklere kendi aralarında ayrıca uygulanır, böylece son tam yedekler (kuralın saydığı kadar) her zaman durur. Depoda en çok kuralın iki katı kadar yedek kalır. Hiçbir parçası kaydedilemeyen yedekten sonra saklama çalışmaz.
 - Mağaza güncellemesinden önce alınan yedek eksik biterse güncelleme başlamaz.
 

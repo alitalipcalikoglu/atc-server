@@ -231,7 +231,9 @@ Paneller ve kurulum komutu bundan sonra önceki sürümü en yeni sayar. O sür�
 | --- | --- | --- |
 | `yaml` | Compose dosyasını Docker'dan önce bu paket okur ve güvenlik kararı ona göre verilir; okuma biçimini değiştiren bir sürüm fark edilmeden girmemelidir. | Kalkmaz; yükseltirken `compose-raw.spec.ts` ve `compose-risk.spec.ts` koşulur. |
 | `typescript` | typescript-eslint 6.0'dan yenisini kabul etmiyor. | typescript-eslint yeni ana sürümü desteklediğinde. |
+| `pm2 > js-yaml` | pm2'nin istediği eski sürümde bilinen bir açık var. | pm2 kendisi düzeltilmiş sürümü istediğinde. |
 | `pm2 > semver` | pm2'nin istediği eski sürümde bilinen bir açık var. | pm2 kendisi düzeltilmiş sürümü istediğinde. |
+| `pm2 > ws` | pm2'nin istediği eski sürümde bilinen bir açık var. | pm2 kendisi düzeltilmiş sürümü istediğinde. |
 | `@esbuild-kit/core-utils > esbuild` | drizzle-kit'in yükleyicisi, açığı bilinen eski bir esbuild getiriyor. | drizzle-kit bu yükleyiciyi bıraktığında. |
 
 Caddy derlemesini yükseltmek için: `caddy/` içinde `go get` ile modülleri yükseltin ve `go mod tidy` çalıştırın. `src/lib/shared/caddy-filter.ts` içinde derleme numarasını artırın, `release` değerine çıkacak sürümü yazın. `scripts/caddy-build.sh <klasör>` yeni özetleri söyler; onları da yazın. Yayın iş akışı dosyaları o sürüme ekler, `e2e-real/caddy-front.real.spec.ts` ile `caddy-filter.real.spec.ts` derlemeyi dener.

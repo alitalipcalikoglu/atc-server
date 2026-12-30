@@ -2,6 +2,16 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.93.8] - 2026-12-31
+
+### Güvenlik
+
+- Uygulamaları çalıştıran pm2'nin kullandığı iki pakette (`ws`, `js-yaml`) yeni duyurulan üç açık kapatıldı; üçü de hizmeti durdurmaya yönelikti. Güncelleyin.
+
+### Düzeltmeler
+
+- **Yedekler, yanıt vermeyen veritabanı.** Bağlantıyı kabul edip hiç yanıt vermeyen bir veritabanı, yedeği elle iptal edilene kadar bekletiyordu. Artık dökümden önce küçük bir soru sorulur: bir dakikada yanıt gelmezse o veritabanı alınamadı sayılır, yedek geri kalanıyla sürer. Elle ya da dağıtımdan önce alınan döküm de aynı biçimde beklemez.
+
 ## [1.93.7] - 2026-12-31
 
 ### Düzeltmeler

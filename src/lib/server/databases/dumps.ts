@@ -4,9 +4,11 @@ import { UPLOAD_EXTENSIONS } from '#lib/databases.js';
 import { agent } from '#lib/server/agent/client.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
+import { signInTo } from '#lib/server/databases/connection.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { databaseJob, dumpJobKind } from '#lib/server/databases/holds.js';
 import { secretsOf } from '#lib/server/databases/rows.js';
+import { assertAnswers } from '#lib/server/databases/standstill.js';
 import type { AutoDump, DatabaseRow, DumpRow, Engine } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { dbDump } from '#lib/server/db/schema.js';
@@ -185,6 +187,7 @@ export async function takeDump(
 	const dumpId = inserted.id;
 	try {
 		await a.call('fs.mkdir', { path: `${DUMPS_DIR()}/${row.id}` }).catch(() => undefined);
+		await assertAnswers(a, signInTo(row));
 		emit(`$ docker exec ${row.containerName} ${cmd.join(' ')} > ${path}`);
 		const r = await a.call(
 			'docker.exec',
