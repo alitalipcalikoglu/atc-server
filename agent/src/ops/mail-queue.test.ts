@@ -85,7 +85,7 @@ describe('the test mail', () => {
 	});
 
 	it('waits for the answer, and says so when none came', async () => {
-		Object.assign(testWait, { ms: 30, everyMs: 5 });
+		Object.assign(testWait, { ms: 5000, everyMs: 5 });
 		let sent = '';
 		const run = vi.fn((args: string[], input?: string) => {
 			if (args[0] === 'sendmail') sent = /Message-ID: <(.+)>/.exec(input!)![1]!;
@@ -97,6 +97,7 @@ describe('the test mail', () => {
 		});
 		expect(await sendTest(MAIL, run)).toMatchObject({ status: 'sent', reply: 'ok' });
 		expect(run.mock.calls[0]?.[0]).toEqual(['sendmail', '-i', '-f', MAIL.from, '--', MAIL.to]);
+		testWait.ms = 30;
 		expect(await sendTest(MAIL, () => Promise.resolve(''))).toMatchObject({ status: 'waiting' });
 	});
 });

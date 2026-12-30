@@ -159,6 +159,14 @@ const stackPage = () => sh('curl -fsS http://127.0.0.1:8099/');
 
 const before = {
 	setup: async () => {
+		// this script can run several times on one system (disaster.sh)
+		if (
+			await page('/').then(
+				(p) => p.username,
+				() => null
+			)
+		)
+			return;
 		const out = sh(
 			`cd /opt/atc-server/current && ${node} scripts/setup.mjs --print-setup-token; cat /var/lib/atc-server/setup-token`
 		);

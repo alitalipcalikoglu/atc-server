@@ -484,6 +484,9 @@ test('the build runs under an account of its own, and only named packages run a 
 	);
 	assert.match(build, /-u ATC_GITHUB_TOKEN -u GITHUB_TOKEN/);
 	assert.match(build, /npm ci --ignore-scripts/);
+	// regression: node-gyp fetched the headers of Node from nodejs.org, and an installation failed
+	// when that download did; they come with the Node that is installed
+	assert.match(build, /npm_config_nodedir="[^"]*\$\(dirname .*npm rebuild /);
 	const rebuilt = /npm rebuild ([a-z0-9@/ -]+?) --loglevel/.exec(build)[1].split(' ').sort();
 	const { packages } = JSON.parse(
 		readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../package-lock.json'), 'utf8')

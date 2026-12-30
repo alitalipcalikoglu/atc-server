@@ -526,11 +526,13 @@ build_release() {
 		as=(setpriv --reuid="$BUILD_USER" --regid="$BUILD_USER" --clear-groups --no-new-privs --
 			env -u ATC_GITHUB_TOKEN -u GITHUB_TOKEN HOME="$home" USER="$BUILD_USER" LOGNAME="$BUILD_USER")
 	fi
-	# Only the packages with a part in C run a script of theirs when they are installed.
+	# Only the packages with a part in C run a script of theirs when they are installed. Node's own
+	# headers came with it: node-gyp would fetch them from nodejs.org again, and a build failed
+	# when that one download did.
 	cd "$stage" && "${quiet[@]}" nice -n 10 timeout -k 30 "$BUILD_SECONDS" \
 		env NODE_OPTIONS="--max-old-space-size=$BUILD_HEAP_MB" BUILD_GROUP="$BUILD_GROUP" bash -c \
 		'read -r _ _ _ _ group _ < /proc/self/stat; echo "$group" > "$BUILD_GROUP"; "$@"' build "${as[@]}" bash -c \
-		'npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm rebuild argon2 node-pty --loglevel=error && npm run build --silent && npm prune --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error'
+		'npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm_config_nodedir="$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")" npm rebuild argon2 node-pty --loglevel=error && npm run build --silent && npm prune --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error'
 }
 # A release that came built is taken as it is when it was built for this Node and this processor and
 # its modules load here; anything else is built from the source in the same archive. ATC_BUILD=1

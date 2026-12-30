@@ -24,7 +24,12 @@ import { listApps } from '#lib/server/apps/apps.js';
 import { contentHere } from '#lib/server/images/image-releases.js';
 import { builtImage } from '#lib/shared/built-image.js';
 import { mapLimit } from '#lib/shared/limit.js';
-import { listContainers, inspectContainer, listVolumes } from '#lib/server/docker/docker.js';
+import {
+	dockerStatus,
+	inspectContainer,
+	listContainers,
+	listVolumes
+} from '#lib/server/docker/docker.js';
 import { settingSchemas, getSetting, setSetting } from '#lib/server/settings.js';
 import type { BackupPlan, BackupRunRow } from '#lib/server/backup/backup-types.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
@@ -216,7 +221,14 @@ export async function inspectAll(
  */
 export async function listDockerSources(db: Db = getDb(), only?: string): Promise<DockerSource[]> {
 	const stacks = listStacks(db).filter((s) => only === undefined || s.name === only);
-	const containers = (await listContainers(true)).filter((c) =>
+	const every = await listContainers(true).catch(async (err: unknown) => {
+		// a server that never had Docker has nothing of it to save, and its backup is whole; one that
+		// has stacks and lost Docker, or whose Docker does not answer, is told of
+		const here = stacks.length > 0 || (await dockerStatus().catch(() => null))?.installed !== false;
+		if (here) throw err;
+		return [];
+	});
+	const containers = every.filter((c) =>
 		only === undefined
 			? stacks.some((s) => s.name === c.composeProject) || c.labels['atc.kind'] === 'container'
 			: c.composeProject === only

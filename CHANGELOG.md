@@ -17,6 +17,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Yalnız VPN'e açık portların güvenlik duvarı kurallarını başka bir program silerse panel onları yarım saat içinde yeniden koyar.
 - Dışarı gönderilen denetim günlüğü satırları sunucunun kimliğini (`serverId`) ve kendi işaretini (`uid`) taşır; eski bir yedek geri yüklenince satırlar karışmaz.
 - API'de `GET /jobs/{id}`, hazır olmayan servisleri `notReady` alanında söyler.
+- Docker'ı hiç kurulmamış bir sunucuda yedekler artık **Eksik** değil, **Başarılı** biter.
+- Panel sunucuda derlenirken Node'un başlık dosyaları nodejs.org'dan ikinci kez indirilmez; o indirme kesilince kurulum ya da güncelleme yarıda kalıyordu.
 
 ## [1.93.2] - 2026-12-30
 
