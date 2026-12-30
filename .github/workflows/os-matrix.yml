@@ -92,7 +92,7 @@ jobs:
     if: ${{ !inputs.base && !inputs.cases }}
     name: real tests (arm64)
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -107,7 +107,11 @@ jobs:
       - name: Every real test
         run: |
           npx @inlang/paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
-          sudo env PATH="$PATH" npm run test:real 2>&1 | tee "$RUNNER_TEMP/real.log"
+          sudo modprobe quota_v2 || { sudo apt-get update -q && sudo apt-get install -yq "linux-modules-extra-$(uname -r)"; sudo modprobe quota_v2; }
+          bash scripts/caddy-build.sh "$RUNNER_TEMP/caddy"
+          filter="$RUNNER_TEMP/caddy/$(ls "$RUNNER_TEMP/caddy" | grep arm64)"
+          # as in ci.yml: nothing may skip itself, and this machine is thrown away
+          sudo env PATH="$PATH" ATC_CADDY_FILTER="$filter" ATC_REAL_REQUIRED=1 ATC_THROWAWAY=1 npm run test:real 2>&1 | tee "$RUNNER_TEMP/real.log"
           bash scripts/none-skipped.sh "$RUNNER_TEMP/real.log"
   # the release says how its long tests ended, also when they failed
   outcome:
