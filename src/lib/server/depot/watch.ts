@@ -123,24 +123,28 @@ let lookedAt = -Infinity;
 /** What the panel left half done when it stopped is finished; tried for an hour, a disk may come late. */
 let finished = false;
 let tries = 0;
+function finishLeft(db: Db, via: AgentLike): void {
+	if (finished || tries >= 6 || depotWorkRunning()) return;
+	tries++;
+	if (!finishDepot(db, via, () => (finished = true))) finished = true;
+}
+
 /** Every ten minutes; the folders, whose size takes a walk through all their files, once an hour. */
 export async function depotTurn(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
 	const s = getDepot(db);
 	const deps = { db };
-	if (s && !finished && tries < 6 && !depotWorkRunning()) {
-		tries++;
-		if (finishDepot(db, via, () => (finished = true))) return;
-		finished = true;
-	}
 	if (!s?.enabled || s.leaving) {
 		// switched off no backup can come: that is no news
 		evaluateDepot('off', deps);
-		return evaluateClients([], deps);
+		evaluateClients([], deps);
+		return finishLeft(db, via);
 	}
 	if (depotWorkRunning()) return;
 	const clients = servedClients(db).length;
 	const containers = await listContainers(true, false).catch(() => null);
 	evaluateDepot(depotState(true, containers, containersOf(clients)), deps);
+	// after the look: while it does not go through, a stop is told of all the same
+	finishLeft(db, via);
 	if (performance.now() - lookedAt >= LOOK_EVERY_MS) {
 		lookedAt = performance.now();
 		await lookAtClients(db, via);

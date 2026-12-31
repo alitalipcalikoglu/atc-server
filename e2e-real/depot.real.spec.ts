@@ -7,7 +7,13 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { watchServices } from '#lib/server/docker/stack-watch.js';
-import { dataVolume, depotCompose, depotEnv, isKeeper } from '#lib/server/depot/files.js';
+import {
+	dataVolume,
+	depotCompose,
+	depotEnv,
+	isKeeper,
+	servicesOf
+} from '#lib/server/depot/files.js';
 import { DEPOT_STACK, depotFolder } from '#lib/shared/depot-stack.js';
 import { docker, needs, quietly, runOp } from './lib.js';
 import '../agent/src/ops/all.js';
@@ -177,6 +183,15 @@ describe.skipIf(!ready)('the backup service', () => {
 		await start();
 		expect(restic(clients[1], 'web', ['snapshots'])).toContain('3 snapshots');
 	}, 180_000);
+
+	// regression: whose containers these are is read from their labels; the names change when a start is cut
+	it('marks the containers of each server with its service', async () => {
+		const { containers } = await runOp('docker.containers', { all: true, managed: false });
+		const services = containers
+			.filter((c) => c.composeProject === DEPOT_STACK)
+			.map((c) => c.labels['com.docker.compose.service']);
+		expect(services).toEqual(expect.arrayContaining(clients.flatMap((c) => servicesOf(c.user))));
+	});
 
 	it('makes no folder where the disk is missing, and none behind a link', async () => {
 		const create = (folder: string) =>

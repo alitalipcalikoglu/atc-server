@@ -8566,5 +8566,6 @@
 	"event_mail_off": "The mail server was turned off: {host}",
 	"depot_leaving": "The removal was cut short; remove it again",
 	"depot_leaving_title": "The removal of the backup service was cut short",
-	"depot_leaving_desc": "Remove it again. Until then nothing else can be done to it."
+	"depot_leaving_desc": "Remove it again. Until then nothing else can be done to it.",
+	"depot_removed": "{user} was removed"
 }

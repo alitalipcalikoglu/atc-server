@@ -365,10 +365,13 @@ async function stopClient(user: string, via: AgentLike): Promise<void> {
 		{ all: true, managed: false, images: false },
 		{ timeoutMs: 30_000 }
 	);
-	// whole names: `ofis-server` may be the account of another server
-	const own = servicesOf(user).map((service) => `${DEPOT_STACK}-${service}-1`);
+	// by the label: a start that was cut leaves a container under another name
+	const own = servicesOf(user);
 	for (const c of containers)
-		if (c.composeProject === DEPOT_STACK && own.includes(c.name))
+		if (
+			c.composeProject === DEPOT_STACK &&
+			own.includes(c.labels['com.docker.compose.service'] ?? '')
+		)
 			await via.call(
 				'docker.container.action',
 				{ id: c.id, action: 'remove', timeoutSec: 10 },
@@ -386,6 +389,7 @@ async function takeOut(
 ): Promise<void> {
 	await clearAway(row, user, getClient(user, db)?.work === 'erase', db, via);
 	deleteClient(user, db);
+	emit(m.depot_removed({ user }));
 	if (getDepot(db)?.enabled) await bringUp(row, emit, db, via);
 }
 
@@ -453,11 +457,12 @@ export function removeDepot(data: boolean, db: Db = getDb(), via: AgentLike = ag
 		if (data) for (const user of users) await makeVolume(s.folder, s.mount, user, via);
 		// from here on it can only be removed; a stop that fails leaves it as it was
 		saveDepot({ ...s, leaving: true }, db);
-		if (row)
-			await follow(deleteStack(row, true, { via }), emit).catch((e: unknown) => {
-				saveDepot(s, db);
-				throw e;
-			});
+		try {
+			if (row) await follow(deleteStack(row, true, { via }), emit);
+		} catch (e) {
+			saveDepot(s, db);
+			throw e;
+		}
 		for (const user of users) await dropData(user, s.folder, data, via);
 		const address = depotSite(db);
 		if (address) deleteSite(address.id, db);

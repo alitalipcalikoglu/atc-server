@@ -6965,5 +6965,6 @@
 	"event_mail_off": "Posta sunucusu kapatıldı: {host}",
 	"depot_leaving": "Kaldırma yarıda kaldı; yeniden kaldırın",
 	"depot_leaving_title": "Yedek hizmetinin kaldırılması yarıda kaldı",
-	"depot_leaving_desc": "Kaldırmayı yeniden başlatın. O zamana kadar başka bir işlem yapılamaz."
+	"depot_leaving_desc": "Kaldırmayı yeniden başlatın. O zamana kadar başka bir işlem yapılamaz.",
+	"depot_removed": "{user} kaldırıldı"
 }

@@ -60,11 +60,12 @@ function agentOf(fail: (op: string, p: Record<string, unknown>) => boolean = () 
 		if (fail(op, p)) return Promise.reject(new Error(`${op} refused`));
 		if (op === 'docker.containers')
 			return Promise.resolve({
-				containers: [
-					'atc-depot-ofis-server-1',
-					'atc-depot-ofis-server-server-1',
-					'ofis-server-1'
-				].map((name) => ({ id: name, name, composeProject: 'atc-depot' }))
+				containers: ['ofis-server', 'ofis-server-server'].map((service) => ({
+					id: `0a1b_${service}`,
+					name: `0a1b_atc-depot-${service}-1`,
+					composeProject: 'atc-depot',
+					labels: { 'com.docker.compose.service': service }
+				}))
 			});
 		if (op === 'fs.list') return Promise.resolve({ entries: [] });
 		if (op === 'docker.volume.create')
@@ -187,7 +188,7 @@ describe('the backup service', () => {
 		await ended(finishDepot(db, b.via, () => (done = true))!);
 		expect(done).toBe(true);
 		expect(b.calls.filter((c) => c.op === 'docker.container.action').map((c) => c.p.id)).toEqual([
-			'atc-depot-ofis-server-1'
+			'0a1b_ofis-server'
 		]);
 		expect(b.calls.some((c) => c.op === 'fs.delete' && c.p.recursive)).toBe(false);
 		expect(() => editClient('ofis', { ...limits, keepDays: 30 }, db, b.via)).toThrow();
