@@ -35,6 +35,7 @@ import {
 	depotState,
 	depotWorkRunning,
 	editClient,
+	FolderRefused,
 	installDepot,
 	removeClient,
 	removeDepot,
@@ -64,7 +65,7 @@ const ended = (job: { id: string }) => settled(job.id, 5000);
 
 async function withOffice(a = agentOf()) {
 	await ended(await installDepot(setup, state.db!, a.via));
-	await ended(addClient(limits, state.db!, a.via).job);
+	await ended((await addClient(limits, state.db!, a.via)).job);
 	return a;
 }
 
@@ -102,7 +103,9 @@ describe('the backup service', () => {
 
 	it('gives a server its folder on the chosen disk before the start, and a code that leads there', async () => {
 		const a = await withOffice();
-		const made = a.calls.findIndex((c) => c.op === 'docker.volume.create');
+		const made = a.calls.findIndex(
+			(c) => c.op === 'docker.volume.create' && c.p.name !== 'atc-depot_trial-0-data'
+		);
 		expect(a.calls[made].p).toEqual({
 			name: 'atc-depot_ofis-data',
 			stack: 'atc-depot',
@@ -119,7 +122,7 @@ describe('the backup service', () => {
 	it('takes a server out again whose services did not start', async () => {
 		await ended(await installDepot(setup, state.db!, agentOf().via));
 		const a = agentOf((op) => op === 'docker.volume.create');
-		await ended(addClient(limits, state.db!, a.via).job);
+		await ended((await addClient(limits, state.db!, a.via)).job);
 		expect(listClients(state.db!)).toEqual([]);
 	});
 
@@ -139,7 +142,7 @@ describe('the backup service', () => {
 		const a = await withOffice();
 		await ended(removeClient('ofis', false, state.db!, a.via));
 		expect(a.calls.filter((c) => c.op === 'fs.delete' && c.p.recursive)).toEqual([]);
-		await ended(addClient(limits, state.db!, a.via).job);
+		await ended((await addClient(limits, state.db!, a.via)).job);
 		await ended(removeDepot(true, state.db!, a.via));
 		expect(a.calls.filter((c) => c.op === 'fs.delete').map((c) => c.p.paths)).toContainEqual([
 			'/mnt/yedek/atc-depot/ofis'
@@ -155,11 +158,35 @@ describe('the backup service', () => {
 		expect(a.calls.some((c) => c.op === 'fs.delete' && c.p.recursive)).toBe(false);
 	});
 
+	// regression: a server of the same name got the folder of the one before it, with its backups
+	it('gives a new server of an old name a folder of its own', async () => {
+		const a = await withOffice();
+		await ended(removeClient('ofis', false, state.db!, a.via));
+		const kept = {
+			call: (op: string, p: Record<string, unknown>) =>
+				op === 'fs.list'
+					? Promise.resolve({ entries: [{ name: 'ofis' }] })
+					: a.via.call(op as never, p as never)
+		} as unknown as AgentLike;
+		const { job, user } = await addClient(limits, state.db!, kept);
+		await ended(job);
+		expect(user).toBe('ofis-2');
+	});
+
+	it('makes nothing in a folder the agent refuses', async () => {
+		const via = {
+			call: (op: string) => Promise.reject(Object.assign(new Error(op), { code: 'forbidden' }))
+		} as unknown as AgentLike;
+		await expect(installDepot(setup, state.db!, via)).rejects.toThrow(FolderRefused);
+		expect(getDepot(state.db!)).toBeUndefined();
+		expect(listSites(state.db!)).toEqual([]);
+	});
+
 	it('takes no server while it is off', async () => {
 		const a = await withOffice();
 		await ended(switchDepot(false, state.db!, a.via));
 		expect(getDepot(state.db!)?.enabled).toBe(false);
-		expect(() => addClient(limits, state.db!, a.via)).toThrow();
+		await expect(addClient(limits, state.db!, a.via)).rejects.toThrow();
 	});
 });
 

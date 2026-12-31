@@ -8559,5 +8559,7 @@
 	"event_depot_quiet_ok": "{name}: the backup is no longer overdue",
 	"event_depot_full": "{name}: {percent}% of the backup space is used",
 	"event_depot_full_body": "When it is full, new backups are refused. Raise the limit or shorten the time backups are kept on the Backups › Backup service tab.",
-	"event_depot_full_ok": "{name}: the backup space is no longer filling up"
+	"event_depot_full_ok": "{name}: the backup space is no longer filling up",
+	"depot_error_folder_gone": "{folder} was not found. If its disk is not mounted, mount it first.",
+	"depot_error_folder_open": "{folder} is not safe for backups: a user other than root can change this path too. Choose a folder that belongs to root."
 }

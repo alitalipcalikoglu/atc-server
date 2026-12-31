@@ -22,6 +22,7 @@ import {
 	depotWorkRunning,
 	DomainTaken,
 	editClient,
+	FolderRefused,
 	installDepot,
 	removeClient,
 	removeDepot,
@@ -31,6 +32,12 @@ import { getClient, getDepot, listClients } from './store.js';
 import { lookAtClients } from './watch.js';
 
 const AREA = 'depot';
+
+/** What is said under one field of the form. */
+const refused = (field: string, err: Error) => ({
+	error: err.message,
+	fieldErrors: { [field]: err.message }
+});
 
 export async function depotView(event: Pick<RequestEvent, 'cookies'>): Promise<DepotView> {
 	const s = getDepot();
@@ -106,8 +113,10 @@ export async function depotInstallAction(event: RequestEvent): Promise<Outcome> 
 		{ folder },
 		(err) =>
 			err instanceof DomainTaken
-				? { error: err.message, fieldErrors: { domain: err.message } }
-				: null
+				? refused('domain', err)
+				: err instanceof FolderRefused
+					? refused('folder', err)
+					: null
 	);
 }
 
@@ -147,8 +156,8 @@ export async function depotAddAction(event: RequestEvent): Promise<Outcome> {
 	if (maxBytes === undefined)
 		return invalid(kind, m.error_form_invalid(), { max: m.depot_error_max() });
 	const limits = limitsOf(p.data, maxBytes);
-	return guarded(event, AREA, kind, limits.name, () => {
-		const { job, user } = addClient(limits);
+	return guarded(event, AREA, kind, limits.name, async () => {
+		const { job, user } = await addClient(limits);
 		return { jobId: job.id, user };
 	});
 }

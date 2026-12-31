@@ -70,6 +70,8 @@ const needStack = (db: Db): StackRow => {
 	return row;
 };
 
+/** An account nobody gets (`depotUser` ends no name so). */
+const TRIAL = 'trial-0';
 const GATEWAY_REF = `${DEPOT_STACK}/${GATEWAY}`;
 /** The site the other servers come in through; the owner may have changed its name, or removed it. */
 export const depotSite = (db: Db = getDb()): SiteRow | undefined =>
@@ -95,15 +97,55 @@ const composeNow = (db: Db): string =>
 	depotCompose(listClients(db), Intl.DateTimeFormat().resolvedOptions().timeZone);
 const envNow = (db: Db): string => depotEnv(listClients(db).map(secretsOfClient));
 
-/** The file for the servers there are now, their folders, and a start that brings all in line. */
-async function bringUp(row: StackRow, emit: (l: string) => void, db: Db, via: AgentLike) {
-	const folder = getDepot(db)?.folder ?? '';
-	for (const { user } of listClients(db))
-		await via.call(
+/**
+ * Makes the volume of a server. The agent refuses a folder that is not there (the disk is not
+ * mounted) and one another user could swap for a link: said in words the owner can act on.
+ */
+const makeVolume = (folder: string, user: string, via: AgentLike) =>
+	via
+		.call(
 			'docker.volume.create',
 			{ name: dataVolume(user), stack: DEPOT_STACK, folder: depotFolder(folder, user) },
 			{ timeoutMs: 60_000 }
+		)
+		.catch((e: unknown) => {
+			const { code } = e as { code?: string };
+			if (code === 'not_found') throw new FolderRefused(m.depot_error_folder_gone({ folder }));
+			if (code === 'forbidden') throw new FolderRefused(m.depot_error_folder_open({ folder }));
+			throw e;
+		});
+export class FolderRefused extends Error {}
+
+/** Whether the service can keep backups there, before anything is made. */
+async function tryFolder(folder: string, via: AgentLike): Promise<void> {
+	await makeVolume(folder, TRIAL, via);
+	await via.call('docker.volume.remove', { name: dataVolume(TRIAL) }, { timeoutMs: 60_000 });
+	// not recursive: what is in it, if anything, is not this look's
+	await via
+		.call(
+			'fs.delete',
+			{ paths: [depotFolder(folder, TRIAL)], recursive: false },
+			{ timeoutMs: 20_000 }
+		)
+		.catch(() => undefined);
+}
+
+/** Folders of servers that were taken out while their backups stayed, beside those of the others. */
+const foldersThere = (folder: string, via: AgentLike): Promise<string[]> =>
+	via
+		.call('fs.list', { path: `${folder}/${DEPOT_STACK}`, hidden: true }, { timeoutMs: 60_000 })
+		.then(
+			(r) => r.entries.map((e) => e.name),
+			(e: unknown) => {
+				if ((e as { code?: string }).code === 'not_found') return [];
+				throw e;
+			}
 		);
+
+/** The file for the servers there are now, their folders, and a start that brings all in line. */
+async function bringUp(row: StackRow, emit: (l: string) => void, db: Db, via: AgentLike) {
+	const folder = getDepot(db)?.folder ?? '';
+	for (const { user } of listClients(db)) await makeVolume(folder, user, via);
 	await updateStack(row, composeNow(db), envNow(db), via);
 	await follow(stackJob(row, 'up', { via }), emit);
 	await resolveContainerSites();
@@ -143,6 +185,7 @@ export async function installDepot(
 	let row: StackRow | undefined;
 	let made: SiteRow | undefined;
 	try {
+		await tryFolder(folder, via);
 		row = await createStack(DEPOT_STACK, composeNow(db), envNow(db), via);
 		made = createSite(
 			{
@@ -179,20 +222,22 @@ export async function installDepot(
  * Adds a server and starts what is its own. When that does not start, the server is taken out again:
  * its code would lead nowhere.
  */
-export function addClient(
+export async function addClient(
 	limits: ClientLimits,
 	db: Db = getDb(),
 	via: AgentLike = agent
-): { job: Job; user: string } {
+): Promise<{ job: Job; user: string }> {
+	needRest();
+	const s = getDepot(db);
+	if (!s) throw new Error(m.depot_error_none());
+	if (!s.enabled) throw new Error(m.depot_error_off());
+	if (!depotAddress(db)) throw new Error(m.depot_error_no_address());
+	// a server taken out may have left its backups: they are not handed to the next one of its name
+	const there = await foldersThere(s.folder, via);
 	needRest();
 	const row = needStack(db);
-	if (!getDepot(db)?.enabled) throw new Error(m.depot_error_off());
-	if (!depotAddress(db)) throw new Error(m.depot_error_no_address());
 	const { user } = insertClient(
-		depotUser(
-			limits.name,
-			listClients(db).map((c) => c.user)
-		),
+		depotUser(limits.name, [...there, ...listClients(db).map((c) => c.user)]),
 		limits,
 		db
 	);

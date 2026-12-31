@@ -26,7 +26,7 @@ import {
 } from './docker-engine.ts';
 import { LINE_PARSED, Lines } from '../lines.ts';
 import { PASSING, pullAgain, pullPause } from './pull-retry.ts';
-import { mkdir, stat } from 'node:fs/promises';
+import { lstat, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isProtected, realPathOf } from '../protected-paths.ts';
@@ -200,22 +200,40 @@ defineOp('docker.volume.remove', async ({ name }) => {
 	return { ok: true as const };
 });
 
+/** Writable by its owner alone, or by anybody who can only take away what is his own (/tmp). */
+const onlyRootChanges = (s: { uid: number; mode: number }, root: number): boolean =>
+	s.uid === root && ((s.mode & 0o022) === 0 || (s.mode & 0o1000) !== 0);
+
 /**
  * The folder of a volume, made where it is to be. The place it is made in has to be there: a disk
  * that is not mounted leaves an empty folder of its name, and the backups of other servers would
- * fill the system's own disk. No link on the way: the volume would show a folder nobody chose.
+ * fill the system's own disk. Docker opens the path as root at every start, long after this look:
+ * nobody but root may be able to put something else in the place of a folder on the way.
  */
-export async function volumeFolder(folder: string): Promise<string> {
-	const depot = dirname(folder);
-	const place = dirname(depot);
+export async function volumeFolder(folder: string, root = 0): Promise<string> {
 	if (isProtected(folder) || (await realPathOf(folder)) !== folder)
 		throw new AgentError('forbidden', `${folder}: a link or a protected folder`);
-	if (!(await stat(place).catch(() => null))?.isDirectory())
-		throw new AgentError('not_found', `${place}: no such folder`);
-	for (const dir of [depot, folder])
+	const depot = dirname(folder);
+	const place = dirname(depot);
+	const above: string[] = [];
+	for (let at = place; ; at = dirname(at)) {
+		above.push(at);
+		if (at === '/') break;
+	}
+	for (const dir of above.reverse()) {
+		const s = await lstat(dir).catch(() => null);
+		if (!s?.isDirectory()) throw new AgentError('not_found', `${dir}: no such folder`);
+		if (!onlyRootChanges(s, s.uid === 0 ? 0 : root))
+			throw new AgentError('forbidden', `${dir}: another user may change this folder`);
+	}
+	for (const dir of [depot, folder]) {
 		await mkdir(dir, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => {
 			if (e.code !== 'EEXIST') throw e;
 		});
+		const s = await lstat(dir);
+		if (!s.isDirectory() || !onlyRootChanges(s, root))
+			throw new AgentError('forbidden', `${dir}: another user may change this folder`);
+	}
 	return folder;
 }
 
