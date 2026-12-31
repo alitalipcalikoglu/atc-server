@@ -25,6 +25,7 @@ export const SOURCE_CHECKS = [
 	code.checkBarePolls,
 	code.checkLooseSchemas,
 	code.checkErrorMessage,
+	code.checkEnvelopes,
 	code.checkHabits,
 	code.checkReportTags,
 	code.checkHandSleep
@@ -34,6 +35,7 @@ export const SOURCE_CHECKS = [
 export const AGENT_CHECKS = [
 	code.checkOsWords,
 	code.checkDurableWrites,
+	code.checkUnitState,
 	code.checkErrorMessage,
 	code.checkReportTags,
 	code.checkHandSleep
@@ -70,6 +72,7 @@ export const RULES = new Set([
 	'lonely-form',
 	'long-file',
 	'loose-rename',
+	'own-envelope',
 	'lost-doc',
 	'menu-dots',
 	'multi-primary',
@@ -111,5 +114,6 @@ export const RULES = new Set([
 	'undeclared-package',
 	'unnamed-field',
 	'new-password',
+	'unit-state',
 	'unused'
 ]);

@@ -3,10 +3,10 @@
 // engine's event stream, read from its socket) and pm2's apps (its log, as the file grows). Nothing
 // is polled but the VPN's handshakes; the op runs only while the panel follows it, which it does
 // only while a browser listens. One program is started for it: `journalctl`.
+import { showUnit } from '../os/units.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
 import { exec } from '../exec.ts';
-import { parseShow } from './services.ts';
 import { PM2_HOME } from './pm2.ts';
 import { existsSync } from 'node:fs';
 import { VPN_CONNECTED_SECONDS, VPN_INTERFACE } from '../../../src/lib/shared/vpn.ts';
@@ -134,12 +134,7 @@ defineOp('events.follow', async (_p, ctx: OpContext) => {
 	const waiting = new Map<string, ReturnType<typeof setTimeout>>();
 	const readUnit = async (name: string): Promise<void> => {
 		try {
-			const r = await exec(
-				'systemctl',
-				['show', '-p', 'Id,ActiveState,SubState,UnitFileState,LoadState', '--', name],
-				{ env: SYSTEMCTL_ENV, timeoutMs: 10_000 }
-			);
-			const p = parseShow(r.stdout);
+			const p = await showUnit(name, 'Id', 'ActiveState', 'SubState', 'UnitFileState', 'LoadState');
 			if (signal.aborted || !p.Id) return;
 			ctx.emit('log', {
 				type: 'unit',

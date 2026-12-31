@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { remoteDisk, type RemoteDisk } from '../../../src/lib/shared/agent/ops.ts';
 import { parseMountPoints } from '../mounts.ts';
 import { mountsWithin } from '../../../src/lib/shared/node/disk-ask.ts';
-import { parseActiveStates, isLasting, retryWait, unitRepair } from './remote-disk-watch.ts';
+import { isLasting, retryWait, unitRepair } from './remote-disk-watch.ts';
 import {
 	endpointOf,
 	failureLine,
@@ -265,19 +265,5 @@ describe('files of a remote disk that wait for their upload', () => {
 			code: 'conflict',
 			message: expect.stringContaining('nothing was changed') as string
 		});
-	});
-});
-
-// regression: the minute's look started one `systemctl show` for each disk
-describe('the state of every disk from one answer of systemd', () => {
-	it('is read by the name of the unit', () => {
-		const out =
-			'Id=atc-disk-a.service\nActiveState=active\n\nId=atc-disk-b.service\nActiveState=failed\n\nId=atc-disk-c.service\nActiveState=inactive\n';
-		expect([...parseActiveStates(out)]).toEqual([
-			['atc-disk-a.service', 'active'],
-			['atc-disk-b.service', 'failed'],
-			['atc-disk-c.service', 'inactive']
-		]);
-		expect(parseActiveStates('').size).toBe(0);
 	});
 });

@@ -273,6 +273,8 @@ To upgrade the Caddy build: in `caddy/`, upgrade the modules with `go get` and r
 | `label-wrapper` | A field label is not written by hand. |
 | `lonely-form` | A setting with a single switch is not a form. It is a switch that applies when it changes. |
 | `long-file` | A source file over 500 lines has its reason in `scripts/long-files.mjs`. If it has more than one topic, it is split. |
+| `unit-state` | The state of a systemd unit is asked through one file (`agent/src/os/units.ts`). |
+| `own-envelope` | Who did it, the line of the audit log and the shape of the answer come from one file (`platform/action-kit.ts`). |
 | `loose-rename` | So that no half-written file is left, a file is put in place with a single helper. |
 | `lost-doc` | There are no two explanation comments one after the other. A comment stands above the thing it explains. |
 | `menu-dots` | An option in a row menu that opens a window ends with "…". One that does not end with it does the job at once. |

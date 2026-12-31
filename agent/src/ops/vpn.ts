@@ -18,7 +18,7 @@ import { hasProgram } from '../os/files.ts';
 import { platform } from '../os/index.ts';
 import { writeDurable } from '../os/system-file.ts';
 import type { TaggedRule } from '../os/types.ts';
-import { forgetStarts } from '../os/units.ts';
+import { forgetStarts, isActive, showUnit } from '../os/units.ts';
 import { defineOp } from './registry.ts';
 import { jobStep } from './stream.ts';
 import {
@@ -70,9 +70,10 @@ async function foreignLink(): Promise<boolean> {
  */
 async function stopUnit(unit: string, stillUp?: () => Promise<boolean>): Promise<void> {
 	const stop = await systemctl(['disable', '--now', unit], [0, 1, 5]);
-	const show = (await systemctl(['show', '-p', 'LoadState', '-p', 'ActiveState', unit])).stdout;
-	const known = !/^LoadState=not-found$/m.test(show);
-	const running = known && /^ActiveState=(active|activating|reloading|deactivating)$/m.test(show);
+	const now = await showUnit(unit, 'LoadState', 'ActiveState');
+	const running =
+		now.LoadState !== 'not-found' &&
+		['active', 'activating', 'reloading', 'deactivating'].includes(now.ActiveState ?? '');
 	if (running || (await stillUp?.()))
 		throw new AgentError(
 			'exec_failed',
@@ -148,8 +149,7 @@ defineOp('vpn.status', async () => {
 	const installed = (await hasProgram('wg')) && (await hasProgram('dnsmasq'));
 	const foreign = await foreignLink();
 	const active = installed && !foreign && (await linkUp());
-	const dnsActive =
-		(await exec('systemctl', ['is-active', DNS_UNIT], { okCodes: [0, 3, 4] })).code === 0;
+	const dnsActive = await isActive(DNS_UNIT);
 	const configured =
 		active ||
 		dnsActive ||

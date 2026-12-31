@@ -1,11 +1,9 @@
 // The file editor: reading a file for it, and the form action that saves.
-import { signedIn } from '#lib/server/auth/signed-in.js';
-import { errMessage } from '#lib/shared/error-message.js';
+import { guarded, refused } from '#lib/server/platform/action-kit.js';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { touching } from '#lib/server/host/files.js';
 import { invalidateListings } from '#lib/server/host/files-view.js';
-import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { config } from '#lib/server/config.js';
 import { parseForm } from '#lib/server/platform/forms.js';
@@ -74,12 +72,11 @@ const saveSchema = z
 export async function saveFileAction(event: RequestEvent) {
 	requireSudo(event);
 	const parsed = await parseForm(event.request, saveSchema);
-	if (!parsed.data)
-		return { kind: 'save' as const, ok: false as const, error: m.files_error_invalid() };
+	if (!parsed.data) return refused('save', m.files_error_invalid());
 	const { path, content, expectedMtime, expectedVersion, force } = parsed.data;
 	const expected = expectedVersion ? { expectedVersion } : { expectedMtime };
-	const actor = signedIn(event).username;
-	try {
+	let size = 0;
+	const work = async () => {
 		const r = await touching([path], () =>
 			agent.call('fs.write', {
 				path,
@@ -90,34 +87,19 @@ export async function saveFileAction(event: RequestEvent) {
 			})
 		);
 		invalidateListings();
-		audit(
-			actor,
-			'files.write',
-			path,
-			{ size: r.size, forced: force === '1' },
-			event.getClientAddress()
-		);
-		return {
-			kind: 'save' as const,
-			ok: true as const,
-			size: r.size,
-			mtime: r.mtime,
-			version: r.version ?? ''
-		};
-	} catch (err) {
-		audit(actor, 'files.write.failed', path, { error: String(err) }, event.getClientAddress());
-		if (err instanceof AgentError && err.code === 'conflict') {
-			return {
-				kind: 'save' as const,
-				ok: false as const,
-				conflict: true as const,
-				error: m.files_edit_conflict()
-			};
-		}
-		return {
-			kind: 'save' as const,
-			ok: false as const,
-			error: errMessage(err)
-		};
-	}
+		size = r.size;
+		return { size, mtime: r.mtime, version: r.version ?? '' };
+	};
+	return guarded(
+		event,
+		'files',
+		{ log: 'write', as: 'save' },
+		path,
+		work,
+		() => ({ size, forced: force === '1' }),
+		(err) =>
+			err instanceof AgentError && err.code === 'conflict'
+				? { error: m.files_edit_conflict(), conflict: true }
+				: null
+	);
 }

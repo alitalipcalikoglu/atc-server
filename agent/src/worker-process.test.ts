@@ -228,7 +228,7 @@ describe('the workers of an agent that is gone', () => {
 		vi.useFakeTimers();
 		try {
 			host.systemd = -1;
-			const limit = { out: 'MemoryMax=3075227648\n' };
+			const limit = { out: '3075227648' };
 			await startWorkers(1000, () => Promise.resolve(limit.out));
 			expect(workerState()).toBe('unlimited');
 			expect(asWorker('tar', ['-x'], { uid: 1001 })).toEqual({
@@ -254,11 +254,11 @@ describe('the workers of an agent that is gone', () => {
 			expect(asWorker('tar', ['-x']).cmd).toBe('systemd-run');
 			// regression: systemd-run works, but systemd has no limit for the slice (its file
 			// was not written, or never read): that is not "limited"
-			limit.out = 'MemoryMax=infinity\n';
+			limit.out = 'infinity';
 			await startWorkers(60_000, () => Promise.resolve(limit.out));
 			expect(workerState()).toBe('unlimited');
-			expect(hasMemoryMax('MemoryMax=3075227648')).toBe(true);
-			expect(hasMemoryMax('MemoryMax=infinity')).toBe(false);
+			expect(hasMemoryMax('3075227648')).toBe(true);
+			expect(hasMemoryMax('infinity')).toBe(false);
 			expect(hasMemoryMax('')).toBe(false);
 		} finally {
 			vi.useRealTimers();

@@ -4,8 +4,7 @@ import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { signedIn } from '#lib/server/auth/signed-in.js';
-import { audit } from '#lib/server/platform/audit.js';
-import { auditedApi } from '#lib/server/platform/action-kit.js';
+import { auditBy, auditedApi } from '#lib/server/platform/action-kit.js';
 import {
 	listSubscriptions,
 	removeSubscription,
@@ -62,12 +61,6 @@ export const DELETE: RequestHandler = async (event) => {
 		.safeParse(await event.request.json().catch(() => null));
 	if (!body.success) error(400, { message: 'invalid body' });
 	removeSubscription(body.data.endpoint);
-	audit(
-		event.locals.user?.username ?? 'admin',
-		'push.unsubscribe',
-		undefined,
-		undefined,
-		event.getClientAddress()
-	);
+	auditBy(event, 'push.unsubscribe');
 	return json({ ok: true });
 };

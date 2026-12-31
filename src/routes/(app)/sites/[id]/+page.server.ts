@@ -1,11 +1,9 @@
+import { guarded, type Outcome, auditBy } from '#lib/server/platform/action-kit.js';
 import { goneTo } from '#lib/server/platform/gone.js';
-import { signedIn } from '#lib/server/auth/signed-in.js';
-import { errText } from '#lib/server/platform/error-text.js';
 import { vpnAccess } from '#lib/server/vpn/view.js';
 import { z } from 'zod';
 import { gateOf, pastGate } from '#lib/server/sites/gate.js';
 import { mayChange } from '#lib/server/auth/access.js';
-import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { listApps } from '#lib/server/apps/apps.js';
 import { listDeploySummaries } from '#lib/server/apps/deploy-records.js';
@@ -58,7 +56,6 @@ import {
 	sourceView
 } from '#lib/server/apps/source-input.js';
 import type { Actions, PageServerLoad } from './$types';
-import type { FailureReason } from '#lib/server/platform/failure.js';
 import { REFRESH } from '#lib/refresh.js';
 
 const buildForm = z
@@ -151,16 +148,6 @@ export const load: PageServerLoad = async (event) => {
 	};
 };
 
-type Outcome =
-	| { kind: string; ok: true; [key: string]: unknown }
-	| {
-			kind: string;
-			ok: false;
-			error: string;
-			fieldErrors?: Record<string, string>;
-			reason?: FailureReason;
-	  };
-
 export const actions: Actions = {
 	update: updateSiteAction,
 	delete: deleteSiteAction,
@@ -186,10 +173,11 @@ export const actions: Actions = {
 				fieldErrors: read?.fieldErrors ?? { folder: m.apps_error_folder() }
 			} satisfies Outcome;
 		}
-		const actor = signedIn(event).username;
-		try {
+		const { source } = read;
+		let next = source;
+		const work = async () => {
 			const before = siteSource(row);
-			const next = replaceSource(before, read.source, parsed.data?.sourceKind);
+			next = replaceSource(before, source, parsed.data?.sourceKind);
 			// a webhook the panel added to the old repository and the old mirror go with it
 			let warning: string | null = null;
 			if (before?.kind === 'git' && before.url !== next.url) {
@@ -199,17 +187,10 @@ export const actions: Actions = {
 			const folder = parsed.data?.folder;
 			setSiteSource(row.id, { ...next, folder: folder || undefined });
 			if (!next.accountId) await ensureSiteDeployKey(getSite(row.id)!);
-			audit(
-				actor,
-				'site.source',
-				row.id,
-				{ url: next.url, branch: next.branch },
-				event.getClientAddress()
-			);
-			return { kind: 'source', ok: true, ...(warning ? { warning } : {}) } satisfies Outcome;
-		} catch (err) {
-			return { kind: 'source', ok: false, error: errText(err) } satisfies Outcome;
-		}
+			return warning ? { warning } : {};
+		};
+		const detail = () => ({ url: next.url, branch: next.branch });
+		return guarded(event, 'site', 'source', row.id, work, detail);
 	},
 
 	build: async (event) => {
@@ -249,12 +230,11 @@ export const actions: Actions = {
 		}
 		setSiteBuild(row.id, build);
 		// the variables stay out of the log: they can hold a key
-		audit(
-			signedIn(event).username,
+		auditBy(
+			event,
 			'site.build',
 			row.id,
-			build ? { output: build.output, commands: build.commands } : { on: false },
-			event.getClientAddress()
+			build ? { output: build.output, commands: build.commands } : { on: false }
 		);
 		return { kind: 'build', ok: true } satisfies Outcome;
 	},

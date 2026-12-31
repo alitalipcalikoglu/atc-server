@@ -10,7 +10,7 @@ import { exec } from '../exec.ts';
 import { watchdogEnds, withWatchdog } from '../watchdog-units.ts';
 import { platform } from '../os/index.ts';
 import type { KeptBack, PackageManager, PackageUpdate } from '../os/types.ts';
-import { forgetStarts } from '../os/units.ts';
+import { forgetStarts, showUnit, showUnits } from '../os/units.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { JournalEntry } from '../../../src/lib/shared/agent/ops.ts';
 import { journalEntry } from '../../../src/lib/shared/agent/ops/schemas.ts';
@@ -77,17 +77,22 @@ defineOp('service.list', async ({ enabled }) => {
 	};
 });
 
-export function parseShow(text: string): Record<string, string> {
-	const out: Record<string, string> = {};
-	for (const line of text.split('\n')) {
-		const i = line.indexOf('=');
-		if (i > 0) out[line.slice(0, i)] = line.slice(i + 1);
-	}
-	return out;
-}
-
-const SHOW_PROPS =
-	'Id,Description,LoadState,ActiveState,SubState,UnitFileState,MainPID,ExecMainStartTimestamp,ExecMainStartTimestampMonotonic,MemoryCurrent,CPUUsageNSec,NRestarts,FragmentPath,Result';
+const SHOW_PROPS = [
+	'Id',
+	'Description',
+	'LoadState',
+	'ActiveState',
+	'SubState',
+	'UnitFileState',
+	'MainPID',
+	'ExecMainStartTimestamp',
+	'ExecMainStartTimestampMonotonic',
+	'MemoryCurrent',
+	'CPUUsageNSec',
+	'NRestarts',
+	'FragmentPath',
+	'Result'
+];
 /**
  * A counter of systemd as a number, null when it has none. "None" is also written as the largest
  * 64-bit number, and a real counter can pass what a JavaScript number holds exactly: both are null
@@ -130,10 +135,7 @@ export function startedAt(
 }
 
 async function getService(name: string) {
-	const r = await exec('systemctl', ['show', '-p', SHOW_PROPS, '--', unitSuffix(name)], {
-		env: SYSTEMCTL_ENV
-	});
-	const p = parseShow(r.stdout);
+	const p = await showUnit(unitSuffix(name), ...SHOW_PROPS);
 	if (!p.Id || p.LoadState === 'not-found')
 		throw new AgentError('not_found', `service ${name} not found`);
 	return {
@@ -169,15 +171,7 @@ defineOp('service.action', async ({ name, action }) => {
 	// Handed to systemd and watched from here: waited for with `systemctl stop`, a service that
 	// takes longer to stop than the wait (a database that writes itself out) was reported as
 	// failed while systemd went on and stopped it.
-	const limits = parseShow(
-		(
-			await exec(
-				'systemctl',
-				['show', '-p', 'TimeoutStartUSec,TimeoutStopUSec,LoadState', '--', unit],
-				{ env: SYSTEMCTL_ENV }
-			)
-		).stdout
-	);
+	const limits = await showUnit(unit, 'TimeoutStartUSec', 'TimeoutStopUSec', 'LoadState');
 	if (limits.LoadState === 'not-found')
 		throw new AgentError('not_found', `service ${name} not found`);
 	// the administrator's own order is not a service that keeps falling over
@@ -236,10 +230,7 @@ export function actionWaitMs(
 }
 /** Whether systemd still works on the unit, and how its last run ended. */
 async function jobState(unit: string): Promise<{ pending: boolean; result: string }> {
-	const p = parseShow(
-		(await exec('systemctl', ['show', '-p', 'Job,Result', '--', unit], { env: SYSTEMCTL_ENV }))
-			.stdout
-	);
+	const p = await showUnit(unit, 'Job', 'Result');
 	return { pending: (p.Job ?? '') !== '', result: p.Result ?? '' };
 }
 
@@ -357,16 +348,8 @@ export function endOf(lines: readonly { at: string; message: string }[]): {
 
 defineOp('system.unitRestarts', async ({ units }) => {
 	const boot = (await readFile('/proc/sys/kernel/random/boot_id', 'utf8').catch(() => '')).trim();
-	const shown = await exec('systemctl', ['show', '-p', 'Id,NRestarts', '--', ...units], {
-		env: SYSTEMCTL_ENV
-	});
-	const counts = new Map(
-		shown.stdout
-			.split(/\n\s*\n/)
-			.map(parseShow)
-			.filter((p) => p.Id)
-			.map((p) => [p.Id, numOrNull(p.NRestarts) ?? 0])
-	);
+	const shown = await showUnits(units, ['Id', 'NRestarts']);
+	const counts = new Map(shown.filter((p) => p.Id).map((p) => [p.Id, numOrNull(p.NRestarts) ?? 0]));
 	const out = [];
 	const hung = await watchdogEnds();
 	for (const unit of units) {

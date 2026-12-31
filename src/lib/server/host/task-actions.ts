@@ -1,14 +1,12 @@
 // Server › Scheduled tasks: what the tab shows and its form actions. Every change rewrites the
 // systemd units at once; when the agent refuses it, the previous row is put back.
-import { signedIn } from '#lib/server/auth/signed-in.js';
 import { pageReads, type Reads } from '#lib/server/platform/reads.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
-import { guarded } from '#lib/server/platform/action-kit.js';
+import { guarded, invalid, type Outcome } from '#lib/server/platform/action-kit.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
-import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { getApp, inRoot, listApps } from '#lib/server/apps/apps.js';
 import { isValidCron, nextRun, parseCron } from '#lib/server/platform/cron.js';
@@ -42,10 +40,6 @@ import {
 } from '#lib/server/host/task-runs.js';
 import { TASK_HOME, TASK_PRESETS, TASK_USER, type TaskView } from '#lib/tasks.js';
 import * as m from '#lib/paraglide/messages.js';
-
-type Outcome =
-	| { kind: string; ok: true; id?: string; finished?: boolean | null }
-	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
 
 /** The next times a cron expression fires (server time); none when it is not valid. */
 export function nextRuns(expr: string, count = 5, from = new Date()): string[] {
@@ -107,12 +101,8 @@ export async function loadTasks(reads: Reads = pageReads('tasks')) {
 	};
 }
 
-const fail = (kind: string, error: string, fieldErrors?: Record<string, string>): Outcome => ({
-	kind,
-	ok: false,
-	error,
-	fieldErrors
-});
+/** What the agent said when it did not do it. */
+const agentSaid = (err: unknown) => ({ error: m.tasks_error_agent({ error: errText(err) }) });
 
 /** The task user, made the first time a task needs it (no login shell, no rights of its own). */
 async function ensureTaskUser(): Promise<void> {
@@ -141,7 +131,7 @@ function change(
 	id: string,
 	work: () => TaskRow | void,
 	detail?: Record<string, unknown>
-): Promise<Outcome> {
+) {
 	let row: TaskRow | void = undefined;
 	const target = () => row?.id ?? id;
 	return guarded(
@@ -166,12 +156,7 @@ function change(
 				return { id: target() };
 			}),
 		detail,
-		(err) => ({
-			error:
-				err instanceof TaskGone
-					? m.tasks_error_gone()
-					: m.tasks_error_agent({ error: errText(err) })
-		})
+		(err) => (err instanceof TaskGone ? { error: m.tasks_error_gone() } : agentSaid(err))
 	);
 }
 
@@ -196,15 +181,17 @@ async function readTask(event: RequestEvent) {
 							: k === 'timeoutMin'
 								? m.tasks_error_timeout()
 								: m.tasks_error_field();
-		return { error: fail('save', m.tasks_error_invalid(), fe) };
+		return { error: invalid('save', m.tasks_error_invalid(), fe) };
 	}
 	const input = parsed.data;
 	if (!isValidCron(input.schedule))
-		return { error: fail('save', m.tasks_error_invalid(), { schedule: m.tasks_error_schedule() }) };
+		return {
+			error: invalid('save', m.tasks_error_invalid(), { schedule: m.tasks_error_schedule() })
+		};
 	if (input.appId) {
 		const a = getApp(input.appId);
 		if (!a)
-			return { error: fail('save', m.tasks_error_invalid(), { appId: m.tasks_error_field() }) };
+			return { error: invalid('save', m.tasks_error_invalid(), { appId: m.tasks_error_field() }) };
 		// an app's task runs as the app, in its directory
 		input.user = a.user;
 	}
@@ -218,7 +205,7 @@ export const taskActions = {
 		if (read.error) return read.error;
 		const { id, preset, ...input } = read.input;
 		void preset;
-		if (id && !getTask(id)) return fail('save', m.tasks_error_invalid());
+		if (id && !getTask(id)) return invalid('save', m.tasks_error_invalid());
 		return change(
 			event,
 			id ? 'update' : 'create',
@@ -232,32 +219,27 @@ export const taskActions = {
 		requireSudo(event);
 		const parsed = await parseForm(event.request, z.object({ id: z.string().max(64) }).strict());
 		const row = parsed.data ? getTask(parsed.data.id) : undefined;
-		if (!row) return fail('run', m.tasks_error_invalid());
+		if (!row) return invalid('run', m.tasks_error_invalid());
 		// a second earlier: the unit's start time is read back in whole seconds
 		const since = new Date(Date.now() - 1000).toISOString();
-		try {
-			await startTask(row);
-		} catch (err) {
-			return fail('run', m.tasks_error_agent({ error: errText(err) }));
-		}
-		audit(signedIn(event).username, 'tasks.run', row.id, undefined, event.getClientAddress());
+		const work = () => startTask(row).then(() => ({ id: row.id }));
+		const started = await guarded(event, 'tasks', 'run', row.id, work, undefined, agentSaid);
+		if (!started.ok) return started;
 		// a short task ends while the dialog waits: its run is in the history the page reloads with
 		const run = await waitForRun(row.id, since);
-		return { kind: 'run', ok: true, id: row.id, finished: run === null ? null : run.ok };
+		return { ...started, finished: run === null ? null : run.ok };
 	},
 
 	taskStop: async (event: RequestEvent): Promise<Outcome> => {
 		requireSudo(event);
 		const parsed = await parseForm(event.request, z.object({ id: z.string().max(64) }).strict());
 		const row = parsed.data ? getTask(parsed.data.id) : undefined;
-		if (!row) return fail('stop', m.tasks_error_invalid());
-		try {
+		if (!row) return invalid('stop', m.tasks_error_invalid());
+		const work = async () => {
 			await stopTask(row);
-		} catch (err) {
-			return fail('stop', m.tasks_error_agent({ error: errText(err) }));
-		}
-		audit(signedIn(event).username, 'tasks.stop', row.id, undefined, event.getClientAddress());
-		return { kind: 'stop', ok: true, id: row.id };
+			return { id: row.id };
+		};
+		return guarded(event, 'tasks', 'stop', row.id, work, undefined, agentSaid);
 	},
 
 	taskToggle: async (event: RequestEvent): Promise<Outcome> => {
@@ -266,7 +248,7 @@ export const taskActions = {
 			event.request,
 			z.object({ id: z.string().max(64), enabled: z.enum(['0', '1']) }).strict()
 		);
-		if (!parsed.data || !getTask(parsed.data.id)) return fail('toggle', m.tasks_error_invalid());
+		if (!parsed.data || !getTask(parsed.data.id)) return invalid('toggle', m.tasks_error_invalid());
 		const { id, enabled } = parsed.data;
 		return change(event, enabled === '1' ? 'enable' : 'disable', id, () =>
 			setTaskEnabled(id, enabled === '1')
@@ -276,7 +258,7 @@ export const taskActions = {
 	taskDelete: async (event: RequestEvent): Promise<Outcome> => {
 		requireSudo(event);
 		const parsed = await parseForm(event.request, z.object({ id: z.string().max(64) }).strict());
-		if (!parsed.data || !getTask(parsed.data.id)) return fail('delete', m.tasks_error_invalid());
+		if (!parsed.data || !getTask(parsed.data.id)) return invalid('delete', m.tasks_error_invalid());
 		const id = parsed.data.id;
 		return change(event, 'delete', id, () => deleteTask(id));
 	},
@@ -294,20 +276,20 @@ export const taskActions = {
 				})
 				.strict()
 		);
-		if (!parsed.data) return fail('import', m.tasks_error_invalid());
+		if (!parsed.data) return invalid('import', m.tasks_error_invalid());
 		const entry = (await listCrontab()).find(
 			(e) =>
 				e.file === parsed.data.file && e.line === parsed.data.line && e.text === parsed.data.text
 		);
-		if (!entry || !isValidCron(entry.schedule)) return fail('import', m.tasks_error_import());
+		if (!entry || !isValidCron(entry.schedule)) return invalid('import', m.tasks_error_import());
 		let home: string | undefined;
 		try {
 			home = (await userHomes())[entry.user];
 		} catch (err) {
-			return fail('import', m.tasks_error_agent({ error: errText(err) }));
+			return invalid('import', m.tasks_error_agent({ error: errText(err) }));
 		}
 		// cron does not run a line of a user the server does not have either
-		if (!home) return fail('import', m.tasks_error_import_user({ user: entry.user }));
+		if (!home) return invalid('import', m.tasks_error_import_user({ user: entry.user }));
 		const name = entry.command.replace(/\s+/g, ' ').slice(0, 60);
 		const done = await change(
 			event,
@@ -335,7 +317,7 @@ export const taskActions = {
 			const id = done.id ?? '';
 			deleteTask(id);
 			await syncTasks().catch(() => undefined);
-			return fail('import', m.tasks_error_agent({ error: errText(err) }));
+			return invalid('import', m.tasks_error_agent({ error: errText(err) }));
 		}
 		return done;
 	}

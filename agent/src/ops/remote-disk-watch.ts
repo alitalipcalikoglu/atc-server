@@ -1,7 +1,7 @@
 // Remote disks that stopped are tried again, and units an older release wrote are brought up to date.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { log } from '../log.ts';
-import { putUnitFiles } from '../os/units.ts';
+import { putUnitFiles, showUnits } from '../os/units.ts';
 import {
 	cacheDir,
 	confDir,
@@ -36,26 +36,14 @@ export const isLasting = (error: string | null): boolean =>
 		error
 	);
 
-/** `systemctl show -p Id -p ActiveState a b …`: a block of lines for each unit, by its name. */
-export function parseActiveStates(out: string): Map<string, string> {
-	const states = new Map<string, string>();
-	for (const block of out.split(/\n\s*\n/)) {
-		const id = /^Id=(.+)$/m.exec(block)?.[1];
-		const state = /^ActiveState=(.+)$/m.exec(block)?.[1];
-		if (id && state) states.set(id.trim(), state.trim());
-	}
-	return states;
-}
-
 /** Every minute: starts the disks whose time has come. */
 export async function retryStoppedDisks(now = Date.now()): Promise<void> {
 	const names = await remoteDiskNames();
 	for (const known of retries.keys()) if (!names.includes(known)) retries.delete(known);
 	if (names.length === 0) return;
 	// one program for all of them: each disk had its own, every minute
-	const states = parseActiveStates(
-		(await systemctl(['show', '-p', 'Id', '-p', 'ActiveState', ...names.map(unitName)])).stdout
-	);
+	const shown = await showUnits(names.map(unitName), ['Id', 'ActiveState']);
+	const states = new Map(shown.map((p) => [p.Id, p.ActiveState]));
 	for (const name of names) {
 		const state = states.get(unitName(name));
 		if (state === 'active') retries.delete(name);

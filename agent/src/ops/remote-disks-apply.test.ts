@@ -7,7 +7,7 @@ import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { remoteDisk } from '../../../src/lib/shared/agent/ops.ts';
 
-const host = vi.hoisted(() => ({ root: '', asked: [] as string[] }));
+const host = vi.hoisted(() => ({ root: '', asked: [] as string[], state: 'failed' }));
 vi.mock('../exec.ts', async (actual) => ({
 	...(await actual<typeof import('../exec.ts')>()),
 	exec: (cmd: string, args: string[]) => {
@@ -15,7 +15,7 @@ vi.mock('../exec.ts', async (actual) => ({
 		const said = (stdout: string) => Promise.resolve({ code: 0, stdout, stderr: '' });
 		if (args[0] === 'is-enabled') return said('enabled');
 		// the disk does not come up with the new settings
-		if (args[0] === 'show') return said('ActiveState=failed');
+		if (args[0] === 'show') return said(`ActiveState=${host.state}`);
 		return said('');
 	}
 }));
@@ -53,6 +53,7 @@ const UNIT_DIR = '/etc/systemd/system';
 const { DISKS_DIR, locationOf } = await import('./remote-disk-config.ts');
 await import('./remote-disks.ts');
 const { REMOTE_DISK_CACHE } = await import('../mounts.ts');
+const { withSignal } = await import('../cancel.ts');
 const { callOp } = await import('./op-call.ts');
 
 const base = mkdtempSync(join(tmpdir(), 'disk-apply-'));
@@ -64,6 +65,7 @@ const put = (path: string, text: string) => {
 beforeEach(() => {
 	host.root = mkdtempSync(join(base, 'r-'));
 	host.asked = [];
+	host.state = 'failed';
 	for (const d of [UNIT_DIR, '/run/atc-server']) mkdirSync(join(host.root, d), { recursive: true });
 });
 
@@ -97,4 +99,23 @@ it('signs in to an SFTP server with the confirmed keys only', async () => {
 	// this one gets as far as the mount, which fails in this test
 	await expect(apply({ hostKeys: [key] })).rejects.toMatchObject({ code: 'exec_failed' });
 	expect(host.asked.some((c) => c.includes('lsf'))).toBe(true);
+});
+
+// regression: the wait for the disk went on for over a minute after the panel had gone, with the new
+// settings in place, since every question to systemd is refused at once by then
+it('goes back at once when the panel that asked is gone', async () => {
+	host.state = 'activating';
+	const gone = new AbortController();
+	setTimeout(() => gone.abort(), 100);
+	const from = Date.now();
+	const disk = remoteDisk.parse({
+		kind: 'webdav',
+		name: 'films',
+		url: 'https://203.0.113.5/dav',
+		readOnly: true
+	});
+	await expect(
+		withSignal(gone.signal, () => callOp('remotedisk.apply', { create: true, disk }))
+	).rejects.toMatchObject({ code: 'cancelled' });
+	expect(Date.now() - from).toBeLessThan(5000);
 });

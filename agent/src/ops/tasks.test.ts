@@ -1,3 +1,4 @@
+import { parseShows } from '../os/units.ts';
 import { appendFile, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,8 +12,8 @@ import {
 	readRunLog,
 	RECORDER_SCRIPT,
 	serviceUnit,
-	parseUnitStates,
-	parseTimersOn,
+	unitStatesOf,
+	timersOnOf,
 	taskMemory,
 	taskScript,
 	timerUnit,
@@ -161,13 +162,13 @@ describe('what systemd says of the task units', () => {
 			'Id=atc-task-clean.timer\nActiveState=active\nLastTriggerUSec=',
 			'Id=other.timer\nActiveState=active\nLastTriggerUSec=@5'
 		].join('\n\n');
-		expect(parseUnitStates(out)).toEqual({
+		expect(unitStatesOf(parseShows(out))).toEqual({
 			active: ['report'],
 			triggers: { report: new Date(1798100000 * 1000).toISOString() },
 			// what is known of a run that left no record of its own
 			results: { clean: 'exit-code' }
 		});
-		expect(parseUnitStates('')).toEqual({ active: [], triggers: {}, results: {} });
+		expect(unitStatesOf(parseShows(''))).toEqual({ active: [], triggers: {}, results: {} });
 	});
 });
 
@@ -248,7 +249,7 @@ describe('the timers that are still on after they were switched off', () => {
 			'Id=atc-task-off.timer\nActiveState=inactive\nUnitFileState=disabled',
 			'Id=other.timer\nActiveState=active\nUnitFileState=enabled'
 		].join('\n\n');
-		expect(parseTimersOn(out)).toEqual(['clean', 'report']);
-		expect(parseTimersOn('')).toEqual([]);
+		expect(timersOnOf(parseShows(out))).toEqual(['clean', 'report']);
+		expect(timersOnOf(parseShows(''))).toEqual([]);
 	});
 });

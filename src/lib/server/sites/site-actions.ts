@@ -16,11 +16,11 @@ import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { handOver, runningJob, startJob } from '#lib/server/platform/jobs.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
-import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { firstCerts, removeUnusedCerts, renewCert, tlsDomains } from '#lib/server/sites/certs.js';
 import {
+	auditBy,
 	guarded as runGuarded,
 	invalid as refused,
 	refusedAs,
@@ -36,7 +36,8 @@ import { mirrorDir, removeMirror, siteMirrorId } from '#lib/server/git/git-acces
 import { buildHome, removeBuilder } from '#lib/server/sites/site-build.js';
 import { removeGone } from '#lib/server/host/remove-files.js';
 import { dropHook } from '#lib/server/apps/deploy-hooks.js';
-import { applyCaddy, caddyAfterUndo } from '#lib/server/caddy/load.js';
+import { applyCaddy } from '#lib/server/caddy/load.js';
+import { caddyOrUndo, loadOrUndo } from '#lib/server/caddy/load-or-undo.js';
 import {
 	createSite,
 	siteIdFor,
@@ -189,16 +190,15 @@ export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome
 		id = row.id;
 		// written down until the site is there: a refused one leaves no folder behind
 		noteLeftover(id);
-		try {
+		const load = async () => {
 			if (row.kind === 'static') await provisionSite(row);
 			if (row.kind === 'container') await resolveContainerSites();
 			await applyCaddy();
-		} catch (err) {
-			putSiteBack(id, undefined, row);
-			caddyAfterUndo(err);
+		};
+		await loadOrUndo(() => putSiteBack(id, undefined, row), load).catch(async (err: unknown) => {
 			await freeSiteName(id).catch(() => undefined);
 			throw err;
-		}
+		});
 		clearLeftover(id);
 		// asked for in the dialog: each domain is pointed here; one that cannot be is reported, the
 		// site stays
@@ -261,15 +261,14 @@ export async function updateSiteAction(event: RequestEvent): Promise<SiteOutcome
 				input.container === previous?.container
 			);
 		const row = updateSite(id.data, input);
-		try {
-			if (row.kind === 'static' && previous?.kind !== 'static') await provisionSite(row);
-			if (row.kind === 'container') await resolveContainerSites();
-			await applyCaddy();
-		} catch (err) {
-			putSiteBack(id.data, previous, row);
-			caddyAfterUndo(err);
-			throw err;
-		}
+		await loadOrUndo(
+			() => putSiteBack(id.data, previous, row),
+			async () => {
+				if (row.kind === 'static' && previous?.kind !== 'static') await provisionSite(row);
+				if (row.kind === 'container') await resolveContainerSites();
+				await applyCaddy();
+			}
+		);
 		// visitors came over http until now: as with the switch, HTTPS goes off again when the issuer
 		// refuses. A new name of a site that has HTTPS already closes nothing for the others
 		const follow = row.enabled && row.tls === 'auto' && previous?.tls === 'none';
@@ -293,13 +292,7 @@ export async function toggleSiteAction(event: RequestEvent): Promise<SiteOutcome
 	return guarded(event, enabled === '1' ? 'enable' : 'disable', id, async () => {
 		setSiteEnabled(id, enabled === '1');
 		const written = getSite(id);
-		try {
-			await applyCaddy();
-		} catch (err) {
-			putSiteBack(id, previous, written);
-			caddyAfterUndo(err);
-			throw err;
-		}
+		await caddyOrUndo(() => putSiteBack(id, previous, written));
 	});
 }
 
@@ -318,14 +311,13 @@ export async function httpsAction(event: RequestEvent): Promise<SiteOutcome> {
 	return guarded(event, on ? 'https_on' : 'https_off', id, async () => {
 		setSiteTls(id, on ? 'auto' : 'none');
 		const written = getSite(id);
-		try {
-			await applyCaddy();
-			return on ? { jobId: firstCerts(previous).id } : undefined;
-		} catch (err) {
-			putSiteBack(id, previous, written);
-			caddyAfterUndo(err);
-			throw err;
-		}
+		return loadOrUndo(
+			() => putSiteBack(id, previous, written),
+			async () => {
+				await applyCaddy();
+				return on ? { jobId: firstCerts(previous).id } : undefined;
+			}
+		);
 	});
 }
 
@@ -355,15 +347,11 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 					// files that the next start of the panel removes
 					noteLeftover(previous.id);
 					const putBack = deleteSite(previous.id);
-					try {
-						await applyCaddy();
-					} catch (err) {
+					await caddyOrUndo(() => {
 						// put back unless a site of that name was made meanwhile
 						putBack();
-						caddyAfterUndo(err);
 						clearLeftover(previous.id);
-						throw err;
-					}
+					});
 					// the site is gone for good now: its deploy records and their logs go with it, or a
 					// site made under the same name later would show them as its own history
 					dropDeploys('site', previous.id);
@@ -445,19 +433,16 @@ export async function panelDomainAction(event: RequestEvent): Promise<PanelOutco
 		const message = m.sites_panel_error_domain();
 		return { kind: 'panel', ok: false, error: message, fieldErrors: { domain: message } };
 	}
-	const actor = signedIn(event).username;
 	try {
 		const r = await setPanelDomain(input.data, {
 			host: event.request.headers.get('host'),
 			...(parsed.data.anyway === '1' ? {} : { leadsHere: needNameHere })
 		});
-		audit(
-			actor,
-			'sites.panel_domain',
-			input.data.domain || '-',
-			{ tls: input.data.tls, https: input.data.https, canonical: input.data.canonical },
-			event.getClientAddress()
-		);
+		auditBy(event, 'sites.panel_domain', input.data.domain || '-', {
+			tls: input.data.tls,
+			https: input.data.https,
+			canonical: input.data.canonical
+		});
 		return { kind: 'panel', ok: true, ...r };
 	} catch (err) {
 		if (err instanceof PanelNameError)
@@ -468,13 +453,9 @@ export async function panelDomainAction(event: RequestEvent): Promise<PanelOutco
 				fieldErrors: { domain: m.panel_domain_check() },
 				nameElsewhere: true
 			};
-		audit(
-			actor,
-			'sites.panel_domain.failed',
-			input.data.domain || '-',
-			{ error: errMessage(err) },
-			event.getClientAddress()
-		);
+		auditBy(event, 'sites.panel_domain.failed', input.data.domain || '-', {
+			error: errMessage(err)
+		});
 		if (err instanceof SiteError) {
 			const message = m.sites_panel_error_conflict();
 			return { kind: 'panel', ok: false, error: message, fieldErrors: { domain: message } };

@@ -1,5 +1,6 @@
 // Form actions of Settings › Maintenance: what is kept and for how long, when the nightly jobs run,
 // and clearing by hand.
+import { auditBy } from '#lib/server/platform/action-kit.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import {
@@ -14,7 +15,6 @@ import {
 } from '#lib/maintenance.js';
 import * as m from '#lib/paraglide/messages.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { signedIn } from '#lib/server/auth/signed-in.js';
 import { clearLogsAction } from '#lib/server/panel/log-actions.js';
 import { applyLogLimits } from '#lib/server/panel/log-maintenance.js';
 import type {
@@ -24,7 +24,6 @@ import type {
 import { registerMaintenance, runMaintenance } from '#lib/server/panel/maintenance.js';
 import { pruneRecords } from '#lib/server/panel/records.js';
 import { startUpdateChecks } from '#lib/server/panel/updates.js';
-import { audit } from '#lib/server/platform/audit.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { setSetting } from '#lib/server/settings.js';
 
@@ -60,13 +59,7 @@ export const maintenanceActions = {
 		setSetting('nightly', times);
 		registerMaintenance();
 		startUpdateChecks();
-		audit(
-			signedIn(event).username,
-			'settings.maintenance.update',
-			'maintenance',
-			{ ...values, nightly: times },
-			event.getClientAddress()
-		);
+		auditBy(event, 'settings.maintenance.update', 'maintenance', { ...values, nightly: times });
 		// the log limits take effect right away; without the agent they wait for the nightly run
 		const logsApplied = await applyLogLimits(values).then(
 			() => true,
@@ -88,13 +81,7 @@ export const maintenanceActions = {
 		if (!parsed.data)
 			return { kind: 'prune' as const, ok: false as const, error: m.maintenance_error_invalid() };
 		const deleted = await pruneRecords(parsed.data.kind);
-		audit(
-			signedIn(event).username,
-			'settings.maintenance.prune',
-			parsed.data.kind,
-			{ deleted },
-			event.getClientAddress()
-		);
+		auditBy(event, 'settings.maintenance.prune', parsed.data.kind, { deleted });
 		return { kind: 'prune' as const, ok: true as const, deleted };
 	},
 	pruneAllRecords: async (event: RequestEvent) => {
@@ -102,13 +89,7 @@ export const maintenanceActions = {
 		const result = await runMaintenance();
 		await applyLogLimits().catch(() => undefined);
 		const deleted = Object.values(result).reduce((a, n) => a + n, 0);
-		audit(
-			signedIn(event).username,
-			'settings.maintenance.prune',
-			'all',
-			result,
-			event.getClientAddress()
-		);
+		auditBy(event, 'settings.maintenance.prune', 'all', result);
 		return { kind: 'prune' as const, ok: true as const, deleted };
 	},
 	clearLogs: async (event: RequestEvent) =>

@@ -1,4 +1,5 @@
 // The Node.js and PHP versions of the server: found, installed and removed.
+import { preRead, readingFirst, startAudited } from '#lib/server/platform/action-kit.js';
 import * as m from '#lib/paraglide/messages.js';
 import { type AppOutcome, guarded, invalid } from '#lib/server/apps/action-outcome.js';
 import {
@@ -12,11 +13,8 @@ import {
 import { installPhp, phpVersionOf, removePhp } from '#lib/server/apps/php-runtimes.js';
 import { listApps } from '#lib/server/apps/apps.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { signedIn } from '#lib/server/auth/signed-in.js';
-import { audit } from '#lib/server/platform/audit.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { parseForm } from '#lib/server/platform/forms.js';
-import { JobConflictError } from '#lib/server/platform/jobs.js';
 import { PHP_VERSION_IDS } from '#lib/shared/php.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -51,27 +49,15 @@ export async function installRuntimeAction(event: RequestEvent): Promise<AppOutc
 	requireSudo(event);
 	const parsed = await parseForm(event.request, z.object({ version: versionSchema }).strict());
 	if (!parsed.data) return invalid('install');
-	const actor = signedIn(event).username;
-	try {
-		const job = installRuntime(parsed.data.version);
-		audit(
-			actor,
-			'apps.runtime.install',
-			parsed.data.version,
-			{ job: job.id },
-			event.getClientAddress()
-		);
-		return { kind: 'install', ok: true, jobId: job.id };
-	} catch (err) {
-		if (err instanceof JobConflictError)
-			return {
-				kind: 'install',
-				ok: false,
-				error: m.apps_runtime_install_running(),
-				reason: 'conflict'
-			};
-		return { kind: 'install', ok: false, error: errText(err) };
-	}
+	const { version } = parsed.data;
+	return startAudited(
+		event,
+		'apps.runtime',
+		'install',
+		version,
+		() => installRuntime(version),
+		m.apps_runtime_install_running()
+	);
 }
 
 export async function removeRuntimeAction(event: RequestEvent): Promise<AppOutcome> {
@@ -107,29 +93,26 @@ async function phpAction(
 		const count = listApps().filter((a) => phpVersionOf(a) === version).length;
 		if (count) return { kind, ok: false, error: m.apps_runtime_in_use({ count }) };
 	}
-	try {
-		// one whose version was changed and that was not started again still runs the old one
-		const names = install ? [] : await runningOnPhp(version);
-		if (names.length)
-			return {
-				kind,
-				ok: false,
-				error: m.apps_runtime_running({ count: names.length, names: names.join(', ') })
-			};
-		const job = (install ? installPhp : removePhp)(version);
-		audit(
-			signedIn(event).username,
-			install ? 'apps.php.install' : 'apps.php.remove',
-			version,
-			{ job: job.id },
-			event.getClientAddress()
-		);
-		return { kind, ok: true, jobId: job.id };
-	} catch (err) {
-		if (err instanceof JobConflictError)
-			return { kind, ok: false, error: m.apps_php_running(), reason: 'conflict' };
-		return { kind, ok: false, error: errText(err) };
-	}
+	// one whose version was changed and that was not started again still runs the old one
+	const names = install ? [] : await preRead('the apps on a PHP version', runningOnPhp(version));
+	if (names.length)
+		return {
+			kind,
+			ok: false,
+			error: m.apps_runtime_running({ count: names.length, names: names.join(', ') })
+		};
+	return startAudited(
+		event,
+		'apps.php',
+		{ log: install ? 'install' : 'remove', as: kind },
+		version,
+		() => (install ? installPhp : removePhp)(version),
+		m.apps_php_running()
+	);
 }
-export const installPhpAction = (event: RequestEvent) => phpAction(event, 'phpInstall');
-export const removePhpAction = (event: RequestEvent) => phpAction(event, 'phpRemove');
+export const installPhpAction = readingFirst('phpInstall', (event: RequestEvent) =>
+	phpAction(event, 'phpInstall')
+);
+export const removePhpAction = readingFirst('phpRemove', (event: RequestEvent) =>
+	phpAction(event, 'phpRemove')
+);

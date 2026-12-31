@@ -14,6 +14,54 @@ const UNREAD = '/run/atc-server/units-unread';
 export const daemonReload = (): Promise<unknown> =>
 	exec('systemctl', ['daemon-reload'], { timeoutMs: 60_000 });
 
+/** `Key=value` lines, as `systemctl show` and `timedatectl show` print them. */
+export function parseShow(text: string): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const line of text.split('\n')) {
+		const i = line.indexOf('=');
+		if (i > 0) out[line.slice(0, i)] = line.slice(i + 1).trim();
+	}
+	return out;
+}
+/** The same for several units: an empty line stands between them. */
+export const parseShows = (text: string): Record<string, string>[] =>
+	text
+		.split(/\n\s*\n/)
+		.map(parseShow)
+		.filter((p) => Object.keys(p).length > 0);
+
+/**
+ * What systemd says of units, asked in one go: the properties of each, by name. A systemd that does
+ * not answer is an error, never "none of them".
+ */
+export const showUnits = async (
+	units: readonly string[],
+	properties: readonly string[]
+): Promise<Record<string, string>[]> =>
+	units.length === 0
+		? []
+		: parseShows(
+				(
+					await exec('systemctl', ['show', '-p', properties.join(','), '--', ...units], {
+						timeoutMs: 20_000
+					})
+				).stdout
+			);
+export const showUnit = async (
+	unit: string,
+	...properties: string[]
+): Promise<Record<string, string>> => (await showUnits([unit], properties))[0] ?? {};
+
+const isActiveCall = (unit: string) =>
+	// 3: it does not run, 4: systemd knows no such unit; 1 is a systemd that could not be asked
+	exec('systemctl', ['is-active', unit], { timeoutMs: 15_000, okCodes: [0, 3, 4] });
+/** Whether a unit runs; one that reads its settings again at this moment does too. */
+export const isActive = async (unit: string): Promise<boolean> =>
+	(await isActiveCall(unit)).code === 0;
+/** The word for how it stands: `activating`, `failed`… */
+export const activeState = async (unit: string): Promise<string> =>
+	(await isActiveCall(unit)).stdout.trim();
+
 /**
  * Writes the unit files whose text differs, whole or not at all, and has systemd read them. True
  * when something was written or read. A reading that failed, or that a stop of the agent cut off, is

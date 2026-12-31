@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { endable } from './endable.ts';
 import { exec } from './exec.ts';
 import { log } from './log.ts';
-import { daemonReload, putUnitFiles } from './os/units.ts';
+import { daemonReload, isActive, putUnitFiles, showUnit } from './os/units.ts';
 import { getOp, type OpContext } from './ops/registry.ts';
 import {
 	asWorker,
@@ -100,8 +100,7 @@ export async function workersAlive(root = CGROUPS): Promise<boolean> {
 		);
 		// no such slice: nothing in it. Any other answer, or no cgroup v2 here: systemd is asked
 		if (unified && (err as NodeJS.ErrnoException).code === 'ENOENT') return false;
-		const r = await exec('systemctl', ['is-active', WORKER_SLICE], { okCodes: [0, 3, 4] });
-		return r.stdout.trim() === 'active';
+		return isActive(WORKER_SLICE);
 	}
 }
 
@@ -260,12 +259,11 @@ const ASKING_ROUNDS = 3;
 export const leftoverWait = (round: number): number => Math.min(1000 * 2 ** round, 60_000);
 
 const RETRY_MS = 5 * 60_000;
-/** What systemd says the slice may use: `MemoryMax=<bytes>`, or `infinity` without a limit. */
+/** What systemd says the slice may use: bytes, or `infinity` without a limit. */
 const sliceLimit = async (): Promise<string> =>
-	(await exec('systemctl', ['show', WORKER_SLICE, '-p', 'MemoryMax'], { timeoutMs: 15_000 }))
-		.stdout;
+	(await showUnit(WORKER_SLICE, 'MemoryMax')).MemoryMax ?? '';
 /** Whether that answer names a limit. */
-export const hasMemoryMax = (out: string): boolean => /^MemoryMax=[1-9]\d*$/m.test(out.trim());
+export const hasMemoryMax = (out: string): boolean => /^[1-9]\d*$/.test(out);
 /** Limits for heavy work; without them it goes on at the lowest priority and they are tried again. */
 export async function startWorkers(
 	retryMs = RETRY_MS,

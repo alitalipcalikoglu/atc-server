@@ -1,11 +1,10 @@
 // Page actions and data of the Uptime page.
-import { signedIn } from '#lib/server/auth/signed-in.js';
+import { type Outcome, auditBy } from '#lib/server/platform/action-kit.js';
 import { readReason, renderText } from '#lib/server/notify/text.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { listApps } from '#lib/server/apps/apps.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { audit } from '#lib/server/platform/audit.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { listSites } from '#lib/server/sites/site-rows.js';
 import {
@@ -96,13 +95,9 @@ export function readerUptime<C extends { url: string; name: string; keyword: str
 	};
 }
 
-type Outcome =
-	| { kind: string; ok: true; [key: string]: unknown }
-	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
-
 const idOnly = z.object({ id: z.string().max(140) }).strict();
 const log = (event: RequestEvent, action: string, id: string, detail?: Record<string, unknown>) =>
-	audit(signedIn(event).username, `uptime.${action}`, id, detail, event.getClientAddress());
+	auditBy(event, `uptime.${action}`, id, detail);
 
 export async function monitorSaveAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);

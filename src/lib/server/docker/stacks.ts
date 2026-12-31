@@ -13,6 +13,7 @@ import { config } from '#lib/server/config.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { imageApp, stack } from '#lib/server/db/schema.js';
 import { FS_REALPATH_MAX } from '#lib/shared/agent/ops/schemas.js';
+import { composeConfig, composeRun, STACK_FILE } from './compose-run.js';
 import { keepCopies, stackPlan } from './stack-plan.js';
 import { needNoDeploy, STACK_JOB } from './stack-turn.js';
 import { watchServices } from './stack-watch.js';
@@ -24,11 +25,6 @@ import * as m from '#lib/paraglide/messages.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 
 export const STACKS_DIR = () => `${config.DATA_DIR}/stacks`;
-/** The agent streams compose output as `{ line }` events; anything else is shown as text. */
-const lineOf = (data: unknown): string =>
-	typeof data === 'object' && data !== null && 'line' in data ? String(data.line) : String(data);
-
-export const STACK_FILE = 'compose.yaml';
 /** Values the compose file reads (store installs); only root reads it. */
 export const STACK_ENV = '.env';
 export const MAX_COMPOSE_BYTES = 256 * 1024;
@@ -137,14 +133,8 @@ export async function writeCompose(
 }
 
 /** The file of a stack as compose resolves it, in JSON. */
-export async function resolvedCompose(row: Pick<StackRow, 'name' | 'dir'>): Promise<string> {
-	const r = await agent.call(
-		'docker.compose',
-		{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'config', removeVolumes: false },
-		{ timeoutMs: 60_000 }
-	);
-	return r.output;
-}
+export const resolvedCompose = (row: Pick<StackRow, 'name' | 'dir'>): Promise<string> =>
+	composeConfig(agent, { project: row.name, dir: row.dir });
 
 /** When the file of a stack was last asked for by `learnCopies`: one that cannot be read waits. */
 const learnt = new Map<string, number>();
@@ -190,18 +180,8 @@ export async function validateCompose(
 	if (readServices(yaml)?.length === 0)
 		throw new StackError('invalid', m.docker_stack_no_services());
 	try {
-		await (opts.via ?? agent).call(
-			'docker.compose',
-			{
-				project: row.name,
-				dir: row.dir,
-				file: opts.file ?? STACK_FILE,
-				verb: 'config',
-				removeVolumes: false,
-				...(opts.envFile ? { envFile: opts.envFile } : {})
-			},
-			{ timeoutMs: 60_000 }
-		);
+		const { via = agent, ...files } = opts;
+		await composeConfig(via, { project: row.name, dir: row.dir, ...files });
 	} catch (e) {
 		const err = e as { code?: string; message?: string };
 		throw new StackError(
@@ -381,10 +361,10 @@ export async function prepareStack(
 		await needRoom(...(await dockerFolders(via)));
 		for (const verb of ['pull', 'build'] as const) {
 			emit(`docker compose -p ${row.name} ${verb}`);
-			await via.call(
-				'docker.compose',
-				{ project: row.name, dir: row.dir, file, envFile, verb, removeVolumes: false },
-				{ idleMs: STACK_IDLE_MS, signal, onEvent: (_event, data) => emit(lineOf(data)) }
+			await composeRun(
+				via,
+				{ project: row.name, dir: row.dir, file, envFile, verb },
+				{ emit, signal }
 			);
 		}
 	});
@@ -402,12 +382,6 @@ export async function dockerFolders(via: AgentLike = agent): Promise<string[]> {
 	);
 	return [root ?? '/var/lib/docker', '/var/lib/containerd'];
 }
-
-/**
- * How long the panel waits for a word from a Compose command. The agent ends one that wrote nothing
- * for a quarter of an hour and says so; this is for an agent that does not answer at all.
- */
-export const STACK_IDLE_MS = 16 * 60_000;
 
 /**
  * Runs one compose verb as a job whose lines are the compose output. The job can be stopped while
@@ -490,11 +464,7 @@ export async function startServices(
 	via: AgentLike = agent
 ): Promise<void> {
 	emit(`docker compose -p ${row.name} up`);
-	await via.call(
-		'docker.compose',
-		{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'up', removeVolumes: false },
-		{ idleMs: STACK_IDLE_MS, onEvent: (_event, data) => emit(lineOf(data)) }
-	);
+	await composeRun(via, { project: row.name, dir: row.dir, verb: 'up' }, { emit });
 	await watchStack(row, emit, via);
 }
 
@@ -516,10 +486,10 @@ async function runStack(
 		more: { missing?: boolean } = {}
 	): Promise<void> => {
 		emit(`docker compose -p ${row.name} ${step}${removeVolumes ? ' -v' : ''}`);
-		await via.call(
-			'docker.compose',
-			{ project: row.name, dir: row.dir, file: STACK_FILE, verb: step, removeVolumes, ...more },
-			{ idleMs: STACK_IDLE_MS, signal, onEvent: (_event, data) => emit(lineOf(data)) }
+		await composeRun(
+			via,
+			{ project: row.name, dir: row.dir, verb: step, removeVolumes, ...more },
+			{ emit, signal }
 		);
 	};
 	const starts = verb === 'update' || verb === 'up';
@@ -601,23 +571,12 @@ export function deleteStack(
 			// given up while it waited in the line, or not at all
 			noStopFromHere(signal);
 			emit(`docker compose -p ${row.name} down${removeData ? ' -v' : ''}`);
-			await via
-				.call(
-					'docker.compose',
-					{
-						project: row.name,
-						dir: row.dir,
-						file: STACK_FILE,
-						verb: 'down',
-						removeVolumes: removeData
-					},
-					{ idleMs: STACK_IDLE_MS, onEvent: (_event, data) => emit(lineOf(data)) }
-				)
-				.catch((e: unknown) => {
-					const why = errMessage(e);
-					emit(`down failed: ${why}`);
-					if (!opts.forget) throw new Error(m.stacks_error_down({ why }));
-				});
+			const down = { project: row.name, dir: row.dir, removeVolumes: removeData };
+			await composeRun(via, { ...down, verb: 'down' }, { emit }).catch((e: unknown) => {
+				const why = errMessage(e);
+				emit(`down failed: ${why}`);
+				if (!opts.forget) throw new Error(m.stacks_error_down({ why }));
+			});
 			await removeFolder(row, removeData, opts.ours ?? [], emit, via);
 			await opts.removed?.();
 			await stackHooks.removed(row.name, emit, via);

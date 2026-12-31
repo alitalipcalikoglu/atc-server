@@ -31,7 +31,8 @@ import {
 import {
 	uploadedFor,
 	uploadedForCaddy,
-	uploadedTrustedFor
+	uploadedTrustedFor,
+	uploadedHooks
 } from '#lib/server/sites/uploaded-certs.js';
 import { panelAccess, siteAccess, type SiteAccess } from '#lib/server/vpn/caddy.js';
 import { guardsMayStand, listRules } from '#lib/server/vpn/store.js';
@@ -605,3 +606,5 @@ export function caddyAfterUndo(err: unknown, apply?: () => Promise<unknown>): vo
  */
 export const applyVpnOnBoot = (apply: () => Promise<unknown>): Promise<boolean> =>
 	applyCaddyOnBoot(apply, BOOT_RETRY_MS, 'vpn');
+
+uploadedHooks.later = caddyLater;

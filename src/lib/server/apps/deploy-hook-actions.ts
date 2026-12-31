@@ -1,8 +1,7 @@
 // Page actions of the "Automatic deploy" card, shared by the app and the static site pages.
-import { signedIn } from '#lib/server/auth/signed-in.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { audit } from '#lib/server/platform/audit.js';
+import { guarded, invalid, type Outcome } from '#lib/server/platform/action-kit.js';
 import type { AppSource } from '#lib/server/apps/apps.js';
 import type { DeployTarget } from '#lib/server/apps/deploy-jobs.js';
 import {
@@ -46,9 +45,6 @@ export function hookView(kind: DeployTarget, targetId: string, origin: string): 
 	};
 }
 
-type Outcome =
-	{ kind: string; ok: true; [key: string]: unknown } | { kind: string; ok: false; error: string };
-
 /**
  * The four actions for one kind of target. `target` resolves the page's record (redirecting away
  * when it does not exist) and returns its id and deploy source.
@@ -58,71 +54,53 @@ export function deployHookActions(
 	target: (event: RequestEvent) => { id: string; source: AppSource | null }
 ) {
 	const prefix = { app: 'apps', site: 'site', stack: 'image' }[kind];
-	const actor = (event: RequestEvent) => signedIn(event).username;
-	const log = (event: RequestEvent, action: string, id: string) =>
-		audit(actor(event), `${prefix}.autodeploy.${action}`, id, undefined, event.getClientAddress());
+	const run = <T>(event: RequestEvent, as: string, log: string, id: string, work: () => T) =>
+		guarded(event, `${prefix}.autodeploy`, { log, as }, id, work, undefined, (err) => ({
+			error: gitMessage(err)
+		}));
 
 	return {
 		hookEnable: async (event: RequestEvent): Promise<Outcome> => {
 			requireSudo(event);
 			const { id, source } = target(event);
-			if (source?.kind !== 'git')
-				return { kind: 'hookEnable', ok: false, error: m.autodeploy_no_git() };
-			// asked before the hook is there: what is pushed from now on is newer than this
-			const head = getHookFor(kind, id)
-				? null
-				: await headOf({ targetKind: kind, targetId: id }).catch(() => null);
-			const { row, secret } = enableHook(kind, id, undefined, head);
-			log(event, 'enable', id);
-			return { kind: 'hookEnable', ok: true, url: event.url.origin + hookPath(row.id), secret };
+			if (source?.kind !== 'git') return invalid('hookEnable', m.autodeploy_no_git());
+			return run(event, 'hookEnable', 'enable', id, async () => {
+				// asked before the hook is there: what is pushed from now on is newer than this
+				const head = getHookFor(kind, id)
+					? null
+					: await headOf({ targetKind: kind, targetId: id }).catch(() => null);
+				const { row, secret } = enableHook(kind, id, undefined, head);
+				return { url: event.url.origin + hookPath(row.id), secret };
+			});
 		},
 		hookDisable: async (event: RequestEvent): Promise<Outcome> => {
 			requireSudo(event);
 			const { id, source } = target(event);
-			try {
+			return run(event, 'hookDisable', 'disable', id, async () => {
 				await removeFromGitHub(kind, id, source);
-			} catch (err) {
-				return { kind: 'hookDisable', ok: false, error: gitMessage(err) };
-			}
-			disableHook(kind, id);
-			log(event, 'disable', id);
-			return { kind: 'hookDisable', ok: true };
+				disableHook(kind, id);
+			});
 		},
 		hookRotate: async (event: RequestEvent): Promise<Outcome> => {
 			requireSudo(event);
 			const { id } = target(event);
 			const row = getHookFor(kind, id);
-			if (!row) return { kind: 'hookRotate', ok: false, error: m.autodeploy_error_off() };
-			const secret = rotateSecret(kind, id);
-			// a webhook the panel added gets the new secret too, or its deliveries would be refused
-			if (row.githubHookId !== null) {
-				try {
-					await installOnGitHub(kind, id, event.url.origin);
-				} catch (err) {
-					return { kind: 'hookRotate', ok: false, error: gitMessage(err) };
-				}
-			}
-			log(event, 'rotate', id);
-			return {
-				kind: 'hookRotate',
-				ok: true,
-				url: event.url.origin + hookPath(row.id),
-				secret,
-				onGitHub: row.githubHookId !== null
-			};
+			if (!row) return invalid('hookRotate', m.autodeploy_error_off());
+			return run(event, 'hookRotate', 'rotate', id, async () => {
+				const secret = rotateSecret(kind, id);
+				const onGitHub = row.githubHookId !== null;
+				// a webhook the panel added gets the new secret too, or its deliveries would be refused
+				if (onGitHub) await installOnGitHub(kind, id, event.url.origin);
+				return { url: event.url.origin + hookPath(row.id), secret, onGitHub };
+			});
 		},
 		hookGitHub: async (event: RequestEvent): Promise<Outcome> => {
 			requireSudo(event);
 			const { id } = target(event);
-			if (!getHookFor(kind, id))
-				return { kind: 'hookGitHub', ok: false, error: m.autodeploy_error_off() };
-			try {
-				await installOnGitHub(kind, id, event.url.origin);
-			} catch (err) {
-				return { kind: 'hookGitHub', ok: false, error: gitMessage(err) };
-			}
-			log(event, 'github', id);
-			return { kind: 'hookGitHub', ok: true };
+			if (!getHookFor(kind, id)) return invalid('hookGitHub', m.autodeploy_error_off());
+			return run(event, 'hookGitHub', 'github', id, () =>
+				installOnGitHub(kind, id, event.url.origin).then(() => undefined)
+			);
 		}
 	};
 }

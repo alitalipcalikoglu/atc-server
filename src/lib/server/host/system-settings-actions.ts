@@ -5,7 +5,13 @@ import { isIP } from 'node:net';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
+import {
+	auditBy,
+	guarded,
+	invalid,
+	startAudited,
+	type Outcome
+} from '#lib/server/platform/action-kit.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { handOver, runningJob } from '#lib/server/platform/jobs.js';
 import {
@@ -28,7 +34,6 @@ import { enableQuota } from '#lib/server/host/disk-quota.js';
 import { lookupPublicIp, saveServerNote } from '#lib/server/host/server-identity.js';
 import { getUserById } from '#lib/server/auth/users.js';
 import { verifyHash } from '#lib/server/security/password.js';
-import { audit } from '#lib/server/platform/audit.js';
 import { loginByUsername } from '#lib/server/security/ratelimit.js';
 import { HOSTNAME_RE, HOUR_MINUTE_RE, LOCALE_RE } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -260,7 +265,7 @@ export async function powerOffAction(event: RequestEvent): Promise<Outcome> {
 		release();
 	}
 	if (!right) {
-		audit(user.username, 'server.poweroff.denied', 'server', undefined, event.getClientAddress());
+		auditBy(event, 'server.poweroff.denied', 'server');
 		return invalid('poweroff', m.server_settings_poweroff_denied(), {
 			password: m.server_settings_poweroff_password_wrong()
 		});

@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const ran = vi.hoisted((): string[][] => []);
 vi.mock('../exec.ts', () => ({
@@ -10,7 +10,8 @@ vi.mock('../exec.ts', () => ({
 		return Promise.reject(new Error('systemctl is not here'));
 	}
 }));
-const { forgetStarts, putUnitFiles } = await import('./units.ts');
+const { activeState, forgetStarts, isActive, parseShow, parseShows, putUnitFiles, showUnits } =
+	await import('./units.ts');
 
 it('asks once for all units and goes on when systemd knows none of them', async () => {
 	await forgetStarts();
@@ -89,4 +90,46 @@ it('finds the starts it guards', () => {
 		"await exec('systemctl', ['is-active', 'fail2ban'], { okCodes: [0, 3, 4] });"
 	])
 		expect(STARTS.test(line), line).toBe(false);
+});
+
+describe('what systemd prints of units', () => {
+	it('is read key by key; a value keeps what follows its first "="', () => {
+		expect(parseShow('Id=ssh.service\nExecStart=a=b\nTimezone=Europe/Istanbul \n=x\n')).toEqual({
+			Id: 'ssh.service',
+			ExecStart: 'a=b',
+			Timezone: 'Europe/Istanbul'
+		});
+	});
+
+	it('is one block for each unit', async () => {
+		const out = 'Id=a.service\nActiveState=active\n\nId=b.service\nActiveState=failed\n';
+		expect(parseShows(out)).toEqual([
+			{ Id: 'a.service', ActiveState: 'active' },
+			{ Id: 'b.service', ActiveState: 'failed' }
+		]);
+		expect(parseShows('')).toEqual([]);
+		// without a name systemd would answer for itself
+		ran.length = 0;
+		expect(await showUnits([], ['Id'])).toEqual([]);
+		expect(ran).toEqual([]);
+		await expect(showUnits(['a.service'], ['Id', 'Result'])).rejects.toThrow();
+		expect(ran[0]?.slice(0, 6)).toEqual([
+			'systemctl',
+			'show',
+			'-p',
+			'Id,Result',
+			'--',
+			'a.service'
+		]);
+	});
+});
+
+// regression: an unknown unit was an error in two places and "does not run" in the others; a systemd
+// that did not answer was "does not run" in one
+it('takes only 3 and 4 for a unit that does not run', async () => {
+	for (const ask of [isActive, activeState]) {
+		ran.length = 0;
+		await expect(ask('ssh.service')).rejects.toThrow('not here');
+		expect(ran).toEqual([['systemctl', 'is-active', 'ssh.service', 'ok:034']]);
+	}
 });

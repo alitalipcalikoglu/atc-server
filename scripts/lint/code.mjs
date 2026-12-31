@@ -51,6 +51,56 @@ export function checkDurableWrites(path, text) {
 	);
 }
 
+// unit-state: how a unit of systemd stands is asked through agent/src/os/units.ts (isActive,
+// activeState, showUnit). Asked by hand in thirteen places, an unknown unit was an error in two of
+// them and "does not run" in the others.
+const UNIT_ASKED = /(?:'systemctl',\s*|\b\w*ctl\()\[\s*'(?:is-active|show)'/g;
+
+export function checkUnitState(path, text) {
+	const p = norm(path);
+	if (!p.startsWith('agent/src/') || p === 'agent/src/os/units.ts' || TEST_FILE.test(p)) return [];
+	const lines = text.split(/\r?\n/);
+	return [...text.matchAll(UNIT_ASKED)].flatMap((found) => {
+		const i = text.slice(0, found.index).split('\n').length - 1;
+		return isComment(lines[i].trim()) || allowed(lines, i, 'unit-state')
+			? []
+			: [
+					{
+						path,
+						line: i + 1,
+						rule: 'unit-state',
+						message: 'use isActive, activeState or showUnit (os/units.ts)'
+					}
+				];
+	});
+}
+
+// own-envelope: who did something and from where, the line of the audit log and the shape of the
+// answer come from platform/action-kit.ts (guarded, startAudited, auditBy, Outcome). Written again
+// beside it, one place left the failure out of the log and another the reason out of the answer.
+const BY_HAND = /(?<![\w.])audit\(\s*(?:signedIn\(|[^;]*?(?<![\w.])event\.getClientAddress\(\))/g;
+const OWN_OUTCOME = /^type \w*Outcome\w* =\s*\|?\s*\{\s*kind: string;\s*ok: (?:true|false)\b/gm;
+
+export function checkEnvelopes(path, text) {
+	const p = norm(path);
+	if (!p.startsWith('src/') || TEST_FILE.test(p)) return [];
+	if (p === 'src/lib/server/platform/action-kit.ts') return [];
+	const lines = text.split(/\r?\n/);
+	const found = (re, message) =>
+		[...text.matchAll(re)].flatMap((hit) => {
+			const i = text.slice(0, hit.index).split('\n').length - 1;
+			if (isComment(lines[i].trim()) || allowed(lines, i, 'own-envelope')) return [];
+			return [{ path, line: i + 1, rule: 'own-envelope', message }];
+		});
+	return [
+		...found(
+			BY_HAND,
+			'names the person and the address by hand; use guarded, startAudited or auditBy'
+		),
+		...found(OWN_OUTCOME, 'an answer type of its own; use Outcome of platform/action-kit.ts')
+	];
+}
+
 // bare-poll: a page that asks the server again after a while does so through src/lib/visible.ts
 // (everyVisible, laterVisible): a bare timer goes on asking from a tab nobody looks at.
 const BARE_POLL = /\bset(?:Timeout|Interval)\(.*\b(?:invalidate(?:All)?|poll)\(/;

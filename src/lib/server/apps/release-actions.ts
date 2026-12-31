@@ -22,8 +22,7 @@ import {
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { accountAccess } from '#lib/server/git/git-access.js';
-import { refusedAs, startAudited } from '#lib/server/platform/action-kit.js';
-import { audit } from '#lib/server/platform/audit.js';
+import { auditBy, refusedAs, startAudited } from '#lib/server/platform/action-kit.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -50,7 +49,7 @@ export async function checkAction(event: RequestEvent): Promise<AppOutcome> {
 		head = null;
 	}
 	const deployed = liveCommit(row.id, 'app');
-	audit(signedIn(event).username, 'apps.check', row.id, undefined, event.getClientAddress());
+	auditBy(event, 'apps.check', row.id);
 	return { kind: 'check', ok: true, head, deployed };
 }
 

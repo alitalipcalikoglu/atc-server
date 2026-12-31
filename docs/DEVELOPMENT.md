@@ -273,6 +273,8 @@ Caddy derlemesini yükseltmek için: `caddy/` içinde `go get` ile modülleri y�
 | `label-wrapper` | Alan etiketi elle yazılmaz. |
 | `lonely-form` | Tek anahtarlı ayar form değil, değişince uygulanan anahtardır. |
 | `long-file` | 500 satırı aşan kaynak dosyanın `scripts/long-files.mjs` içinde gerekçesi vardır; konusu birden çoksa bölünür. |
+| `unit-state` | Bir systemd biriminin durumu tek dosyadan (`agent/src/os/units.ts`) sorulur. |
+| `own-envelope` | İşlemi kimin yaptığı, işlem kaydı ve yanıtın biçimi tek dosyadan (`platform/action-kit.ts`) gelir. |
 | `loose-rename` | Yarım yazılmış dosya kalmaması için dosya tek yardımcıyla yerine konur. |
 | `lost-doc` | Üst üste iki açıklama yorumu olmaz; yorum anlattığı şeyin üstünde durur. |
 | `menu-dots` | Satır menüsünde pencere açan seçenek "…" ile biter; bitmeyen hemen iş yapar. |

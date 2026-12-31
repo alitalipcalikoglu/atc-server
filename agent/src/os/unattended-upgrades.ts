@@ -6,7 +6,7 @@ import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exists, read, write } from './files.ts';
 import { readPatchRuns } from './patch-log.ts';
-import { forgetStarts } from './units.ts';
+import { daemonReload, forgetStarts, isActive } from './units.ts';
 import type { AutoUpdates } from './types.ts';
 
 const PROGRAM = '/usr/bin/unattended-upgrade';
@@ -75,6 +75,7 @@ export function uncoveredOrigins(policy: string, dump: string): string[] {
 }
 
 const patchTime = (): Promise<string | null> =>
+	// dup-check: allow unit-state (one property on several lines)
 	exec('systemctl', ['show', TIMER, '-p', 'TimersCalendar'], { timeoutMs: 10_000 }).then(
 		(r) => parseDailyTime(r.stdout),
 		() => null
@@ -143,12 +144,9 @@ export const unattendedUpgrades: AutoUpdates = {
 	setSchedule: async ({ time, reboot, rebootTime }) => {
 		await write(TIMER_CONF, timerConf(time));
 		await write(REBOOT_CONF, rebootConf(reboot, rebootTime));
-		const state = await exec('systemctl', ['is-active', TIMER], {
-			timeoutMs: 10_000,
-			okCodes: [0, 3, 4]
-		});
-		await exec('systemctl', ['daemon-reload'], { timeoutMs: 60_000 });
-		if (state.stdout.trim() === 'active') {
+		const ran = await isActive(TIMER);
+		await daemonReload();
+		if (ran) {
 			// The timer is persistent: a time earlier today would count as missed and run at once.
 			// Its stamp says "ran just now", so the next run is the next chosen time.
 			await exec('systemctl', ['stop', TIMER], { timeoutMs: 30_000 });

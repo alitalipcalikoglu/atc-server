@@ -17,7 +17,7 @@ import { networkInterfaces } from 'node:os';
 import { stripVTControlCharacters } from 'node:util';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
-import { forgetStarts } from '../os/units.ts';
+import { activeState, forgetStarts } from '../os/units.ts';
 import { log } from '../log.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { platform } from '../os/index.ts';
@@ -140,15 +140,7 @@ export const lockHeld = async (path: string): Promise<boolean> =>
 		.code === 75;
 export const updateDeps: UpdateDeps = {
 	locked: () => lockHeld(ADMIN_LOCK),
-	unitRuns: async (id) =>
-		stillRuns(
-			(
-				await exec('systemctl', ['is-active', `atc-update-${id}.service`], {
-					timeoutMs: 10_000,
-					okCodes: [0, 1, 2, 3, 4]
-				})
-			).stdout
-		),
+	unitRuns: async (id) => stillRuns(await activeState(`atc-update-${id}.service`)),
 	recover: async () => {
 		await exec('systemctl', ['reset-failed', RECOVER_UNIT], { timeoutMs: 10_000 }).catch(
 			() => undefined

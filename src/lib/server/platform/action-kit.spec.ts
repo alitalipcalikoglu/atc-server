@@ -1,7 +1,14 @@
 // regression: an action whose first read timed out told the user that the container, the
 // account or the firewall was not there
-import { describe, expect, it } from 'vitest';
-import { invalid, lacking, preRead, readingFirst } from './action-kit.js';
+import { describe, expect, it, vi } from 'vitest';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+
+const written = vi.hoisted(() => [] as unknown[][]);
+vi.mock('./audit.js', async (actual) => ({
+	...(await actual<typeof import('./audit.js')>()),
+	audit: (...a: unknown[]) => written.push(a)
+}));
+import { guarded, invalid, lacking, preRead, readingFirst, SaidError } from './action-kit.js';
 
 describe('what an action reads before it acts', () => {
 	const act = (list: Promise<string[]>) =>
@@ -39,4 +46,24 @@ describe('what an action reads before it acts', () => {
 		expect(out).toMatchObject({ kind: 'run', ok: false });
 		expect(out?.error).toMatch(/okunamadı.*ECONNREFUSED/);
 	});
+});
+
+// regression: the audit log kept the sentence of the page, in the language of whoever had saved
+it('writes down what happened and answers with what is said of it', async () => {
+	const down = new AgentError('internal', 'no socket', { unreachable: true });
+	const event = {
+		locals: { user: { username: 'ayse' } },
+		getClientAddress: () => '203.0.113.9'
+	} as unknown as Parameters<typeof guarded>[0];
+	const out = await guarded(event, 'sites', 'rules', 's1', () =>
+		Promise.reject(new SaidError('Caddy kabul etmedi', { cause: down }))
+	);
+	expect(out).toMatchObject({ ok: false, error: 'Caddy kabul etmedi', reason: 'unreachable' });
+	expect(written.at(-1)).toEqual([
+		'ayse',
+		'sites.rules.failed',
+		's1',
+		{ error: 'no socket' },
+		'203.0.113.9'
+	]);
 });

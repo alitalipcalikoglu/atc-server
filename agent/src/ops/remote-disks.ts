@@ -12,12 +12,12 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { SystemPackageId } from '../../../src/lib/shared/deps.ts';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
-import { cleanup } from '../cancel.ts';
+import { cleanup, throwIfCancelled } from '../cancel.ts';
 import { exec, type ExecOptions } from '../exec.ts';
 import { log } from '../log.ts';
 import { platform } from '../os/index.ts';
 import type { Step } from '../os/types.ts';
-import { daemonReload, putUnitFiles } from '../os/units.ts';
+import { activeState, daemonReload, putUnitFiles, showUnit } from '../os/units.ts';
 import { notUndone } from '../undone.ts';
 import { installRclone, RCLONE_BIN, rcloneVersion } from './rclone.ts';
 import { defineOp, type OpContext } from './registry.ts';
@@ -93,10 +93,7 @@ export async function closeRpcbind(emit: Emit): Promise<string[]> {
 	);
 	const running: string[] = [];
 	for (const unit of RPCBIND) {
-		const state = await exec('systemctl', ['is-active', unit], { okCodes: [0, 3, 4] }).then(
-			(r) => r.stdout.trim(),
-			() => 'unknown'
-		);
+		const state = await activeState(unit).catch(() => 'unknown');
 		if (state === 'active' || state === 'activating' || state === 'unknown') running.push(unit);
 	}
 	if (!running.length) return [];
@@ -215,9 +212,13 @@ async function restartAndWait(name: string): Promise<void> {
 	const end = Date.now() + 70_000;
 	while (Date.now() < end) {
 		await sleep(500);
-		const r = await systemctl(['show', '-p', 'ActiveState,SubState', unitName(name)]);
-		if (/ActiveState=active/.test(r.stdout) && (await isMounted(mountPath(name)))) return;
-		if (/ActiveState=failed|SubState=auto-restart/.test(r.stdout)) break;
+		throwIfCancelled();
+		// one question without an answer (systemd starting itself anew) says nothing about the disk
+		const now = await showUnit(unitName(name), 'ActiveState', 'SubState').catch(
+			(): Record<string, string> => ({})
+		);
+		if (now.ActiveState === 'active' && (await isMounted(mountPath(name)))) return;
+		if (now.ActiveState === 'failed' || now.SubState === 'auto-restart') break;
 	}
 	throw new AgentError(
 		'exec_failed',
@@ -307,14 +308,21 @@ async function statusOf(name: string, countPending = true): Promise<RemoteDiskSt
 	const pending = countPending ? await pendingUploads(name).catch(() => null) : 0;
 	const path = mountPath(name);
 	if (!(await isMounted(path))) {
-		const r = await systemctl(['show', '-p', 'ActiveState', unitName(name)]);
-		const trying = /ActiveState=(activating|deactivating)/.test(r.stdout);
+		let unanswered: string | null = null;
+		const { ActiveState: is = '' } = await showUnit(unitName(name), 'ActiveState').catch(
+			(e: unknown): Record<string, string> => {
+				// told of this disk alone: the others are shown as they are
+				unanswered = errMessage(e);
+				return {};
+			}
+		);
+		const trying = is === 'activating' || is === 'deactivating';
 		return {
 			name,
 			state: trying ? 'connecting' : 'stopped',
 			...none,
 			pending,
-			error: await unitError(name),
+			error: unanswered ?? (await unitError(name)),
 			...(trying ? {} : { retryAt: retryAt(name) })
 		};
 	}

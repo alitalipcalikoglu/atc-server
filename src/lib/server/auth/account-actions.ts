@@ -1,5 +1,6 @@
 // Form actions of Settings › Account and Security: the admin's name, password, second factor and
 // sessions. The rules are in account.ts; here a form is read, said to the log and answered.
+import { auditBy } from '#lib/server/platform/action-kit.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { appName } from '#lib/brand.js';
@@ -25,7 +26,6 @@ import {
 } from '#lib/server/auth/sessions.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { getUserById, type UserRow } from '#lib/server/auth/users.js';
-import { audit } from '#lib/server/platform/audit.js';
 import { parseForm, type FieldErrors } from '#lib/server/platform/forms.js';
 import { generateTotpSecret, totpQrSvg, totpUri } from '#lib/server/security/totp.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
@@ -88,13 +88,7 @@ export const accountActions = {
 					fieldErrors: { username: nameProblemMessage(problem) },
 					values: { username }
 				};
-			audit(
-				before.username,
-				'account.username.update',
-				undefined,
-				{ to: username },
-				event.getClientAddress()
-			);
+			auditBy(event, 'account.username.update', undefined, { to: username });
 		}
 		return { kind: 'username' as const, saved: true as const, values: { username } };
 	},
@@ -105,8 +99,7 @@ export const accountActions = {
 		if (!parsed.data) return { kind: 'password' as const, fieldErrors: parsed.fieldErrors };
 		const row = own(event);
 		const done = await changePassword(row, event.locals.session!.id, parsed.data);
-		const log = (action: string) =>
-			audit(row.username, action, undefined, undefined, event.getClientAddress());
+		const log = (action: string) => auditBy(event, action);
 		if (!done.ok) {
 			if (done.why === 'wrong') log('account.password.fail');
 			return { kind: 'password' as const, fieldErrors: passwordErrors(done) };
@@ -147,7 +140,7 @@ export const accountActions = {
 		}
 		// a session somebody opened with the password alone would go on without the code
 		revokeOtherSessions(row.id, event.locals.session!.id);
-		audit(row.username, 'account.totp.enable', undefined, undefined, event.getClientAddress());
+		auditBy(event, 'account.totp.enable');
 		return {
 			kind: 'codes' as const,
 			codes: done.codes,
@@ -162,7 +155,7 @@ export const accountActions = {
 		if (!parsed.data) return { kind: 'totp' as const, error: m.error_form_invalid() };
 		const { id, username } = signedIn(event);
 		disableTotp(id);
-		audit(username, 'account.totp.disable', undefined, undefined, event.getClientAddress());
+		auditBy(event, 'account.totp.disable');
 		tellAccountChange('twoStepOff', username, event.getClientAddress());
 		return { kind: 'totp' as const, disabled: true as const, ok: true as const };
 	},
@@ -173,13 +166,7 @@ export const accountActions = {
 		if (!parsed.data) return { kind: 'codes' as const, error: m.error_form_invalid() };
 		const codes = await regenerateCodes(own(event));
 		if (!codes) return { kind: 'codes' as const, error: m.settings_security_changed() };
-		audit(
-			signedIn(event).username,
-			'account.recovery_codes.regenerate',
-			undefined,
-			undefined,
-			event.getClientAddress()
-		);
+		auditBy(event, 'account.recovery_codes.regenerate');
 		return { kind: 'codes' as const, codes, ok: true as const };
 	},
 
@@ -201,7 +188,7 @@ export const accountActions = {
 			}[done.why];
 			return { kind: 'passkeys' as const, error: why() };
 		}
-		audit(username, 'account.passkey.add', name, undefined, event.getClientAddress());
+		auditBy(event, 'account.passkey.add', name);
 		tellAccountChange('passkey', username, event.getClientAddress(), name);
 		return { kind: 'passkeys' as const, ok: true as const };
 	},
@@ -210,29 +197,27 @@ export const accountActions = {
 		requireSudo(event);
 		const parsed = await parseForm(event.request, passkeyRemoveSchema);
 		if (!parsed.data) return { kind: 'passkeys' as const, error: m.error_form_invalid() };
-		const { id, username } = signedIn(event);
+		const { id } = signedIn(event);
 		const name = removePasskey(id, parsed.data.id);
-		if (name !== null)
-			audit(username, 'account.passkey.remove', name, undefined, event.getClientAddress());
+		if (name !== null) auditBy(event, 'account.passkey.remove', name);
 		return { kind: 'passkeys' as const, ok: true as const };
 	},
 
 	sessionDays: async (event: RequestEvent) => {
 		requireSudo(event);
-		const { request, locals, getClientAddress } = event;
+		const { request } = event;
 		const days = z.coerce.number().pipe(z.literal(SESSION_DAYS));
 		const parsed = await parseForm(request, z.object({ days }).strict());
 		if (!parsed.data)
 			return { kind: 'sessionDays' as const, ok: false as const, error: m.error_form_invalid() };
 		setSessionDays(parsed.data.days);
-		const { username } = signedIn({ locals });
-		audit(username, 'settings.session_days', 'session_days', parsed.data, getClientAddress());
+		auditBy(event, 'settings.session_days', 'session_days', parsed.data);
 		return { kind: 'sessionDays' as const, ok: true as const };
 	},
 
 	sessionMax: async (event: RequestEvent) => {
 		requireSudo(event);
-		const { request, locals, getClientAddress } = event;
+		const { request } = event;
 		const { min, max } = SESSION_MAX;
 		const parsed = await parseForm(
 			request,
@@ -245,14 +230,13 @@ export const accountActions = {
 				error: m.maintenance_range({ min, max })
 			};
 		setSetting('session_max', parsed.data.count);
-		const { username } = signedIn({ locals });
-		audit(username, 'settings.session_max', 'session_max', parsed.data, getClientAddress());
+		auditBy(event, 'settings.session_max', 'session_max', parsed.data);
 		return { kind: 'sessionMax' as const, ok: true as const };
 	},
 
 	revokeSession: async (event: RequestEvent) => {
 		requireSudo(event);
-		const { request, locals, getClientAddress } = event;
+		const { request, locals } = event;
 		const parsed = await parseForm(request, revokeSchema);
 		if (!parsed.data) return { kind: 'sessions' as const, error: m.error_form_invalid() };
 		if (parsed.data.id === locals.session!.id) {
@@ -260,30 +244,18 @@ export const accountActions = {
 		}
 		const ok = revokeSession(signedIn({ locals }).id, parsed.data.id);
 		if (ok) {
-			audit(
-				signedIn({ locals }).username,
-				'auth.session.revoke',
-				parsed.data.id.slice(0, 8),
-				undefined,
-				getClientAddress()
-			);
+			auditBy(event, 'auth.session.revoke', parsed.data.id.slice(0, 8));
 		}
 		return { kind: 'sessions' as const, revoked: 1 };
 	},
 
 	revokeOthers: async (event: RequestEvent) => {
 		requireSudo(event);
-		const { request, locals, getClientAddress } = event;
+		const { request, locals } = event;
 		const parsed = await parseForm(request, emptySchema);
 		if (!parsed.data) return { kind: 'sessions' as const, error: m.error_form_invalid() };
 		const count = revokeOtherSessions(signedIn({ locals }).id, locals.session!.id);
-		audit(
-			signedIn({ locals }).username,
-			'auth.session.revoke_others',
-			undefined,
-			{ count },
-			getClientAddress()
-		);
+		auditBy(event, 'auth.session.revoke_others', undefined, { count });
 		return { kind: 'sessions' as const, revoked: count };
 	}
 };

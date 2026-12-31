@@ -10,7 +10,7 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exists } from '../os/files.ts';
 import { TASK_SLICE } from '../worker.ts';
 import { platform } from '../os/index.ts';
-import { forgetStarts } from '../os/units.ts';
+import { forgetStarts, parseShows, showUnits } from '../os/units.ts';
 import { dirname } from 'node:path';
 import { totalMemory } from '../os/memory.ts';
 
@@ -328,37 +328,24 @@ defineOp('tasks.sync', async (p) => {
 });
 
 /** The tasks among `ids` whose timer waits for its time or is set to start with the server. */
-export function parseTimersOn(out: string): string[] {
+export function timersOnOf(units: readonly Record<string, string>[]): string[] {
 	const on: string[] = [];
-	for (const block of out.split(/\n\s*\n/)) {
-		const get = (key: string) => new RegExp(`^${key}=(.*)$`, 'm').exec(block)?.[1]?.trim() ?? '';
-		const m = /^atc-task-([a-z0-9-]+)\.timer$/.exec(get('Id'));
+	for (const u of units) {
+		const m = /^atc-task-([a-z0-9-]+)\.timer$/.exec(u.Id ?? '');
 		if (!m) continue;
-		if (/^(active|activating)$/.test(get('ActiveState')) || /^enabled/.test(get('UnitFileState')))
+		if (/^(active|activating)$/.test(u.ActiveState ?? '') || /^enabled/.test(u.UnitFileState ?? ''))
 			on.push(m[1]!);
 	}
 	return on.sort();
 }
 
-async function timersOn(ids: readonly string[]): Promise<string[]> {
-	if (ids.length === 0) return [];
-	// no loose exit codes: a systemd that does not answer is not "all of them stopped"
-	const r = await exec(
-		'systemctl',
-		[
-			'show',
-			...ids.map((id) => `${PREFIX}${id}.timer`),
-			'-p',
-			'Id',
-			'-p',
-			'ActiveState',
-			'-p',
-			'UnitFileState'
-		],
-		{ timeoutMs: 15_000 }
+const timersOn = async (ids: readonly string[]): Promise<string[]> =>
+	timersOnOf(
+		await showUnits(
+			ids.map((id) => `${PREFIX}${id}.timer`),
+			['Id', 'ActiveState', 'UnitFileState']
+		)
 	);
-	return parseTimersOn(r.stdout);
-}
 
 /** Where the next read of a run log starts: the file (device:inode) and a byte offset in it. */
 export type RunCursor = { file: string; offset: number };
@@ -410,7 +397,7 @@ export async function readRunLog(
  * What systemd says of the tasks' units, from `systemctl show` of all of them at once: the tasks
  * that run now, and when each timer last started its task (ISO; never: absent).
  */
-export function parseUnitStates(out: string): {
+export function unitStatesOf(units: readonly Record<string, string>[]): {
 	active: string[];
 	triggers: Record<string, string>;
 	/** What systemd says of the last run of each task (`Result`: success, exit-code, …). */
@@ -419,17 +406,16 @@ export function parseUnitStates(out: string): {
 	const active: string[] = [];
 	const results: Record<string, string> = {};
 	const triggers: Record<string, string> = {};
-	for (const block of out.split(/\n\s*\n/)) {
-		const get = (key: string) => new RegExp(`^${key}=(.*)$`, 'm').exec(block)?.[1]?.trim() ?? '';
-		const m = /^atc-task-([a-z0-9-]+)\.(service|timer)$/.exec(get('Id'));
+	for (const u of units) {
+		const m = /^atc-task-([a-z0-9-]+)\.(service|timer)$/.exec(u.Id ?? '');
 		if (!m) continue;
 		const id = m[1]!;
 		if (m[2] === 'service') {
-			if (/^(active|activating|deactivating)$/.test(get('ActiveState'))) active.push(id);
-			if (/^[a-z-]+$/.test(get('Result'))) results[id] = get('Result');
+			if (/^(active|activating|deactivating)$/.test(u.ActiveState ?? '')) active.push(id);
+			if (u.Result && /^[a-z-]+$/.test(u.Result)) results[id] = u.Result;
 			continue;
 		}
-		const at = /^@(\d+)/.exec(get('LastTriggerUSec'));
+		const at = /^@(\d+)/.exec(u.LastTriggerUSec ?? '');
 		if (at && Number(at[1]) > 0) triggers[id] = new Date(Number(at[1]) * 1000).toISOString();
 	}
 	return { active: active.sort(), triggers, results };
@@ -444,6 +430,7 @@ defineOp('tasks.runs', async (p) => {
 		if (r.cursor) cursors[id] = r.cursor;
 	}
 	const units = await exec(
+		// dup-check: allow unit-state (by a pattern, with the times as numbers)
 		'systemctl',
 		[
 			'show',
@@ -461,7 +448,7 @@ defineOp('tasks.runs', async (p) => {
 		],
 		{ timeoutMs: 15_000, okCodes: [0, 1] }
 	).then(
-		(r) => parseUnitStates(r.stdout),
+		(r) => unitStatesOf(parseShows(r.stdout)),
 		() => ({ active: [], triggers: {}, results: {} })
 	);
 	return { runs, cursors, ...units };

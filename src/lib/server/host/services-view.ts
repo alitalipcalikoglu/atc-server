@@ -1,14 +1,12 @@
 // The Services and Journal tabs of the Server page: one of the services' three views is loaded at
 // a time (`?view=`); the form actions of both tabs.
-import { signedIn } from '#lib/server/auth/signed-in.js';
+import { guarded, refused, startAudited } from '#lib/server/platform/action-kit.js';
 import { errText } from '#lib/server/platform/error-text.js';
-import { errMessage } from '#lib/shared/error-message.js';
 import { z } from 'zod';
-import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { config } from '#lib/server/config.js';
 import { parseForm } from '#lib/server/platform/forms.js';
-import { JobConflictError, runningJob, startJob } from '#lib/server/platform/jobs.js';
+import { runningJob, startJob } from '#lib/server/platform/jobs.js';
 import { journalClearAction } from '#lib/server/panel/log-actions.js';
 import { logUsage } from '#lib/server/panel/log-maintenance.js';
 import { serviceActionHandler } from '#lib/server/apps/service-form.js';
@@ -142,24 +140,13 @@ export const serviceActions = {
 	kill: async (event: RequestEvent) => {
 		requireSudo(event);
 		const parsed = await parseForm(event.request, killSchema);
-		if (!parsed.data)
-			return { kind: 'kill' as const, ok: false as const, error: m.services_error_invalid() };
+		if (!parsed.data) return refused('kill', m.services_error_invalid());
 		const { pid, signal, start } = parsed.data;
-		const actor = signedIn(event).username;
-		try {
+		const work = async () => {
 			await killProcess(pid, signal, start);
-			audit(actor, 'process.kill', String(pid), { signal }, event.getClientAddress());
-			return { kind: 'kill' as const, ok: true as const, pid, signal };
-		} catch (err) {
-			audit(
-				actor,
-				'process.kill.failed',
-				String(pid),
-				{ signal, error: errMessage(err) },
-				event.getClientAddress()
-			);
-			return { kind: 'kill' as const, ok: false as const, error: errText(err) };
-		}
+			return { pid, signal };
+		};
+		return guarded(event, 'process', 'kill', String(pid), work, { signal });
 	},
 
 	refreshUpdates: async () => {
@@ -173,21 +160,10 @@ export const serviceActions = {
 
 	upgrade: (event: RequestEvent) => {
 		requireSudo(event);
-		const actor = signedIn(event).username;
-		try {
-			const job = startJob(APT_JOB, (emit) => runUpgrade(emit), { exclusive: true });
-			audit(actor, 'apt.upgrade', job.id, undefined, event.getClientAddress());
-			return { kind: 'upgrade' as const, ok: true as const, jobId: job.id };
-		} catch (err) {
-			if (err instanceof JobConflictError) {
-				return {
-					kind: 'upgrade' as const,
-					ok: false as const,
-					error: m.updates_error_running(),
-					jobId: err.jobId
-				};
-			}
-			return { kind: 'upgrade' as const, ok: false as const, error: errText(err) };
-		}
+		const start = () => startJob(APT_JOB, (emit) => runUpgrade(emit), { exclusive: true });
+		return startAudited(event, 'apt', 'upgrade', 'apt', start, {
+			text: m.updates_error_running(),
+			follow: true
+		});
 	}
 };

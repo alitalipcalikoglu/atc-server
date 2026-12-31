@@ -17,8 +17,7 @@ import { tellAccountChange } from '#lib/server/auth/account-notices.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { nameProblemMessage } from '#lib/server/auth/messages.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
-import { invalid, type Outcome } from '#lib/server/platform/action-kit.js';
-import { audit } from '#lib/server/platform/audit.js';
+import { auditBy, invalid, type Outcome } from '#lib/server/platform/action-kit.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 
 const inviteForm = z
@@ -30,7 +29,7 @@ const roleForm = z.object({ id, role: z.enum(ROLES) }).strict();
 const withdrawForm = z.object({ id: z.uuid() }).strict();
 
 const say = (event: RequestEvent, what: string, target: string, detail?: Record<string, unknown>) =>
-	audit(signedIn(event).username, `account.${what}`, target, detail, event.getClientAddress());
+	auditBy(event, `account.${what}`, target, detail);
 
 const why = {
 	gone: m.users_error_gone,

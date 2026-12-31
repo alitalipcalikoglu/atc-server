@@ -2,7 +2,7 @@
 import { agentFailure } from '#lib/server/platform/failure.js';
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { auditRead } from '#lib/server/platform/action-kit.js';
+import { auditBy } from '#lib/server/platform/action-kit.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getDatabase } from '#lib/server/databases/rows.js';
@@ -21,7 +21,7 @@ export const GET: RequestHandler = async (event) => {
 		'cache-control': 'no-store',
 		'x-content-type-options': 'nosniff'
 	};
-	auditRead(event, 'databases.dump.download', `${row.id}: ${dump.path.split('/').at(-1)}`);
+	auditBy(event, 'databases.dump.download', `${row.id}: ${dump.path.split('/').at(-1)}`);
 	const st = await agent.call('fs.stat', { path: dump.path }).catch(agentFailure);
 	if (st.type !== 'file') error(404, 'not found');
 	return new Response(downloadStream(dump.path, { size: st.size }), {

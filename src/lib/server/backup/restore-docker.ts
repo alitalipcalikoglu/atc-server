@@ -1,5 +1,6 @@
 // Databases, stacks and single containers out of an opened backup. Data is prepared first, then the
 // old container goes and its volumes are set aside; they are deleted only once the new one answers.
+import { STACK_FILE } from '#lib/server/docker/compose-run.js';
 import { insertStack } from '#lib/server/docker/stack-restore.js';
 import { CONTENT_TAG_PREFIX, IMAGE_TAG, markedWith } from '#lib/backups.js';
 import { archivedBuild, putBuild } from '#lib/server/images/build-restore.js';
@@ -73,7 +74,6 @@ import {
 import { pinnedRef } from '#lib/server/docker/image-pins.js';
 import {
 	MAX_COMPOSE_BYTES,
-	STACK_FILE,
 	stackHooks,
 	stackJob,
 	type StackRow,

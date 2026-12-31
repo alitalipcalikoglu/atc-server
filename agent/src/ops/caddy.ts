@@ -1,6 +1,6 @@
 // Caddy admin API over its root-only Unix socket. The panel generates the whole JSON config; the agent
 // loads it (atomic) and persists it to /etc/caddy/atc.json so a Caddy restart comes back with the same config.
-import { forgetStarts } from '../os/units.ts';
+import { forgetStarts, isActive } from '../os/units.ts';
 import { writeDurable } from '../os/system-file.ts';
 import http from 'node:http';
 import { X509Certificate } from 'node:crypto';
@@ -118,10 +118,7 @@ type LoadDeps = {
 const loadDeps: LoadDeps = {
 	request: adminRequest,
 	write: async (json) => writePrivate(CADDY_CONFIG_FILE, json, await caddyGid()),
-	running: () =>
-		exec('systemctl', ['is-active', '--quiet', 'caddy'], { okCodes: [0, 3, 4] }).then(
-			(r) => r.code === 0
-		),
+	running: () => isActive('caddy'),
 	validate: async (json) => {
 		const file = `${CADDY_CONFIG_FILE}.check`;
 		await writePrivate(file, withoutLogFiles(json), await caddyGid());

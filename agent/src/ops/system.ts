@@ -1,3 +1,4 @@
+import { parseShow } from '../os/units.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { rewriteSystemFile } from '../os/system-file.ts';
@@ -194,16 +195,6 @@ defineOp('system.disks', async () => {
 });
 
 // ---- clock and identity --------------------------------------------------------------------------
-/** `timedatectl show` output → key/value map. */
-export function parseTimedatectl(text: string): Record<string, string> {
-	const out: Record<string, string> = {};
-	for (const line of text.split('\n')) {
-		const i = line.indexOf('=');
-		if (i > 0) out[line.slice(0, i)] = line.slice(i + 1).trim();
-	}
-	return out;
-}
-
 const listTimezones = async (): Promise<string[]> =>
 	(await exec('timedatectl', ['list-timezones'], { timeoutMs: 10_000 })).stdout
 		.split('\n')
@@ -308,7 +299,7 @@ defineOp('system.settings', async () => {
 		identity(),
 		hostSettings()
 	]);
-	const kv = parseTimedatectl(td.stdout);
+	const kv = parseShow(td.stdout);
 	return {
 		hostname: os.hostname(),
 		timezone: kv.Timezone ?? 'Etc/UTC',

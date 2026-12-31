@@ -18,11 +18,17 @@ import { errMessage } from '#lib/shared/error-message.js';
 
 export type StandbyDeps = Pick<DeployDeps, 'agent' | 'route' | 'drainMs' | 'guard'> & { db?: Db };
 export const standbyDefaults: Pick<DeployDeps, 'route' | 'drainMs' | 'guard'> = {
-	route: (appId, port) =>
-		routeApp(appId, port, async () =>
-			// the port rules of the VPN are set by `guard`, before anything listens there
-			(await import('#lib/server/caddy/load.js')).applyCaddy(undefined, undefined, { vpn: false })
-		),
+	route: async (appId, port) => {
+		const { applyCaddy, caddyAfterUndo } = await import('#lib/server/caddy/load.js');
+		// the port rules of the VPN are set by `guard`, before anything listens there
+		const apply = () => applyCaddy(undefined, undefined, { vpn: false });
+		await routeApp(appId, port, apply).catch((err: unknown) => {
+			// the answer may have been lost after Caddy took it: the visitors would go to a port where
+			// nothing listens any more
+			caddyAfterUndo(err, apply);
+			throw err;
+		});
+	},
 	guard: async (appId, db) => (await import('#lib/server/vpn/apply.js')).guardStandby(appId, db),
 	drainMs: 5000
 };

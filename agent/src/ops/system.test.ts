@@ -9,8 +9,7 @@ import {
 	parseProcSwaps,
 	swapOfServer,
 	dmiValue,
-	hostsWithName,
-	parseTimedatectl
+	hostsWithName
 } from './system.ts';
 import {
 	listsOff,
@@ -85,18 +84,6 @@ describe('cpuModel on arm64', () => {
 		expect(cpuModel('unknown', 'CPU implementer\t: 0x41\nCPU part\t: 0x000\n')).toBe(
 			'ARM (aarch64)'
 		);
-	});
-});
-
-describe('parseTimedatectl', () => {
-	it('maps the show output to keys', () => {
-		const kv = parseTimedatectl(
-			'Timezone=Europe/Istanbul\nNTP=yes\nNTPSynchronized=no\nTimeUSec=Tue 2026-12-15 01:26:34 UTC\n'
-		);
-		expect(kv.Timezone).toBe('Europe/Istanbul');
-		expect(kv.NTP).toBe('yes');
-		expect(kv.NTPSynchronized).toBe('no');
-		expect(kv.TimeUSec).toBe('Tue 2026-12-15 01:26:34 UTC');
 	});
 });
 

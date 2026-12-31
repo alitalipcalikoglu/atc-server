@@ -19,7 +19,8 @@ import type { Db } from '#lib/server/db/index.js';
 import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
 import { parseAllow } from '#lib/server/sites/site-rules.js';
 import { lineError } from '#lib/server/sites/site-rules-actions.js';
-import { applyCaddy, caddyAfterUndo, lookForProxies } from '#lib/server/caddy/load.js';
+import { applyCaddy, lookForProxies } from '#lib/server/caddy/load.js';
+import { caddyOrUndo, loadOrUndo, refusedByCaddy } from '#lib/server/caddy/load-or-undo.js';
 import { lookAtNames } from '#lib/server/sites/names.js';
 import {
 	ClientCaError,
@@ -89,13 +90,10 @@ export function changeProxies(
 		const before = proxySettings(db);
 		const next = change(before);
 		saveProxySettings(next, db);
-		try {
-			await apply();
-		} catch (e) {
+		const undo = () => {
 			if (JSON.stringify(proxySettings(db)) === JSON.stringify(next)) saveProxySettings(before, db);
-			caddyAfterUndo(e, apply);
-			throw new Error(m.sites_error_caddy({ error: errMessage(e) }), { cause: e });
-		}
+		};
+		await loadOrUndo(undo, apply, apply).catch(refusedByCaddy);
 		return next;
 	});
 }
@@ -204,13 +202,9 @@ function changeOptions(
 			const before = caddyOptions();
 			const next = change(before);
 			saveCaddyOptions(next);
-			try {
-				await applyCaddy();
-			} catch (e) {
+			await caddyOrUndo(() => {
 				if (JSON.stringify(caddyOptions()) === JSON.stringify(next)) saveCaddyOptions(before);
-				caddyAfterUndo(e);
-				throw new Error(m.sites_error_caddy({ error: errMessage(e) }), { cause: e });
-			}
+			}).catch(refusedByCaddy);
 		})
 	);
 }

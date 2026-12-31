@@ -1,3 +1,4 @@
+import { auditBy } from '#lib/server/platform/action-kit.js';
 import { forReader } from '#lib/server/auth/reader.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { INVITE_HOURS, listAccounts, listInvites } from '#lib/server/auth/accounts.js';
@@ -16,7 +17,7 @@ import {
 	sessionMax
 } from '#lib/server/auth/sessions.js';
 import { getUserById, twoFactorSummary } from '#lib/server/auth/users.js';
-import { audit, unwrittenAudit } from '#lib/server/platform/audit.js';
+import { unwrittenAudit } from '#lib/server/platform/audit.js';
 import { applyDateTimePrefs, loadDateTimePrefs } from '#lib/server/platform/datetime-prefs.js';
 import { CLOCKS, DATE_STYLES, validZone, zoneOptions } from '#lib/datetime.js';
 import { parseForm, type FieldErrors } from '#lib/server/platform/forms.js';
@@ -183,7 +184,7 @@ export const actions = {
 		apiKeyRevoke: apiKeyRevokeAction
 	}),
 
-	saveName: async ({ request, getClientAddress, locals }) => {
+	saveName: async (event: RequestEvent) => {
 		const schema = z
 			.object({
 				appName: z
@@ -193,19 +194,13 @@ export const actions = {
 					.max(NAME_MAX, m.error_max_length({ max: NAME_MAX }))
 			})
 			.strict();
-		const parsed = await parseForm(request, schema);
+		const parsed = await parseForm(event.request, schema);
 		// Plain 200 data (not fail(400)) keeps the browser console free of failed-request errors.
 		if (!parsed.data) {
 			return { kind: 'name' as const, fieldErrors: parsed.fieldErrors, values: parsed.values };
 		}
 		setSetting('app_name', parsed.data.appName);
-		audit(
-			signedIn({ locals }).username,
-			'settings.app_name.update',
-			'app_name',
-			{ value: parsed.data.appName },
-			getClientAddress()
-		);
+		auditBy(event, 'settings.app_name.update', 'app_name', { value: parsed.data.appName });
 		return {
 			kind: 'name' as const,
 			saved: true as const,
@@ -213,7 +208,7 @@ export const actions = {
 		};
 	},
 
-	saveDateTime: async ({ request, getClientAddress, locals }) => {
+	saveDateTime: async (event: RequestEvent) => {
 		const schema = z
 			.object({
 				zone: z.string().trim().min(1).max(64),
@@ -221,7 +216,7 @@ export const actions = {
 				clock: z.enum(CLOCKS)
 			})
 			.strict();
-		const parsed = await parseForm(request, schema);
+		const parsed = await parseForm(event.request, schema);
 		if (!parsed.data) {
 			return { kind: 'datetime' as const, fieldErrors: parsed.fieldErrors, values: parsed.values };
 		}
@@ -231,13 +226,7 @@ export const actions = {
 		}
 		setSetting('datetime_display', parsed.data);
 		applyDateTimePrefs();
-		audit(
-			signedIn({ locals }).username,
-			'settings.datetime.update',
-			'datetime_display',
-			parsed.data,
-			getClientAddress()
-		);
+		auditBy(event, 'settings.datetime.update', 'datetime_display', parsed.data);
 		return { kind: 'datetime' as const, saved: true as const, values: parsed.data };
 	}
 } satisfies Actions;

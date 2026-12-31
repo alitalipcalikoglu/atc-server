@@ -155,8 +155,8 @@ describe('a VPN that does not stop', () => {
 		host.linkUp = true;
 		host.answers.push(
 			['systemctl disable --now wg-quick@wg0', () => ({ code: 1, stderr: 'Job failed.' })],
-			['systemctl show -p LoadState -p ActiveState wg-quick@wg0', shows('failed')],
-			['systemctl show -p LoadState -p ActiveState atc-vpn-dns', unknown],
+			['systemctl show -p LoadState,ActiveState -- wg-quick@wg0', shows('failed')],
+			['systemctl show -p LoadState,ActiveState -- atc-vpn-dns', unknown],
 			// taking the interface away by hand does not work either
 			['ip link delete dev wg0', () => ({ code: 1 })]
 		);
@@ -186,8 +186,8 @@ describe('a VPN that does not stop', () => {
 		host.linkUp = true;
 		host.answers.push(
 			['systemctl disable --now wg-quick@wg0', () => ({ code: 1 })],
-			['systemctl show -p LoadState -p ActiveState wg-quick@wg0', shows('failed')],
-			['systemctl show -p LoadState -p ActiveState atc-vpn-dns', unknown],
+			['systemctl show -p LoadState,ActiveState -- wg-quick@wg0', shows('failed')],
+			['systemctl show -p LoadState,ActiveState -- atc-vpn-dns', unknown],
 			[
 				'ip link delete dev wg0',
 				() => {
@@ -204,7 +204,7 @@ describe('a VPN that does not stop', () => {
 	it('says which service still runs when it is the DNS', async () => {
 		host.answers.push(
 			['systemctl disable --now atc-vpn-dns', () => ({ code: 1 })],
-			['systemctl show -p LoadState -p ActiveState atc-vpn-dns', shows('active')]
+			['systemctl show -p LoadState,ActiveState -- atc-vpn-dns', shows('active')]
 		);
 		await expect(callOp('vpn.remove', {})).rejects.toMatchObject({
 			detail: { reason: 'vpn_still_up', unit: 'atc-vpn-dns' }
@@ -215,8 +215,8 @@ describe('a VPN that does not stop', () => {
 	it('is removed when both are down, a unit systemd does not know included', async () => {
 		host.answers.push(
 			['systemctl disable --now atc-vpn-dns', () => ({ code: 5 })],
-			['systemctl show -p LoadState -p ActiveState atc-vpn-dns', unknown],
-			['systemctl show -p LoadState -p ActiveState wg-quick@wg0', shows('inactive')]
+			['systemctl show -p LoadState,ActiveState -- atc-vpn-dns', unknown],
+			['systemctl show -p LoadState,ActiveState -- wg-quick@wg0', shows('inactive')]
 		);
 		expect(await callOp('vpn.remove', {})).toEqual({ ok: true });
 		expect(host.removed).toContain(WG_CONF);
@@ -257,7 +257,7 @@ describe('a wg0 the panel did not make', () => {
 		await expect(callOp('vpn.apply', { ...off, enabled: true })).rejects.toMatchObject({
 			detail: { reason: 'vpn_foreign' }
 		});
-		host.answers.push(['systemctl show -p LoadState -p ActiveState atc-vpn-dns', unknown]);
+		host.answers.push(['systemctl show -p LoadState,ActiveState -- atc-vpn-dns', unknown]);
 		await callOp('vpn.apply', off);
 		expect(await callOp('vpn.remove', {})).toEqual({ ok: true });
 		expect(host.files.get(WG_CONF)).toBe(theirs);

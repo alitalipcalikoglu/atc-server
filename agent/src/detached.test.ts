@@ -4,59 +4,48 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { detachedArgs, followDetached, unitState, type UnitState } from './detached.ts';
 
-const show = (o: Record<string, string>) =>
-	Object.entries(o)
-		.map(([k, v]) => `${k}=${v}`)
-		.join('\n');
-
 describe('what became of a detached run', () => {
 	it('is read from what systemd says of its unit', () => {
-		expect(unitState(show({ LoadState: 'not-found', ActiveState: 'inactive' }))).toEqual({
+		expect(unitState({ LoadState: 'not-found', ActiveState: 'inactive' })).toEqual({
 			state: 'none'
 		});
-		expect(unitState('')).toEqual({ state: 'none' });
+		expect(unitState({})).toEqual({ state: 'none' });
 		for (const [ActiveState, SubState] of [
 			['activating', 'start-pre'],
 			['active', 'running'],
 			['deactivating', 'stop']
 		] as const)
-			expect(unitState(show({ LoadState: 'loaded', ActiveState, SubState }))).toEqual({
+			expect(unitState({ LoadState: 'loaded', ActiveState, SubState })).toEqual({
 				state: 'running'
 			});
 		expect(
-			unitState(
-				show({
-					LoadState: 'loaded',
-					ActiveState: 'active',
-					SubState: 'exited',
-					Result: 'success',
-					ExecMainStatus: '0'
-				})
-			)
+			unitState({
+				LoadState: 'loaded',
+				ActiveState: 'active',
+				SubState: 'exited',
+				Result: 'success',
+				ExecMainStatus: '0'
+			})
 		).toEqual({ state: 'ended', code: 0, result: 'success' });
 		expect(
-			unitState(
-				show({
-					LoadState: 'loaded',
-					ActiveState: 'failed',
-					SubState: 'failed',
-					Result: 'exit-code',
-					ExecMainStatus: '100'
-				})
-			)
+			unitState({
+				LoadState: 'loaded',
+				ActiveState: 'failed',
+				SubState: 'failed',
+				Result: 'exit-code',
+				ExecMainStatus: '100'
+			})
 		).toEqual({ state: 'ended', code: 100, result: 'exit-code' });
 		// ended by the kernel for its memory with nothing said of its status: still a failure
 		expect(
-			unitState(
-				show({
-					LoadState: 'loaded',
-					ActiveState: 'failed',
-					Result: 'oom-kill',
-					ExecMainStatus: '0'
-				})
-			)
+			unitState({
+				LoadState: 'loaded',
+				ActiveState: 'failed',
+				Result: 'oom-kill',
+				ExecMainStatus: '0'
+			})
 		).toEqual({ state: 'ended', code: 1, result: 'oom-kill' });
-		expect(unitState(show({ LoadState: 'loaded', ActiveState: 'inactive' }))).toEqual({
+		expect(unitState({ LoadState: 'loaded', ActiveState: 'inactive' })).toEqual({
 			state: 'none'
 		});
 	});

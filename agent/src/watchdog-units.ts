@@ -36,6 +36,7 @@ export async function ensureWatchdog(
 		failed = e instanceof Error ? e : new Error(String(e));
 		return true;
 	});
+	// dup-check: allow unit-state (asked through the tests' own systemctl)
 	const running = (await ctl(['is-active', '--quiet', WATCHDOG_TIMER])).code === 0;
 	const enabled = (await ctl(['is-enabled', '--quiet', WATCHDOG_TIMER])).code === 0;
 	if (running && enabled && !written) return false;

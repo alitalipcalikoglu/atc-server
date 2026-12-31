@@ -8,7 +8,7 @@ import { APPS_GROUP, placeApps } from '../app-groups.ts';
 import { holdMemory, type Held } from '../app-memory.ts';
 import { LIMITS_LOOP, watchLoop } from '../watch-loop.ts';
 import { exec } from '../exec.ts';
-import { forgetStarts } from '../os/units.ts';
+import { forgetStarts, isActive } from '../os/units.ts';
 import { resolveGroup, resolveUser } from '../account-ids.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams, OpResult, Pm2Process } from '../../../src/lib/shared/agent/ops.ts';
@@ -197,10 +197,7 @@ export const restPm2 = (): Promise<boolean> =>
 		}
 	);
 
-export async function unitActive(): Promise<boolean> {
-	const r = await exec('systemctl', ['is-active', PM2_UNIT], { okCodes: [0, 3] });
-	return r.stdout.trim() === 'active';
-}
+export const unitActive = (): Promise<boolean> => isActive(PM2_UNIT);
 
 let connected = false;
 /** pm2 is being restarted: nothing attaches to the daemon that goes away. */

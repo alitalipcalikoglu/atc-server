@@ -9,7 +9,6 @@ import {
 	numOrNull,
 	parseJournalLines,
 	parsePs,
-	parseShow,
 	startedAt,
 	startOf
 } from './services.ts';
@@ -92,15 +91,6 @@ describe('services parsers', () => {
 			['systemd-fsck@dev-vda2.service', 'unknown'],
 			['wg-quick@wg0.service', 'enabled']
 		]);
-	});
-	it('parses systemctl show output', () => {
-		expect(
-			parseShow('Id=ssh.service\nMainPID=123\nFragmentPath=/lib/systemd/system/ssh.service\n')
-		).toEqual({
-			Id: 'ssh.service',
-			MainPID: '123',
-			FragmentPath: '/lib/systemd/system/ssh.service'
-		});
 	});
 	it('parses ps rows', () => {
 		const text =

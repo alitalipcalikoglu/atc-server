@@ -1,13 +1,17 @@
 // Form actions of the app store page. Every change is audited under `store.*`; answers and
 // generated passwords never reach the audit log.
 import { stackWork } from '#lib/server/docker/stack-turn.js';
-import { signedIn } from '#lib/server/auth/signed-in.js';
 import { fake } from '#lib/server/fake.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
-import { audit } from '#lib/server/platform/audit.js';
+import {
+	auditBy,
+	guarded,
+	invalid,
+	startAudited,
+	type Outcome
+} from '#lib/server/platform/action-kit.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { JobConflictError } from '#lib/server/platform/jobs.js';
 import { BusyError } from '#lib/server/platform/busy.js';
@@ -140,13 +144,11 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 			{ ref, stack, domain: domain || null, https: get('https') === 'on', answers, gate, ...point },
 			getLocale()
 		);
-		audit(
-			signedIn(event).username,
-			`${AREA}.install`,
-			stack,
-			{ template: ref, version: found.template.version, site: r.site },
-			event.getClientAddress()
-		);
+		auditBy(event, `${AREA}.install`, stack, {
+			template: ref,
+			version: found.template.version,
+			site: r.site
+		});
 		return {
 			kind: 'storeInstall',
 			ok: true,
@@ -228,13 +230,10 @@ export async function storeAddressAction(event: RequestEvent): Promise<Outcome> 
 			gate: p.data.gate === undefined ? Boolean(web?.unclaimed) : p.data.gate === '1',
 			...(p.data.dns === '1' ? { point: (d: string) => pointDomains([d]) } : {})
 		});
-		audit(
-			signedIn(event).username,
-			`${AREA}.address`,
-			row.stack,
-			{ domain: r.domain, site: r.made ? 'made' : 'there' },
-			event.getClientAddress()
-		);
+		auditBy(event, `${AREA}.address`, row.stack, {
+			domain: r.domain,
+			site: r.made ? 'made' : 'there'
+		});
 		return { kind: 'storeAddress', ok: true, jobId: r.job.id };
 	} catch (e) {
 		if (e instanceof StoreError) {
@@ -249,7 +248,8 @@ export async function storeAddressAction(event: RequestEvent): Promise<Outcome> 
 						: m.store_error_template_gone()
 			);
 		}
-		if (e instanceof JobConflictError) return invalid('storeAddress', m.store_error_busy());
+		if (e instanceof JobConflictError)
+			return { ...invalid('storeAddress', m.store_error_busy()), reason: 'conflict' };
 		if (e instanceof BusyError) return { ...invalid('storeAddress', e.message), reason: 'busy' };
 		throw e;
 	}
@@ -548,13 +548,7 @@ export async function templateCheckAction(event: RequestEvent): Promise<Outcome>
 	const row = p.data && getOwnTemplate(p.data.id);
 	if (!row) return invalid('templateCheck', m.store_template_error_gone());
 	const result = await checkTemplateSource(row, undefined, (await sourceDeps()).read);
-	audit(
-		signedIn(event).username,
-		`${AREA}.template.check`,
-		row.id,
-		{ result },
-		event.getClientAddress()
-	);
+	auditBy(event, `${AREA}.template.check`, row.id, { result });
 	return { kind: 'templateCheck', ok: true, id: row.id, result };
 }
 
@@ -567,26 +561,13 @@ export async function templateApplyAction(event: RequestEvent): Promise<Outcome>
 	);
 	const row = p.data && getOwnTemplate(p.data.id);
 	if (!p.data || !row) return invalid('templateApply', m.store_template_error_gone());
-	const actor = signedIn(event).username;
 	try {
 		const t = applyPending(row.id, p.data.revision);
-		audit(
-			actor,
-			`${AREA}.template.source.apply`,
-			row.id,
-			{ version: t.version },
-			event.getClientAddress()
-		);
+		auditBy(event, `${AREA}.template.source.apply`, row.id, { version: t.version });
 		return { kind: 'templateApply', ok: true, id: t.id, version: t.version };
 	} catch (e) {
 		if (!(e instanceof SourceError)) throw e;
-		audit(
-			actor,
-			`${AREA}.template.source.apply.failed`,
-			row.id,
-			{ error: e.message },
-			event.getClientAddress()
-		);
+		auditBy(event, `${AREA}.template.source.apply.failed`, row.id, { error: e.message });
 		return invalid(
 			'templateApply',
 			e.code === 'no_pending'

@@ -9,6 +9,7 @@
 // The group holds the number of processes as well: an app started by a pm2 from before the limit
 // has none of its own, and what it says about itself is not asked. How much memory it may take is
 // in app-memory.ts.
+import { showUnit } from './os/units.ts';
 import { mkdir, readdir, readFile, rmdir, writeFile } from 'node:fs/promises';
 import { noteKills } from './app-memory.ts';
 import { exec } from './exec.ts';
@@ -156,9 +157,7 @@ async function appsRun(group: string, proc: string): Promise<boolean> {
 }
 
 const delegatedNow = async (): Promise<boolean> =>
-	(
-		await exec('systemctl', ['show', UNIT, '-p', 'Delegate', '--value'], { timeoutMs: 15_000 })
-	).stdout.trim() === 'yes';
+	(await showUnit(UNIT, 'Delegate')).Delegate === 'yes';
 
 type Watch = {
 	place?: () => Promise<number>;

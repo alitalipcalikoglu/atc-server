@@ -146,14 +146,18 @@ describe('saving from the editor', () => {
 
 	it('a file changed meanwhile is a conflict the editor can ask about; the try is written down', async () => {
 		state.answer = { error: new AgentError('conflict', 'changed on disk') };
-		expect(await save(fields)).toEqual({
+		expect(await save(fields)).toMatchObject({
 			kind: 'save',
 			ok: false,
 			conflict: true,
+			reason: 'conflict',
 			error: m.files_edit_conflict()
 		});
 		state.answer = { error: new AgentError('forbidden', 'read-only file system') };
-		expect(await save(fields)).toEqual({ kind: 'save', ok: false, error: 'read-only file system' });
+		const refused = await save(fields);
+		expect(refused).toMatchObject({ kind: 'save', ok: false });
+		expect(refused).not.toHaveProperty('conflict');
+		expect((refused as { error: string }).error).toContain('read-only file system');
 		expect(state.audits.map((a) => a.action)).toEqual(['files.write.failed', 'files.write.failed']);
 	});
 

@@ -1,6 +1,7 @@
 // Which Caddy runs: the one of the package, or the panel's own build with the request limit and the
 // web application firewall (src/lib/shared/caddy-filter.ts). The second one is chosen by a drop-in of
 // Caddy's unit, so the package stays installed and is what runs again when the drop-in goes.
+import { showUnit } from './os/units.ts';
 import { constants } from 'node:fs';
 import { access, readFile, readlink } from 'node:fs/promises';
 import { exec } from './exec.ts';
@@ -47,8 +48,7 @@ type Look = {
 	lacks: (bin: string) => Promise<string | null>;
 };
 const system: Look = {
-	pid: async () =>
-		Number((await exec('systemctl', ['show', 'caddy', '-p', 'MainPID', '--value'])).stdout) || 0,
+	pid: async () => Number((await showUnit('caddy', 'MainPID')).MainPID) || 0,
 	program: (pid) => readlink(`/proc/${pid}/exe`),
 	lacks
 };

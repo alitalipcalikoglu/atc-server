@@ -7,7 +7,7 @@ import { type RestoreContext } from '#lib/server/backup/restore-context.js';
 import { pullWithProgress } from '#lib/server/databases/containers.js';
 import { type ContainerCreateInput, placeContainer } from '#lib/server/docker/docker.js';
 import type { ImagePins } from '#lib/server/docker/image-pins.js';
-import { STACK_FILE, STACK_IDLE_MS } from '#lib/server/docker/stacks.js';
+import { composeRun, STACK_FILE } from '#lib/server/docker/compose-run.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
@@ -90,24 +90,19 @@ export const compose = (
 	d: { name: string; dir: string; images?: ImagePins },
 	verb: 'up' | 'create' | 'down'
 ) =>
-	ctx.a.call(
-		'docker.compose',
+	composeRun(
+		ctx.a,
 		{
 			project: d.name,
 			dir: d.dir,
 			// down finds the containers by their project, whatever file they were made from
 			file: verb === 'down' ? STACK_FILE : fileOf(d),
-			verb,
-			removeVolumes: false
+			verb
 		},
-		{
-			// a large image may take longer than any limit; silence is what tells that it hangs
-			idleMs: STACK_IDLE_MS,
-			onEvent: (_e, data) => ctx.emit(String((data as { line?: string }).line ?? ''))
-		}
+		{ emit: ctx.emit }
 	);
 export async function create(ctx: DockerCtx, d: Definition): Promise<void> {
-	if (d.kind === 'stack') return void (await compose(ctx, d, 'create'));
+	if (d.kind === 'stack') return compose(ctx, d, 'create');
 	for (const name of new Set(['atc', ...d.spec.networks]))
 		await ctx.a.call('docker.network.ensure', { name }, { timeoutMs: 60_000 });
 	await pullWithProgress(ctx.a, d.spec.image, ctx.emit);

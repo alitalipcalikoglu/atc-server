@@ -1,9 +1,9 @@
 // `agent.mjs --check-os`: asks this machine every question the panel will ask, and changes nothing.
 // The proof that a profile fits its system; run it as root after adding one (scripts/doctor.mjs
 // does on every installation).
+import { showUnit } from './units.ts';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { PACKAGED_IDS } from '../../../src/lib/shared/deps.ts';
-import { exec } from '../exec.ts';
 import { exists, hasProgram, read } from './files.ts';
 import { platform } from './index.ts';
 import { sshd } from './sshd.ts';
@@ -101,8 +101,8 @@ export async function checkOs(print: (line: string) => void): Promise<boolean> {
 			: say('bu sürüm için bilinmiyor', 'unknown for this version')
 	);
 	await check(say(`${os.ssh.unit} birimi`, `unit ${os.ssh.unit}`), async () => {
-		const r = await exec('systemctl', ['show', os.ssh.unit, '-p', 'LoadState', '--value']);
-		return r.stdout.trim() === 'loaded' ? null : r.stdout.trim();
+		const { LoadState: state = '' } = await showUnit(os.ssh.unit, 'LoadState');
+		return state === 'loaded' ? null : state;
 	});
 	await check(say('sshd ayarları', 'sshd settings'), () => answers(sshd(['-T'])));
 	await check(say('sshd ek ayar dizini', 'folder of further sshd settings'), async () => {

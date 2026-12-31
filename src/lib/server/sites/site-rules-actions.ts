@@ -1,14 +1,11 @@
 // Form actions of a site's "Access and redirects" tab. Every change is loaded into Caddy at once;
 // when Caddy refuses it the previous rules are put back, so a broken rule is never kept.
-import { signedIn } from '#lib/server/auth/signed-in.js';
 import { clearVisits } from '#lib/server/sites/visits.js';
 import { errText } from '#lib/server/platform/error-text.js';
-import { errMessage } from '#lib/shared/error-message.js';
 import { keyedTurns } from '#lib/server/platform/turns.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { newGate } from '#lib/server/sites/gate.js';
 import { z } from 'zod';
-import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import {
@@ -31,7 +28,8 @@ import {
 	type SiteRules
 } from '#lib/server/sites/site-rules.js';
 import { listApps } from '#lib/server/apps/apps.js';
-import { applyCaddy, caddyAfterUndo } from '#lib/server/caddy/load.js';
+import { caddyOrUndo, refusedByCaddy } from '#lib/server/caddy/load-or-undo.js';
+import { auditBy, guarded, invalid, type Outcome } from '#lib/server/platform/action-kit.js';
 import { getSite } from '#lib/server/sites/sites.js';
 import { parseDomains } from '#lib/server/sites/site-rows.js';
 import { hashSitePassword } from '#lib/server/sites/site-password.js';
@@ -39,10 +37,6 @@ import { CANONICAL_CHOICES, WAF_MODES } from '#lib/site-rules.js';
 import { lookAtFilter } from '#lib/server/caddy/filter.js';
 import { EMPTY_RULES } from '#lib/server/caddy/site-schema.js';
 import * as m from '#lib/paraglide/messages.js';
-
-type Outcome =
-	| { kind: string; ok: true }
-	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
 
 const problems: Record<LineProblem, () => string> = {
 	format: m.siterules_problem_format,
@@ -70,12 +64,8 @@ const problems: Record<LineProblem, () => string> = {
 export const lineError = (p: Extract<Parsed<unknown>, { ok: false }>): string =>
 	m.siterules_line_error({ line: p.line, problem: problems[p.problem]() });
 
-const fail = (kind: string, fieldErrors?: Record<string, string>): Outcome => ({
-	kind,
-	ok: false,
-	error: m.sites_error_invalid(),
-	fieldErrors
-});
+const fail = (kind: string, fieldErrors?: Record<string, string>): Outcome =>
+	invalid(kind, m.sites_error_invalid(), fieldErrors);
 
 /**
  * The saves of a site's rules, one at a time. A second save used to read the rules while the first
@@ -105,22 +95,37 @@ async function applyNow(
 	if (!row) return fail(kind);
 	const before = readSiteRules(row);
 	// nothing is written over rules that cannot be read: what they were would be lost for good
-	if (!before) return { kind, ok: false, error: m.siterules_unreadable_save() };
-	const actor = signedIn(event).username;
-	saveSiteRules(row.id, change(before));
-	const written = getSite(row.id)?.rules;
-	try {
-		await applyCaddy();
-	} catch (err) {
+	if (!before) return invalid(kind, m.siterules_unreadable_save());
+	return inForce(event, kind, row.id, detail, () => {
+		saveSiteRules(row.id, change(before));
+		const written = getSite(row.id)?.rules;
 		// only what this save wrote is taken back, never what somebody wrote after it
-		if (getSite(row.id)?.rules === written) saveSiteRules(row.id, before);
-		caddyAfterUndo(err);
-		const error = errMessage(err);
-		audit(actor, `sites.rules.${kind}.failed`, row.id, { error }, event.getClientAddress());
-		return { kind, ok: false, error: m.sites_error_caddy({ error }) };
-	}
-	audit(actor, `sites.rules.${kind}`, row.id, detail, event.getClientAddress());
-	return { kind, ok: true };
+		return () => {
+			if (getSite(row.id)?.rules === written) saveSiteRules(row.id, before);
+		};
+	});
+}
+
+/** Loads what `save` wrote, audited; refused, what `save` answered with takes it back. */
+async function inForce(
+	event: RequestEvent,
+	kind: string,
+	id: string,
+	detail: Record<string, unknown> | undefined,
+	save: () => () => void
+): Promise<Outcome> {
+	return guarded(
+		event,
+		'sites',
+		{ log: `rules.${kind}`, as: kind },
+		id,
+		async () => {
+			// a rule that could not be saved is not one Caddy refused
+			const undo = save();
+			await caddyOrUndo(undo).catch(refusedByCaddy);
+		},
+		detail
+	);
 }
 
 async function clearLog(event: RequestEvent, kind: string, gone: boolean): Promise<Outcome> {
@@ -135,23 +140,13 @@ async function clearLog(event: RequestEvent, kind: string, gone: boolean): Promi
 async function resetNow(event: RequestEvent): Promise<Outcome> {
 	const row = getSite(event.params.id ?? '');
 	if (!row) return fail('reset');
-	if (readSiteRules(row) !== null)
-		return { kind: 'reset', ok: false, error: m.siterules_reset_readable() };
-	const actor = signedIn(event).username;
+	if (readSiteRules(row) !== null) return invalid('reset', m.siterules_reset_readable());
 	const kept = row.rules;
-	saveSiteRules(row.id, EMPTY_RULES);
-	try {
-		await applyCaddy();
-	} catch (err) {
+	return inForce(event, 'reset', row.id, undefined, () => {
+		saveSiteRules(row.id, EMPTY_RULES);
 		// as it was: still closed, and still there to be looked at
-		putRulesBack(row.id, kept);
-		caddyAfterUndo(err);
-		const error = errMessage(err);
-		audit(actor, 'sites.rules.reset.failed', row.id, { error }, event.getClientAddress());
-		return { kind: 'reset', ok: false, error: m.sites_error_caddy({ error }) };
-	}
-	audit(actor, 'sites.rules.reset', row.id, undefined, event.getClientAddress());
-	return { kind: 'reset', ok: true };
+		return () => void putRulesBack(row.id, kept);
+	});
 }
 
 /**
@@ -166,7 +161,7 @@ async function withFilter(
 ): Promise<Outcome> {
 	requireSudo(event);
 	if (needed && !(await lookAtFilter().catch(() => null)))
-		return { kind, ok: false, error: m.siteshield_not_installed() };
+		return invalid(kind, m.siteshield_not_installed());
 	return save();
 }
 
@@ -374,8 +369,7 @@ export function siteRulesActions() {
 			const id = getSite(event.params.id ?? '')?.id;
 			if (!id) return fail('log.clear');
 			const outcome = await clearLog(event, 'log.clear', false);
-			if (outcome.ok)
-				audit(signedIn(event).username, 'sites.log.clear', id, undefined, event.getClientAddress());
+			if (outcome.ok) auditBy(event, 'sites.log.clear', id);
 			return outcome;
 		},
 

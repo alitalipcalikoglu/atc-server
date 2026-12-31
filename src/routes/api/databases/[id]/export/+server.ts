@@ -6,7 +6,7 @@ import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { exportRows, objectId, rowsQuery } from '#lib/server/databases/data-view.js';
 import { getDatabase } from '#lib/server/databases/rows.js';
 import { contentDisposition } from '#lib/server/host/files.js';
-import { auditRead } from '#lib/server/platform/action-kit.js';
+import { auditBy } from '#lib/server/platform/action-kit.js';
 import { isBusy } from '#lib/server/platform/busy.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import type { RequestHandler } from './$types';
@@ -18,7 +18,7 @@ export const GET: RequestHandler = async (event) => {
 	const object = objectId.safeParse(params.get('object'));
 	const format = z.enum(EXPORT_FORMATS).safeParse(params.get('format'));
 	if (!row || !object.success || !format.success) error(404, { message: 'not found' });
-	auditRead(event, 'databases.dataExport', `${row.id}: ${object.data}`);
+	auditBy(event, 'databases.dataExport', `${row.id}: ${object.data}`);
 	const { body, size } = await exportRows(row, object.data, rowsQuery(params), format.data).catch(
 		(e: unknown) => {
 			if (isBusy(e)) throw e;

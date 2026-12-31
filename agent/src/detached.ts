@@ -4,6 +4,7 @@
 // and goes on reading. A package upgrade used to be a child of the agent, in the slice the next agent
 // clears: an update of the panel, a dropped connection or the panel's own time limit ended apt in
 // the middle of dpkg.
+import { showUnit } from './os/units.ts';
 import { open, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { exec } from './exec.ts';
@@ -16,13 +17,8 @@ export type UnitState =
 	/** `code`: what the program ended with (the signal's number when one ended it); never 0 for a failure. */
 	| { state: 'ended'; code: number; result: string };
 
-/** `systemctl show` (key=value lines) → what became of the unit. */
-export function unitState(show: string): UnitState {
-	const p: Record<string, string> = {};
-	for (const line of show.split('\n')) {
-		const i = line.indexOf('=');
-		if (i > 0) p[line.slice(0, i)] = line.slice(i + 1).trim();
-	}
+/** What systemd says of a unit → what became of it. */
+export function unitState(p: Record<string, string>): UnitState {
 	if (!p.LoadState || p.LoadState === 'not-found') return { state: 'none' };
 	const status = /^\d{1,3}$/.test(p.ExecMainStatus ?? '') ? Number(p.ExecMainStatus) : 0;
 	const result = p.Result || 'success';
@@ -35,14 +31,10 @@ export function unitState(show: string): UnitState {
 	return { state: 'none' };
 }
 
-export async function readState(unit: string): Promise<UnitState> {
-	const r = await exec(
-		'systemctl',
-		['show', '-p', 'LoadState,ActiveState,SubState,Result,ExecMainStatus', '--', unit],
-		{ timeoutMs: 20_000 }
+export const readState = async (unit: string): Promise<UnitState> =>
+	unitState(
+		await showUnit(unit, 'LoadState', 'ActiveState', 'SubState', 'Result', 'ExecMainStatus')
 	);
-	return unitState(r.stdout);
-}
 
 /** Takes away what is left of a run that ended; nothing happens when there is none. */
 export async function forget(unit: string): Promise<void> {

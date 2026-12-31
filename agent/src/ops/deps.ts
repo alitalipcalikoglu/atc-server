@@ -1,8 +1,8 @@
 // The panel's own dependencies for Settings › Dependencies: what is installed, in which version,
 // whether its service runs and whether the package manager (or the pinned restic release) has a newer
 // one. Read-only: upgrades go through `packages.upgrade` with a package list and `restic.install`.
+import { isActive } from '../os/units.ts';
 import { readFile } from 'node:fs/promises';
-import { exec } from '../exec.ts';
 import { AGENT_VERSION } from '../version.ts';
 import { defineOp } from './registry.ts';
 import { agentRequire, atRest, PM2_UNIT, unitActive as pm2UnitActive } from './pm2.ts';
@@ -28,11 +28,6 @@ const unitOf = (id: PackagedId): string | null =>
 			? id
 			: null;
 
-async function unitIsActive(unit: string): Promise<boolean> {
-	const r = await exec('systemctl', ['is-active', unit], { okCodes: [0, 3, 4] });
-	return r.stdout.trim() === 'active';
-}
-
 async function packageItems(): Promise<Item[]> {
 	const { packages, packageNames } = platform();
 	const wanted = PACKAGED_IDS.flatMap((id) => {
@@ -56,7 +51,7 @@ async function packageItems(): Promise<Item[]> {
 			version,
 			candidate: version === null ? null : (candidates.get(pkg) ?? null),
 			unit,
-			active: unit && version !== null ? await unitIsActive(unit) : null
+			active: unit && version !== null ? await isActive(unit) : null
 		});
 	}
 	return items;

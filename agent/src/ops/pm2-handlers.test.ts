@@ -58,7 +58,11 @@ vi.mock('node:module', async (actual) => {
 vi.mock('../exec.ts', () => ({
 	exec: (cmd: string, args: string[]) => {
 		pm2.calls.push(`${cmd} ${args.join(' ')}`);
-		return Promise.resolve({ code: 0, stdout: `${pm2.unit}\n`, stderr: '' });
+		return Promise.resolve({
+			code: pm2.unit === 'active' ? 0 : 3,
+			stdout: `${pm2.unit}\n`,
+			stderr: ''
+		});
 	}
 }));
 

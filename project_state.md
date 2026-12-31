@@ -240,7 +240,7 @@
 | 228 | Yanıt vermeyen veritabanı ve pm2'nin paketleri | bitti (2026-12-31, 1.93.8) |
 | 229 | Yedek ve güncellemede tahmin yerine kanıt | bitti (2026-12-31, 1.93.9) |
 | 230 | Kod analizinin 15 hatası | bitti (2026-12-31) |
-| 231 | Ortak kurallar tek yerde | sırada |
+| 231 | Ortak kurallar tek yerde | bitti (2026-12-31) |
 | 232 | Yedek ve mağaza akışı | sırada |
 | 233 | Hız | sırada |
 | 234 | Dosya bölme | sırada |

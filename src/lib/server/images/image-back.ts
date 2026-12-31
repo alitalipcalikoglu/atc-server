@@ -1,5 +1,6 @@
 // The way back of an app built from a Dockerfile: after a deploy that did not work, and after one the
 // panel's own stop cut short. The compose file of before is put in its place, started, and asked.
+import { composeRun, STACK_FILE } from '#lib/server/docker/compose-run.js';
 import { STACK_JOB } from '#lib/server/docker/stack-turn.js';
 import { and, desc, eq, gt, gte, isNotNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
@@ -9,14 +10,7 @@ import { deployRunning } from '#lib/server/apps/deploy-jobs.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy, stack as stackTable } from '#lib/server/db/schema.js';
 import { listContainers } from '#lib/server/docker/docker.js';
-import {
-	getStack,
-	readCompose,
-	STACK_FILE,
-	STACK_IDLE_MS,
-	startServices,
-	writeCompose
-} from '#lib/server/docker/stacks.js';
+import { getStack, readCompose, startServices, writeCompose } from '#lib/server/docker/stacks.js';
 import {
 	composeOf,
 	getImageApp,
@@ -107,17 +101,7 @@ export async function putBack(
 	try {
 		if (compose === null) {
 			// a first deploy: what does not work must not go on restarting itself
-			await agent.call(
-				'docker.compose',
-				{
-					project: name,
-					dir: stack.dir,
-					file: STACK_FILE,
-					verb: 'down',
-					removeVolumes: false
-				},
-				{ idleMs: STACK_IDLE_MS }
-			);
+			await composeRun(agent, { project: name, dir: stack.dir, verb: 'down' });
 			// cut before the file was written, or taken away by a try that did not get to its end
 			await agent
 				.call('fs.delete', { paths: [`${stack.dir}/${STACK_FILE}`], recursive: false })

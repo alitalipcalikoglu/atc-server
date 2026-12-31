@@ -1,4 +1,5 @@
 // The images of a restore: brought first, and held to the ones that were judged.
+import { composeConfig, STACK_FILE } from '#lib/server/docker/compose-run.js';
 import { randomBytes } from 'node:crypto';
 import { SERVICE_LABEL } from '#lib/docker.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -13,7 +14,7 @@ import {
 import { pullWithProgress } from '#lib/server/databases/containers.js';
 import { inspectContainer, listImages, placeContainer } from '#lib/server/docker/docker.js';
 import { type ImagePins, madeHere, pinnedRef } from '#lib/server/docker/image-pins.js';
-import { MAX_COMPOSE_BYTES, STACK_FILE } from '#lib/server/docker/stacks.js';
+import { MAX_COMPOSE_BYTES } from '#lib/server/docker/stacks.js';
 import { log } from '#lib/server/log.js';
 import {
 	notPinned,
@@ -189,11 +190,8 @@ async function assertPinned(
 	file: string,
 	pins: ImagePins
 ): Promise<void> {
-	const { output } = await ctx.a.call(
-		'docker.compose',
-		{ project: d.name, dir: d.dir, file, verb: 'config', removeVolumes: false },
-		{ timeoutMs: 120_000 }
-	);
+	// a server at work on a restore reads a file slowly
+	const output = await composeConfig(ctx.a, { project: d.name, dir: d.dir, file }, 120_000);
 	const resolved = resolvedImages(output);
 	let wrong = notPinned(resolved, pins);
 	if (wrong.length > 0) {

@@ -1,7 +1,8 @@
 // After a start of a stack: do its services run? `docker compose up -d` does not say.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { errMessage } from '#lib/shared/error-message.js';
-import { agent, type AgentLike } from '#lib/server/agent/client.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
+import { composeConfig, composeServices, type ComposeStack } from './compose-run.js';
 import { noteNotReady } from '#lib/server/platform/jobs.js';
 import { asksForNone, type StackPlan, stackPlan } from '#lib/server/docker/stack-plan.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -19,9 +20,7 @@ export const stackWatch = {
 	everyMs: 1000
 };
 
-type ServiceState = NonNullable<
-	Awaited<ReturnType<typeof agent.call<'docker.compose'>>>['services']
->[number];
+type ServiceState = NonNullable<Awaited<ReturnType<typeof composeServices>>>[number];
 /**
  * Why a container of a stack did not come up; null: it runs, is started again, or has done its work.
  * `lasts`: the service never ends by itself, so one that ended without an error is gone as well.
@@ -52,13 +51,12 @@ const IDLE = new Set(['created', 'paused']);
 
 /** What the file asks for; `why`: it could not be read; neither: the answer says nothing. */
 export async function planOf(
-	stack: { project: string; dir: string; file: string },
+	stack: ComposeStack,
 	via: AgentLike
 ): Promise<{ plan?: StackPlan; why?: string }> {
 	let output: string;
 	try {
-		const config = { ...stack, verb: 'config' as const, removeVolumes: false };
-		({ output } = await via.call('docker.compose', config, { timeoutMs: 60_000 }));
+		output = await composeConfig(via, stack);
 	} catch (e) {
 		return { why: errMessage(e) };
 	}
@@ -84,7 +82,7 @@ export async function planOf(
  * Answers how many containers each service has; null when the file did not say.
  */
 export async function watchServices(
-	stack: { project: string; dir: string; file: string },
+	stack: ComposeStack,
 	emit: (line: string) => void,
 	via: AgentLike
 ): Promise<Map<string, number> | null> {
@@ -96,12 +94,9 @@ export async function watchServices(
 	let again: number | null = null;
 	let blind: { since: number; why: string } | null = null;
 	for (;;) {
-		const services = await via
-			.call('docker.compose', { ...stack, verb: 'ps', removeVolumes: false }, { timeoutMs: 60_000 })
-			.then(
-				(r) => r.services,
-				(e: unknown) => ({ error: errMessage(e) })
-			);
+		const services = await composeServices(via, stack).catch((e: unknown) => ({
+			error: errMessage(e)
+		}));
 		const now = Date.now();
 		// (an answer without a list: only from a test's stand-in)
 		if (!services) return null;

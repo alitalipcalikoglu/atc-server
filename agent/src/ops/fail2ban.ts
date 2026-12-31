@@ -8,7 +8,7 @@ import { exec } from '../exec.ts';
 import { log } from '../log.ts';
 import { exists, hasProgram } from '../os/files.ts';
 import { platform } from '../os/index.ts';
-import { forgetStarts } from '../os/units.ts';
+import { forgetStarts, isActive } from '../os/units.ts';
 import { orTakenBack, writeOnTrial, writeRootFile } from '../root-file.ts';
 import { sshdConfig } from '../sshd-settings.ts';
 import { defineOp } from './registry.ts';
@@ -119,8 +119,7 @@ export async function syncJailPorts(
 		write: (text) => writeRootFile(JAIL_FILE, text),
 		ports: async () => (await sshdConfig()).ports,
 		reload: async () => {
-			const up = await exec('systemctl', ['is-active', 'fail2ban'], { okCodes: [0, 3, 4] });
-			if (up.code === 0) await reloadFail2ban();
+			if (await isActive('fail2ban')) await reloadFail2ban();
 		}
 	}
 ): Promise<boolean> {
@@ -158,10 +157,7 @@ defineOp('fail2ban.status', async () => {
 	const installed = await hasProgram('fail2ban-client');
 	const config = parseJailLocal(await readFile(JAIL_FILE, 'utf8').catch(() => ''));
 	if (!installed) return { installed: false, active: false, config, jails: [] };
-	const active =
-		(await exec('systemctl', ['is-active', 'fail2ban'], { okCodes: [0, 3] })).stdout.trim() ===
-		'active';
-	if (!active) return { installed: true, active: false, config, jails: [] };
+	if (!(await isActive('fail2ban'))) return { installed: true, active: false, config, jails: [] };
 	const list = async () =>
 		parseJailList((await exec('fail2ban-client', ['status'], { timeoutMs: 15_000 })).stdout);
 	const jails = await list().catch(async () => {
@@ -196,8 +192,7 @@ defineOp('fail2ban.install', async (_p, ctx) => {
 	}
 	await step('systemctl', ['enable', 'fail2ban'], { timeoutMs: 60_000 });
 	// the package has just started it; stopped before it answers, it hangs until systemd kills it
-	const up = await exec('systemctl', ['is-active', 'fail2ban'], { okCodes: [0, 3, 4] });
-	if (up.code === 0) await waitForFail2ban();
+	if (await isActive('fail2ban')) await waitForFail2ban();
 	await forgetStarts('fail2ban');
 	await step('systemctl', ['restart', 'fail2ban'], { timeoutMs: 60_000 });
 	await needFail2ban('the install');
@@ -216,8 +211,7 @@ defineOp('fail2ban.set', async ({ active }) => {
 		await exec('systemctl', ['disable', '--now', 'fail2ban'], { timeoutMs: 60_000 });
 	}
 	log.warn({ active }, 'fail2ban switched');
-	const now = await exec('systemctl', ['is-active', 'fail2ban'], { okCodes: [0, 3] });
-	return { ok: true as const, active: now.stdout.trim() === 'active' };
+	return { ok: true as const, active: await isActive('fail2ban') };
 });
 
 defineOp('fail2ban.config.set', async (c) => {

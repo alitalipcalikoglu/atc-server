@@ -1,7 +1,7 @@
 import { agentFailure } from '#lib/server/platform/failure.js';
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { auditRead } from '#lib/server/platform/action-kit.js';
+import { auditBy } from '#lib/server/platform/action-kit.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { agent } from '#lib/server/agent/client.js';
 import { downloadStream, drawnInline, fileHeaders, pathParam } from '#lib/server/host/files.js';
@@ -19,7 +19,7 @@ export const GET: RequestHandler = async (event) => {
 	// a picture drawn in the page is read over and over; a file that leaves the server is noted.
 	// By what is sent, not by what was asked: `inline=1` on any other file still sends it as a file
 	// (before: it left without a line in the audit log)
-	if (!drawnInline(path, inline)) auditRead(event, 'files.download', path);
+	if (!drawnInline(path, inline)) auditBy(event, 'files.download', path);
 	return new Response(downloadStream(path, { size: st.size }), {
 		headers: {
 			...fileHeaders(path, inline),

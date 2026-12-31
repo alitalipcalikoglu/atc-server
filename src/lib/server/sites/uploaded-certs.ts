@@ -150,6 +150,8 @@ export const uploadedForCaddy = (
 		.map((r) => ({ name: r.fingerprint, cert: r.cert, key: decryptSecret(r.keyEnc) }));
 
 type Apply = () => Promise<unknown>;
+/** Tries a load again later; set by caddy/load.ts, which reads the certificates from here. */
+export const uploadedHooks: { later?: (err: unknown, apply: Apply) => void } = {};
 /**
  * Takes this change back when Caddy does not take it: only the rows it added or removed. The table
  * as a whole is not put back, since another admin may have added a certificate meanwhile.
@@ -168,7 +170,8 @@ async function changed(work: (db: Db) => void, apply: Apply, db: Db): Promise<vo
 			for (const f of added) tx.delete(uploadedCert).where(eq(uploadedCert.fingerprint, f)).run();
 			for (const r of removed) tx.insert(uploadedCert).values(r).onConflictDoNothing().run();
 		});
-		await apply().catch(() => undefined);
+		// also after a refusal: it takes the refused pair off the disk again
+		await apply().catch((err: unknown) => uploadedHooks.later?.(err, apply));
 		throw e;
 	}
 }

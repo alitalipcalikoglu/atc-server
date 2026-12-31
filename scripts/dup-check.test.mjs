@@ -10,6 +10,8 @@ import {
 	checkOsWords,
 	checkBarePolls,
 	checkDurableWrites,
+	checkEnvelopes,
+	checkUnitState,
 	checkEarlyLoads,
 	checkOpTable,
 	checkLostDocs,
@@ -1032,6 +1034,36 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(rules('agent/src/ops/a.test.ts', 'await rename(tmp, path);'), []);
 		assert.deepEqual(rules('agent/src/ops/a.ts', 'await rename(from, to);'), []);
 		assert.deepEqual(rules('src/lib/a.ts', 'await rename(tmp, path);'), []);
+	});
+
+	test('unit-state: how a unit stands is asked in one place', () => {
+		const rules = (path) =>
+			checkUnitState(path, "await exec('systemctl', ['is-active', 'ssh'], { okCodes: [0, 3] });")
+				.length;
+		assert.equal(rules('agent/src/ops/a.ts'), 1);
+		assert.equal(rules('agent/src/os/units.ts'), 0);
+		const broken =
+			"await exec(\n\t'systemctl',\n\t[\n\t\t'show',\n\t\tunit\n\t]\n);\nawait ctl(['is-active', unit]);";
+		assert.equal(checkUnitState('agent/src/ops/a.ts', broken).length, 2);
+		assert.equal(rules('agent/src/ops/a.test.ts'), 0);
+	});
+
+	test('own-envelope: who, where and the shape of an answer come from one file', () => {
+		const lines = (path, text) => checkEnvelopes(path, text).map((f) => f.line);
+		const at = 'src/lib/server/x/actions.ts';
+		const audit = "\n\taudit(\n\t\tsignedIn(event).username,\n\t\t'x.y'\n\t);";
+		assert.deepEqual(lines(at, audit), [2]);
+		assert.deepEqual(
+			lines(at, "audit(actor, 'x.y', id, undefined, event.getClientAddress());"),
+			[1]
+		);
+		assert.deepEqual(lines(at, 'type Outcome =\n\t| { kind: string; ok: true }'), [1]);
+		assert.deepEqual(
+			lines(at, "auditBy(event, 'x.y', id);\naudit(HOOK, 'x.y', id, {}, ip, db);"),
+			[]
+		);
+		assert.deepEqual(lines(at, "type Outcome = 'there' | 'back';"), []);
+		assert.deepEqual(lines('src/lib/server/platform/action-kit.ts', audit), []);
 	});
 
 	test('partial-agent: a real test loads every operation of the agent', () => {
