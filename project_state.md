@@ -239,10 +239,10 @@
 | 227 | 1.93.6 inceleme belgesi | bitti (2026-12-31, 1.93.7) |
 | 228 | Yanıt vermeyen veritabanı ve pm2'nin paketleri | bitti (2026-12-31, 1.93.8) |
 | 229 | Yedek ve güncellemede tahmin yerine kanıt | bitti (2026-12-31, 1.93.9) |
-| 230 | Kod analizinin 15 hatası | bitti (2026-12-31) |
-| 231 | Ortak kurallar tek yerde | bitti (2026-12-31) |
-| 232 | Yedek ve mağaza akışı | bitti (2026-12-31) |
-| 233 | Hız | bitti (2026-12-31) |
-| 234 | Dosya bölme | bitti (2026-12-31) |
-| 235 | Kurulum ve güncellemenin geri dönüşü | bitti (2026-12-31) |
-| 236 | Temizlik | bitti (2026-12-31) |
+| 230 | Kod analizinin 15 hatası | bitti (2026-12-31, 1.93.10) |
+| 231 | Ortak kurallar tek yerde | bitti (2026-12-31, 1.93.10) |
+| 232 | Yedek ve mağaza akışı | bitti (2026-12-31, 1.93.10) |
+| 233 | Hız | bitti (2026-12-31, 1.93.10) |
+| 234 | Dosya bölme | bitti (2026-12-31, 1.93.10) |
+| 235 | Kurulum ve güncellemenin geri dönüşü | bitti (2026-12-31, 1.93.10) |
+| 236 | Temizlik | bitti (2026-12-31, 1.93.10) |
