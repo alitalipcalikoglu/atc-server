@@ -96,6 +96,12 @@ export async function shareDatabase<T>(
 	}
 }
 
+let aloneDone: (id: string) => void = () => undefined;
+/** Told when work somebody started on a database (a load, a new version, a password) went well. */
+export const onAloneDone = (fn: (id: string) => void): void => {
+	aloneDone = fn;
+};
+
 /** `startJob` for work on one database, which it holds from now until the job ends. */
 export function databaseJob(
 	id: string,
@@ -107,7 +113,12 @@ export function databaseJob(
 	if (holdsAlready(id)) return startJob(kind, run, opts);
 	const release = claimDatabase(id, mode);
 	try {
-		return startJob(kind, (emit, signal) => within(id, () => run(emit, signal), release), opts);
+		const work: typeof run = async (emit, signal) => {
+			const result = await run(emit, signal);
+			if (mode === 'alone') aloneDone(id);
+			return result;
+		};
+		return startJob(kind, (emit, signal) => within(id, () => work(emit, signal), release), opts);
 	} catch (e) {
 		release();
 		throw e;

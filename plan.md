@@ -568,3 +568,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 226 | 1.93.5 inceleme belgesi | Belgede doğrulanan hatalar düzeltilir: mağaza güncellemesi ve adresi, servis durumları, izleme, denetim günlüğü, kuyruk. |
 | 227 | 1.93.6 inceleme belgesi | Modüller arası hatalar düzeltilir: sayfası taşınan uygulama, yarım kalan işlem, birlikte yazılması gereken kayıtlar, süreye göre izleme yüzdesi. |
 | 228 | Yanıt vermeyen veritabanı ve pm2'nin paketleri | Donmuş bir veritabanı yedeği bekletmez; pm2'nin alt paketlerinde bilinen açık kalmaz. |
+| 229 | Yedek ve güncellemede tahmin yerine kanıt | Takılan döküm yedeği bekletmez; aynı servisin her veritabanı kendi dökümünden döner; güncelleme sağlam olmayan yedekle başlamaz ve bütün adresleri denetler; izleme hesabı tek kurala dayanır. |

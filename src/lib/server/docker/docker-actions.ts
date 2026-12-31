@@ -124,10 +124,12 @@ export const containerActionAction = readingFirst(
 			`container.${action}`,
 			row.name,
 			async () => {
-				// what its owner does with it from now on is no longer the backup's to undo
-				if (own) forgetStarted(row.name);
 				await (own
-					? withDatabase(own, () => containerAction(row.id, action))
+					? withDatabase(own, async () => {
+							await containerAction(row.id, action);
+							// what its owner did with it is no longer the backup's to undo
+							forgetStarted(row.name);
+						})
 					: containerAction(row.id, action));
 				await followContainers();
 				// one a backup had stopped and could not start again is not waited for any longer

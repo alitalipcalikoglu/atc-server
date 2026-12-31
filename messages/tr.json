@@ -6819,5 +6819,14 @@
 	"store_facts_dns_here": "Bu sunucuya gidiyor",
 	"store_facts_dns_elsewhere": "Başka bir adrese gidiyor",
 	"store_facts_dns_none": "Kaydı yok",
-	"store_facts_dns_unknown": "Öğrenilemedi"
+	"store_facts_dns_unknown": "Öğrenilemedi",
+	"backup_gap_unseen": "{owners} bu yeri kullanıyor ve yer yedeğe giriyor. Bazı klasörleri okunamadığı ya da çok fazla olduğu için içinin tamamına bakılamadı. İçinde bir veritabanı varsa çalışırken kopyalanır ve tutarlı olmayabilir. Olmadığını biliyorsanız uyarıyı kapatın.",
+	"backup_gap_error_unseen": "Bu yer zaten yedekte. İçinde veritabanı olmadığını biliyorsanız uyarıyı kapatın.",
+	"restore_error_dumps_alike": "Bu yedek 1.93.9 öncesinden: {service} servisinin birden çok veritabanı var ve dökümleri aynı adla yazılmış. Hangisinin hangi kapsayıcıya ait olduğu bilinemediği için geri yükleme başlatılmadı; hiçbir şey değiştirilmedi. Dökümleri yedekten indirip elle yükleyebilirsiniz.",
+	"backup_gap_mute": "Uyarıyı kapat",
+	"backup_gap_mute_label": "{name} için uyarıyı kapat",
+	"backup_gap_muted": "{name} için uyarı kapatıldı, yedeklenmesi sürüyor",
+	"backup_gap_state_muted": "Uyarı kapalı",
+	"restore_error_copies": "Yedekte {service} servisinin, Compose dosyasının istediğinden fazla veritabanı dökümü var; kopyaları elle çoğaltılmış. Fazla dökümlerin yükleneceği kapsayıcı olmayacağı için geri yükleme başlatılmadı, hiçbir şey değiştirilmedi. Dökümleri yedekten indirip elle yükleyebilirsiniz.",
+	"store_update_backup_help": "Dökümü alınamayan bir veritabanı varsa uygulama kopyalanırken durdurulur."
 }

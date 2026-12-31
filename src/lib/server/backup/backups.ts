@@ -140,7 +140,12 @@ function chooseSources(run: Run) {
 }
 type Sources = ReturnType<typeof chooseSources>;
 
-const takeFiles = (run: Run, { attempt }: BackupWriter, from: Sources) =>
+const takeFiles = (
+	run: Run,
+	{ attempt }: BackupWriter,
+	from: Sources,
+	parent: string | null = null
+) =>
 	withSqlite(run, from.sqlite, (copies, notes) =>
 		attempt(
 			'files',
@@ -151,7 +156,7 @@ const takeFiles = (run: Run, { attempt }: BackupWriter, from: Sources) =>
 				// what it is of, or the backups of two stacks made one series in retention
 				tags: ['files', LISTED_TAG, ...(run.only ? [PARTIAL_TAG, scopeTag(run.only.name)] : [])]
 			},
-			{ files: true, notes }
+			{ files: true, notes, parent }
 		)
 	);
 
@@ -217,12 +222,14 @@ async function takeStopped(
 	});
 	const stop = await pause(held, { db: run.db, agent: run.host, emit: run.emit, now: run.now });
 	try {
-		await takeFiles(run, writer, from);
+		await takeFiles(run, writer, from, warm);
 		for (const row of from.databases.filter((d) => from.own.has(d.id)))
 			await takeDatabase(run, writer, row, 30_000);
 		// after the time limit the services run again: their copies are taken live
 		for (const source of held.docker)
-			await takeSource(run, writer, source, { stopped: true, ranAgain: stop.cut() });
+			await takeSource(run, writer, source, {
+				...{ stopped: true, ranAgain: stop.cut(), parent: warm }
+			});
 	} finally {
 		const { seconds, cut, failed } = await stop.end();
 		// the admin has to hear of it: the backup does not count as a good one
@@ -236,6 +243,24 @@ async function takeStopped(
 	if (warm) await forgetWarm(repo, run, warm);
 }
 
+/**
+ * A restore replaces the volumes of a stack, and this backup would have to bring them back: a
+ * database copied as files is none. Only of the volumes (a folder outside stays as it is), of what no
+ * dump holds, and only where the administrator is offered to accept it (backup-gaps.ts).
+ */
+function noteUnseen(run: Run, mark: BackupWriter['mark']): void {
+	const plan = getPlan(run.db);
+	for (const s of run.docker) {
+		const dumped = new Set(s.databases.flatMap((d) => d.volumes));
+		for (const { name, path } of s.volumes) {
+			if (dumped.has(name) || !s.unseen?.includes(path)) continue;
+			run.emit(`!! docker ${s.name}: ${path} was not looked through for databases`);
+			if (plan.includeDocker && !plan.accepted.includes(`unseen:${path}`))
+				mark(`docker ${s.name}: ${path} not looked through`, 'warning');
+		}
+	}
+}
+
 /** What should be in the backup and is not, or not as it is now. */
 function noteMissing(run: Run, { mark }: BackupWriter): void {
 	// the server's own settings: a part that was not read is in this backup as it was before
@@ -247,7 +272,12 @@ function noteMissing(run: Run, { mark }: BackupWriter): void {
 			run.whole === true
 		);
 	// a disk or a folder of what is saved that is not: a backup without it is no clean one
-	for (const path of run.missed ?? []) mark(`not in the backup: ${path}`, 'warning');
+	// (before the update of an app it is told and not refused: it may be a library of films)
+	for (const path of run.missed ?? []) {
+		if (run.whole) run.emit(`!! not in this backup, or not surely whole: ${path}`);
+		mark(`not in the backup: ${path}`, 'warning', run.whole === true);
+	}
+	if (run.keepAll) noteUnseen(run, mark);
 	// nobody knows then what else should be in it
 	if (run.gapsUnread) mark('what is in no backup (not looked for)', 'warning', true);
 	// what lies in the folders was not looked at: a database among them may be there as files only
@@ -496,16 +526,18 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 				}
 				// what cannot be found out is told, and is no reason to go without a backup
 				let gapsUnread = false;
-				const missed = only
-					? []
-					: await (deps.gaps ?? readGaps)(db, docker).then(
-							(gaps) => gaps.filter(gapWarns).map((g) => g.name),
-							(e: unknown) => {
-								emit(`what is in no backup could not be looked for: ${errMessage(e)}`);
-								gapsUnread = true;
-								return [];
-							}
-						);
+				// of a backup before a restore nothing is asked: it holds what the restore replaces
+				const missed =
+					only && !deps.whole
+						? []
+						: await (deps.gaps ?? readGaps)(db, docker, only?.folders).then(
+								(gaps) => gaps.filter(gapWarns).map((g) => g.name),
+								(e: unknown) => {
+									emit(`what is in no backup could not be looked for: ${errMessage(e)}`);
+									gapsUnread = true;
+									return [];
+								}
+							);
 				const run: Run = {
 					missed,
 					db,

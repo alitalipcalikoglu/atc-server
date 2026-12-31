@@ -193,6 +193,12 @@ export function updateInstall(
 			const stopped = (): void => {
 				if (signal.aborted) throw new Error(JOB_STOPPED);
 			};
+			// Asked while nothing was touched: the backup may stop the app and start it again, and one that
+			// is still starting would count as a page that never answered. One that did not answer
+			// before says nothing about the new version.
+			const old = webNow(row, t, db);
+			const answered = await s.answers?.(old).catch(() => null);
+			const visited = ((await s.visit?.().catch(() => null)) ?? []).filter((v) => v.ok);
 			if (backupFirst) {
 				emit('== backup');
 				// the stack and the panel's records: enough to come back to, without copying the server.
@@ -232,15 +238,11 @@ export function updateInstall(
 				doubts
 			};
 			if (rewrite && edited && !opts.overwrite) throw new Error(m.store_error_edited());
-			const old = webNow(row, t, db);
 			// asked before anything is brought: a version without the page its sites lead to is refused
 			if (rewrite) plannedMove(row, journal.compose, t, db);
 			emit(`== ${t.name} ${row.version} → ${t.version}`);
 			if (rewrite) await s.prepare(t.compose, env, emit, signal);
 			stopped();
-			// a page that did not answer before says nothing about the new version
-			const answered = await s.answers?.(old).catch(() => null);
-			const visited = ((await s.visit?.().catch(() => null)) ?? []).filter((v) => v.ok);
 			// (sites an update that did not end had moved already are taken back first)
 			if (cut?.web) await s.move?.(cut.web, true);
 			const web = rewrite ? (plannedMove(row, journal.compose, t, db) ?? undefined) : undefined;

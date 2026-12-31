@@ -19,8 +19,10 @@ It shows the last backup, the time of the next backup, the size of the repositor
 - If the panel cannot see what lies in the Docker volumes, it tries once more. If that fails too, the volumes are copied as files, but the backup ends incomplete: there may be a database among them that needs a dump.
 - If a database's dump cannot be taken, the live files in its volume are still copied, but this copy carries the **"May be inconsistent"** label: files taken while the database was writing may not open, or may be missing its last operations. The dump part counts as not taken, and the backup ends incomplete.
 - If a database gives no answer at all within a minute, its dump is not started and that part counts as not taken. The backup does not wait for it and goes on with the rest.
+- A dump that has begun and brings nothing new for an hour is ended, and that part counts as not taken. A dump that is slow but goes on has no time limit.
+- If a folder cannot be read, or if it cannot be found out what is not backed up, the backup ends with warnings or incomplete, not "succeeded".
 - The retention rule runs after every backup that has at least one part saved. A backup that ends with warnings or incomplete cannot take the place of full backups. The rule is also applied to full backups among themselves, so the last full backups (as many as the rule counts) always stay. At most twice the rule's number of backups stay in the repository. After a backup that has no part saved, retention does not run.
-- If the backup taken before a store update ends incomplete, the update does not start.
+- If the backup taken before a store update ends incomplete, or a copy in it may be inconsistent, the update does not start. For this backup, the services that no dump can be taken of are stopped while they are copied. Files that are deleted while they are read (a cache, for example) do not hold up the update; folders that are not in the backup are named in the job log.
 
 ### The parts of a backup
 
@@ -82,7 +84,7 @@ To bring back a site, an app, a database or a Docker stack without touching the 
 
 To see a database's data without touching the one in place, use **Restore to a new database…** in the **Databases → (database) → Backups** tab.
 
-If, in a stack's backup, one of the databases has neither a dump nor files, the restore does not start and says by name what is missing. The current data stays in place. If a disk is mounted inside the folder to be restored, it also does not start: unmount the disk, restore, and mount it again.
+If, in a stack's backup, one of the databases has neither a dump nor files, the restore does not start and says by name what is missing. The current data stays in place. If one service has several database containers, the dump of each is kept under its own name and loaded into the container it came from. In a backup taken of such a stack by 1.93.8 or earlier the dumps cannot be told apart, so the restore does not start; you can open the files of the backup and load them by hand. If the backup has more dumps than the Compose file asks for containers (copies added by hand), the restore does not start either and leaves the current stack alone. If a disk is mounted inside the folder to be restored, it also does not start: unmount the disk, restore, and mount it again.
 
 ### Restoring to another server
 
@@ -160,6 +162,8 @@ It lists the data that stands on the server but does not enter any backup accord
 | --- | --- | --- |
 | A disk mounted inside a folder that is backed up | A backup does not leave the folder's own disk. | Yes |
 | An outside folder that a stack or container uses | The Docker part saves only volumes. | Yes |
+| Data in a Docker volume without a name | The place of such a volume changes each time the container is made again. It cannot be added to the backup; give the volume a name in the Compose file. | Yes |
+| A place that could not be looked through | It is in the backup. Some of its folders could not be read, or there are too many, so it is not known whether a database is in it. If you know that there is none, turn the warning off; the place stays in the backup. | Yes |
 | A section that is turned off in the plan | You turned it off in the **Plan** tab. | No |
 | A container or project installed outside the panel | The panel backs up only what it installed. | No |
 | A volume that no container uses | It does not belong to any stack. | No |

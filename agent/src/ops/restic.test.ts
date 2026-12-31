@@ -222,6 +222,15 @@ describe('backupArgs', () => {
 		]);
 		expect(args.join(' ')).not.toContain('xxx');
 	});
+
+	// regression: the second pass of a backup with stopped apps read every file again
+	it('compares files with the snapshot made just before', () => {
+		const repo = { kind: 'local' as const, path: '/r', password: '' };
+		const p = { repo, paths: ['/srv/a'], exclude: [], tags: [] };
+		const args = backupArgs({ ...p, parent: 'abcdef12' });
+		expect(args.slice(-4)).toEqual(['--parent', 'abcdef12', '--', '/srv/a']);
+		expect(backupArgs(p)).not.toContain('--parent');
+	});
 });
 
 // regression: Go does not know the memory limit of the worker it runs in

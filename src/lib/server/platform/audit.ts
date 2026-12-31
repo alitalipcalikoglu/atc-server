@@ -134,25 +134,36 @@ function wait(line: NewLine, database: Db): void {
 }
 /** Of the panel's own log the lines that wait are on the disk as well (audit-waiting.ts). */
 const onDiskToo = new WeakSet<Db>();
+type Told = typeof auditLog.target | typeof auditLog.detail | typeof auditLog.ip;
+const same = (column: Told, value: string | null) =>
+	value === null ? isNull(column) : eq(column, value);
 /** Start of the panel: the lines the last run could not write any more, before any new one. */
 export function writeLeftAudit(database: Db = getDb()): void {
 	onDiskToo.add(database);
 	// one that got in just before the panel ended is there already
-	const lines = leftWaiting().filter(
-		(l) =>
-			!database
-				.select({ id: auditLog.id })
-				.from(auditLog)
-				.where(
-					and(
-						eq(auditLog.at, l.at),
-						eq(auditLog.actor, l.actor),
-						eq(auditLog.action, l.action),
-						l.target === null ? isNull(auditLog.target) : eq(auditLog.target, l.target)
-					)
+	const left = leftWaiting();
+	const known = (l: WaitingLine): boolean =>
+		database
+			.select({ id: auditLog.id })
+			.from(auditLog)
+			.where(
+				and(
+					eq(auditLog.at, l.at),
+					eq(auditLog.actor, l.actor),
+					eq(auditLog.action, l.action),
+					same(auditLog.target, l.target),
+					same(auditLog.detail, l.detail),
+					same(auditLog.ip, l.ip)
 				)
-				.get()
-	);
+			)
+			.get() !== undefined;
+	let lines = left;
+	try {
+		lines = left.filter((l) => !known(l));
+	} catch (err) {
+		// better twice than not at all
+		log.warn({ err }, 'whether waiting audit lines are written already could not be read');
+	}
 	if (lines.length === 0) return keepWaiting([]);
 	const r = refused.get(database);
 	if (r) r.lines.unshift(...lines);

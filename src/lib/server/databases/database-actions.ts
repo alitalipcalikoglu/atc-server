@@ -147,9 +147,9 @@ export async function controlAction(event: RequestEvent): Promise<Outcome> {
 	// not under a restore, an update or a new password: they stop and start the container themselves
 	return guarded(event, AREA, action, row.id, () =>
 		withDatabase(row.id, async () => {
-			// what its owner does with it from now on is no longer the backup's to undo
-			forgetStarted(row.containerName);
 			await containerAction(row.containerName, action);
+			// what its owner did with it is no longer the backup's to undo
+			forgetStarted(row.containerName);
 		})
 	).then((o) => {
 		if (o.ok && action !== 'stop') void settleOnceUp(row.id);

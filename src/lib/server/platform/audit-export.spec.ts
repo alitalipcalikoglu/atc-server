@@ -220,17 +220,19 @@ describe('sending the audit log by syslog', () => {
 	// regression: a target saved and taken away while another one was tried looked like nothing
 	it('refuses a try that a save and a stop have overtaken', async () => {
 		const port = await listen(createServer(reader().take));
-		let overtake = (): void => undefined;
-		const slow = createServer((socket) => {
-			overtake();
-			reader().take(socket);
-		});
-		const slowPort = await listen(slow);
 		await startExport(syslog(port), 'admin', db);
 		stopExport(db);
-		overtake = () => {
-			setSetting('audit_export_turn', getSetting('audit_export_turn', db)! + 2, db);
-		};
+		// this one closes only when another target was saved and taken away meanwhile
+		const slow = createServer({ allowHalfOpen: true }, (socket) => {
+			socket.resume();
+			socket.on('end', () => {
+				void startExport(syslog(port), 'admin', db).then(() => {
+					stopExport(db);
+					socket.end();
+				});
+			});
+		});
+		const slowPort = await listen(slow);
 		await expect(startExport(syslog(slowPort), 'admin', db)).rejects.toThrow(ExportChangedError);
 		expect(getSetting('audit_export', db)).toBeUndefined();
 	});

@@ -155,7 +155,10 @@ export async function siteAnswers(stack: string, db: Db): Promise<SiteAnswer[]> 
 	const asked = listSites(db)
 		.filter((s) => s.enabled && leadsTo(stack, s) && !readSiteRules(s)?.maintenance.on)
 		.flatMap((s) =>
-			parseDomains(s).map((d) => ({ domain: d.replace('*', 'www'), tls: s.tls !== 'none' }))
+			// (a name and the wildcard over it are one address here)
+			[...new Set(parseDomains(s).map((d) => d.replace('*', 'www')))].map((domain) => ({
+				...{ domain, tls: s.tls !== 'none' }
+			}))
 		)
 		.slice(0, ADDRESSES_MAX);
 	return mapLimit(asked, 8, async ({ domain, tls }) => ({

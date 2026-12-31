@@ -92,7 +92,7 @@ export type InstallInput = {
 	/** The site opens to the administrator alone at first. */
 	gate?: boolean;
 	/** Points the domain at this server, once the app runs; the job answers with what came of it. */
-	point?: (domain: string) => Promise<unknown>;
+	point?: (domain: string) => Promise<{ failed: readonly { domain: string; error: string }[] }>;
 };
 export type InstallResult = {
 	job: Job;
@@ -243,6 +243,7 @@ export async function installTemplate(
 				await recordPins(input.stack, db);
 				// only now: the record of an app that did not start stayed at the DNS service
 				const dns = site && domain && input.point ? await input.point(domain) : null;
+				for (const f of dns?.failed ?? []) emit(`!! DNS ${f.domain}: ${f.error}`);
 				return { ok: true, dns };
 			},
 			{ exclusive: true, cancellable: true }

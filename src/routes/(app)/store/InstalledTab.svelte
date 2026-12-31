@@ -239,6 +239,7 @@
 					name="backup"
 					values={['on', 'off']}
 					label={m.store_update_backup()}
+					help={m.store_update_backup_help()}
 					bind:checked={backup}
 				/>
 			{:else}

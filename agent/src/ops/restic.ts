@@ -220,6 +220,7 @@ export function backupArgs(p: OpParams<'restic.backup'>): string[] {
 		);
 	} else {
 		if (!p.paths.length) throw new AgentError('bad_request', 'paths or stdinCommand required');
+		if (p.parent) args.push('--parent', p.parent);
 		args.push('--', ...p.paths);
 	}
 	return args;

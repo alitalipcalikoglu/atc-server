@@ -19,8 +19,10 @@ Son yedeği, sıradaki yedeğin zamanını, depoların boyutunu ve son çalışm
 - Docker birimlerinin içinde ne olduğu okunamazsa bir kez daha denenir; yine okunamazsa birimler dosya olarak kopyalanır ama yedek eksik biter. Aralarında dökümü alınması gereken bir veritabanı olabilir.
 - Bir veritabanının dökümü alınamazsa birimindeki canlı dosyalar yine de kopyalanır, ama bu kopya **"Tutarsız olabilir"** etiketini taşır: veritabanı yazarken alınmış dosyalar açılmayabilir ya da son işlemleri eksik olabilir. Döküm parçası alınamamış sayılır; yedek eksik biter.
 - Bir veritabanı bir dakika içinde hiç yanıt vermezse dökümü başlatılmaz ve o parça alınamamış sayılır; yedek onu beklemez, geri kalanıyla sürer.
+- Başlamış bir döküm bir saat boyunca hiç yeni veri getirmezse kesilir ve o parça alınamamış sayılır. Yavaş ama ilerleyen bir dökümün süre sınırı yoktur.
+- Bir klasörün içi okunamazsa ya da nelerin yedekte olmadığı öğrenilemezse yedek "başarılı" değil uyarılı ya da eksik biter.
 - Saklama kuralı, en az bir parçası kaydedilen her yedekten sonra çalışır. Uyarıyla biten ya da eksik bir yedek, tam yedeklerin yerini alamaz: kural tam yedeklere kendi aralarında ayrıca uygulanır, böylece son tam yedekler (kuralın saydığı kadar) her zaman durur. Depoda en çok kuralın iki katı kadar yedek kalır. Hiçbir parçası kaydedilemeyen yedekten sonra saklama çalışmaz.
-- Mağaza güncellemesinden önce alınan yedek eksik biterse güncelleme başlamaz.
+- Mağaza güncellemesinden önce alınan yedek eksik biterse ya da içindeki bir kopya tutarsız olabilecekse güncelleme başlamaz. Bu yedekte dökümü alınamayan servisler kopyalama süresince durdurulur. Okunurken silinen dosyalar (önbellek gibi) güncellemeyi engellemez; yedeğe girmeyen klasörler işlem günlüğünde adıyla yazar.
 
 ### Bir yedeğin parçaları
 
@@ -82,7 +84,7 @@ Bir siteyi, uygulamayı, veritabanını ya da Docker yığınını ötekilere do
 
 Veritabanının verisini yerindekine dokunmadan görmek için **Veritabanları → (veritabanı) → Yedekler** sekmesindeki **Yeni veritabanına geri yükle…** kullanılır.
 
-Bir yığının yedeğinde veritabanlarından birinin ne dökümü ne dosyaları varsa geri yükleme başlamaz ve eksik olanı adıyla söyler; şimdiki veri yerinde kalır. Geri yüklenecek klasörün içine bir disk bağlıysa da başlamaz: diski ayırın, geri yükleyin, yeniden bağlayın.
+Bir yığının yedeğinde veritabanlarından birinin ne dökümü ne dosyaları varsa geri yükleme başlamaz ve eksik olanı adıyla söyler; şimdiki veri yerinde kalır. Aynı servisin birden çok veritabanı kapsayıcısı varsa her birinin dökümü kendi adıyla saklanır ve geldiği kapsayıcıya yüklenir; 1.93.8 ve öncesinde böyle bir yığından alınmış yedekte dökümler ayırt edilemediği için geri yükleme başlamaz, dosyaları yedekten açıp elle yükleyebilirsiniz. Yedekte, Compose dosyasının istediğinden çok döküm varsa (kopyalar elle çoğaltılmışsa) geri yükleme yine başlamaz ve şimdiki yığına dokunmaz. Geri yüklenecek klasörün içine bir disk bağlıysa da başlamaz: diski ayırın, geri yükleyin, yeniden bağlayın.
 
 ### Başka bir sunucuya geri yükleme
 
@@ -160,6 +162,8 @@ Sunucuda duran ama plana göre hiçbir yedeğe girmeyen verileri listeler. Liste
 | --- | --- | --- |
 | Yedeklenen bir klasörün içine bağlı disk | Yedek, klasörün kendi diskinden çıkmaz. | Evet |
 | Bir yığının ya da kapsayıcının kullandığı dış klasör | Docker parçası yalnızca birimleri kaydeder. | Evet |
+| Adsız bir Docker birimindeki veri | Adsız birimin yeri kapsayıcı her yenilendiğinde değişir. Yedeğe eklenemez; Compose dosyasında birime ad verin. | Evet |
+| İçinin tamamına bakılamayan yer | Yedektedir. Bazı klasörleri okunamadığı ya da çok fazla olduğu için içinde veritabanı olup olmadığı bilinmez. Olmadığını biliyorsanız uyarıyı kapatın; yedeklenmesi sürer. | Evet |
 | Planda kapatılmış bölüm | **Plan** sekmesinde siz kapattınız. | Hayır |
 | Panelin dışında kurulmuş kapsayıcı ya da proje | Panel yalnızca kendi kurduklarını yedekler. | Hayır |
 | Hiçbir kapsayıcının kullanmadığı birim | Hiçbir yığına ait değildir. | Hayır |

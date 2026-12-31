@@ -409,6 +409,9 @@ ownTest('an installed app gets its domain later', async ({ own }, t) => {
 	const facts = page.getByTestId('store-facts');
 	await expect(facts).toContainText('1/1 çalışıyor');
 	await expect(facts).toContainText('Yanıt veriyor (200)');
+	// the address by itself, with its certificate and where its name leads
+	await expect(facts).toContainText('addr2.store.e2e.test');
+	await expect(facts).toContainText('Bu sunucuya gidiyor');
 	await noHorizontalOverflow(page);
 	await page.keyboard.press('Escape');
 	await expect(facts).toBeHidden();

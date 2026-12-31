@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { dumpName, dumpStdin, type DockerSource } from './backup-docker.js';
 import { assertNoMounts } from './restore-context.js';
-import { missingData, ownContainer } from '#lib/server/backup/restore-docker.js';
+import * as m from '#lib/paraglide/messages.js';
+import { testDb } from '#lib/server/db/db-testing.js';
+import {
+	dockerBlocked,
+	missingData,
+	overCrowded,
+	ownContainer
+} from '#lib/server/backup/restore-docker.js';
 
 const snapshot = (tags: string[], paths: string[] = []): ResticSnapshot => ({
 	id: tags.join(),
@@ -80,6 +87,22 @@ describe('several databases of one service', () => {
 		).toEqual([]);
 	});
 
+	// regression: it was seen only when the present stack was down and its volumes set aside
+	it('of a service scaled by hand are refused before anything is touched', () => {
+		expect(overCrowded(two, new Map([['db', 1]]))).toBe('db');
+		expect(overCrowded(two, new Map([['db', 2]]))).toBeNull();
+		expect(overCrowded(two, undefined)).toBeNull();
+	});
+
+	it('says of an older backup that its dumps cannot be told apart', () => {
+		const db = testDb();
+		const old = [snapshot(['service:db'])];
+		expect(dockerBlocked(two, old, [], db)).toBe(m.restore_error_dumps_alike({ service: 'db' }));
+		expect(dockerBlocked(two, [], [], db)).toBe(
+			m.restore_error_no_data_of({ names: 'shop-db-1, shop-db-2' })
+		);
+	});
+
 	// its data is in a volume without a name, which no copy of the files holds
 	it('is blocked without its dump also when other files of the stack are there', () => {
 		const one = { ...source, volumes: [source.volumes[0]], databases: [copy(1)] };
@@ -96,6 +119,8 @@ describe('several databases of one service', () => {
 		expect(ownContainer(list, copy(3), true)).toBeUndefined();
 		expect(ownContainer([c('shop-new', 'db')], copy(1), true)?.name).toBe('shop-new');
 		expect(ownContainer(list, copy(3), false)?.name).toBe('shop-db-1');
+		// regression: a copy added by hand is not made again; its dump went over the first one's data
+		expect(ownContainer([list[0]], copy(2), true, false)).toBeUndefined();
 	});
 });
 

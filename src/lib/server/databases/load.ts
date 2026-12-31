@@ -175,15 +175,16 @@ function rdbServer(
 		label: string | null,
 		cmd: string[],
 		stdinFile?: string,
-		quiet = false
+		quiet = false,
+		timeoutMs = UNLIMITED_MS
 	): Promise<string[]> => {
 		if (label) emit(`== ${label}`);
 		const lines: string[] = [];
 		const r = await a.call(
 			'docker.exec',
-			{ id: name, cmd, env, stdinFile, timeoutMs: UNLIMITED_MS },
+			{ id: name, cmd, env, stdinFile, timeoutMs },
 			{
-				timeoutMs: UNLIMITED_MS,
+				timeoutMs: timeoutMs === UNLIMITED_MS ? timeoutMs : timeoutMs + 20_000,
 				onEvent: (e, d) => {
 					if (e !== 'log') return;
 					const line = String((d as { line: string }).line);
@@ -212,9 +213,14 @@ function rdbServer(
 		/** Waits until the server answers; gives up at once when its container keeps ending. */
 		up: async (why: string) => {
 			for (let i = 0; ; i++) {
-				const pong = await exec(null, [bin, '--no-auth-warning', 'PING'], undefined, true).catch(
-					() => []
-				);
+				// (one question that hangs held the wait around it)
+				const pong = await exec(
+					null,
+					[bin, '--no-auth-warning', 'PING'],
+					undefined,
+					true,
+					10_000
+				).catch(() => []);
 				if (pong.some((l) => l.includes('PONG'))) return;
 				// a server that ended over the file is started again and again: no use waiting a minute
 				const state = i >= 5 ? (await containerNamed(a, name))?.state : 'running';

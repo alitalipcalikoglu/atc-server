@@ -48,6 +48,8 @@ import { sweepChallenges } from '#lib/server/dns/acme.js';
 import { currentProvider } from '#lib/server/dns/provider.js';
 import { finishUpgrade } from '#lib/server/databases/database-upgrade.js';
 import { answers, rebuildDatabase, syncDataVolumes } from '#lib/server/databases/containers.js';
+import { onAloneDone } from '#lib/server/databases/holds.js';
+import { forgetStarted } from '#lib/server/databases/started-for-dump.js';
 import { getDatabase } from '#lib/server/databases/rows.js';
 import { settlePendingDatabases } from '#lib/server/databases/changes.js';
 import { sweepTrials } from '#lib/server/databases/trial-load.js';
@@ -97,6 +99,12 @@ export async function runStep(s: Step, ready: Promise<void>): Promise<void> {
 		log.error({ err }, s.failed);
 	}
 }
+
+// what its owner loaded or changed is in use from then on: no later backup may stop it
+onAloneDone((id) => {
+	const row = getDatabase(id);
+	if (row) forgetStarted(row.containerName);
+});
 
 /** What a panel that ended in the middle of something left: each on its own, once the agent answers. */
 export const LEFTOVERS: readonly Step[] = [

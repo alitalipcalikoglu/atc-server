@@ -2,6 +2,8 @@
 // are copied one after the other while an app writes to both may not fit together; with the app
 // stopped they are of one moment. What was stopped is written down first, so a panel that ends in the
 // middle starts it again at its next start.
+import { DatabaseBusyError, withDatabase } from '#lib/server/databases/holds.js';
+import { listDatabases } from '#lib/server/databases/rows.js';
 import { appOfProcess } from '#lib/server/apps/app-names.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { changeProcess, inAppTurn } from '#lib/server/apps/app-turn.js';
@@ -329,19 +331,28 @@ export async function endInterruptedStarts({ db = getDb(), agent: a = agent }: D
 	if (!names) return [];
 	log.warn({ names }, 'backup: the last run ended with stopped databases started; stopping them');
 	const failed: string[] = [];
-	for (const name of names)
-		await a
-			.call(
+	const busy: string[] = [];
+	const idOf = new Map(listDatabases(db).map((d) => [d.containerName, d.id]));
+	for (const name of names) {
+		const stop = () =>
+			a.call(
 				'docker.container.action',
 				{ id: name, action: 'stop', timeoutSec: 60 },
 				{ timeoutMs: 120_000 }
-			)
-			.catch((e: unknown) => {
-				if (e instanceof AgentError && e.code === 'not_found') return;
-				log.error({ err: e, name }, 'backup: a database started for its dump is not stopped');
-				failed.push(name);
-			});
-	if (failed.length > 0) setSetting('backup_started', failed, db);
+			);
+		const id = idOf.get(name);
+		// not under a load or a new version somebody started meanwhile
+		await (id === undefined ? stop() : withDatabase(id, stop)).catch((e: unknown) => {
+			if (e instanceof DatabaseBusyError) return void busy.push(name);
+			if (e instanceof AgentError && e.code === 'not_found') return;
+			log.error({ err: e, name }, 'backup: a database started for its dump is not stopped');
+			failed.push(name);
+		});
+	}
+	// (its owner may have taken one over meanwhile: read anew)
+	const now = new Set(getSetting('backup_started', db));
+	const left = [...failed, ...busy].filter((n) => now.has(n));
+	if (left.length > 0) setSetting('backup_started', left, db);
 	else deleteSetting('backup_started', db);
 	if (failed.length > 0)
 		fire(

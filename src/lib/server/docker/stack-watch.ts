@@ -51,7 +51,7 @@ function noteEnded(
 const IDLE = new Set(['created', 'paused']);
 
 /** What the file asks for; `why`: it could not be read; neither: the answer says nothing. */
-async function planOf(
+export async function planOf(
 	stack: { project: string; dir: string; file: string },
 	via: AgentLike
 ): Promise<{ plan?: StackPlan; why?: string }> {

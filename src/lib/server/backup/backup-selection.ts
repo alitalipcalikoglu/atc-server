@@ -189,14 +189,16 @@ const INSPECT_PARALLEL = 4;
 
 /**
  * What the files of the folders tell of. An agent that cannot say (one from before this, during
- * an update) leaves the names of the images to go by, as it was. Folders that could not be looked
- * into are asked about once more, and told of then: a database among them may be copied as files.
+ * an update) leaves the names of the images to go by, as it was. `unread` hears why nothing was told;
+ * `unseen` are the folders that were not looked through (no right to read one below, too many): a
+ * database among them may be copied as files.
  */
 async function dataKinds(
 	paths: string[],
 	unread: (why: string) => void
-): Promise<Map<string, DataKind>> {
+): Promise<{ kinds: Map<string, DataKind>; unseen: Set<string> }> {
 	const out = new Map<string, DataKind>();
+	const unseen = new Set<string>();
 	// (the agent takes this many at once; before, the rest was left out without a word)
 	for (let i = 0; i < paths.length; i += KINDS_AT_ONCE) {
 		const some = paths.slice(i, i + KINDS_AT_ONCE);
@@ -208,12 +210,10 @@ async function dataKinds(
 				unread(errMessage(err));
 				return { kinds: [], unread: [], cut: [] };
 			});
-		if (answer.unread.length > 0) unread(`not readable: ${answer.unread.join(', ')}`);
-		if (answer.cut.length > 0)
-			log.info({ paths: answer.cut }, 'volumes with too many folders to look for databases in');
+		for (const path of [...answer.unread, ...answer.cut]) unseen.add(path);
 		for (const k of answer.kinds) out.set(k.path, k.kind);
 	}
-	return out;
+	return { kinds: out, unseen };
 }
 
 /** What the engine says about each container, by name. */
@@ -268,14 +268,21 @@ export async function listDockerSources(
 			d.mounts.filter((x) => x.type === 'bind').map((x) => x.source)
 		)
 	].filter((path) => path.startsWith('/'));
-	const sources = dockerSources(
-		stacks,
-		containers,
-		volumes,
-		details,
-		await dataKinds([...new Set(folders)], unread)
-	);
-	return mapLimit(sources, INSPECT_PARALLEL, async (s) => {
+	const { kinds, unseen } = await dataKinds([...new Set(folders)], unread);
+	const sources = dockerSources(stacks, containers, volumes, details, kinds);
+	const placeOf = new Map(volumes.map((v) => [v.name, v.mountpoint]));
+	const unseenOf = (s: DockerSource): string[] => [
+		...new Set(
+			containers
+				.filter((c) => (s.kind === 'stack' ? c.composeProject : c.name) === s.name)
+				.flatMap((c) => details.get(c.name)?.mounts ?? [])
+				.map((x) => (x.type === 'volume' ? (placeOf.get(x.source) ?? x.source) : x.source))
+				.filter((path) => unseen.has(path))
+		)
+	];
+	return mapLimit(sources, INSPECT_PARALLEL, async (found) => {
+		const dark = unseenOf(found);
+		const s = dark.length > 0 ? { ...found, unseen: dark } : found;
 		const image = containers.find(
 			(c) => c.composeProject === s.name && c.image.startsWith(builtImage(s.name, ''))
 		)?.image;

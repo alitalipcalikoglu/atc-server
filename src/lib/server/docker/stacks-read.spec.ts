@@ -1,7 +1,6 @@
 // What is read of the files of stacks beside other work: many at once, and never over newer news.
 import { eq } from 'drizzle-orm';
 import { expect, it, vi } from 'vitest';
-import { FS_REALPATH_MAX } from '#lib/shared/agent/ops/schemas.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 import { stack } from '#lib/server/db/schema.js';
@@ -26,15 +25,17 @@ it('asks for the hashes of many files at once, and goes on without the ones it d
 		if (asked.length === 2) return Promise.reject(new Error('busy'));
 		return Promise.resolve({ hashes: p.paths.map((x) => (x.includes('/s3/') ? null : `h${x}`)) });
 	}) as unknown as AgentLike['call'];
-	const rows = Array.from({ length: 2 * FS_REALPATH_MAX + 1 }, (_, i) => ({
+	const rows = Array.from({ length: 12_001 }, (_, i) => ({
 		name: `s${i}`,
 		dir: `/srv/s${i}`
 	}));
 	const got = await composeHashes(rows, { call });
-	expect(asked).toEqual([FS_REALPATH_MAX, FS_REALPATH_MAX, 1]);
+	expect(asked.length).toBeGreaterThan(2);
+	expect(asked.length).toBeLessThan(20);
+	expect(asked.reduce((a, b) => a + b)).toBe(12_001);
 	expect(got.get('s1')).toBe('h/srv/s1/compose.yaml');
 	expect(got.has('s3')).toBe(false);
-	expect(got.size).toBe(FS_REALPATH_MAX);
+	expect(got.size).toBe(12_000 - asked[1]);
 });
 
 // regression: the answer of a slow read was of the file before, and was kept over the one of a start

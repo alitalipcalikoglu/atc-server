@@ -4,6 +4,7 @@
 // backup was called a good one. This lists them. What the administrator may count on being saved
 // (disks and folders of saved things) makes the nightly backup end with a warning until it is added
 // to the plan or accepted as it is.
+import { mapLimit } from '#lib/shared/limit.js';
 import { BUILDS_DIR } from '#lib/server/sites/site-build.js';
 import { readFile } from 'node:fs/promises';
 import type { BackupGap } from '#lib/backups.js';
@@ -13,6 +14,7 @@ import type { DockerSource } from '#lib/server/backup/backup-docker.js';
 import { listRepos } from '#lib/server/backup/backup-repos.js';
 import {
 	filesSelection,
+	scopeSelection,
 	getPlan,
 	inspectAll,
 	listDockerSources,
@@ -158,6 +160,12 @@ export function findGaps(f: GapFacts): BackupGap[] {
 			s.kind === 'stack' ? s.name === c.project : !c.project && s.name === c.name
 		);
 	const volumePath = new Map(f.volumes.map((v) => [v.name, v.path]));
+	/** Data in a volume without a name that no dump holds. */
+	const lostWith = ({ type, source: v }: { type: string; source: string }): boolean => {
+		const path = type === 'volume' ? volumePath.get(v) : undefined;
+		if (!path || !f.nameless.has(v) || dumpedVolumes.has(v)) return false;
+		return !saved(path) && !refused(path);
+	};
 	const used = new Set<string>();
 	const strangers = new Map<string, Set<string>>();
 	for (const c of f.containers) {
@@ -173,12 +181,9 @@ export function findGaps(f: GapFacts): BackupGap[] {
 					add('bind', path, [path], [source.name]);
 			// a volume the image asks for and the file does not name goes with its container: what an
 			// app keeps there was in no backup, and nothing said so
-			for (const { type, source: v, destination } of c.mounts) {
-				const path = type === 'volume' ? volumePath.get(v) : undefined;
-				if (path && f.nameless.has(v) && !dumpedVolumes.has(v) && !saved(path) && !refused(path))
-					// by the container and its folder: the volume is another one after every update
-					add('nameless', `${c.name}:${destination}`, [], [source.name]);
-			}
+			for (const v of c.mounts.filter((x) => lostWith(x)))
+				// by the container and its folder: the volume is another one after every update
+				add('nameless', `${c.name}:${v.destination}`, [], [source.name]);
 		} else if (!c.own) {
 			const paths = [...folders, ...named.flatMap((v) => volumePath.get(v) ?? [])];
 			const open = paths.filter((p) => !saved(p) && !refused(p));
@@ -186,6 +191,10 @@ export function findGaps(f: GapFacts): BackupGap[] {
 			if (open.length > 0) strangers.set(key, new Set([...(strangers.get(key) ?? []), ...open]));
 		}
 	}
+	// saved, but a database in there would be copied while it writes
+	const dark = f.sources.flatMap((s) => (s.unseen ?? []).map((path) => ({ path, of: s.name })));
+	for (const { path, of } of dark.filter((x) => saved(x.path) && !refused(x.path)))
+		add('unseen', path, [], [of]);
 	for (const [name, paths] of strangers) add('container', name, [...paths]);
 
 	// nameless volumes are the leftovers of containers that are gone
@@ -211,6 +220,7 @@ export function findGaps(f: GapFacts): BackupGap[] {
 		'disk',
 		'bind',
 		'nameless',
+		'unseen',
 		'off',
 		'container',
 		'volume',
@@ -295,7 +305,9 @@ function switchedOff(plan: BackupPlan, db: Db): GapFacts['off'] {
 /** Reads the server and compares it with the plan. `sources`: as a running backup found them. */
 export async function readGaps(
 	db: Db = getDb(),
-	sources?: readonly DockerSource[]
+	sources?: readonly DockerSource[],
+	/** Of a backup of these folders and `sources` alone, whatever the plan saves at other times. */
+	folders?: readonly string[]
 ): Promise<BackupGap[]> {
 	const plan = getPlan(db);
 	const mounts = await mountTable();
@@ -305,7 +317,7 @@ export async function readGaps(
 			containers,
 			details: await inspectAll(containers),
 			volumes: await listVolumes(),
-			sources: plan.includeDocker ? (sources ?? (await listDockerSources(db))) : []
+			sources: sources ?? (plan.includeDocker ? await listDockerSources(db) : [])
 		};
 	};
 	// a server without Docker, or with one that does not answer, still has its disks and folders
@@ -328,15 +340,24 @@ export async function readGaps(
 		)
 	);
 	const at = (path: string) => real.get(path) ?? path;
-	const nameless = new Set<string>();
-	for (const v of d.volumes)
-		if (NAMELESS.test(v.name) && (await holdsAnything(v.mountpoint))) nameless.add(v.name);
+	// only of what has a container: the leftovers of the others are no gap (findGaps)
+	const mounted = new Set([...d.details.values()].flatMap((x) => x.mounts.map((y) => y.source)));
+	const filled = await mapLimit(
+		d.volumes.filter((v) => NAMELESS.test(v.name) && mounted.has(v.name)),
+		8,
+		async (v) => ((await holdsAnything(v.mountpoint)) ? [v.name] : [])
+	);
+	const nameless = new Set(filled.flat());
 	return findGaps({
 		plan,
-		selection: filesSelection(plan, listRepos(db), liveReleases(db)),
+		selection: folders
+			? scopeSelection(folders, listRepos(db), liveReleases(db))
+			: filesSelection(plan, listRepos(db), liveReleases(db)),
 		mounts,
 		sources: d.sources.map((s) => ({
 			...s,
+			// (a volume by the path the engine names, as a backup knows it)
+			unseen: s.unseen?.map((p) => (s.volumes.some((v) => v.path === p) ? p : at(p))),
 			databases: s.databases.map((x) => ({ ...x, folders: x.folders?.map(at) }))
 		})),
 		containers: d.containers.map((c) => ({

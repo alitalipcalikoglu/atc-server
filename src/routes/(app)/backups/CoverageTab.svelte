@@ -35,6 +35,7 @@
 		bind: (g) => m.backup_gap_bind({ owners: shortList(g.owners) }),
 		off: (g) => m.backup_gap_off({ names: shortList(g.owners) }),
 		container: (g) => m.backup_gap_container({ paths: shortList(g.paths) }),
+		unseen: (g) => m.backup_gap_unseen({ owners: shortList(g.owners) }),
 		nameless: (g) => m.backup_gap_nameless({ owners: shortList(g.owners) }),
 		volume: () => m.backup_gap_volume(),
 		folder: () => m.backup_gap_folder()
@@ -51,7 +52,7 @@
 			() =>
 				g.accepted
 					? m.backup_gap_unaccepted({ name: nameOf(g) })
-					: m.backup_gap_accepted({ name: nameOf(g) }),
+					: (g.kind === 'unseen' ? m.backup_gap_muted : m.backup_gap_accepted)({ name: nameOf(g) }),
 			{ key: g.id }
 		);
 </script>
@@ -64,7 +65,10 @@
 
 {#snippet stateCell(g: BackupGap)}
 	{#if g.accepted}
-		<StatusBadge tone="muted" text={m.backup_gap_state_accepted()} />
+		<StatusBadge
+			tone="muted"
+			text={g.kind === 'unseen' ? m.backup_gap_state_muted() : m.backup_gap_state_accepted()}
+		/>
 	{:else if gapWarns(g)}
 		<StatusBadge tone="warn" text={m.backup_gap_state_warns()} />
 	{:else}
@@ -100,7 +104,7 @@
 			]}
 		>
 			{#snippet actions(g: BackupGap)}
-				{#if !g.accepted && g.kind !== 'nameless'}
+				{#if !g.accepted && g.kind !== 'nameless' && g.kind !== 'unseen'}
 					<LoadingButton
 						variant="outline"
 						class="tap"
@@ -117,8 +121,14 @@
 					icon={g.accepted ? EyeIcon : EyeOffIcon}
 					label={g.accepted
 						? m.backup_gap_unaccept_label({ name: nameOf(g) })
-						: m.backup_gap_accept_label({ name: nameOf(g) })}
-					title={g.accepted ? m.backup_gap_unaccept() : m.backup_gap_accept()}
+						: (g.kind === 'unseen' ? m.backup_gap_mute_label : m.backup_gap_accept_label)({
+								name: nameOf(g)
+							})}
+					title={g.accepted
+						? m.backup_gap_unaccept()
+						: g.kind === 'unseen'
+							? m.backup_gap_mute()
+							: m.backup_gap_accept()}
 					disabled={verbs.busy(g.id)}
 					onclick={() => accept(g)}
 				/>

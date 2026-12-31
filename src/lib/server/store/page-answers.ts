@@ -16,6 +16,8 @@ export type Answer = { ok: boolean; status: number | null };
  */
 export const asBefore = (before: Answer, now: Answer): boolean =>
 	now.ok &&
+	// (behind a login one cannot see it, but "not found" is another answer than "log in")
+	!([401, 403].includes(before.status ?? 0) && [404, 410].includes(now.status ?? 0)) &&
 	(before.status === null || before.status >= 400 || (now.status ?? 0) < 400 || now.status === 401);
 
 /** Asks the page once or twice; null: the app has none. */

@@ -8420,5 +8420,14 @@
 	"store_facts_dns_here": "Leads to this server",
 	"store_facts_dns_elsewhere": "Leads to another address",
 	"store_facts_dns_none": "There is no record",
-	"store_facts_dns_unknown": "Could not be found out"
+	"store_facts_dns_unknown": "Could not be found out",
+	"backup_gap_unseen": "{owners} uses this place, and it is in the backup. Some of its folders could not be read, or there are too many to look through. A database in there would be copied while it runs and may be inconsistent. If you know that there is none, turn the warning off.",
+	"backup_gap_error_unseen": "This place is in the backup already. If you know that no database is in it, turn the warning off.",
+	"restore_error_dumps_alike": "This backup is from before 1.93.9: the service {service} has several databases, and their dumps were written under one name. It cannot be told which belongs to which container, so the restore was not started and nothing was changed. You can download the dumps from the backup and load them by hand.",
+	"backup_gap_mute": "Turn the warning off",
+	"backup_gap_mute_label": "Turn the warning off for {name}",
+	"backup_gap_muted": "The warning for {name} is off; it stays in the backup",
+	"backup_gap_state_muted": "Warning off",
+	"restore_error_copies": "The backup has more database dumps of the service {service} than its Compose file asks for containers; copies were added by hand. The extra dumps would have no container to go into, so the restore was not started and nothing was changed. You can download the dumps from the backup and load them by hand.",
+	"store_update_backup_help": "If a database of the app cannot be dumped, the app is stopped while it is copied."
 }

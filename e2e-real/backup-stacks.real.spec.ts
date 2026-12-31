@@ -31,6 +31,7 @@ vi.mock('#lib/server/agent/client.js', async (importActual) => ({
 	}
 }));
 
+import * as m from '#lib/paraglide/messages.js';
 import { readGaps } from '#lib/server/backup/backup-gaps.js';
 import { connectRepo } from '#lib/server/backup/backup-connect.js';
 import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
@@ -157,6 +158,39 @@ describe.skipIf(!ready)('the databases of a stack, saved and put back', () => {
 		const [restore] = listRestores(db);
 		const id = sourceTag({ kind: 'stack', name: NAME });
 		await run(restoreItem(restore, { kind: 'docker', id }, 'test', { db }));
+		expect(DATABASES.map(what)).toEqual(DATABASES);
+	}, 600_000);
+
+	// an update of a store app is refused without a whole backup of it: this one has to be whole
+	it('is whole enough to come back to before an update', async () => {
+		await run(
+			runBackup('manual', { db, repoIds: [repo.id], docker: own, stack: NAME, whole: true })
+		);
+		expect(lines.join('\n')).toContain(`not in this backup, or not surely whole: ${NAME}-notes-1`);
+	}, 600_000);
+
+	// regression: seen only when the present stack was down and its volumes set aside
+	it('refuses a copy too many, made by hand, before it touches the stack', async () => {
+		const dir = getStack(NAME).dir;
+		docker(
+			...['compose', '-p', NAME, '-f', `${dir}/compose.yaml`, 'up', '-d', '--no-recreate'],
+			...['--scale', 'many=3']
+		);
+		const third = `${NAME}-many-3`;
+		await vi.waitFor(() => psql(third, `create table if not exists t (v text)`), {
+			...{ timeout: 90_000, interval: 1000 }
+		});
+		await run(runBackup('manual', { db, repoIds: [repo.id], docker: own }));
+		await run(restoreFiles(repo, lastRun('files', db, repo.id)!.snapshotId!, [], { db }));
+		const ids = () =>
+			docker('ps', '--no-trunc', '-q', '--filter', `name=${NAME}`).split('\n').sort();
+		const before = ids();
+		const [restore] = listRestores(db);
+		const id = sourceTag({ kind: 'stack', name: NAME });
+		await expect(run(restoreItem(restore, { kind: 'docker', id }, 'test', { db }))).rejects.toThrow(
+			m.restore_error_copies({ service: 'many' })
+		);
+		expect(ids()).toEqual(before);
 		expect(DATABASES.map(what)).toEqual(DATABASES);
 	}, 600_000);
 

@@ -6,6 +6,14 @@ import {
 	resetRestartTries,
 	retryPausedNow
 } from './backup-pause.js';
+import { follow, resetJobs } from '#lib/server/platform/jobs.js';
+import {
+	claimDatabase,
+	databaseJob,
+	onAloneDone,
+	restoreJobKind
+} from '#lib/server/databases/holds.js';
+import { createDatabase, databaseInput } from '#lib/server/databases/rows.js';
 import { forgetStarted, noteStarted } from '#lib/server/databases/started-for-dump.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { encryptSecret } from '#lib/server/crypto.js';
@@ -213,6 +221,45 @@ describe('stopping apps for a backup', () => {
 				.all()
 				.map((e) => [e.kind, e.key, e.state])
 		).toEqual([['backup.restart', 'started', 'firing']]);
+	});
+
+	// regression: the next backup stopped it in the middle of a load its owner had started
+	it('leaves a database alone that somebody works with, and tries it the next time', async () => {
+		const db = testDb();
+		const row = createDatabase(
+			databaseInput.parse({ name: 'shop', engine: 'postgres', version: '17' }),
+			db
+		);
+		const stopped: string[] = [];
+		const a = {
+			call: (_op: string, params: { id: string }) => (
+				stopped.push(params.id),
+				Promise.resolve({ ok: true })
+			)
+		} as unknown as AgentLike;
+		await noteStarted(row.containerName, db);
+		const free = claimDatabase(row.id, 'alone');
+		expect(await endInterruptedStarts({ db, agent: a })).toEqual([]);
+		expect(getSetting('backup_started', db)).toEqual([row.containerName]);
+		expect(stopped).toEqual([]);
+		free();
+		await endInterruptedStarts({ db, agent: a });
+		expect(stopped).toEqual([row.containerName]);
+		expect(getSetting('backup_started', db)).toBeUndefined();
+	});
+
+	// regression: after a load that went well the database is in use, and the next backup stopped it
+	it('hears of work somebody started that went well, and of no other', async () => {
+		resetJobs();
+		const heard: string[] = [];
+		onAloneDone((id) => heard.push(id));
+		const run = (id: string, mode: 'alone' | 'shared', work: () => Promise<object>) =>
+			follow(databaseJob(id, mode, restoreJobKind(id), work), () => undefined);
+		await run('load', 'alone', () => Promise.resolve({}));
+		await run('dump', 'shared', () => Promise.resolve({}));
+		await run('bad', 'alone', () => Promise.reject(new Error('no'))).catch(() => undefined);
+		expect(heard).toEqual(['load']);
+		onAloneDone(() => undefined);
 	});
 
 	// regression: the later try for what an earlier backup could not start read the same list a new

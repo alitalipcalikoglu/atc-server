@@ -772,6 +772,20 @@ describe('image updates', () => {
 			expect(JSON.parse(saved().images!)).toEqual({ ghost: `ghost@${D}` });
 		});
 
+		// regression: the backup before it stops the app now; one that was still starting then counted
+		// as a page that never answered, and a broken version as a good one
+		it('looks at the page before the backup touches the app', async () => {
+			Object.assign(pageWait, { ms: 20, everyMs: 5 });
+			resetJobs();
+			let touched = false;
+			const { s } = steps({
+				backup: () => ((touched = true), job()),
+				answers: () => Promise.resolve({ ok: !touched, status: touched ? 502 : 200 })
+			});
+			await expect(end(updateInstall(install(), true, db, s))).rejects.toThrow('502');
+			expect(saved().version).toBe('0.1.0');
+		});
+
 		// an incomplete backup "looked successful" and the update went ahead on it
 		it('does not start when the backup before it did not end complete', async () => {
 			resetJobs();

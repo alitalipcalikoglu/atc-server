@@ -163,7 +163,11 @@ export async function takeSource(
 	run: Run,
 	{ attempt, mark }: BackupWriter,
 	source: DockerSource,
-	{ stopped = false, ranAgain = false }: { stopped?: boolean; ranAgain?: boolean } = {}
+	{
+		stopped = false,
+		ranAgain = false,
+		parent = null
+	}: { stopped?: boolean; ranAgain?: boolean; parent?: string | null } = {}
 ): Promise<void> {
 	const { a, emit } = run;
 	const partial = run.only ? [PARTIAL_TAG] : [];
@@ -172,6 +176,7 @@ export async function takeSource(
 	const undumped = new Set<string>();
 	/** Why the files of a database that was dumped come along. */
 	const more: string[] = [];
+	let failedDump = false;
 	if (source.mixedImages?.length)
 		emit(
 			`docker ${source.name}: containers of ${source.mixedImages.join(', ')} run different images; a restore starts them with one`
@@ -190,8 +195,17 @@ export async function takeSource(
 			},
 			{ ready: () => assertAnswers(a, askOf(d), run.signal) }
 		);
+		if (!ok) failedDump = true;
 		const beyond = ok ? await notDumped(run, d) : null;
-		if (beyond) {
+		// a volume without a name is in no copy of the files (volumesFor)
+		const lost =
+			beyond !== null && d.volumes.some((v) => !source.volumes.some((x) => x.name === v));
+		if (lost) {
+			emit(
+				`docker ${source.name}/${name}: ${beyond}; but its volume has no name and is in no copy`
+			);
+			mark(`docker ${source.name}/${name}: not surely every database`, 'failed');
+		} else if (beyond) {
 			emit(`docker ${source.name}/${name}: ${beyond}`);
 			more.push(`${name}: ${beyond}`);
 		}
@@ -240,7 +254,13 @@ export async function takeSource(
 						...partial
 					]
 				},
-				{ inconsistent: undumped.size > 0 || unsafe, notes: [...more, ...notes] }
+				{
+					inconsistent: undumped.size > 0 || unsafe,
+					notes: [...more, ...notes],
+					// the own database of the app is in its dump, whole; it is the rest that may not be
+					parent,
+					sound: more.length > 0 && !unsafe && !failedDump && notes.length === 0
+				}
 			)
 		);
 	} finally {
@@ -275,7 +295,8 @@ export async function takeImages(run: Run, { attempt, mark }: BackupWriter): Pro
 			exclude: [],
 			tags: ['docker', tag, ...(await imageMarks(image, a)), ...(run.only ? [PARTIAL_TAG] : [])],
 			stdinCommand: ['docker', 'save', image],
-			stdinFilename: SAVED_IMAGE
+			stdinFilename: SAVED_IMAGE,
+			stallMs: DUMP_STALL_MS
 		});
 	}
 }

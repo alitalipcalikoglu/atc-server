@@ -2,6 +2,26 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.93.9] - 2026-12-31
+
+### Düzeltmeler
+
+- **Yedekler, takılan döküm.** Başladıktan sonra bir saat boyunca hiç yeni veri getirmeyen döküm kesilir, veritabanının içindeki işi de sonlandırılır ve yedek geri kalanıyla sürer. Daha önce yedek elle durdurulana kadar bekliyordu.
+- **Yedekler, okunamayan yer.** Bir birimin içi okunamaz ya da taranamayacak kadar geniş olursa "veritabanı yok" sayılmaz; **Yedekte olmayanlar** sekmesinde uyarı olarak görünür ve oradan kapatılabilir. Nelerin yedekte olmadığı öğrenilemezse yedek "başarılı" bitmez.
+- **Yedekler, aynı servisin birden çok veritabanı.** Her kapsayıcının dökümü kendi adıyla saklanır ve geldiği kapsayıcıya yüklenir. Daha önce hepsi aynı adı taşıyordu ve geri yükleme yanlış dökümü yükleyebiliyordu.
+- **Yedekler, adsız birimler.** Adsız bir Docker biriminde duran veri **Yedekte olmayanlar** sekmesinde görünür ve yedeği uyarılı bitirir.
+- **Yedekler, dökümü için başlatılan veritabanı.** Döküm için geçici olarak başlatılan veritabanı durdurulamazsa kaydı silinmez; birkaç kez daha ve sonraki yedekten önce yeniden denenir.
+- **Geri yükleme.** Kendi soketinde de parola isteyen PostgreSQL'in dökümü geri yüklenir. Geri yüklenen yığının bütün servisleri ve kopyaları denetlenir; eksik olan varsa işlem başarılı sayılmaz. Compose dosyasının istediğinden çok döküm varsa geri yükleme şimdiki yığına dokunmadan durur.
+- **Mağaza, güncelleme öncesi yedek.** Tutarsız olabilecek bir kopya artık yeterli sayılmaz. Dökümü alınamayan servisler kopyalama süresince durdurulur. Okunurken silinen bir önbellek dosyası güncellemeyi engellemez.
+- **Mağaza, güncelleme denetimi.** Uygulamaya giden bütün adreslere bakılır; önceden açılan sayfanın "bulunamadı" demesi başarı sayılmaz. Web sayfası kalmayan bir sürüm, ona giden site varken kurulmaz.
+- **Mağaza, geri dönüş.** İnternetten gelmeyen imajlar kimliğiyle saklanır. Kesin bilinmeyen imajın hangi servise ait olduğu hem işlem günlüğünde hem geri dönüş bildiriminde yazar.
+- **Mağaza, adres.** Yeni sürüm beklerken eklenen adres, yeni değil çalışan sürümün servisine ve portuna gider. Yeni kurulan uygulamanın DNS kaydı ancak uygulama açılınca eklenir.
+- **Mağaza, Durumunu gör.** Uygulamanın bütün adreslerini, sertifikalarını ve DNS kayıtlarını ayrı ayrı gösterir.
+- **Yığınlar.** Yeniden başlatma kuralı `on-failure` olan servis tek seferlik iş sayılmaz; kapanırsa adı yazılır.
+- **İzleme.** Sitenin alan adı değişince yüzde yeniden başlar. Ölçülmeyen süre iki kez sayılmaz, grafik ile yüzde aynı hesabı gösterir. Yükseltmeden kalan yaklaşık dönem grafiğin altında yazar. Durum ile bildirimi her işlemde birlikte kaydedilir.
+- **Denetim günlüğü.** Bekleyen satırlar panel kapansa da kaybolmaz. Dışarı gönderim denenirken kaydedilip kaldırılan hedef yeniden açılmaz.
+- **Mağaza, hız.** Kurulu uygulamalar listesi her uygulama için ayrı soru sormaz. Adres değiştirmek ve web posta ayarı yalnız ilgili uygulamaya bakar.
+
 ## [1.93.8] - 2026-12-31
 
 ### Güvenlik

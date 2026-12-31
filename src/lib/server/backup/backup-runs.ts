@@ -173,7 +173,11 @@ export type Deps = {
 	now?: () => Date;
 	docker?: (db: Db, only?: string, unread?: (why: string) => void) => Promise<DockerSource[]>;
 	/** What this server has that the plan does not save. */
-	gaps?: (db: Db, docker: readonly DockerSource[]) => Promise<BackupGap[]>;
+	gaps?: (
+		db: Db,
+		docker: readonly DockerSource[],
+		folders?: readonly string[]
+	) => Promise<BackupGap[]>;
 	/** Writes the consistent copy of the panel database; returns where. */
 	copyPanel?: (db: Db) => Promise<string>;
 	/** How long a deletion waits for whoever reads the opened backup. */

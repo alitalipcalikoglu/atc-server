@@ -119,6 +119,17 @@ describe('what is in no backup', () => {
 		expect(gaps.some(gapWarns)).toBe(false);
 	});
 
+	// regression: a folder below that could not be read failed every backup of the server
+	it('warns of a volume that was not looked through, until that is accepted', () => {
+		const volume = { name: 'media_data', path: '/v/media_data' };
+		const f = facts({ sources: [stack('media', { volumes: [volume], unseen: [volume.path] })] });
+		const [gap] = findGaps(f);
+		expect(gap).toMatchObject({ id: 'unseen:/v/media_data', owners: ['media'], paths: [] });
+		expect(gapWarns(gap)).toBe(true);
+		const plan = { ...f.plan, accepted: [gap.id] };
+		expect(findGaps({ ...f, plan }).some(gapWarns)).toBe(false);
+	});
+
 	// regression: data in a volume without a name was in no backup, and no page said so
 	it('names data in a volume without a name by its container, unless it is dumped', () => {
 		const [data, dumped, empty] = ['a', 'b', 'c'].map((x) => x.repeat(64));

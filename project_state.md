@@ -238,3 +238,4 @@
 | 226 | 1.93.5 inceleme belgesi | bitti (2026-12-30, 1.93.6) |
 | 227 | 1.93.6 inceleme belgesi | bitti (2026-12-31, 1.93.7) |
 | 228 | Yanıt vermeyen veritabanı ve pm2'nin paketleri | bitti (2026-12-31, 1.93.8) |
+| 229 | Yedek ve güncellemede tahmin yerine kanıt | bitti (2026-12-31, 1.93.9) |

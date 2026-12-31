@@ -41,6 +41,8 @@ export type DockerSource = {
 	images?: ImagePins;
 	/** Services whose containers ran different images: a restore starts them with one. */
 	mixedImages?: string[];
+	/** Volumes and folders not looked through to the end: a database there would be copied as files. */
+	unseen?: string[];
 	/** Of an app built here: what its image is (`docker.image.config`), which no registry can tell. */
 	built?: string;
 };
@@ -75,6 +77,7 @@ const dockerSource = z.looseObject({
 	spec: z.looseObject({}).optional(),
 	images: z.record(z.string(), z.string()).optional(),
 	mixedImages: z.array(z.string()).optional(),
+	unseen: z.array(z.string()).optional(),
 	built: z.string().optional()
 });
 
@@ -165,7 +168,7 @@ const POSTGRES_LOGIN = [
 	// the official image trusts its own socket; others (bitnami) ask for the password there too
 	'PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-${POSTGRESQL_POSTGRES_PASSWORD:-${POSTGRESQL_PASSWORD:-}}}}"',
 	// or in the file its *_FILE twin names
-	'for f in "${POSTGRES_PASSWORD_FILE:-}" "${POSTGRESQL_PASSWORD_FILE:-}"; do',
+	'for f in "${POSTGRES_PASSWORD_FILE:-}" "${POSTGRESQL_POSTGRES_PASSWORD_FILE:-}" "${POSTGRESQL_PASSWORD_FILE:-}"; do',
 	'[ -z "$PGPASSWORD" ] && [ -n "$f" ] && PGPASSWORD="$(cat "$f")"; done',
 	'[ -z "$PGPASSWORD" ] || export PGPASSWORD'
 ];

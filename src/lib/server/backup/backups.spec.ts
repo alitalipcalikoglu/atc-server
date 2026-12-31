@@ -296,6 +296,32 @@ describe('a backup', () => {
 		expect(run.log).toContain('docker shop: volume shop_media');
 	});
 
+	// regression: "its files are copied too" was said of a volume that is in no copy, and all was well
+	it('counts a server whose dump lacks a database as failed when its volume has no name', async () => {
+		const volume = 'f'.repeat(64);
+		const source = {
+			...{ kind: 'stack' as const, name: 'blog', volumes: [] },
+			databases: [
+				{ service: 'db', containerName: 'blog-db-1', engine: 'mysql' as const, volumes: [volume] }
+			]
+		};
+		const inner = fakeAgent([], new Set(), false);
+		const agent: AgentLike = {
+			call: (op, params, o) => {
+				if (op !== 'docker.exec') return inner.call(op, params, o);
+				for (const line of ['schema:blog', 'schema:shop', 'own:blog', 'done'])
+					o?.onEvent?.('log', { stream: 'out', line });
+				return Promise.resolve({ exitCode: 0 } as never);
+			}
+		};
+		await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeData: false }, db);
+		const docker = () => Promise.resolve([source]);
+		const gaps = () => Promise.resolve([]);
+		await done(runBackup('manual', { db, agent, docker, gaps }));
+		expect(lastBackup(db)?.status).toBe('partial');
+	});
+
 	// regression: a list of gaps nobody could read counted as "there are none"
 	it('is no clean backup when nobody could tell what is in none', async () => {
 		const agent = fakeAgent([]);
@@ -339,11 +365,14 @@ describe('a backup', () => {
 			volumes: [{ name: 'wiki_data', path: '/v/wiki_data' }]
 		};
 		const docker = () => Promise.resolve([source]);
+		const named = vi.fn(() => Promise.resolve([]));
 		await connectRepo(repo, '', { db, agent });
 		const run = (whole?: true) =>
-			done(runBackup('manual', { db, agent, docker, stack: 'wiki', whole }));
+			done(runBackup('manual', { db, agent, docker, gaps: named, stack: 'wiki', whole }));
 		const first = await run(true);
 		expect(first.status).toBe('ok');
+		// what this backup does not hold is asked of its own folders, not of the plan
+		expect(named).toHaveBeenCalledWith(db, [source], [expect.stringContaining('/stacks/wiki')]);
 		expect(seen.filter((x) => x !== 'copy')).toEqual(['stop', 'start']);
 		expect(seen.indexOf('stop')).toBeLessThan(seen.lastIndexOf('copy'));
 		// as any other backup it is copied while it runs, with a warning
@@ -948,6 +977,64 @@ describe('a backup', () => {
 		expect(before.status).toBe('failed');
 		expect(before.error).toContain('files: incomplete');
 		expect((await go(false)).status).toBe('ok');
+	});
+
+	// regression: a cache file deleted while it was read refused the update of its app; and what may
+	// be overlooked for an update was overlooked before a restore too, which replaces the data
+	it('overlooks before an update only that files went while they were read', async () => {
+		const inner = fakeAgent([]);
+		let warning = 'lstat /v/x/cache/1: no such file or directory';
+		const agent: AgentLike = {
+			call: async (op, params, options) => {
+				const r = await inner.call(op, params, options);
+				return op === 'restic.backup' && (params as { tags: string[] }).tags.includes('docker')
+					? { ...r, warnings: [warning, 'Warning: at least one source file could not be read'] }
+					: r;
+			}
+		};
+		await connectRepo(repo, '', { db, agent });
+		const source = {
+			...{ kind: 'stack' as const, name: 'wiki', databases: [] },
+			volumes: [{ name: 'wiki_data', path: '/v/wiki_data' }]
+		};
+		const docker = () => Promise.resolve([source]);
+		const gaps = () => Promise.resolve([]);
+		const go = (how: { whole?: true; keepAll?: true }) =>
+			done(runBackup('manual', { db, agent, docker, gaps, stack: 'wiki', ...how }));
+		expect((await go({ whole: true })).status).toBe('ok');
+		expect((await go({ keepAll: true })).status).toBe('failed');
+		warning = 'open /v/x/db: permission denied';
+		expect((await go({ whole: true })).status).toBe('failed');
+	});
+
+	it('refuses before a restore what was not looked through, unless that was accepted', async () => {
+		const agent = fakeAgent([]);
+		await connectRepo(repo, '', { db, agent });
+		const source = {
+			...{
+				kind: 'stack' as const,
+				name: 'wiki',
+				databases: [],
+				unseen: ['/v/wiki_data', '/mnt/media']
+			},
+			volumes: [{ name: 'wiki_data', path: '/v/wiki_data' }]
+		};
+		const docker = () => Promise.resolve([source]);
+		const scope = {
+			name: 'stack:wiki',
+			folders: ['/var/lib/atc-test/stacks/wiki'],
+			databases: [],
+			docker: new Set(['stack:wiki']),
+			settings: false as const
+		};
+		const copyPanel = () => Promise.resolve('/var/lib/atc-test/backup/panel.db');
+		const go = () =>
+			done(runBackup('manual', { db, agent, docker, copyPanel, scope, keepAll: true }));
+		expect((await go()).error).toContain('/v/wiki_data not looked through');
+		// regression: a folder the restore leaves alone refused it, and nothing offered to accept that
+		expect((await go()).error).not.toContain('/mnt/media');
+		setPlan({ ...getPlan(db), accepted: ['unseen:/v/wiki_data'] }, db);
+		expect(await go()).toMatchObject({ status: 'ok' });
 	});
 
 	it('takes the live release along, without its modules', () => {

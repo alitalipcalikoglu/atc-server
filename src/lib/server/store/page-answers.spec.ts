@@ -9,7 +9,7 @@ it('takes a page for as good as before only when it is', () => {
 	expect([good(200, 200), good(200, 302), good(200, 401), good(404, 404), good(403, 200)]).toEqual([
 		...[true, true, true, true, true]
 	]);
-	expect([good(200, 404), good(302, 403), good(200, 502), good(200, null), good(404, 500)]).toEqual(
+	expect([good(200, 404), good(302, 403), good(200, 502), good(200, null), good(401, 404)]).toEqual(
 		[...[false, false, false, false, false]]
 	);
 });

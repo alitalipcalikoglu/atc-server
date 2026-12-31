@@ -21,6 +21,9 @@ import {
 import { recordSet } from '#lib/server/backup/backup-sets.js';
 import { eq } from 'drizzle-orm';
 
+/** A file that was listed and is gone, and the line restic closes such a run with. */
+const GONE = /no such file or directory|at least one source file could not be read/i;
+
 /** The repository went away: nothing else can be written to it. `failed`: the parts that failed. */
 export class Unreachable extends Error {
 	constructor(readonly failed: string[]) {
@@ -171,19 +174,27 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 			files = false,
 			inconsistent = false,
 			notes = [],
+			sound = false,
+			parent = null,
 			ready
 		}: {
 			files?: boolean;
 			inconsistent?: boolean;
 			notes?: readonly string[];
+			/** A warning of this part is no reason against what the backup is made for. */
+			sound?: boolean;
+			/** What was read just before, while the apps ran. */
+			parent?: string | null;
 			/** Asked first; what it throws is why this part failed. */
 			ready?: () => Promise<void>;
 		} = {}
 	): Promise<boolean> => {
 		const startedAt = run.now().toISOString();
+		/** restic had nothing to say but that files went while it read. */
+		let onlyGone = false;
 		try {
-			const part = { ...run, parentId: summary.id };
-			const { status } = await recorded(part, repo.id, kind, trigger, async () => {
+			const of = { ...run, parentId: summary.id };
+			const { status } = await recorded(of, repo.id, kind, trigger, async () => {
 				// also finds out at once that the disk or server is away, before anything is read
 				if (files) await openRepo(repo, { db, agent: a }, signal);
 				await ready?.();
@@ -197,12 +208,15 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 						stdinFilename: undefined,
 						host: undefined,
 						...params,
+						...(parent ? { parent } : {}),
 						tags: [...params.tags, ...origin]
 					},
 					{ ...unlimited, onEvent: progressLines(emit) }
 				);
 				// restic answered without a snapshot; such a part saved nothing a restore can take
 				if (!r.snapshotId) throw new Error('restic made no snapshot');
+				// (the list of the agent ends at 200: what came after is not known)
+				onlyGone = r.warnings.length < 200 && r.warnings.every((w) => GONE.test(w));
 				const warnings = [...notes, ...r.warnings];
 				for (const w of warnings.slice(0, 20)) emit(`  warning: ${w}`);
 				emit(
@@ -226,13 +240,18 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 					}
 				};
 			});
-			parts.push({
+			const part: BackupPart = {
 				label,
 				status: status === 'warning' ? 'warning' : 'ok',
 				startedAt,
 				finishedAt: run.now().toISOString(),
 				...(inconsistent ? { inconsistent } : {})
-			});
+			};
+			parts.push(part);
+			// what an app deletes while it is read is in no backup of the moment after either. Only for
+			// the update of an app: a restore replaces what is there now, whatever this holds
+			if (run.whole && onlyGone && (sound || (notes.length === 0 && !inconsistent)))
+				besides.add(part);
 			noteSet();
 			return true;
 		} catch (e) {

@@ -105,6 +105,11 @@ export const backupOps = {
 				stdinFilename: z.string().max(200).optional(),
 				/** The backup is ended when `stdinCommand` brought nothing more in this time. */
 				stallMs: z.number().int().min(100).optional(),
+				/** Files unchanged since this snapshot are not read again, whatever paths it was of. */
+				parent: z
+					.string()
+					.regex(/^[0-9a-f]{8,64}$/)
+					.optional(),
 				/** The data itself, when it is a text the panel has (it goes through a file, not argv). */
 				stdinText: z.string().max(1_000_000).optional(),
 				host: z.string().max(64).optional()

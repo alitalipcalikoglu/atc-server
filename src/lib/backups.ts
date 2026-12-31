@@ -341,7 +341,7 @@ export const PAUSE_LIMIT_MINUTES = 10;
 export type BackupGap = {
 	/** `<kind>:<name>`. */
 	id: string;
-	kind: 'disk' | 'bind' | 'nameless' | 'off' | 'container' | 'volume' | 'folder';
+	kind: 'disk' | 'bind' | 'nameless' | 'unseen' | 'off' | 'container' | 'volume' | 'folder';
 	name: string;
 	/** What the plan takes when it is added. */
 	paths: string[];
@@ -352,7 +352,7 @@ export type BackupGap = {
 };
 /** Part of something the backup takes, and yet not in it: the backup is not called a clean one. */
 export const gapWarns = (g: Pick<BackupGap, 'kind' | 'accepted'>): boolean =>
-	!g.accepted && (g.kind === 'disk' || g.kind === 'bind' || g.kind === 'nameless');
+	!g.accepted && ['disk', 'bind', 'nameless', 'unseen'].includes(g.kind);
 
 // ---- what stops during a backup ------------------------------------------------------------------
 export const PAUSE_KINDS = ['app', 'stack', 'container'] as const;

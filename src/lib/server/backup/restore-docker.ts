@@ -10,7 +10,7 @@ import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
 import { MAIL_STACK } from '#lib/shared/mail-stack.js';
 import * as m from '#lib/paraglide/messages.js';
 import { keepCopies } from '#lib/server/docker/stack-plan.js';
-import { watchServices } from '#lib/server/docker/stack-watch.js';
+import { planOf, watchServices } from '#lib/server/docker/stack-watch.js';
 import type { Archive } from '#lib/server/backup/archive.js';
 import {
 	type DockerDatabase,
@@ -141,6 +141,23 @@ export function missingData(source: DockerSource, snapshots: readonly ResticSnap
 	];
 }
 
+/**
+ * The service whose file asks for fewer containers than there are dumps (one scaled by hand); null:
+ * none, or not known. Asked before anything is stopped: a dump without its container has no place.
+ */
+export function overCrowded(
+	source: Pick<DockerSource, 'databases'>,
+	/** Containers per service, as the saved file asks for them. */
+	copies: ReadonlyMap<string, number> | undefined
+): string | null {
+	const over = source.databases.find(
+		(d) =>
+			source.databases.filter((x) => x.service === d.service).length >
+			(copies?.get(d.service) ?? Infinity)
+	);
+	return over?.service ?? null;
+}
+
 export function dockerBlocked(
 	source: DockerSource,
 	snapshots: readonly ResticSnapshot[],
@@ -148,7 +165,21 @@ export function dockerBlocked(
 	db: Db = getDb()
 ): string | null {
 	const missing = missingData(source, snapshots);
-	if (missing.length) return m.restore_error_no_data_of({ names: missing.join(', ') });
+	if (missing.length) {
+		// before 1.93.9 the dumps of several containers of one service had one name
+		const alike = source.databases.filter(
+			(d) =>
+				missing.includes(dumpName(source, d)) &&
+				dumpName(source, d) !== d.service &&
+				withTags(snapshots, sourceTag(source), serviceTag(d.service))
+		);
+		const names = alike.map((d) => dumpName(source, d));
+		const rest = missing.filter((name) => !names.includes(name));
+		return [
+			...(alike.length ? [m.restore_error_dumps_alike({ service: alike[0].service })] : []),
+			...(rest.length ? [m.restore_error_no_data_of({ names: rest.join(', ') })] : [])
+		].join(' ');
+	}
 	if (source.kind === 'container') {
 		if (!source.spec) return m.restore_error_no_data();
 		const there = containers.find((c) => c.name === source.name);
@@ -342,11 +373,16 @@ export async function freshFolder(
 export function ownContainer<T extends Pick<DockerContainer, 'name' | 'labels'>>(
 	list: readonly T[],
 	d: Pick<DockerDatabase, 'service' | 'containerName'>,
-	ofStack: boolean
+	ofStack: boolean,
+	/** The only database of its service: whatever the one container is called, it is that one's. */
+	alone = true
 ): T | undefined {
 	if (!ofStack) return list[0];
 	const same = list.filter((c) => c.labels[SERVICE_LABEL] === d.service);
-	return same.find((c) => c.name === d.containerName) ?? (same.length === 1 ? same[0] : undefined);
+	return (
+		same.find((c) => c.name === d.containerName) ??
+		(alone && same.length === 1 ? same[0] : undefined)
+	);
 }
 
 /** One question whether a database is ready; the wait around it asks again. */
@@ -400,6 +436,13 @@ type Brought = {
 	/** The ones Compose had made. */
 	labelled: string[];
 };
+
+async function assertRoom(ctx: DockerCtx, source: DockerSource, dir: string): Promise<void> {
+	if (source.databases.length < 2) return;
+	const { plan } = await planOf({ project: source.name, dir, file: STACK_FILE }, ctx.a);
+	const crowd = overCrowded(source, plan?.copies);
+	if (crowd) throw new Error(m.restore_error_copies({ service: crowd }));
+}
 
 /** First: everything out of the repository, on the disk the volumes are on, and looked at. */
 async function bringOut(ctx: RestoreContext, source: DockerSource, dir: string): Promise<Brought> {
@@ -530,7 +573,10 @@ async function bringOut(ctx: RestoreContext, source: DockerSource, dir: string):
 			});
 	}
 	const pins = await bringImages(ctx, source.images ?? {});
-	if (folder) await checkPins(ctx, { name, dir: folder.at }, pins);
+	if (folder) {
+		await checkPins(ctx, { name, dir: folder.at }, pins);
+		await assertRoom(ctx, source, folder.at);
+	}
 	return { work, dumps, folder, pins, before, brought, exchanged, aside, labelled };
 }
 
@@ -638,7 +684,12 @@ async function putNew(
 		await fillVolume(ctx, at, from);
 	}
 	for (const { database: d, file } of dumps) {
-		const own = ownContainer(await containersOf(next), d, next.kind === 'stack');
+		const own = ownContainer(
+			await containersOf(next),
+			d,
+			next.kind === 'stack',
+			dumpName(source, d) === d.service
+		);
 		if (!own) throw new Error(m.restore_error_no_answer({ name: dumpName(source, d) }));
 		await loadDump(ctx, d, own.name, file);
 	}
