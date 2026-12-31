@@ -362,7 +362,7 @@ async function clearAway(row: StackRow, user: string, data: boolean, db: Db, via
 async function stopClient(user: string, via: AgentLike): Promise<void> {
 	const { containers } = await via.call(
 		'docker.containers',
-		{ all: true, images: false },
+		{ all: true, managed: false, images: false },
 		{ timeoutMs: 30_000 }
 	);
 	// whole names: `ofis-server` may be the account of another server
@@ -371,7 +371,7 @@ async function stopClient(user: string, via: AgentLike): Promise<void> {
 		if (c.composeProject === DEPOT_STACK && own.includes(c.name))
 			await via.call(
 				'docker.container.action',
-				{ id: c.id, action: 'remove' },
+				{ id: c.id, action: 'remove', timeoutSec: 10 },
 				{ timeoutMs: 60_000 }
 			);
 }
