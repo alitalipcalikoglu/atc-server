@@ -25,6 +25,7 @@ const facts = (more: Partial<GapFacts> = {}): GapFacts => ({
 	sources: [],
 	containers: [],
 	volumes: [],
+	nameless: new Set(),
 	folders: [],
 	off: [],
 	...more
@@ -35,6 +36,7 @@ const uses = (name: string, project: string | null, own: boolean, ...sources: st
 	project,
 	own,
 	mounts: sources.map((source) => ({
+		destination: '/data',
 		type: source.startsWith('/') ? 'bind' : 'volume',
 		source
 	}))
@@ -115,6 +117,31 @@ describe('what is in no backup', () => {
 		]);
 		expect(gaps[0].paths).toEqual(['/opt/legacy', '/var/lib/docker/volumes/legacy_db/_data']);
 		expect(gaps.some(gapWarns)).toBe(false);
+	});
+
+	// regression: data in a volume without a name was in no backup, and no page said so
+	it('names data in a volume without a name by its container, unless it is dumped', () => {
+		const [data, dumped, empty] = ['a', 'b', 'c'].map((x) => x.repeat(64));
+		const f = facts({
+			sources: [
+				stack('media', {
+					databases: [
+						{ service: 'db', containerName: 'media-db-1', engine: 'postgres', volumes: [dumped] }
+					]
+				})
+			],
+			containers: [
+				uses('media-web-1', 'media', true, data, empty),
+				uses('media-db-1', 'media', true, dumped)
+			],
+			volumes: [data, dumped, empty].map((name) => ({ name, path: `/var/lib/docker/${name}` })),
+			nameless: new Set([data, dumped])
+		});
+		const gaps = findGaps(f);
+		expect(gaps).toMatchObject([
+			{ kind: 'nameless', id: 'nameless:media-web-1:/data', owners: ['media'], paths: [] }
+		]);
+		expect(gaps.every(gapWarns)).toBe(true);
 	});
 
 	it('names a switched-off part only when there is something in it', () => {

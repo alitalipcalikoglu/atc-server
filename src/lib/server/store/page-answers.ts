@@ -9,6 +9,15 @@ import type { StoreTemplate } from '#lib/store.js';
 
 export type Answer = { ok: boolean; status: number | null };
 
+/**
+ * Whether a page answers as well as it did before. Any answer but an error of the server says that
+ * the program runs; that a page which was there is "not found" now is no success all the same. One
+ * that asks for a login meanwhile is.
+ */
+export const asBefore = (before: Answer, now: Answer): boolean =>
+	now.ok &&
+	(before.status === null || before.status >= 400 || (now.status ?? 0) < 400 || now.status === 401);
+
 /** Asks the page once or twice; null: the app has none. */
 export async function pageAnswers(
 	stack: string,
@@ -36,6 +45,7 @@ export const pageWait = { ms: 10 * 60_000, everyMs: 2000 };
 
 /** Waits until the page answers as it did before the update; throws when it does not in time. */
 export async function pageBack(
+	before: Answer,
 	ask: () => Promise<Answer | null> | undefined,
 	emit: (line: string) => void,
 	what = 'its page'
@@ -44,7 +54,7 @@ export async function pageBack(
 	for (let said = false; ; said = true) {
 		const now = await ask();
 		if (!now) return;
-		if (now.ok) return emit(`-- ${what} answers (${now.status})`);
+		if (asBefore(before, now)) return emit(`-- ${what} answers (${now.status})`);
 		if (Date.now() >= until)
 			throw new Error(
 				now.status === null

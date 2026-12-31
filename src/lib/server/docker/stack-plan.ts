@@ -10,7 +10,7 @@ export type StackPlan = {
 	copies: Map<string, number>;
 	/** The services that never end by themselves: one that did, even well, is not there any more. */
 	lasting: Set<string>;
-	/** The services whose work is known to end: another one waits for that, or the file says so. */
+	/** The services whose work is known to end: another one waits for that. */
 	ends: Set<string>;
 };
 
@@ -26,8 +26,9 @@ const filled = (v: unknown): boolean => Array.isArray(v) && v.length > 0;
 /**
  * A service somebody connects to (it publishes or exposes a port), one whose health is looked at or
  * waited for, or one that is to be started again however it ended, is meant to stay. One another
- * service waits for to end has a work that ends, and so has one that is started again after an error
- * only. Of a worker that says none of this the file does not tell; the watch says when it has ended.
+ * service waits for to end has a work that ends. "Again after an error only" says neither: servers
+ * are run that way as well. Of a worker that says none of this the file does not tell; the watch
+ * says when it has ended.
  */
 export function stackPlan(config: string): StackPlan {
 	const services = Object.entries(
@@ -39,12 +40,7 @@ export function stackPlan(config: string): StackPlan {
 				.filter(([, d]) => d?.condition === condition)
 				.map(([name]) => name)
 		);
-	const ends = new Set([
-		...awaited('service_completed_successfully'),
-		...services
-			.filter(([, s]) => typeof s.restart === 'string' && s.restart.startsWith('on-failure'))
-			.map(([name]) => name)
-	]);
+	const ends = new Set(awaited('service_completed_successfully'));
 	const healthy = new Set(awaited('service_healthy'));
 	const lasting = services
 		.filter(
@@ -68,11 +64,17 @@ export const asksForNone = (plan: StackPlan | undefined): Map<string, number> | 
 const kept = z.record(z.string(), z.number());
 
 /** Keeps what the last start was checked against, for the pages that show the stack later. */
-export function keepCopies(name: string, copies: Map<string, number>, db: Db = getDb()): void {
+export function keepCopies(
+	name: string,
+	copies: Map<string, number>,
+	db: Db = getDb(),
+	/** When the file was read: containers made after it may be of another one. */
+	at = new Date()
+): void {
 	db.update(stack)
 		.set({
 			copies: JSON.stringify(Object.fromEntries(copies)),
-			copiesAt: new Date().toISOString()
+			copiesAt: at.toISOString()
 		})
 		.where(eq(stack.name, name))
 		.run();

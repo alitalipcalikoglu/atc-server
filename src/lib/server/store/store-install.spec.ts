@@ -13,13 +13,8 @@ import { endGates, gateOf } from '#lib/server/sites/gate.js';
 import { readSiteRules, saveSiteRules } from '#lib/server/sites/site-rules.js';
 import { createSite, siteInput } from '#lib/server/sites/sites.js';
 import { eq } from 'drizzle-orm';
-import {
-	getInstall,
-	installTemplate,
-	installViews,
-	removeInstall,
-	StoreError
-} from '#lib/server/store/store.js';
+import { getInstall, installTemplate, removeInstall, StoreError } from '#lib/server/store/store.js';
+import { installViews } from '#lib/server/store/install-views.js';
 import { installFacts } from '#lib/server/store/facts.js';
 import { findTemplate } from '#lib/server/store/templates.js';
 import { setInstallAddress } from '#lib/server/store/address.js';
@@ -439,6 +434,20 @@ describe('the address of an installed app', () => {
 		expect(getInstall('nocaddy', db)).toMatchObject({ siteId: null, pendingUpdate: null });
 	});
 
+	// regression: an app that did not start left its record at the DNS service
+	it('points the domain of a new app only once it runs', async () => {
+		const point = vi.fn((d: string) => Promise.resolve({ pointed: [d], failed: [] }));
+		const first = await installTemplate(
+			{ ...input('late'), domain: 'late.example.com', point },
+			'en',
+			db
+		);
+		expect(point).not.toHaveBeenCalled();
+		await done(first.job);
+		expect(point).toHaveBeenCalledExactlyOnceWith('late.example.com');
+		expect(first.job.result).toMatchObject({ dns: { pointed: ['late.example.com'] } });
+	});
+
 	it('points the domain once all has worked, and says what the DNS service refused', async () => {
 		await done((await installTemplate(input('dns'), 'en', db)).job);
 		const { disk, steps: s } = steps("ATC_URL=''\n");
@@ -485,7 +494,7 @@ describe('the address of an installed app', () => {
 		).rejects.toMatchObject({ code: 'unfinished' });
 		// the row says so, and not "running"
 		expect((await view('half')).state).toBe('unfinished');
-		expect((await installFacts(row, db)).site).toBeNull();
+		expect((await installFacts(row, db)).sites).toEqual([]);
 	});
 
 	// "it runs" says nothing of the page and of the address: each is told by itself
@@ -495,7 +504,7 @@ describe('the address of an installed app', () => {
 		expect(await installFacts(getInstall('facts', db)!, db)).toMatchObject({
 			...{ running: 2, meant: 2, unhealthy: 0, starting: 0 },
 			page: { at: 'web:80' },
-			site: { at: 'https://facts.example.com', ok: true }
+			sites: [{ at: 'https://facts.example.com', ok: true, trusted: true, dns: 'here' }]
 		});
 	});
 });

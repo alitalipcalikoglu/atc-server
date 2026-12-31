@@ -70,7 +70,6 @@
 
 	const done = (data: Record<string, unknown>): void => {
 		const r = data as Partial<Result>;
-		showDnsResult(data.dns);
 		result = {
 			name: shown?.name ?? '',
 			notes: r.notes ?? '',
@@ -132,7 +131,10 @@
 <JobDialog
 	bind:jobId
 	title={m.store_install_job({ name: result?.name ?? '' })}
-	onend={(good: boolean) => (ok = good)}
+	onend={(good: boolean, answer) => {
+		ok = good;
+		showDnsResult((answer as { dns?: unknown } | null)?.dns);
+	}}
 />
 
 {#if result && jobId === null}

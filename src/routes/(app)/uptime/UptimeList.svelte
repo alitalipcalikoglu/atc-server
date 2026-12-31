@@ -305,6 +305,11 @@
 						{m.uptime_history_from({ time: formatDateTime(viewing.historyFrom) })}
 					</Muted>
 				{/if}
+				{#if history.shown?.estimatedUntil}
+					<Muted as="span">
+						{m.uptime_estimated({ time: formatDateTime(history.shown.estimatedUntil) })}
+					</Muted>
+				{/if}
 				{#if viewing.since}
 					<Muted as="span">
 						{m.uptime_since({ state: stateText(viewing), time: formatDateTime(viewing.since) })}

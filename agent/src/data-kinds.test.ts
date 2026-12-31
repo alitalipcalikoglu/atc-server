@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -46,7 +46,18 @@ describe('the kind of database in a folder', () => {
 		await touch('site/index.html', 'site/uploads/a.jpg', 'site/CURRENT', 'site/mysql/x');
 		expect(await dataKind(join(dir, 'site'))).toBeNull();
 		expect(await dataKind(join(dir, 'nothing-here'))).toBeNull();
+		await touch('one.conf');
+		expect(await dataKind(join(dir, 'one.conf'))).toBeNull();
 		expect(kindOfEntries(new Set(['PG_VERSION']))).toBeNull();
+	});
+
+	// regression: a folder that could not be read, and one with too many, counted as "no database"
+	it('says when it could not look', async () => {
+		await touch('shut/data/x', 'wide/a/', 'wide/b/', 'wide/c/');
+		await symlink(join(dir, 'loop'), join(dir, 'loop'));
+		expect(await dataKind(join(dir, 'loop'))).toBe('unread');
+		expect(await dataKind(join(dir, 'wide'), 3)).toBe('cut');
+		expect(await dataKind(join(dir, 'wide'), 4)).toBeNull();
 	});
 
 	it('does not look deeper than data ever lies', async () => {

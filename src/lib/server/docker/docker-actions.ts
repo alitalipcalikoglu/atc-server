@@ -1,5 +1,6 @@
 // Form-action bodies of /docker and /docker/[id]: parse, run through the docker adapter, audit.
 import { retryPausedNow } from '#lib/server/backup/backup-pause.js';
+import { forgetStarted } from '#lib/server/databases/started-for-dump.js';
 import { fake } from '#lib/server/fake.js';
 import { availableParallelism } from 'node:os';
 import type { RequestEvent } from '@sveltejs/kit';
@@ -123,6 +124,8 @@ export const containerActionAction = readingFirst(
 			`container.${action}`,
 			row.name,
 			async () => {
+				// what its owner does with it from now on is no longer the backup's to undo
+				if (own) forgetStarted(row.name);
 				await (own
 					? withDatabase(own, () => containerAction(row.id, action))
 					: containerAction(row.id, action));

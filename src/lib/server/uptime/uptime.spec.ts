@@ -20,8 +20,10 @@ vi.mock('#lib/server/notify/events.js', () => ({
 		if (state.refuse) throw new Error('disk full');
 		state.fired.push({ kind, key, title: input.title });
 	},
-	resolve: (kind: string, key: string, input: { title: string }) =>
-		state.resolved.push({ kind, key, title: input.title }),
+	resolve: (kind: string, key: string, input: { title: string }) => {
+		if (state.refuse) throw new Error('disk full');
+		state.resolved.push({ kind, key, title: input.title });
+	},
 	isOpen: (kind: string, key: string) =>
 		state.fired.filter((f) => f.kind === kind && f.key === key).length >
 		state.resolved.filter((f) => f.kind === kind && f.key === key).length
@@ -897,6 +899,45 @@ describe('time that was not measured', () => {
 		expect(after.unmeasured).toBe((331 - 46) * 60_000);
 	});
 
+	// regression: figures an upgrade had put together from the old record were shown like measured ones
+	it('says up to when the figures were put together from an older record', async () => {
+		await run(0);
+		state
+			.db!.update(uptimeCheck)
+			.set({ estimatedUntil: t(5).toISOString() })
+			.run();
+		expect(uptimeRange(blog, '24h', state.db!, t(6)).estimatedUntil).toBe(t(5).toISOString());
+		state
+			.db!.update(uptimeCheck)
+			.set({ estimatedUntil: t(-60).toISOString() })
+			.run();
+		expect(uptimeRange(blog, '24h', state.db!, t(6)).estimatedUntil).toBeNull();
+	});
+
+	// regression: the domain of a site changed, and the new address went on with the old one's figures
+	it('begins the figures anew when the site moves to another domain', async () => {
+		syncChecks(state.db!, t(0));
+		await run(0, down);
+		state.db!.update(site).set({ domains: '["moved.test"]' }).run();
+		syncChecks(state.db!, t(7));
+		expect(getCheck(blog, state.db!)?.historyFrom).toBe(t(7).toISOString());
+		await run(10);
+		expect(uptimePercents(state.db!, t(11)).get(blog)?.['24h']).toBe(100);
+	});
+
+	// regression: the line of the chart left out the time taken for down, the number above it did not
+	it('shows the time taken for down in the chart as in the number', async () => {
+		state.db!.update(uptimeCheck).set({ intervalMin: 1 }).run();
+		for (let m = 0; m < 30; m++) await run(m);
+		for (const m of [30, 31, 32, 34, 38, 46, 61, 76, 91]) await run(m, down);
+		const r = uptimeRange(blog, '24h', state.db!, t(91));
+		expect(r.percent).toBeLessThan(34);
+		const last = r.points.at(-1)!;
+		expect(last.up).toBe(0);
+		// the buckets of the silence are there, each as down as the number says
+		expect(r.points.filter((p) => p.up === 0).length).toBeGreaterThan(1);
+	});
+
 	// regression: another address went on with the figures of the one before
 	it('begins the figures anew when a check asks for something else', async () => {
 		await run(0, down);
@@ -1000,7 +1041,49 @@ describe('time that was not measured', () => {
 });
 
 // regression: the sums behind the Uptime page ran on the main thread at every load
+describe('a check and its alert', () => {
+	// regression: with the state written and the alert not, no later look found a change to close it
+	it('change together or not at all when the check is edited, paused, moved or deleted', () => {
+		const input = {
+			...{ id: blog, name: '', url: 'https://www.blog.test/x', interval: 5, timeout: 10 },
+			...{ downAfter: 2, expectStatus: null, keyword: null }
+		};
+		const moved = () => {
+			state.db!.update(site).set({ domains: '["elsewhere.test"]' }).run();
+			syncChecks();
+		};
+		for (const work of [
+			() => updateCheck({ ...input, expectStatus: 418 }),
+			() => setCheckEnabled(blog, false),
+			() => deleteCheck(blog),
+			moved
+		]) {
+			state.db!.update(uptimeCheck).set({ state: 'down' }).run();
+			const before = getCheck(blog);
+			state.refuse = true;
+			expect(work).toThrow();
+			state.refuse = false;
+			expect(getCheck(blog)).toEqual(before);
+		}
+	});
+});
+
 describe('the percents of the page', () => {
+	// regression: a check that asks something else showed the old figures for twenty seconds more
+	it('are not kept past a change of what a check asks', async () => {
+		const { forgetPercents, uptimePercentsKept } = await import('./history.js');
+		forgetPercents();
+		const none: ReturnType<typeof uptimePercentsKept> = new Map();
+		const read = vi.fn(() => none);
+		uptimePercentsKept(1000, read);
+		uptimePercentsKept(1001, read);
+		expect(read).toHaveBeenCalledTimes(1);
+		state.db!.update(uptimeCheck).set({ historyFrom: '2026-12-31T00:00:00.000Z' }).run();
+		uptimePercentsKept(1002, read);
+		expect(read).toHaveBeenCalledTimes(2);
+		forgetPercents();
+	});
+
 	it('are summed once for the loads of twenty seconds, and again after a check run by hand', async () => {
 		const { forgetPercents, uptimePercentsKept, PERCENTS_KEEP_MS } = await import('./history.js');
 		forgetPercents();

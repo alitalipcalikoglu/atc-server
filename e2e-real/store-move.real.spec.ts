@@ -167,7 +167,7 @@ describe.skipIf(!ready)('an app whose page moves with a new version', () => {
 		expect(await installFacts(getInstall(NAME, state.db!)!, state.db!)).toMatchObject({
 			...{ running: 1, meant: 1 },
 			page: { at: 'front:9090', ok: true },
-			site: { ok: true, status: 200 }
+			sites: [{ ok: true, status: 200 }]
 		});
 	});
 

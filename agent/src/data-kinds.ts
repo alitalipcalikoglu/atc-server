@@ -15,7 +15,7 @@ export type DataKind = 'postgres' | 'mysql' | 'other';
 /** How deep below the folder the data may lie (`/bitnami/postgresql/data`, `/config/databases`). */
 export const KIND_DEPTH = 3;
 /** Folders looked into at most, for one path: a volume of an application may hold very many. */
-export const KIND_FOLDERS = 200;
+export const KIND_FOLDERS = 2000;
 
 /** The kind the entries of one folder tell of. */
 export function kindOfEntries(names: ReadonlySet<string>): DataKind | null {
@@ -35,18 +35,29 @@ export function kindOfEntries(names: ReadonlySet<string>): DataKind | null {
 	return null;
 }
 
+/** 'unread': a folder could not be read; 'cut': there are more folders than are looked into. */
+export type Told = DataKind | 'unread' | 'cut' | null;
+/** Nothing there to read: a folder that went meanwhile, or a single file that is bound. */
+const NOT_A_FOLDER = new Set(['ENOENT', 'ENOTDIR']);
+
 /**
- * The kind of database below `path`, or null. Breadth first, so the data of the folder itself wins
- * over something deeper; a folder that cannot be read tells nothing.
+ * The kind of database below `path`; null: every folder was read and none is one. Breadth first, so
+ * the data of the folder itself wins over something deeper.
  */
-export async function dataKind(path: string): Promise<DataKind | null> {
+export async function dataKind(path: string, most = KIND_FOLDERS): Promise<Told> {
 	let level = [path];
 	let looked = 0;
+	let unread = false;
 	for (let depth = 0; depth <= KIND_DEPTH && level.length > 0; depth++) {
 		const next: string[] = [];
 		for (const dir of level) {
-			if (++looked > KIND_FOLDERS) return null;
-			const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+			if (++looked > most) return unread ? 'unread' : 'cut';
+			const entries = await readdir(dir, { withFileTypes: true }).catch(
+				(e: NodeJS.ErrnoException) => {
+					if (!NOT_A_FOLDER.has(e.code ?? '')) unread = true;
+					return [];
+				}
+			);
 			const kind = kindOfEntries(new Set(entries.map((e) => e.name)));
 			if (kind) return kind;
 			for (const e of entries)
@@ -54,7 +65,7 @@ export async function dataKind(path: string): Promise<DataKind | null> {
 		}
 		level = next;
 	}
-	return null;
+	return unread ? 'unread' : null;
 }
 
 // ---- before a volume is deleted --------------------------------------------------------------------

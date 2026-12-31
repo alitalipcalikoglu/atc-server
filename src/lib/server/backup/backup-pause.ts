@@ -315,22 +315,10 @@ export async function endInterruptedPause(deps: Deps = {}): Promise<string[]> {
 	return startAgain(held, deps);
 }
 
-/** Before a backup starts the container of a database that is kept stopped: on disk first. */
-export async function noteStarted(name: string, db: Db = getDb()): Promise<void> {
-	const now = getSetting('backup_started', db) ?? [];
-	if (!now.includes(name)) setSetting('backup_started', [...now, name], db);
-	await onDisk(db);
-}
-/** It is stopped again, or its backup has said that it is not. */
-export function forgetStarted(name: string, db: Db = getDb()): void {
-	const left = (getSetting('backup_started', db) ?? []).filter((n) => n !== name);
-	if (left.length > 0) setSetting('backup_started', left, db);
-	else deleteSetting('backup_started', db);
-}
-
 const STARTED_KEY = 'started';
 /**
- * Panel start: the databases the last run had started for their dump and did not stop again
+ * Panel start, and before a backup: the databases an earlier run had started for their dump and did
+ * not stop again. One that still does not stop stays written down for the next time
  * (before: with the restart rule of their containers they then ran for good). Returns the
  * ones that could not be stopped; those are told, once.
  */
@@ -353,7 +341,8 @@ export async function endInterruptedStarts({ db = getDb(), agent: a = agent }: D
 				log.error({ err: e, name }, 'backup: a database started for its dump is not stopped');
 				failed.push(name);
 			});
-	deleteSetting('backup_started', db);
+	if (failed.length > 0) setSetting('backup_started', failed, db);
+	else deleteSetting('backup_started', db);
 	if (failed.length > 0)
 		fire(
 			'backup.restart',

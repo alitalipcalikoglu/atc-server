@@ -19,7 +19,7 @@ import {
 import { pendingRules } from '#lib/server/store/source-updates.js';
 import { listOwnTemplates, rowPending, rowSource } from '#lib/server/store/sources.js';
 import { allTemplates, learnReviews, searchStore } from '#lib/server/store/templates.js';
-import { installViews } from '#lib/server/store/store.js';
+import { installViews } from '#lib/server/store/install-views.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { STORE_CATEGORIES, STORE_TABS, ownTemplateView, type StoreTab } from '#lib/store.js';
 import type { Actions, PageServerLoad } from './$types';

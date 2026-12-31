@@ -143,7 +143,14 @@ defineOp('docker.dataKinds', async ({ paths }) => {
 		path,
 		kind: await dataKind(path)
 	}));
-	return { kinds: kinds.flatMap((k) => (k.kind ? [{ path: k.path, kind: k.kind }] : [])) };
+	const of = (state: 'unread' | 'cut') => kinds.filter((k) => k.kind === state).map((k) => k.path);
+	return {
+		kinds: kinds.flatMap(({ path, kind }) =>
+			kind && kind !== 'unread' && kind !== 'cut' ? [{ path, kind }] : []
+		),
+		unread: of('unread'),
+		cut: of('cut')
+	};
 });
 
 defineOp('docker.volumes', async () => {

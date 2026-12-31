@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	endInterruptedStarts,
-	forgetStarted,
 	liveCopied,
-	noteStarted,
 	pause,
 	resetRestartTries,
 	retryPausedNow
 } from './backup-pause.js';
+import { forgetStarted, noteStarted } from '#lib/server/databases/started-for-dump.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
@@ -204,7 +203,8 @@ describe('stopping apps for a backup', () => {
 		await noteStarted('atc-db-stuck', db);
 		expect(await endInterruptedStarts({ db, agent: a })).toEqual(['atc-db-stuck']);
 		expect(stopped).toEqual(['stop atc-db-shop']);
-		expect(getSetting('backup_started', db)).toBeUndefined();
+		// regression: also what could not be stopped was forgotten
+		expect(getSetting('backup_started', db)).toEqual(['atc-db-stuck']);
 		// the one that still runs is told
 		expect(
 			db

@@ -1,8 +1,9 @@
 import { AUDIT_ROWS_MAX } from '#lib/maintenance.js';
-import { sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deleteInChunks, keepNewest } from '#lib/server/db/chunked.js';
 import { auditLog } from '#lib/server/db/schema.js';
+import { keepWaiting, leftWaiting, noteWaiting, type WaitingLine } from './audit-waiting.js';
 import { publishScopes, scopesOfAction } from './live.js';
 import { log } from '#lib/server/log.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
@@ -75,7 +76,7 @@ export const onAudit = (fn: () => void): void => {
 	told = fn;
 };
 
-type NewLine = typeof auditLog.$inferInsert;
+type NewLine = WaitingLine;
 /** Lines the database refused, oldest first, with the time they are of; `lost`: how many went. */
 const refused = new WeakMap<Db, { lines: NewLine[]; lost: number }>();
 /** Past this many the oldest waiting ones go; the journal of the panel has them. */
@@ -91,7 +92,7 @@ export function unwrittenAudit(database: Db = getDb()): number {
  * Writes one line. It never throws: the line tells of something that has happened, and a database
  * that refuses it does not undo that. Thrown, it made a finished change answer as a failed one, and
  * a job that runs came back without its id. A refused line goes to the journal of the panel, waits in
- * memory and is written as soon as the database takes it, before any newer one.
+ * memory and on the disk, and is written as soon as the database takes it, before any newer one.
  */
 export function audit(
 	actor: string,
@@ -126,10 +127,40 @@ function wait(line: NewLine, database: Db): void {
 		lookAgain(database);
 	}
 	r.lines.push(line);
-	if (r.lines.length > WAITING_MAX) {
-		r.lines.shift();
-		r.lost++;
+	if (r.lines.length <= WAITING_MAX) return onDiskToo.has(database) ? noteWaiting(line) : undefined;
+	r.lines.shift();
+	r.lost++;
+	if (onDiskToo.has(database)) keepWaiting(r.lines);
+}
+/** Of the panel's own log the lines that wait are on the disk as well (audit-waiting.ts). */
+const onDiskToo = new WeakSet<Db>();
+/** Start of the panel: the lines the last run could not write any more, before any new one. */
+export function writeLeftAudit(database: Db = getDb()): void {
+	onDiskToo.add(database);
+	// one that got in just before the panel ended is there already
+	const lines = leftWaiting().filter(
+		(l) =>
+			!database
+				.select({ id: auditLog.id })
+				.from(auditLog)
+				.where(
+					and(
+						eq(auditLog.at, l.at),
+						eq(auditLog.actor, l.actor),
+						eq(auditLog.action, l.action),
+						l.target === null ? isNull(auditLog.target) : eq(auditLog.target, l.target)
+					)
+				)
+				.get()
+	);
+	if (lines.length === 0) return keepWaiting([]);
+	const r = refused.get(database);
+	if (r) r.lines.unshift(...lines);
+	else {
+		refused.set(database, { lines, lost: 0 });
+		lookAgain(database);
 	}
+	writeWaiting(database);
 }
 function lookAgain(database: Db): void {
 	setTimeout(() => {
@@ -150,7 +181,9 @@ function writeWaiting(database: Db): void {
 			write(
 				{
 					...{ at: next.at, actor: 'panel', action: 'system.audit_lost' },
-					detail: JSON.stringify({ lines: r.lost })
+					detail: JSON.stringify({ lines: r.lost }),
+					target: null,
+					ip: null
 				},
 				database
 			);
@@ -159,6 +192,7 @@ function writeWaiting(database: Db): void {
 		r.lines.shift();
 	}
 	refused.delete(database);
+	if (onDiskToo.has(database)) keepWaiting([]);
 }
 function write(line: NewLine, database: Db): void {
 	database.insert(auditLog).values(line).run();

@@ -290,9 +290,12 @@ function noteGap(row: UptimeCheckRow, at: string, db: Db): void {
 			})
 			.onConflictDoNothing()
 			.run();
-	const quiet = Math.min(now, due) - row.intervalMin * 60_000;
+	// each look stands for the time before it (`secondsOf`): a stretch ends where that begins, or the
+	// last minutes of it counted as measured and as not measured
+	const own = row.intervalMin * 60_000;
+	const quiet = Math.min(now, due) - own;
 	if (every > row.intervalMin && quiet > last) note(last, quiet, true);
-	if (now - last > gapAfter(every)) note(due, now, false);
+	if (now - last > gapAfter(every)) note(Math.max(last, quiet), now - own, false);
 }
 
 /** When checks began to find no name server that answers; null while names resolve. */

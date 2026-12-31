@@ -411,6 +411,11 @@ export const uptimeCheck = sqliteTable('uptime_check', {
 	delayMs: integer('delay_ms'),
 	/** Another address or another idea of a good answer since then: what was measured before is not shown. */
 	historyFrom: text('history_from'),
+	/**
+	 * Up to then the time each look stands for was worked out afterwards, from the interval of that
+	 * day (migrations 0090, 0091): the shares of that time are near, not exact.
+	 */
+	estimatedUntil: text('estimated_until'),
 	createdAt: text('created_at').notNull()
 });
 

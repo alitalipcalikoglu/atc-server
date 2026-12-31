@@ -12,6 +12,7 @@ import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { imageApp, stack } from '#lib/server/db/schema.js';
+import { FS_REALPATH_MAX } from '#lib/shared/agent/ops/schemas.js';
 import { keepCopies, stackPlan } from './stack-plan.js';
 import { watchServices } from './stack-watch.js';
 import { followContainers } from '#lib/server/sites/container-sites.js';
@@ -93,6 +94,26 @@ export async function readCompose(row: StackRow, via: AgentLike = agent): Promis
 	return r.content;
 }
 
+/** The hash of the compose file of each stack, asked in one go; one that cannot be read is left out. */
+export async function composeHashes(
+	rows: readonly Pick<StackRow, 'name' | 'dir'>[],
+	via: AgentLike = agent
+): Promise<Map<string, string>> {
+	const out = new Map<string, string>();
+	for (let i = 0; i < rows.length; i += FS_REALPATH_MAX) {
+		const part = rows.slice(i, i + FS_REALPATH_MAX);
+		const { hashes } = await via
+			.call(
+				'fs.hashes',
+				{ paths: part.map((r) => `${r.dir}/${STACK_FILE}`), maxBytes: MAX_COMPOSE_BYTES },
+				{ timeoutMs: 20_000 }
+			)
+			.catch(() => ({ hashes: [] }));
+		hashes.forEach((h, n) => h !== null && out.set(part[n].name, h));
+	}
+	return out;
+}
+
 /**
  * Writes the `.env` (when given) and the compose file. `createOnly`: a file that is there already
  * is somebody's and is not written over; the call ends with `conflict`. `wrote` gets every file
@@ -140,12 +161,19 @@ const LEARN_AGAIN_MS = 10 * 60_000;
  * here (compose by hand) or before the panel kept it: until then a missing service goes unnoticed.
  * Nobody waits for it; the page is told when it is known.
  */
-export function learnCopies(row: Pick<StackRow, 'name' | 'dir'>, now = Date.now()): void {
+export function learnCopies(
+	row: Pick<typeof stack.$inferSelect, 'name' | 'dir' | 'updatedAt' | 'copiesAt'>,
+	now = Date.now()
+): void {
 	if (now - (learnt.get(row.name) ?? -Infinity) < LEARN_AGAIN_MS) return;
 	learnt.set(row.name, now);
 	void resolvedCompose(row)
 		.then((config) => {
-			keepCopies(row.name, stackPlan(config).copies);
+			// written anew or started meanwhile: what was read is of the file before
+			const is = getDb().select().from(stack).where(eq(stack.name, row.name)).get();
+			if (is?.updatedAt !== row.updatedAt || is.copiesAt !== row.copiesAt)
+				return void learnt.delete(row.name);
+			keepCopies(row.name, stackPlan(config).copies, getDb(), new Date(now));
 			publishScopes(['store']);
 		})
 		.catch((err: unknown) =>

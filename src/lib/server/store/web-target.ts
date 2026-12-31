@@ -15,6 +15,8 @@ import { listsPort } from '#lib/server/store/compose-import.js';
 import { type Answer } from '#lib/server/store/page-answers.js';
 import { type InstallRow } from '#lib/server/store/store.js';
 import { addressKeys, type StoreTemplate } from '#lib/store.js';
+import * as m from '#lib/paraglide/messages.js';
+import { mapLimit } from '#lib/shared/limit.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -61,6 +63,20 @@ export function webNow(
 	return own ? { domain: 'optional', ...own } : t.web;
 }
 
+/**
+ * The page of the version that runs now, with what its template says about it (HTTPS, a first visitor
+ * who becomes its administrator). A site made from the newest template led to a port the app that
+ * runs does not have, while a new version had moved its page.
+ */
+export function webOf(
+	row: InstallRow,
+	t: Pick<StoreTemplate, 'web'>,
+	db: Db
+): StoreTemplate['web'] {
+	const now = webNow(row, t, db);
+	return now && { domain: 'optional', ...t.web, service: now.service, port: now.port };
+}
+
 /** The sites that move with the page of an app, written into the way back before they do. */
 export const webMove = z.object({ from: place, to: place, sites: z.array(z.string()) });
 export type WebMove = z.infer<typeof webMove>;
@@ -76,19 +92,24 @@ export function plannedMove(
 	t: Pick<StoreTemplate, 'web' | 'compose'>,
 	db: Db
 ): WebMove | null {
-	if (!t.web) return null;
-	const to = { service: t.web.service, port: t.web.port };
 	const known = readShape(row);
 	const from = known ? known.web : leadsTo(row.stack, ownSite(row, db));
-	if (!from || same(from, to)) return null;
+	const to = t.web && { service: t.web.service, port: t.web.port };
+	if (!from || (to && same(from, to))) return null;
 	const gone =
 		!composeServices(t.compose).includes(from.service) ||
 		(listsPort(before, from.service, from.port) && !listsPort(t.compose, from.service, from.port));
 	if (!known && !gone) return null;
-	const sites = listSites(db)
-		.filter((s) => same(leadsTo(row.stack, s), from))
-		.map((s) => s.id);
-	return sites.length ? { from, to, sites } : null;
+	const sites = listSites(db).filter((s) => same(leadsTo(row.stack, s), from));
+	if (sites.length === 0) return null;
+	if (to) return { from, to, sites: sites.map((s) => s.id) };
+	// Nowhere to take them: they would lead to nothing. What becomes of an address is not the
+	// update's to decide, so it says which ones and changes nothing.
+	if (gone)
+		throw new Error(
+			m.store_update_page_gone({ domains: sites.flatMap(parseDomains).slice(0, 10).join(', ') })
+		);
+	return null;
 }
 
 /**
@@ -116,17 +137,31 @@ export async function moveSites(
 
 /** Where the web server of this machine takes visitors; a test has one of its own. */
 export const front = { http: 80, https: 443 };
-/** What the site of an app answers its visitors; null: it has none, or it is closed on purpose. */
-export async function siteAnswers(
-	stack: string,
-	siteId: string | null,
-	db: Db
-): Promise<Answer | null> {
-	const s = siteId ? getSite(siteId, db) : undefined;
-	if (!s?.enabled || !leadsTo(stack, s) || readSiteRules(s)?.maintenance.on) return null;
-	const domain = parseDomains(s)[0]?.replace('*', 'www');
-	if (!domain) return null;
-	const tls = s.tls !== 'none';
-	// the way a visitor's browser comes: by its name, to the web server of this machine
-	return askHttp({ host: '127.0.0.1', port: tls ? front.https : front.http }, domain, tls);
+/** An address of an app and what the web server of this machine answers under it. */
+export type SiteAnswer = Answer & {
+	domain: string;
+	tls: boolean;
+	/** Whether a browser would trust the certificate; null: plain HTTP, or no answer. */
+	trusted: boolean | null;
+};
+/** The most addresses of one app that are asked. */
+const ADDRESSES_MAX = 50;
+/**
+ * What the web server answers under every address that leads into an app, in the order of its sites;
+ * the ones closed on purpose are left out. Before, the first name of its own site stood for all of
+ * them: an update that broke the others was a success.
+ */
+export async function siteAnswers(stack: string, db: Db): Promise<SiteAnswer[]> {
+	const asked = listSites(db)
+		.filter((s) => s.enabled && leadsTo(stack, s) && !readSiteRules(s)?.maintenance.on)
+		.flatMap((s) =>
+			parseDomains(s).map((d) => ({ domain: d.replace('*', 'www'), tls: s.tls !== 'none' }))
+		)
+		.slice(0, ADDRESSES_MAX);
+	return mapLimit(asked, 8, async ({ domain, tls }) => ({
+		domain,
+		tls,
+		// the way a visitor's browser comes: by its name, to the web server of this machine
+		...(await askHttp({ host: '127.0.0.1', port: tls ? front.https : front.http }, domain, tls))
+	}));
 }

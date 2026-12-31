@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { repoOf } from '#lib/shared/image-ref.js';
-import { pinnedRef, pinsOf } from './image-pins.js';
+import { pinDoubts, pinnedRef, pinsOf } from './image-pins.js';
 import {
 	notPinned,
 	pinImages,
@@ -42,6 +42,24 @@ describe('image pins', () => {
 				{ name: 'box', image: 'alpine', labels: {}, imageDigests: undefined }
 			])
 		).toEqual({ web: `nginx@${D('c')}` });
+	});
+
+	// regression: an image without a digest was left out in silence, and of copies that run different
+	// images the first one's stood for all of them
+	it('knows an image without a digest by its id for a way back, and says what stays unsure', () => {
+		const c = (service: string, image: string, more: object) => ({
+			...{ name: `shop-${service}`, image, labels: { 'com.docker.compose.service': service } },
+			...{ imageDigests: [] as string[], ...more }
+		});
+		const own = [
+			c('web', 'nginx:1', { imageDigests: [`nginx@${D('a')}`] }),
+			c('web', 'nginx:1', { imageDigests: [`nginx@${D('b')}`] }),
+			c('tool', 'mine:1', { imageId: D('c') }),
+			c('odd', 'other:1', {})
+		];
+		expect(pinsOf(own)).toEqual({ web: `nginx@${D('a')}` });
+		expect(pinsOf(own, { here: true })).toEqual({ web: `nginx@${D('a')}`, tool: D('c') });
+		expect(pinDoubts(own)).toEqual({ loose: ['odd'], mixed: ['web'] });
 	});
 
 	it('pins the image lines of a compose file and keeps the rest as written', () => {

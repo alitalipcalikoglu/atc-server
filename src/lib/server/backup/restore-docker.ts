@@ -9,10 +9,13 @@ import { dirname } from 'node:path';
 import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
 import { MAIL_STACK } from '#lib/shared/mail-stack.js';
 import * as m from '#lib/paraglide/messages.js';
+import { keepCopies } from '#lib/server/docker/stack-plan.js';
+import { watchServices } from '#lib/server/docker/stack-watch.js';
 import type { Archive } from '#lib/server/backup/archive.js';
 import {
 	type DockerDatabase,
 	type DockerSource,
+	dumpName,
 	LOAD_SCRIPT,
 	parseDockerSources,
 	READY_SCRIPT,
@@ -113,8 +116,11 @@ export function outsideVolumes(
 export function missingData(source: DockerSource, snapshots: readonly ResticSnapshot[]): string[] {
 	const tag = sourceTag(source);
 	const copied = new Set(filesOf(snapshots, source)?.paths ?? []);
-	const dumped = source.databases.filter((d) => withTags(snapshots, tag, serviceTag(d.service)));
+	const dumped = source.databases.filter((d) =>
+		withTags(snapshots, tag, serviceTag(dumpName(source, d)))
+	);
 	const covered = new Set(dumped.flatMap((d) => d.volumes));
+	const known = new Set(source.volumes.map((v) => v.name));
 	const lost = new Set(
 		source.volumes.filter((v) => !covered.has(v.name) && !copied.has(v.path)).map((v) => v.name)
 	);
@@ -126,9 +132,12 @@ export function missingData(source: DockerSource, snapshots: readonly ResticSnap
 				const folders = d.folders ?? [];
 				// where its data lies is not known: only the files of the source could hold it
 				if (d.volumes.length + folders.length === 0) return source.volumes.length === 0;
-				return d.volumes.some((v) => lost.has(v)) || folders.some((f) => !copied.has(f));
+				// a volume without a name is in no copy of the files: only the dump would have it
+				return (
+					d.volumes.some((v) => lost.has(v) || !known.has(v)) || folders.some((f) => !copied.has(f))
+				);
 			})
-			.map((d) => d.service)
+			.map((d) => dumpName(source, d))
 	];
 }
 
@@ -221,7 +230,12 @@ async function startOld(ctx: DockerCtx, d: Definition): Promise<void> {
 		if (d.running === false) return ctx.emit(`-- ${d.name} was stopped: left stopped`);
 		return void (await start(ctx, d.name));
 	}
-	if (!d.running && !d.runningContainers) return void (await up(ctx, d));
+	/** What came back is told when it does not stay up; there is nothing further to go back to. */
+	const upAgain = async (): Promise<void> => {
+		await up(ctx, d);
+		await watchRestored(ctx, d).catch((e: unknown) => ctx.emit(`!! ${errorText(e)}`));
+	};
+	if (!d.running && !d.runningContainers) return upAgain();
 	const made = await containersOf(d);
 	if (made.length === 0) return;
 	// by container (before: replicas of one service, some stopped by hand); 1.51.0 kept services
@@ -229,7 +243,7 @@ async function startOld(ctx: DockerCtx, d: Definition): Promise<void> {
 		d.runningContainers ? c.name : (c.labels[SERVICE_LABEL] ?? c.name);
 	const ran = new Set(d.runningContainers ?? d.running);
 	// all of them ran: as `up` starts them, in the order of their dependencies
-	if (made.every((c) => ran.has(key(c)))) return void (await up(ctx, d));
+	if (made.every((c) => ran.has(key(c)))) return upAgain();
 	for (const c of made)
 		if (ran.has(key(c))) await start(ctx, c.name);
 		else ctx.emit(`-- ${c.name} was stopped: left stopped`);
@@ -321,19 +335,36 @@ export async function freshFolder(
 	}
 }
 
+/**
+ * The container a dump is loaded into: the one it was taken from, by name. Under another name it is
+ * the only one of its service; one of several would be a guess.
+ */
+export function ownContainer<T extends Pick<DockerContainer, 'name' | 'labels'>>(
+	list: readonly T[],
+	d: Pick<DockerDatabase, 'service' | 'containerName'>,
+	ofStack: boolean
+): T | undefined {
+	if (!ofStack) return list[0];
+	const same = list.filter((c) => c.labels[SERVICE_LABEL] === d.service);
+	return same.find((c) => c.name === d.containerName) ?? (same.length === 1 ? same[0] : undefined);
+}
+
+/** One question whether a database is ready; the wait around it asks again. */
+const READY_ASK_MS = 10_000;
+
 async function loadDump(ctx: RestoreContext, d: DockerDatabase, name: string, file: string) {
-	const run = (script: string, stdinFile?: string) =>
+	const run = (script: string, stdinFile?: string, timeoutMs = UNLIMITED_MS) =>
 		ctx.a.call(
 			'docker.exec',
-			{ id: name, cmd: ['sh', '-c', script], env: [], stdinFile, timeoutMs: UNLIMITED_MS },
+			{ id: name, cmd: ['sh', '-c', script], env: [], stdinFile, timeoutMs },
 			{
-				timeoutMs: UNLIMITED_MS,
+				timeoutMs: Math.min(timeoutMs + 20_000, UNLIMITED_MS),
 				onEvent: (e, data) => e === 'log' && ctx.emit(String((data as { line: string }).line))
 			}
 		);
 	await start(ctx, name);
 	await until(name, () =>
-		run(READY_SCRIPT[d.engine]).then(
+		run(READY_SCRIPT[d.engine], undefined, READY_ASK_MS).then(
 			(r) => r.exitCode === 0,
 			() => false
 		)
@@ -414,16 +445,17 @@ async function bringOut(ctx: RestoreContext, source: DockerSource, dir: string):
 		await wholeSqlite(ctx, `${work}/files`, v.path, `${work}/files${v.path}`);
 	const dumps: { database: DockerDatabase; file: string }[] = [];
 	for (const d of source.databases) {
-		const snapshot = withTags(ctx.snapshots, tag, serviceTag(d.service));
+		const called = dumpName(source, d);
+		const snapshot = withTags(ctx.snapshots, tag, serviceTag(called));
 		if (!snapshot) continue;
-		const file = `${work}/${d.service}.sql`;
-		emit(`-- dump ${d.service} ${snapshot.id.slice(0, 8)}`);
+		const file = `${work}/${called}.sql`;
+		emit(`-- dump ${called} ${snapshot.id.slice(0, 8)}`);
 		await ctx.restic.call(
 			'restic.dump',
 			{
 				repo: ctx.repo!.spec,
 				snapshot: snapshot.id,
-				path: `/docker/${d.service}.sql`,
+				path: `/docker/${called}.sql`,
 				outFile: file
 			},
 			{ timeoutMs: UNLIMITED_MS }
@@ -447,7 +479,7 @@ async function bringOut(ctx: RestoreContext, source: DockerSource, dir: string):
 			for (const f of d.folders ?? []) if (!(await exists(a, `${work}/files${f}`))) lacking.push(f);
 	for (const { database: d, file } of dumps)
 		if ((await a.call('fs.stat', { path: file }, { timeoutMs: 20_000 })).size === 0)
-			lacking.push(d.service);
+			lacking.push(dumpName(source, d));
 	if (lacking.length)
 		throw new Error(m.restore_error_no_data_of({ names: [...new Set(lacking)].join(', ') }));
 
@@ -606,14 +638,29 @@ async function putNew(
 		await fillVolume(ctx, at, from);
 	}
 	for (const { database: d, file } of dumps) {
-		const own = (await containersOf(next)).find((c) =>
-			next.kind === 'stack' ? c.labels[SERVICE_LABEL] === d.service : true
-		);
-		if (!own) throw new Error(m.restore_error_no_answer({ name: d.service }));
+		const own = ownContainer(await containersOf(next), d, next.kind === 'stack');
+		if (!own) throw new Error(m.restore_error_no_answer({ name: dumpName(source, d) }));
 		await loadDump(ctx, d, own.name, file);
 	}
 	await up(ctx, next);
-	await until(name, async () => settledDown(await containersOf(next)));
+	// as after any start of a stack: a service that is missing, a copy too few, one that ended
+	const watched = next.kind === 'stack' && (await watchRestored(ctx, next));
+	if (!watched) await until(name, async () => settledDown(await containersOf(next)));
+}
+
+/**
+ * Holds a stack that was started to what its file asks for; false: the answer said nothing of it.
+ * A list of the containers that are there never showed the ones that are not, and a file that asks
+ * for none at all was taken for a failure.
+ */
+async function watchRestored(
+	ctx: DockerCtx,
+	d: Extract<Definition, { kind: 'stack' }>
+): Promise<boolean> {
+	const file = { project: d.name, dir: d.dir, file: fileOf(d) };
+	const copies = await watchServices(file, ctx.emit, ctx.a);
+	if (copies) keepCopies(d.name, copies);
+	return copies !== null;
 }
 
 export async function restoreDockerItem(ctx: RestoreContext, id: string): Promise<void> {

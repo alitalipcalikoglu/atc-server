@@ -52,7 +52,13 @@ export function unseenIn(
 		const last = Date.parse(c.measuredAt);
 		const every = effectiveInterval(c);
 		if (now.getTime() - last > gapAfter(every))
-			add(c.id, last + every * 60_000, now.getTime(), 'unmeasured');
+			// (as it is written down once a look comes: probe.ts, noteGap)
+			add(
+				c.id,
+				last + (every - c.intervalMin) * 60_000,
+				now.getTime() - c.intervalMin * 60_000,
+				'unmeasured'
+			);
 	}
 	return out;
 }
@@ -174,18 +180,33 @@ export function uptimePercents(
 }
 /** The page's own percents hold this long: checks run once a minute, and each adds one sample. */
 export const PERCENTS_KEEP_MS = 20_000;
-let percentsKept: { at: number; value: ReturnType<typeof percentsOf> } | null = null;
+let percentsKept: { at: number; of: string; value: ReturnType<typeof percentsOf> } | null = null;
+/** Which checks there are and since when their figures count: with another answer nothing kept holds. */
+const figuresOf = (db: Db): string =>
+	JSON.stringify(
+		db
+			.select({ id: uptimeCheck.id, from: uptimeCheck.historyFrom })
+			.from(uptimeCheck)
+			.orderBy(uptimeCheck.id)
+			.all()
+	);
 /**
  * The percents of the panel's database for the Uptime page. The sums run on the main thread and
  * take a third of a second with 500 checks; every load and refresh of the page ran them again.
- * A check run by hand forgets them (`forgetPercents`).
+ * A check run by hand forgets them (`forgetPercents`), and so does one that asks something else now.
  */
 export function uptimePercentsKept(
 	now = Date.now(),
-	read: () => ReturnType<typeof percentsOf> = () => percentsOf(getDb(), new Date(now))
+	read: () => ReturnType<typeof percentsOf> = () => percentsOf(getDb(), new Date(now)),
+	of = figuresOf(getDb())
 ): ReturnType<typeof percentsOf> {
-	if (!percentsKept || now - percentsKept.at >= PERCENTS_KEEP_MS || now < percentsKept.at)
-		percentsKept = { at: now, value: read() };
+	if (
+		!percentsKept ||
+		percentsKept.of !== of ||
+		now - percentsKept.at >= PERCENTS_KEEP_MS ||
+		now < percentsKept.at
+	)
+		percentsKept = { at: now, of, value: read() };
 	return percentsKept.value;
 }
 export const forgetPercents = (): void => void (percentsKept = null);
@@ -276,9 +297,13 @@ export function uptimeRange(
 	percent: number | null;
 	unmeasuredMs: number;
 	assumedMs: number;
+	/** What is shown before this was put together from an older record (an upgrade), not measured so. */
+	estimatedUntil: string | null;
 } {
 	const size = BUCKET_MS[range];
-	const from = getCheck(id, db)?.historyFrom ?? '';
+	const check = getCheck(id, db);
+	const from = check?.historyFrom ?? '';
+	const guessed = check?.estimatedUntil ?? null;
 	const buckets = new Map<number, { secs: number; okSecs: number; ok: number; ms: number }>();
 	const add = (at: string, secs: number, okSecs: number, ok: number, ms: number) => {
 		const key = Math.floor(Date.parse(at) / size) * size;
@@ -323,6 +348,27 @@ export function uptimeRange(
 		.orderBy(uptimeSample.at)
 		.all())
 		add(r.at, r.secs, r.ok ? r.secs : 0, r.ok ? 1 : 0, r.ok ? r.ms : 0);
+	// The time taken for down is in the line as it is in the percentage: with it only in the second,
+	// the chart was brighter than the number above it
+	const begin = Math.max(now.getTime() - RANGE_MS[range], from ? Date.parse(from) : 0);
+	for (const g of db
+		.select()
+		.from(uptimeGap)
+		.where(
+			and(
+				eq(uptimeGap.checkId, id),
+				eq(uptimeGap.down, true),
+				gt(uptimeGap.toAt, new Date(begin).toISOString())
+			)
+		)
+		.all()) {
+		const end = Math.min(Date.parse(g.toAt), now.getTime());
+		for (let at = Math.max(Date.parse(g.fromAt), begin); at < end;) {
+			const next = Math.min(end, (Math.floor(at / size) + 1) * size);
+			add(new Date(at).toISOString(), (next - at) / 1000, 0, 0, 0);
+			at = next;
+		}
+	}
 	const points = [...buckets.entries()]
 		.sort((a, b) => a[0] - b[0])
 		.map(([key, b]) => ({
@@ -331,7 +377,7 @@ export function uptimeRange(
 			up: b.secs > 0 ? Math.round((b.okSecs / b.secs) * 100) : 0
 		}));
 	const unseen = unseenIn(range, db, now).get(id) ?? { unmeasured: 0, assumed: 0 };
-	let all = unseen.assumed / 1000;
+	let all = 0;
 	let ok = 0;
 	for (const b of buckets.values()) {
 		all += b.secs;
@@ -341,6 +387,7 @@ export function uptimeRange(
 		points,
 		percent: buckets.size > 0 && all > 0 ? Math.round((ok / all) * 10_000) / 100 : null,
 		unmeasuredMs: unseen.unmeasured,
-		assumedMs: unseen.assumed
+		assumedMs: unseen.assumed,
+		estimatedUntil: guessed && points[0] && points[0].at < guessed ? guessed : null
 	};
 }

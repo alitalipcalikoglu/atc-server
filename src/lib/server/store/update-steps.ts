@@ -3,7 +3,7 @@ import { agent } from '#lib/server/agent/client.js';
 import { listRepos } from '#lib/server/backup/backup-repos.js';
 import { runBackup } from '#lib/server/backup/backups.js';
 import { type Db } from '#lib/server/db/index.js';
-import { type ImagePins, stackPins } from '#lib/server/docker/image-pins.js';
+import { type ImagePins, type PinDoubts, stackPins } from '#lib/server/docker/image-pins.js';
 import {
 	keepPrevious,
 	MAX_COMPOSE_BYTES,
@@ -18,8 +18,13 @@ import {
 import { errMessage } from '#lib/shared/error-message.js';
 import { type Job } from '#lib/server/platform/jobs.js';
 import { type Answer, pageAnswers } from '#lib/server/store/page-answers.js';
-import { moveSites, siteAnswers, type WebMove } from '#lib/server/store/web-target.js';
-import { getInstall, type InstallRow } from '#lib/server/store/store.js';
+import {
+	moveSites,
+	type SiteAnswer,
+	siteAnswers,
+	type WebMove
+} from '#lib/server/store/web-target.js';
+import { type InstallRow } from '#lib/server/store/store.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { type StoreTemplate } from '#lib/store.js';
 
@@ -29,8 +34,8 @@ export type UpdateSteps = {
 	backup: () => Job;
 	/** The compose file and `.env` as they are now. */
 	current: () => Promise<{ compose: string; env: string }>;
-	/** What the stack's containers run now, by digest. */
-	pins: () => Promise<ImagePins>;
+	/** What the stack's containers run now, by digest; `doubt` is told where that is not all. */
+	pins: (doubt?: (d: PinDoubts) => void) => Promise<ImagePins>;
 	/**
 	 * Judges the new files and brings their images while the stack runs on with the old ones:
 	 * nothing has changed when this is given up.
@@ -54,8 +59,8 @@ export type UpdateSteps = {
 	resolved: () => Promise<Record<string, string | null> | null>;
 	/** Whether the page of the app at `web` answers now; null: it has none. Left out: not looked at. */
 	answers?: (web: StoreTemplate['web']) => Promise<Answer | null>;
-	/** Whether visitors of its site get an answer through the web server; null: it has no site. */
-	visit?: () => Promise<Answer | null>;
+	/** What visitors get through the web server under each address of the app; none: it has none. */
+	visit?: () => Promise<SiteAnswer[]>;
 	/** Points the sites of the app at the new place of its page, or back at the old one. */
 	move?: (move: WebMove, back: boolean) => Promise<void>;
 };
@@ -67,7 +72,11 @@ export function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): Updat
 			.then((r) => r.content);
 	return {
 		backup: () =>
-			runBackup('manual', { repoIds: listRepos(db).map((r) => r.id), stack: row.stack }),
+			runBackup('manual', {
+				repoIds: listRepos(db).map((r) => r.id),
+				stack: row.stack,
+				whole: true
+			}),
 		current: async () => ({
 			compose: await readCompose(stackRow),
 			// only a file that is not there is an empty one: one that could not be read stops the
@@ -78,14 +87,14 @@ export function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): Updat
 				throw new Error(`${STACK_ENV} could not be read: ${errMessage(err)}`, { cause: err });
 			})
 		}),
-		pins: () => stackPins(row.stack),
+		pins: (doubt) => stackPins(row.stack, doubt),
 		prepare: (compose, env, emit, signal) => prepareStack(stackRow, compose, env, emit, signal),
 		keep: (compose, env) => keepPrevious(stackRow, compose, env),
 		write: (compose, env) => updateStack(stackRow, compose, env),
 		run: (verb, within) => stackJob(stackRow, verb, false, agent, within),
 		resolved: () => stackImages(stackRow),
 		answers: (web) => pageAnswers(row.stack, web),
-		visit: () => siteAnswers(row.stack, getInstall(row.stack, db)?.siteId ?? null, db),
+		visit: () => siteAnswers(row.stack, db),
 		move: (move, back) => moveSites(row.stack, move, back, db)
 	};
 }

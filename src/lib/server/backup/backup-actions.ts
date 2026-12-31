@@ -436,6 +436,8 @@ export async function gapAddAction(event: RequestEvent): Promise<Outcome> {
 	// read again: what the page showed may be gone, and the paths come from the server
 	const gap = (await readGaps()).find((g) => g.id === id);
 	if (!gap) return invalid('gapAdd', m.backup_gap_error_gone());
+	// its folder is another one as soon as the container is made again
+	if (gap.kind === 'nameless') return invalid('gapAdd', m.backup_gap_error_nameless());
 	if (gap.paths.length + getPlan().extraPaths.length > 200)
 		return invalid('gapAdd', m.backup_error_paths());
 	return guarded(event, AREA, 'gap.add', id, () => {
@@ -454,7 +456,7 @@ export async function gapAcceptAction(event: RequestEvent): Promise<Outcome> {
 				id: z
 					.string()
 					.max(4200)
-					.regex(/^(disk|bind|off|container|volume|folder):./),
+					.regex(/^(disk|bind|nameless|off|container|volume|folder):./),
 				value: bool
 			})
 			.strict()

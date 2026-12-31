@@ -34,18 +34,50 @@ export function pinnedRef(image: string, digests: readonly string[]): string | n
  */
 export const madeHere = (image: string): boolean => image.startsWith(BUILT_PREFIX);
 
-/** Pins of the containers given, by compose service (or the container's name). */
-export function pinsOf(
-	details: readonly Pick<ContainerDetail, 'name' | 'image' | 'labels' | 'imageDigests'>[]
-): ImagePins {
+type Ran = Pick<ContainerDetail, 'name' | 'image' | 'labels' | 'imageDigests' | 'imageId'>;
+/**
+ * What names an image without a digest (loaded or made here by hand) exactly, on this server only: a
+ * way back that had its tag alone could start what the tag means by then.
+ */
+const idOf = (d: Ran): string | null =>
+	/^sha256:[a-f0-9]{64}$/.test(d.imageId ?? '') ? d.imageId! : null;
+
+/**
+ * Pins of the containers given, by compose service (or the container's name). `here`: for a way back
+ * on this server, where an image without a digest is known by its id.
+ */
+export function pinsOf(details: readonly Ran[], { here = false } = {}): ImagePins {
 	const out: ImagePins = {};
 	for (const d of details) {
 		if (madeHere(d.image)) continue;
-		const pin = pinnedRef(d.image, d.imageDigests ?? []);
+		const pin = pinnedRef(d.image, d.imageDigests ?? []) ?? (here ? idOf(d) : null);
 		const key = d.labels[SERVICE_LABEL] ?? d.name;
 		if (pin && !(key in out)) out[key] = pin;
 	}
 	return out;
+}
+
+/** Where the digests of a stack do not say exactly what runs. */
+export type PinDoubts = {
+	/** Services whose image has neither a digest nor an id: known by its tag alone. */
+	loose: string[];
+	/** Services whose containers run different images; the pins name the first one's. */
+	mixed: string[];
+};
+export function pinDoubts(details: readonly Ran[]): PinDoubts {
+	const seen = new Map<string, Set<string | null>>();
+	for (const d of details) {
+		const key = d.labels[SERVICE_LABEL] ?? d.name;
+		// (what the panel built has a name of its own for each build)
+		const pin = madeHere(d.image) ? d.image : (pinnedRef(d.image, d.imageDigests ?? []) ?? idOf(d));
+		seen.set(key, (seen.get(key) ?? new Set()).add(pin));
+	}
+	const where = (is: (pins: Set<string | null>) => boolean): string[] =>
+		[...seen]
+			.filter(([, pins]) => is(pins))
+			.map(([key]) => key)
+			.sort();
+	return { loose: where((p) => p.has(null)), mixed: where((p) => p.size > 1) };
 }
 
 /** The digest of a reference (`sha256:…`), or null. */
@@ -74,8 +106,16 @@ export async function runningDigests(
 	return out;
 }
 
-/** What the containers of a compose project run right now. */
-export async function stackPins(project: string): Promise<ImagePins> {
+/**
+ * What the containers of a compose project run right now. With `doubt` it is for a way back: images
+ * without a digest by their id, and what stays uncertain is told.
+ */
+export async function stackPins(
+	project: string,
+	doubt?: (d: PinDoubts) => void
+): Promise<ImagePins> {
 	const own = (await listContainers(true)).filter((c) => c.composeProject === project);
-	return pinsOf(await Promise.all(own.map((c) => inspectContainer(c.id))));
+	const details = await Promise.all(own.map((c) => inspectContainer(c.id)));
+	doubt?.(pinDoubts(details));
+	return pinsOf(details, { here: doubt !== undefined });
 }

@@ -64,7 +64,17 @@ it('ends a wait at its limit and lets what comes in time through', async () => {
 });
 
 it('knows every request that only reads a path of the file manager', () => {
-	const reading = ['stat', 'realpath', 'list', 'read', 'strayLinks', 'download', 'du', 'search'];
+	const reading = [
+		'stat',
+		'realpath',
+		'list',
+		'read',
+		'hashes',
+		'strayLinks',
+		'download',
+		'du',
+		'search'
+	];
 	expect(Object.keys(USER_READS).sort()).toEqual(reading.map((r) => `fs.${r}`).sort());
 	for (const op of Object.keys(USER_READS)) expect(ops[op as OpName]).toBeDefined();
 });

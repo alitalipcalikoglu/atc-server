@@ -126,7 +126,7 @@ export function targetNow(
  * with its target: removed with it, its address following the target unless the user set one, and
  * not run while the site is not published. An address check is left as it is.
  */
-export function syncChecks(db: Db = getDb()): void {
+export function syncChecks(db: Db = getDb(), now = new Date()): void {
 	// every minute: without a check that follows a site or an app, nothing of them is read
 	const following = listChecks(db).filter((row) => row.targetKind !== 'url');
 	if (following.length === 0) return;
@@ -134,14 +134,18 @@ export function syncChecks(db: Db = getDb()): void {
 	for (const row of following) {
 		const t = targetNow(row, db, targets);
 		if (!t) {
-			db.delete(uptimeCheck).where(eq(uptimeCheck.id, row.id)).run();
-			if (row.state === 'down')
-				resolve(
-					'site.down',
-					row.id,
-					{ title: say('site_removed', { name: row.name || row.url }) },
-					{ db }
-				);
+			// here and below the state and its alert change together, or an alert of a check that is
+			// gone or knows nothing any more stays open: no later look finds a change to close it
+			db.transaction(() => {
+				db.delete(uptimeCheck).where(eq(uptimeCheck.id, row.id)).run();
+				if (row.state === 'down')
+					resolve(
+						'site.down',
+						row.id,
+						{ title: say('site_removed', { name: row.name || row.url }) },
+						{ db }
+					);
+			});
 			continue;
 		}
 		const id = row.id;
@@ -153,37 +157,39 @@ export function syncChecks(db: Db = getDb()): void {
 		if (url === row.url && t.on === row.targetOn && urlCustom === row.urlCustom) continue;
 		// another address or a target switched off: the old state says nothing about it any more
 		const reset = url !== row.url || !t.on;
-		db.update(uptimeCheck)
-			.set({
-				url,
-				urlCustom,
-				targetOn: t.on,
-				...(url !== row.url
-					? FORGOTTEN
-					: reset
-						? { state: 'unknown' as const, failures: 0, since: null, measuredAt: null }
-						: {})
-			})
-			.where(eq(uptimeCheck.id, id))
-			.run();
-		if (reset && row.state === 'down')
-			resolve(
-				'site.down',
-				id,
-				{
-					title: t.on
-						? say('site_moved', { to: t.url, from: row.url })
-						: say(
-								targets.sites.get(row.targetId ?? '')?.enabled
-									? 'site_maintenance'
-									: 'site_unpublished',
-								{
-									url: row.url
-								}
-							)
-				},
-				{ db }
-			);
+		db.transaction(() => {
+			db.update(uptimeCheck)
+				.set({
+					url,
+					urlCustom,
+					targetOn: t.on,
+					...(url !== row.url
+						? { ...FORGOTTEN, historyFrom: now.toISOString() }
+						: reset
+							? { state: 'unknown' as const, failures: 0, since: null, measuredAt: null }
+							: {})
+				})
+				.where(eq(uptimeCheck.id, id))
+				.run();
+			if (reset && row.state === 'down')
+				resolve(
+					'site.down',
+					id,
+					{
+						title: t.on
+							? say('site_moved', { to: t.url, from: row.url })
+							: say(
+									targets.sites.get(row.targetId ?? '')?.enabled
+										? 'site_maintenance'
+										: 'site_unpublished',
+									{
+										url: row.url
+									}
+								)
+					},
+					{ db }
+				);
+		});
 	}
 }
 
@@ -341,9 +347,11 @@ export const hostOf = (url: string): string => {
 export function deleteCheck(id: string, db: Db = getDb()): boolean {
 	const row = getCheck(id, db);
 	if (!row) return false;
-	db.delete(uptimeCheck).where(eq(uptimeCheck.id, id)).run();
-	if (row.state === 'down')
-		resolve('site.down', id, { title: say('watch_removed', { url: row.url }) }, { db });
+	db.transaction(() => {
+		db.delete(uptimeCheck).where(eq(uptimeCheck.id, id)).run();
+		if (row.state === 'down')
+			resolve('site.down', id, { title: say('watch_removed', { url: row.url }) }, { db });
+	});
 	return true;
 }
 
@@ -357,44 +365,48 @@ export function updateCheck(input: CheckInput, db: Db = getDb(), now = new Date(
 	// what was measured before is of another address, or judged by another idea of a good answer
 	const another = moved || input.expectStatus !== row.expectStatus || input.keyword !== row.keyword;
 	const other = another || input.timeout * 1000 !== row.timeoutMs;
-	db.update(uptimeCheck)
-		.set({
-			name: input.name || row.name,
-			url,
-			urlCustom: auto !== null && url !== auto,
-			// what the old interval left unmeasured says nothing about the new one
-			...(another ? { historyFrom: now.toISOString() } : {}),
-			...(other ? FORGOTTEN : input.interval !== row.intervalMin ? { measuredAt: null } : {}),
-			intervalMin: input.interval,
-			downAfter: input.downAfter,
-			timeoutMs: input.timeout * 1000,
-			expectStatus: input.expectStatus,
-			keyword: input.keyword
-		})
-		.where(eq(uptimeCheck.id, input.id))
-		.run();
-	// the alert was about the old check: with the state forgotten nothing would ever close it
-	if (other && row.state === 'down')
-		resolve(
-			'site.down',
-			row.id,
-			{ title: say(moved ? 'watch_moved' : 'watch_changed', { url: row.url }) },
-			{ db }
-		);
+	db.transaction(() => {
+		db.update(uptimeCheck)
+			.set({
+				name: input.name || row.name,
+				url,
+				urlCustom: auto !== null && url !== auto,
+				// what the old interval left unmeasured says nothing about the new one
+				...(another ? { historyFrom: now.toISOString() } : {}),
+				...(other ? FORGOTTEN : input.interval !== row.intervalMin ? { measuredAt: null } : {}),
+				intervalMin: input.interval,
+				downAfter: input.downAfter,
+				timeoutMs: input.timeout * 1000,
+				expectStatus: input.expectStatus,
+				keyword: input.keyword
+			})
+			.where(eq(uptimeCheck.id, input.id))
+			.run();
+		// the alert was about the old check: with the state forgotten nothing would ever close it
+		if (other && row.state === 'down')
+			resolve(
+				'site.down',
+				row.id,
+				{ title: say(moved ? 'watch_moved' : 'watch_changed', { url: row.url }) },
+				{ db }
+			);
+	});
 }
 
 /** Turning a check off forgets its state, so a stale "down" does not stay open. */
 export function setCheckEnabled(id: string, on: boolean, db: Db = getDb()): void {
 	const row = getCheck(id, db);
 	if (!row) return;
-	db.update(uptimeCheck)
-		.set(
-			on
-				? { enabled: true, measuredAt: null }
-				: { enabled: false, state: 'unknown', failures: 0, since: null, measuredAt: null }
-		)
-		.where(eq(uptimeCheck.id, id))
-		.run();
-	if (!on && row.state === 'down')
-		resolve('site.down', id, { title: say('watch_off', { url: row.url }) }, { db });
+	db.transaction(() => {
+		db.update(uptimeCheck)
+			.set(
+				on
+					? { enabled: true, measuredAt: null }
+					: { enabled: false, state: 'unknown', failures: 0, since: null, measuredAt: null }
+			)
+			.where(eq(uptimeCheck.id, id))
+			.run();
+		if (!on && row.state === 'down')
+			resolve('site.down', id, { title: say('watch_off', { url: row.url }) }, { db });
+	});
 }

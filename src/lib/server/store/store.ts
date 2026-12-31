@@ -7,17 +7,13 @@ import { applyCaddy, caddyLater } from '#lib/server/caddy/load.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { stack, storeInstall, storeKept } from '#lib/server/db/schema.js';
-import { listVolumes, shownContainers } from '#lib/server/docker/docker.js';
+import { listVolumes } from '#lib/server/docker/docker.js';
 import { type ImagePins, stackPins } from '#lib/server/docker/image-pins.js';
-import { keptCopies } from '#lib/server/docker/stack-plan.js';
 import {
 	createStack,
 	deleteStack,
 	dropStack,
 	getStack,
-	learnCopies,
-	listStacks,
-	readCompose,
 	resolvedCompose,
 	STACK_JOB,
 	stackJob,
@@ -35,30 +31,14 @@ import { closeNew, gateOf } from '#lib/server/sites/gate.js';
 import { createSite, deleteSite, getSite } from '#lib/server/sites/sites.js';
 import { exitCode } from '#lib/server/notify/crashes.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
-import {
-	envFile,
-	openAnswers,
-	panelValues,
-	resolveAnswers,
-	setInFile
-} from '#lib/server/store/answers.js';
-import { journalOf } from '#lib/server/store/update-journal.js';
-import { readShape, shapeOf } from '#lib/server/store/web-target.js';
-import {
-	allTemplates,
-	findTemplate,
-	reviewOf,
-	type SourcedTemplate,
-	templateRef
-} from '#lib/server/store/templates.js';
+import { envFile, panelValues, resolveAnswers, setInFile } from '#lib/server/store/answers.js';
+import { shapeOf } from '#lib/server/store/web-target.js';
+import { findTemplate, type SourcedTemplate } from '#lib/server/store/templates.js';
 import {
 	answerProblems,
 	fillIn,
 	localText,
-	newerVersion,
 	type StoreInstallState,
-	type StoreInstallView,
-	type StoreSource,
 	type StoreTemplate
 } from '#lib/store.js';
 import { eq } from 'drizzle-orm';
@@ -111,6 +91,8 @@ export type InstallInput = {
 	answers: Record<string, string>;
 	/** The site opens to the administrator alone at first. */
 	gate?: boolean;
+	/** Points the domain at this server, once the app runs; the job answers with what came of it. */
+	point?: (domain: string) => Promise<unknown>;
 };
 export type InstallResult = {
 	job: Job;
@@ -259,7 +241,9 @@ export async function installTemplate(
 				await follow(stackJob(row, 'up', false, agent, signal), emit);
 				if (site) await resolveContainerSites().then(() => applyCaddy());
 				await recordPins(input.stack, db);
-				return { ok: true };
+				// only now: the record of an app that did not start stayed at the DNS service
+				const dns = site && domain && input.point ? await input.point(domain) : null;
+				return { ok: true, dns };
 			},
 			{ exclusive: true, cancellable: true }
 		);
@@ -367,89 +351,6 @@ export function installState(
 	if (short || up.length < own.length) return 'partial';
 	if (up.some((c) => c.status.includes('(unhealthy)'))) return 'unhealthy';
 	return up.some((c) => c.status.includes('(health: starting)')) ? 'starting' : 'running';
-}
-
-export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]> {
-	const rows = listInstalls(db);
-	if (rows.length === 0) return [];
-	const templates = allTemplates(db);
-	const containers = await shownContainers().catch(() => null);
-	const stacks = new Map(listStacks(db).map((s) => [s.name, s]));
-	// is the file still the one the panel wrote?
-	const changed = new Set<string>();
-	const edits = new Map<string, { before: string; after: string }>();
-	await Promise.all(
-		rows.map(async (r) => {
-			const t = templates.find(
-				(x) =>
-					templateRef(x.source, x.template.id) ===
-					templateRef(r.source as StoreSource, r.templateId)
-			)?.template;
-			if (r.fileHash === null) return;
-			const now = await readCompose(getStack(r.stack)).catch(() => null);
-			if (now === null || !editedByHand(r, now)) return;
-			changed.add(r.stack);
-			// only where a new version would replace it is the difference shown
-			if (t && newerVersion(t.version, r.version))
-				edits.set(r.stack, { before: now, after: t.compose });
-		})
-	);
-	return rows.map((r) => {
-		const ref = templateRef(r.source as StoreSource, r.templateId);
-		const t = templates.find((x) => templateRef(x.source, x.template.id) === ref)?.template;
-		const own = containers?.filter((c) => c.composeProject === r.stack) ?? null;
-		const update = t && newerVersion(t.version, r.version) ? t.version : null;
-		const domain = siteDomain(r, db);
-		const row = stacks.get(r.stack);
-		const copies = keptCopies(row, own ?? []);
-		if (row && own?.length && copies === null) learnCopies(row);
-		const journal = journalOf(r);
-		return {
-			stack: r.stack,
-			ref,
-			name: r.name,
-			color: r.color,
-			version: r.version,
-			update,
-			imageUpdate: r.imageUpdate,
-			orphan: !t,
-			state: storeWorkRunning(r.stack)
-				? 'busy'
-				: journal
-					? 'unfinished'
-					: installState(own, copies),
-			unfinished: journal && (journal.address ? 'address' : 'update'),
-			asks: t && update ? openAnswers(t, readValues(r), readShape(r)?.inAddress) : [],
-			site: r.siteId && domain ? { id: r.siteId, domain, https: siteHttps(r, db) } : null,
-			web: t?.web
-				? {
-						httpsRequired: t.web.https === 'required',
-						// a site made by hand for this app is offered first
-						offer: domain ? '' : (looseSites(r, t, db).flatMap(parseDomains)[0] ?? ''),
-						unclaimed: t.web.unclaimed ?? null
-					}
-				: null,
-			addressOld: domain !== null && r.siteUrl !== null && r.siteUrl !== siteAddress(r, db),
-			pinned: r.pinned !== null,
-			installedAt: r.createdAt,
-			review: t ? reviewOf(r.source as StoreSource, t) : [],
-			changed: changed.has(r.stack),
-			edited: edits.get(r.stack) ?? null
-		};
-	});
-}
-
-/** What an update of this install asks first (`openAnswers`); null: there is no new version. */
-export function updateQuestions(
-	row: InstallRow,
-	db: Db = getDb()
-): Pick<StoreTemplate, 'fields' | 'compose'> | null {
-	const t = findTemplate(templateRef(row.source as StoreSource, row.templateId), db)?.template;
-	if (!t || !newerVersion(t.version, row.version)) return null;
-	return {
-		fields: openAnswers(t, readValues(row), readShape(row)?.inAddress),
-		compose: t.compose
-	};
 }
 
 export const savedPins = (row: Pick<InstallRow, 'images'>): ImagePins =>

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { log } from '#lib/server/log.js';
 import { COMPOSE_LABEL, containerForm, SERVICE_LABEL } from '#lib/docker.js';
 import type { ContainerCreateInput } from '#lib/server/docker/docker.js';
-import { pinsOf, type ImagePins } from '#lib/server/docker/image-pins.js';
+import { pinDoubts, pinsOf, type ImagePins } from '#lib/server/docker/image-pins.js';
 import type { DockerContainer, OpResult } from '#lib/shared/agent/ops.js';
 
 type DockerVolume = OpResult<'docker.volumes'>['volumes'][number];
@@ -39,6 +39,8 @@ export type DockerSource = {
 	 * `repo@sha256:…`. A restore creates it with these, not with whatever its tags point to now.
 	 */
 	images?: ImagePins;
+	/** Services whose containers ran different images: a restore starts them with one. */
+	mixedImages?: string[];
 	/** Of an app built here: what its image is (`docker.image.config`), which no registry can tell. */
 	built?: string;
 };
@@ -72,6 +74,7 @@ const dockerSource = z.looseObject({
 	),
 	spec: z.looseObject({}).optional(),
 	images: z.record(z.string(), z.string()).optional(),
+	mixedImages: z.array(z.string()).optional(),
 	built: z.string().optional()
 });
 
@@ -161,6 +164,9 @@ export function otherSchemas(lines: readonly string[]): string[] | null {
 const POSTGRES_LOGIN = [
 	// the official image trusts its own socket; others (bitnami) ask for the password there too
 	'PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-${POSTGRESQL_POSTGRES_PASSWORD:-${POSTGRESQL_PASSWORD:-}}}}"',
+	// or in the file its *_FILE twin names
+	'for f in "${POSTGRES_PASSWORD_FILE:-}" "${POSTGRESQL_PASSWORD_FILE:-}"; do',
+	'[ -z "$PGPASSWORD" ] && [ -n "$f" ] && PGPASSWORD="$(cat "$f")"; done',
 	'[ -z "$PGPASSWORD" ] || export PGPASSWORD'
 ];
 /** Shell lines run inside the database's container, so no password ever leaves it. */
@@ -194,6 +200,7 @@ export const LOAD_SCRIPT: Record<DockerEngine, string> = {
 	// the role that loads the dump cannot drop or create itself; byte by byte, as text: GNU grep
 	// ends at the first letter that is no UTF-8 and leaves the rest of the rows out
 	postgres: [
+		...POSTGRES_LOGIN,
 		'u="${POSTGRES_USER:-postgres}"',
 		'LC_ALL=C grep -avxE "(DROP ROLE IF EXISTS|CREATE ROLE) \\"?$u\\"?;" |',
 		'psql -q -v ON_ERROR_STOP=1 -U "$u" -d postgres >/dev/null'
@@ -218,10 +225,20 @@ export const askOf = (d: DockerDatabase) => ({
 	env: []
 });
 
-export function dumpStdin(d: DockerDatabase): { stdinCommand: string[]; stdinFilename: string } {
+/**
+ * What the dump of a database is called: its service. Several containers of one service each have data
+ * of their own; under one name a restore could not tell whose dump is whose.
+ */
+export const dumpName = (source: Pick<DockerSource, 'databases'>, d: DockerDatabase): string =>
+	source.databases.filter((x) => x.service === d.service).length > 1 ? d.containerName : d.service;
+
+export function dumpStdin(
+	d: DockerDatabase,
+	name = d.service
+): { stdinCommand: string[]; stdinFilename: string } {
 	return {
 		stdinCommand: ['docker', 'exec', d.containerName, 'sh', '-c', DUMP_SCRIPT[d.engine]],
-		stdinFilename: `docker/${d.service}.sql`
+		stdinFilename: `docker/${name}.sql`
 	};
 }
 
@@ -338,9 +355,16 @@ export function dockerSources(
 				(used.has(v.name) && !projectOf.get(v.name) && !/^[0-9a-f]{64}$/.test(v.name))
 		);
 	};
-	const pinned = (list: readonly DockerContainer[]): { images?: ImagePins } => {
-		const pins = pinsOf(list.flatMap((c) => details.get(c.name) ?? []));
-		return Object.keys(pins).length ? { images: pins } : {};
+	const pinned = (
+		list: readonly DockerContainer[]
+	): Pick<DockerSource, 'images' | 'mixedImages'> => {
+		const own = list.flatMap((c) => details.get(c.name) ?? []);
+		const pins = pinsOf(own);
+		const { mixed } = pinDoubts(own);
+		return {
+			...(Object.keys(pins).length ? { images: pins } : {}),
+			...(mixed.length ? { mixedImages: mixed } : {})
+		};
 	};
 	const sources: DockerSource[] = [
 		...stacks.map((s) => ({

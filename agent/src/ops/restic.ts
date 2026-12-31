@@ -1,5 +1,5 @@
 // The operations on a backup repository, each a run of restic (restic-run.ts).
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { chmod, mkdir, open, readdir, rename, rm, rmdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
@@ -11,10 +11,12 @@ import type {
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 import { reserveOf, type Room, roomsAt } from '../../../src/lib/shared/disk-room.ts';
 import { exec } from '../exec.ts';
+import { endMarked, EXEC_MARK } from '../marked.ts';
 import { mountOf, mountPoints, REMOTE_DISK_CACHE } from '../mounts.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
 import { partOf, putInPlace } from '../part-file.ts';
 import { isProtected } from '../protected-paths.ts';
+import { stalledFor, stallWatch } from '../stall.ts';
 import { defineOp, type OpContext } from './registry.ts';
 import { JsonArrayReader, Pager } from './restic-list.ts';
 import { refusesDeleting } from './restic-depot.ts';
@@ -223,22 +225,60 @@ export function backupArgs(p: OpParams<'restic.backup'>): string[] {
 	return args;
 }
 
+/** A command run in a container carries a mark, by which it is found and ended there (marked.ts). */
+export function markedExec(command: string[] | undefined): { command?: string[]; mark?: string } {
+	if (command?.[0] !== 'docker' || command[1] !== 'exec') return { command };
+	const mark = randomUUID();
+	return {
+		command: ['docker', 'exec', '-e', `${EXEC_MARK}=${mark}`, ...command.slice(2)],
+		mark
+	};
+}
+
 defineOp('restic.backup', async (p, ctx) => {
-	const args = backupArgs(p);
+	const { command, mark } = markedExec(p.stdinCommand);
+	const args = backupArgs({ ...p, stdinCommand: command });
 	const warnings: string[] = [];
 	let summary: Record<string, unknown> | null = null;
+	const stuck = new AbortController();
+	const stalled = (): boolean => stuck.signal.aborted && !ctx.signal.aborted;
+	const stall = stallWatch(p.stdinCommand && p.stallMs, () => stuck.abort());
+	const progress = resticProgress(
+		ctx,
+		{ files: 'files_done', bytes: 'bytes_done' },
+		(j) => (summary = j)
+	);
 	const r = await runRestic(args, {
 		repo: p.repo,
 		envFile: p.stdinEnv,
 		...(p.stdinText !== undefined ? { stdinFile: p.stdinText } : {}),
 		timeoutMs: UNLIMITED_MS,
-		signal: ctx.signal,
-		onJson: resticProgress(ctx, { files: 'files_done', bytes: 'bytes_done' }, (j) => (summary = j)),
+		signal: AbortSignal.any([ctx.signal, stuck.signal]),
+		onJson: (j) => {
+			stall.seen(Number(j.bytes_done ?? 0));
+			progress(j);
+		},
 		onStderr: (line) => {
 			if (warnings.length < 200) warnings.push(line);
 			ctx.emit('log', { line });
 		}
-	});
+	})
+		.then(
+			(r) => (stalled() && r.code !== 0 ? null : r),
+			(e: unknown) => {
+				if (stalled()) return null;
+				throw e;
+			}
+		)
+		.finally(async () => {
+			stall.over();
+			// ending restic ends the docker client; the dump in the container went on waiting for its
+			// lock, with its transaction open in the database
+			if (mark && (stuck.signal.aborted || ctx.signal.aborted))
+				await endMarked(EXEC_MARK, mark).catch(() => undefined);
+		});
+	// (told to end, restic ends by itself with a failure of its own words)
+	if (r === null) throw new AgentError('timeout', `restic backup: ${stalledFor(p.stallMs!)}`);
 	const meaning = exitMeaning(r.code);
 	if (meaning !== 'ok' && meaning !== 'warning') throw failFrom(r, 'restic backup');
 	const s = (summary ?? {}) as Record<string, number | string | undefined>;

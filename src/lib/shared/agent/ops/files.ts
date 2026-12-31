@@ -54,6 +54,20 @@ export const filesOps = {
 		params: z.object({ paths: z.array(absPath).min(1).max(FS_REALPATH_MAX) }).strict(),
 		result: z.object({ paths: z.array(z.string()) })
 	},
+	/** The SHA-256 of each file, in the order asked; null: not there, not a file, or too large. */
+	'fs.hashes': {
+		params: z
+			.object({
+				paths: z.array(absPath).min(1).max(FS_REALPATH_MAX),
+				maxBytes: z
+					.number()
+					.int()
+					.min(1)
+					.max(8 * 1024 * 1024)
+			})
+			.strict(),
+		result: z.object({ hashes: z.array(z.string().nullable()) })
+	},
 	'fs.read': {
 		params: z
 			.object({

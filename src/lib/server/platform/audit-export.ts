@@ -143,7 +143,7 @@ const place = (x: AuditExport): string =>
  */
 export async function startExport(x: AuditExport, actor: string, db: Db = getDb()): Promise<void> {
 	const at = new Date().toISOString();
-	const before = getSetting('audit_export', db);
+	const before = getSetting('audit_export_turn', db) ?? 0;
 	const target = x.kind === 'syslog' ? `${x.host}:${x.port}` : x.url;
 	await deliver(
 		x,
@@ -152,11 +152,13 @@ export async function startExport(x: AuditExport, actor: string, db: Db = getDb(
 	);
 	db.transaction(() => {
 		const now = getSetting('audit_export', db);
-		if (JSON.stringify(now) !== JSON.stringify(before))
+		// (by the setting alone, one that was saved and taken away meanwhile looked like nothing)
+		if ((getSetting('audit_export_turn', db) ?? 0) !== before)
 			throw new ExportChangedError('the target was changed meanwhile');
 		const state = getSetting('audit_export_state', db);
 		const same = now && state && place(now) === place(x);
 		setSetting('audit_export', { ...x, rev: randomUUID() }, db);
+		setSetting('audit_export_turn', before + 1, db);
 		setSetting(
 			'audit_export_state',
 			{ ...(same ? state : { sent: lastId(db) }), at, error: null, since: null },
@@ -168,6 +170,7 @@ export async function startExport(x: AuditExport, actor: string, db: Db = getDb(
 export function stopExport(db: Db = getDb()): void {
 	db.transaction(() => {
 		deleteSetting('audit_export', db);
+		setSetting('audit_export_turn', (getSetting('audit_export_turn', db) ?? 0) + 1, db);
 		deleteSetting('audit_export_state', db);
 		ended(db);
 	});

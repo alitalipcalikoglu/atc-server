@@ -26,16 +26,18 @@ import {
 	type StoreTemplate,
 	templateSchema
 } from '#lib/store.js';
-import { findTemplate } from '#lib/server/store/templates.js';
+import { findTemplate, templateRef } from '#lib/server/store/templates.js';
+import { webOf } from '#lib/server/store/web-target.js';
+import { getDb } from '#lib/server/db/index.js';
 import {
 	getInstall,
 	installTemplate,
-	installViews,
 	removeInstall,
 	StoreError,
-	storeWorkRunning,
-	updateQuestions
+	storeWorkRunning
 } from '#lib/server/store/store.js';
+import { updateQuestions } from '#lib/server/store/install-views.js';
+import { siteDomain, siteHttps } from '#lib/server/store/store.js';
 import { setInstallAddress } from '#lib/server/store/address.js';
 import { recoverInstall, updateInstall } from '#lib/server/store/update.js';
 import {
@@ -51,7 +53,12 @@ import {
 import { applyPending, checkTemplateSource } from './source-updates.js';
 import { agent } from '#lib/server/agent/client.js';
 import { readSource } from './source.js';
-import { ownTemplateView, templateSourceSchema, type TemplateSource } from '#lib/store.js';
+import {
+	ownTemplateView,
+	type StoreSource,
+	templateSourceSchema,
+	type TemplateSource
+} from '#lib/store.js';
 
 const AREA = 'store';
 const ANSWER_PROBLEMS: Record<AnswerProblem, () => string> = {
@@ -131,9 +138,11 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 	// the window could only tell as "the server cannot be reached" (found on a new server, 2026-12-25)
 	const noDocker = await needsDocker('storeInstall', statusFor(event));
 	if (noDocker) return noDocker;
+	// asked for in the window: the domain is pointed here; a failure is reported only
+	const point = get('dns') === '1' ? { point: (d: string) => pointDomains([d]) } : {};
 	try {
 		const r = await installTemplate(
-			{ ref, stack, domain: domain || null, https: get('https') === 'on', answers, gate },
+			{ ref, stack, domain: domain || null, https: get('https') === 'on', answers, gate, ...point },
 			getLocale()
 		);
 		audit(
@@ -143,12 +152,9 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 			{ template: ref, version: found.template.version, site: r.site },
 			event.getClientAddress()
 		);
-		// asked for in the window: the new site's domain is pointed here; a failure is reported only
-		const dns = r.site && domain && get('dns') === '1' ? await pointDomains([domain]) : null;
 		return {
 			kind: 'storeInstall',
 			ok: true,
-			dns,
 			jobId: r.job.id,
 			stack: r.stack,
 			notes: r.notes,
@@ -208,12 +214,15 @@ export async function storeAddressAction(event: RequestEvent): Promise<Outcome> 
 	);
 	const row = p.data && getInstall(p.data.stack);
 	if (!p.data || !row) return invalid('storeAddress', m.store_error_install_gone());
-	const view = (await installViews()).find((v) => v.stack === row.stack);
-	const domain = view?.site?.domain ?? p.data.domain.trim().toLowerCase();
+	// of this app alone, without a question to Docker: every app was read for it
+	const t = findTemplate(templateRef(row.source as StoreSource, row.templateId))?.template;
+	const web = t && webOf(row, t, getDb());
+	const own = siteDomain(row, getDb());
+	const domain = own ?? p.data.domain.trim().toLowerCase();
 	const https = p.data.https === 'on';
 	const wrong = !isDomain(domain)
 		? m.store_error_domain()
-		: view?.web?.httpsRequired && !(view.site?.https ?? https)
+		: web?.https === 'required' && !(own ? siteHttps(row, getDb()) : https)
 			? m.store_error_https_required()
 			: null;
 	if (wrong) return invalid('storeAddress', wrong, { domain: wrong });
@@ -221,7 +230,7 @@ export async function storeAddressAction(event: RequestEvent): Promise<Outcome> 
 		const r = await setInstallAddress(row, {
 			domain,
 			https,
-			gate: p.data.gate === undefined ? Boolean(view?.web?.unclaimed) : p.data.gate === '1',
+			gate: p.data.gate === undefined ? Boolean(web?.unclaimed) : p.data.gate === '1',
 			...(p.data.dns === '1' ? { point: (d: string) => pointDomains([d]) } : {})
 		});
 		audit(

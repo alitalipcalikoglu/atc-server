@@ -36,7 +36,7 @@ describe('the Docker part of a backup where Docker does not answer', () => {
 					return Promise.resolve({ volumes: [volume], containers: [], installed: true });
 				return ++asked <= fails
 					? Promise.reject(new Error('timeout'))
-					: Promise.resolve({ kinds: [] });
+					: Promise.resolve({ kinds: [], unread: [], cut: [] });
 			});
 		const why: string[] = [];
 		answers(1);

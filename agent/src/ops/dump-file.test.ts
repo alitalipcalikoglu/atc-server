@@ -11,10 +11,10 @@ vi.mock('node:child_process', async (actual) => {
 	return {
 		...real,
 		// what restic says goes to the file its shell names; docker's to the pipe
-		spawn: (_cmd: string, _args: string[], opts: { env?: NodeJS.ProcessEnv }) =>
+		spawn: (_cmd: string, args: string[], opts: { env?: NodeJS.ProcessEnv }) =>
 			real.spawn('sh', ['-c', `[ -z "$OUT" ] || exec > "$OUT"; ${run.body}`], {
 				...opts,
-				env: { ...process.env, OUT: opts.env?.OUT }
+				env: { ...process.env, OUT: opts.env?.OUT, ARGS: args.join(' ') }
 			})
 	};
 });
@@ -77,4 +77,36 @@ it('leaves no file of a command that failed', async () => {
 	expect(await ways['docker.exec']()).toMatchObject({ exitCode: 3 });
 	await expect(ways['restic.dump']()).rejects.toThrow();
 	expect(readdirSync(dir)).toEqual([]);
+});
+
+// regression: a database that hung in the middle of its dump held the backup for ever
+it('ends a dump that brings nothing new, and not one that goes on slowly', async () => {
+	const dump = (stallMs: number) =>
+		callOp('docker.exec', {
+			...{ id: 'db', cmd: ['dump'], stdoutFile: file, timeoutMs: 20_000 },
+			stallMs
+		});
+	run.body = 'for i in 1 2 3 4 5 6; do printf x; sleep 0.2; done';
+	expect(await dump(700)).toMatchObject({ bytes: 6 });
+	run.body = 'printf one; exec sleep 20';
+	await expect(dump(400)).rejects.toMatchObject({ code: 'timeout' });
+	expect(readdirSync(dir)).toEqual(['a.dump']);
+});
+it('ends a backup whose dump brings nothing new', async () => {
+	const status = (n: number) => `echo '{"message_type":"status","bytes_done":${n}}'`;
+	// (the locks an earlier run left are cleared first, by a restic of its own)
+	const start = 'case "$ARGS" in *unlock*) exit 0;; esac; ';
+	const save = (stallMs: number) =>
+		callOp('restic.backup', {
+			repo: { kind: 'local', path: dir, password: 'not-a-real-one' },
+			...{ stdinCommand: ['docker', 'exec', 'db', 'dump'], stallMs }
+		});
+	run.body = `${start}${status(5)}; for i in 1 2 3 4 5 6 7 8; do sleep 0.1; ${status(5)}; done; exec sleep 20`;
+	await expect(save(500)).rejects.toMatchObject({
+		code: 'timeout',
+		message: expect.stringContaining('nothing came') as string
+	});
+	// it goes on: no limit
+	run.body = `${start}for i in 1 2 3 4 5 6; do ${'echo "{\\"message_type\\":\\"status\\",\\"bytes_done\\":$i}"'}; sleep 0.2; done`;
+	await expect(save(700)).resolves.toMatchObject({ ok: true });
 });

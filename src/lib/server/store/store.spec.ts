@@ -1,4 +1,5 @@
 import * as m from '#lib/paraglide/messages.js';
+import { updateQuestions } from '#lib/server/store/install-views.js';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Db } from '#lib/server/db/index.js';
@@ -28,7 +29,6 @@ import {
 	installState,
 	readValues,
 	stillWanted,
-	updateQuestions,
 	storeWorkRunning,
 	getInstall,
 	StoreError
@@ -695,6 +695,32 @@ describe('image updates', () => {
 				expect(readShape(saved())?.web).toEqual(to);
 			});
 
+			// regression: the sites went on to a page the new version does not have
+			it('is refused when the new version has no page and a site leads to the old one', async () => {
+				resetJobs();
+				createSite(
+					siteInput.parse({
+						...{ name: 'old', domains: 'blog-1111.example.com', kind: 'container' },
+						...{ container: 'blog/old', containerPort: 1111 }
+					}),
+					db
+				);
+				const old = JSON.stringify({ web: { service: 'old', port: 1111 }, inAddress: [] });
+				const t = findTemplate('builtin/ghost', db)!.template;
+				const web = t.web;
+				t.web = undefined;
+				try {
+					const { s, did } = steps();
+					await expect(end(updateInstall(install({ shape: old }), false, db, s))).rejects.toThrow(
+						'blog-1111.example.com'
+					);
+					expect(did).toEqual([]);
+					expect(saved().pendingUpdate).toBeNull();
+				} finally {
+					t.web = web;
+				}
+			});
+
 			it('gives them back with the version, and asks the page of each where it is', async () => {
 				Object.assign(pageWait, { ms: 20, everyMs: 5 });
 				resetJobs();
@@ -722,7 +748,14 @@ describe('image updates', () => {
 			resetJobs();
 			let n = 0;
 			const { s } = steps({
-				visit: () => Promise.resolve({ ok: n++ === 0, status: n === 1 ? 200 : 502 })
+				visit: () => {
+					const of = (domain: string, ok: boolean) => ({
+						...{ domain, tls: false, trusted: null },
+						...{ ok, status: ok ? 200 : 502 }
+					});
+					// regression: the first address alone was looked at, and the other one was broken
+					return Promise.resolve([of('a.example.com', true), of('b.example.com', n++ === 0)]);
+				}
 			});
 			await expect(end(updateInstall(install(), false, db, s))).rejects.toThrow('502');
 			expect(saved().version).toBe('0.1.0');
@@ -1028,6 +1061,22 @@ describe('image updates', () => {
 			resetJobs();
 			expect(recoverStoreUpdates(db, () => s)).toEqual([]);
 			expect(recoverInstall(saved(), db, () => s)).toBeNull();
+		});
+
+		// regression: an app that was back counted as not put back when the word of it was not taken
+		it('is put back also when nobody can be told', async () => {
+			resetJobs();
+			const journal = { version: '0.1.0', compose: NOW, env: '', pins: {}, at: '' };
+			install({ pendingUpdate: encryptSecret(JSON.stringify(journal)) });
+			db.$client.exec(
+				"create trigger mute before insert on notification_event begin select raise(abort, 'full'); end"
+			);
+			try {
+				await end(recoverStoreUpdates(db, () => steps().s, { tries: 1, pauseMs: 1 })[0]);
+			} finally {
+				db.$client.exec('drop trigger mute');
+			}
+			expect(saved().pendingUpdate).toBeNull();
 		});
 
 		it('keeps its record when it cannot be put back, and says that too', async () => {

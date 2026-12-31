@@ -33,6 +33,9 @@ vi.mock('#lib/server/docker/docker-actions.js', () => ({
 	statusFor: () =>
 		state.docker ? Promise.resolve(state.docker) : Promise.reject(new Error('gone'))
 }));
+vi.mock('./install-views.js', () => ({
+	updateQuestions: () => ({ fields: state.asks, compose: '' })
+}));
 vi.mock('./store.js', async (orig) => ({
 	...(await orig<typeof import('./store.js')>()),
 	installTemplate: async (input: { stack: string }) => {
@@ -49,7 +52,6 @@ vi.mock('./store.js', async (orig) => ({
 	getInstall: (stack: string) =>
 		state.installed ? { stack, name: 'Demo', version: '1' } : undefined,
 	storeWorkRunning: () => state.busy,
-	updateQuestions: () => ({ fields: state.asks, compose: '' }),
 	removeInstall: (row: { stack: string }, data: boolean) => {
 		step('remove', row.stack, { data });
 		return { id: 'job-3' };

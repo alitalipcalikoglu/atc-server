@@ -6,6 +6,7 @@ import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stopPauses } from './backup-sources.js';
 import { endInterruptedPause } from './backup-pause.js';
 import { cancelJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { stopScheduler } from '#lib/server/platform/scheduler.js';
@@ -262,6 +263,7 @@ describe('a backup', () => {
 			databases: []
 		};
 		const docker = () => Promise.resolve([source]);
+		const gaps = () => Promise.resolve([]);
 		const calls: { op: string; params: unknown }[] = [];
 		const base = fakeAgent(calls);
 		let mountFails = false;
@@ -282,16 +284,76 @@ describe('a backup', () => {
 				if (c.op === 'docker.volume.hold') return [`${p.release ? 'release' : 'hold'} ${p.name}`];
 				return c.op === 'restic.backup' && p.tags![0] === 'docker' ? ['copy'] : [];
 			});
-		expect((await done(runBackup('manual', { db, agent, docker }))).status).toBe('ok');
+		expect((await done(runBackup('manual', { db, agent, docker, gaps }))).status).toBe('ok');
 		expect(steps()).toEqual(['hold shop_media', 'copy', 'release shop_media']);
 		expect(listRuns(5, db).find((r) => r.kind === 'backup')?.status).toBe('ok');
 
 		mountFails = true;
-		await done(runBackup('manual', { db, agent, docker }));
+		await done(runBackup('manual', { db, agent, docker, gaps }));
 		expect(steps()).toEqual(['hold shop_media', 'copy']);
 		const run = listRuns(5, db).find((r) => r.kind === 'backup')!;
 		expect(run.status).toBe('partial');
 		expect(run.log).toContain('docker shop: volume shop_media');
+	});
+
+	// regression: a list of gaps nobody could read counted as "there are none"
+	it('is no clean backup when nobody could tell what is in none', async () => {
+		const agent = fakeAgent([]);
+		await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeData: false, includeDocker: false }, db);
+		const gaps = () => Promise.reject(new Error('timeout'));
+		await done(runBackup('manual', { db, agent, gaps }));
+		expect(lastBackup(db)?.status).toBe('warning');
+	});
+
+	// regression: an app without a dump was copied while it ran, and its update went ahead on that
+	it('before an update, stops what it cannot dump, and refuses a copy that may not be sound', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const base = fakeAgent(calls);
+		const seen: string[] = [];
+		let bound = false;
+		const agent: AgentLike = {
+			call: (op, params, options) => {
+				if (op === 'docker.containers')
+					return Promise.resolve({
+						containers: [
+							{
+								...{ id: 'w1', name: 'wiki-app-1', state: 'running', composeProject: 'wiki' },
+								labels: { 'com.docker.compose.project': 'wiki' }
+							}
+						]
+					} as never);
+				if (op === 'docker.container.action') {
+					const { action } = params as { action: string };
+					if (bound) return Promise.reject(new AgentError('forbidden', 'not again'));
+					seen.push(action);
+					return Promise.resolve({ ok: true } as never);
+				}
+				if (op === 'restic.backup' && (params as { tags: string[] }).tags.includes('docker'))
+					seen.push('copy');
+				return base.call(op, params, options);
+			}
+		};
+		const source = {
+			...{ kind: 'stack' as const, name: 'wiki', live: ['app'], databases: [] },
+			volumes: [{ name: 'wiki_data', path: '/v/wiki_data' }]
+		};
+		const docker = () => Promise.resolve([source]);
+		await connectRepo(repo, '', { db, agent });
+		const run = (whole?: true) =>
+			done(runBackup('manual', { db, agent, docker, stack: 'wiki', whole }));
+		const first = await run(true);
+		expect(first.status).toBe('ok');
+		expect(seen.filter((x) => x !== 'copy')).toEqual(['stop', 'start']);
+		expect(seen.indexOf('stop')).toBeLessThan(seen.lastIndexOf('copy'));
+		// as any other backup it is copied while it runs, with a warning
+		seen.length = 0;
+		expect((await run()).status).toBe('ok');
+		expect(seen).toEqual(['copy']);
+		expect(listRuns(9, db).find((r) => r.kind === 'backup:stack:wiki')?.status).toBe('warning');
+		// one that cannot be stopped is no way back for an update
+		bound = true;
+		expect((await run(true)).status).toBe('failed');
 	});
 
 	// its dump failed every night and the whole backup counted as incomplete
@@ -346,10 +408,13 @@ describe('a backup', () => {
 					: r;
 			}
 		};
+		stopPauses.fill(1);
 		await connectRepo(repo, '', { db, agent });
-		addDatabase(db);
+		const row = addDatabase(db);
 		setPlan({ ...getPlan(db), includeData: false, includeDocker: false }, db);
 		await done(runBackup('manual', { db, agent }));
+		// regression: forgotten all the same, it ran on for good
+		expect(getSetting('backup_started', db)).toEqual([row.containerName]);
 		const summary = listRuns(10, db).find((r) => r.kind === 'backup');
 		expect(summary?.status).toBe('warning');
 		expect(summary?.log).toContain('left running');
@@ -419,7 +484,7 @@ describe('a backup', () => {
 		const docker = () => Promise.resolve([source]);
 		const run = async () => {
 			calls.length = 0;
-			await done(runBackup('manual', { db, agent, docker }));
+			await done(runBackup('manual', { db, agent, docker, gaps: () => Promise.resolve([]) }));
 			return calls.flatMap((c) => {
 				const p = c.params as { tags: string[]; paths: string[] };
 				return c.op === 'restic.backup' && p.tags[0] === 'docker' ? [p.paths] : [];

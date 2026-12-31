@@ -324,7 +324,7 @@ const HOLD_NOTHING: Record<string, string> = {
 	events: 'follow',
 	fail2ban: 'ban config.set install set status',
 	firewall: 'rule.add rule.delete set status',
-	fs: 'chmod chmodTree chown compress delete download du extract list mkdir read realpath rename search stat strayLinks sync transfer uploadBegin uploadChunk uploadEnd write',
+	fs: 'chmod chmodTree chown compress delete download du extract hashes list mkdir read realpath rename search stat strayLinks sync transfer uploadBegin uploadChunk uploadEnd write',
 	git: 'lfs.ensure',
 	job: 'runSteps',
 	journal: 'follow query',

@@ -21,6 +21,8 @@ const updateJournal = z.object({
 	edited: z.boolean().optional(),
 	/** Another address was being set, not a version: the site before, and the one made for it. */
 	address: z.object({ siteId: z.string().nullable(), made: z.string().nullable() }).optional(),
+	/** Services that come back by their tag, or with one image for all their containers. */
+	doubts: z.array(z.string()).optional(),
 	/** The sites that lead to another service or port with the new version. */
 	web: webMove.optional()
 });

@@ -376,6 +376,30 @@ describe('parseDockerSources', () => {
 // regression: grep ended at the first letter that is no UTF-8; every row of a LATIN1 database from
 // there on was missing after a restore that called itself done
 describe('loading a PostgreSQL dump', () => {
+	// regression: the dump gave the password the container has, its load did not: a database that asks
+	// for one also from inside could be saved and never put back
+	it('gives the password of the container, from its file too', () => {
+		const bin = mkdtempSync(join(tmpdir(), 'atc-load-'));
+		try {
+			writeFileSync(
+				join(bin, 'psql'),
+				`#!/bin/sh\nprintf %s "$PGPASSWORD" > "${bin}/got"\ncat >/dev/null\n`
+			);
+			chmodSync(join(bin, 'psql'), 0o755);
+			writeFileSync(join(bin, 'secret'), 'from-a-file\n');
+			const load = (env: Record<string, string>) => {
+				spawnSync('sh', ['-c', LOAD_SCRIPT.postgres], {
+					...{ input: 'SELECT 1;\n', env: { PATH: `${bin}:${process.env.PATH}`, ...env } }
+				});
+				return readFileSync(join(bin, 'got'), 'utf8');
+			};
+			expect(load({ POSTGRES_PASSWORD: 'plain' })).toBe('plain');
+			expect(load({ POSTGRES_PASSWORD_FILE: join(bin, 'secret') })).toBe('from-a-file');
+		} finally {
+			rmSync(bin, { recursive: true, force: true });
+		}
+	});
+
 	it('hands over every byte but the lines of its own role', () => {
 		const bin = mkdtempSync(join(tmpdir(), 'atc-load-'));
 		try {

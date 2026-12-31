@@ -81,6 +81,9 @@ const SYSTEM = [
 const ofSystem = (path: string): boolean =>
 	path === '/' || path.endsWith('.sock') || SYSTEM.some((dir) => inside(path, dir));
 
+/** What Docker calls a volume nobody gave a name. */
+const NAMELESS = /^[0-9a-f]{64}$/;
+
 export type GapFacts = {
 	plan: BackupPlan;
 	/** What the file part saves (filesSelection). */
@@ -94,9 +97,11 @@ export type GapFacts = {
 		/** The stack or compose project it belongs to. */
 		project: string | null;
 		own: boolean;
-		mounts: readonly { type: string; source: string }[];
+		mounts: readonly { type: string; source: string; destination: string }[];
 	}[];
 	volumes: readonly { name: string; path: string }[];
+	/** The nameless volumes that hold something. */
+	nameless: ReadonlySet<string>;
 	/** Folders outside the panel that hold something. */
 	folders: readonly string[];
 	/** Of each switched-off part of the plan, what is there that it would save. */
@@ -147,6 +152,7 @@ export function findGaps(f: GapFacts): BackupGap[] {
 				add('disk', m.point, [m.point]);
 
 	const dumped = new Set(f.sources.flatMap((s) => s.databases.flatMap((d) => d.folders ?? [])));
+	const dumpedVolumes = new Set(f.sources.flatMap((s) => s.databases.flatMap((d) => d.volumes)));
 	const sourceOf = (c: GapFacts['containers'][number]) =>
 		f.sources.find((s) =>
 			s.kind === 'stack' ? s.name === c.project : !c.project && s.name === c.name
@@ -165,6 +171,14 @@ export function findGaps(f: GapFacts): BackupGap[] {
 			for (const path of folders)
 				if (!dumped.has(path) && !saved(path) && !refused(path))
 					add('bind', path, [path], [source.name]);
+			// a volume the image asks for and the file does not name goes with its container: what an
+			// app keeps there was in no backup, and nothing said so
+			for (const { type, source: v, destination } of c.mounts) {
+				const path = type === 'volume' ? volumePath.get(v) : undefined;
+				if (path && f.nameless.has(v) && !dumpedVolumes.has(v) && !saved(path) && !refused(path))
+					// by the container and its folder: the volume is another one after every update
+					add('nameless', `${c.name}:${destination}`, [], [source.name]);
+			}
 		} else if (!c.own) {
 			const paths = [...folders, ...named.flatMap((v) => volumePath.get(v) ?? [])];
 			const open = paths.filter((p) => !saved(p) && !refused(p));
@@ -176,7 +190,7 @@ export function findGaps(f: GapFacts): BackupGap[] {
 
 	// nameless volumes are the leftovers of containers that are gone
 	for (const v of f.volumes)
-		if (!used.has(v.name) && !/^[0-9a-f]{64}$/.test(v.name) && !saved(v.path) && !refused(v.path))
+		if (!used.has(v.name) && !NAMELESS.test(v.name) && !saved(v.path) && !refused(v.path))
 			add('volume', v.name, [v.path]);
 
 	const told = [...found.values()].flatMap((g) => g.paths);
@@ -193,7 +207,15 @@ export function findGaps(f: GapFacts): BackupGap[] {
 
 	for (const { flag, names } of f.off) if (names.length > 0) add('off', flag, [], names);
 
-	const order: BackupGap['kind'][] = ['disk', 'bind', 'off', 'container', 'volume', 'folder'];
+	const order: BackupGap['kind'][] = [
+		'disk',
+		'bind',
+		'nameless',
+		'off',
+		'container',
+		'volume',
+		'folder'
+	];
 	return [...found.values()].sort(
 		(a, b) =>
 			Number(a.accepted) - Number(b.accepted) ||
@@ -242,6 +264,13 @@ async function filledFolders(mounts: readonly Mount[]): Promise<string[]> {
 	return filled;
 }
 
+/** Whether a volume has anything in it; one that cannot be read counts as if it had. */
+const holdsAnything = (path: string): Promise<boolean> =>
+	agent.call('fs.list', { path, hidden: true, limit: 1 }, { timeoutMs: 10_000 }).then(
+		(r) => r.total > 0,
+		() => true
+	);
+
 /** Where the folders really are: a link given to restic is saved as a link. */
 async function realPaths(paths: readonly string[]): Promise<Map<string, string>> {
 	const asked = [...new Set(paths)].slice(0, 200);
@@ -287,6 +316,8 @@ export async function readGaps(
 		sources: []
 	};
 	const d = await docker().catch((err: unknown) => {
+		// it had just told what there is: a list without it would say that nothing is missing
+		if (sources?.length) throw err;
 		log.warn({ err }, 'the gaps of the backup are looked for without Docker');
 		return none;
 	});
@@ -297,6 +328,9 @@ export async function readGaps(
 		)
 	);
 	const at = (path: string) => real.get(path) ?? path;
+	const nameless = new Set<string>();
+	for (const v of d.volumes)
+		if (NAMELESS.test(v.name) && (await holdsAnything(v.mountpoint))) nameless.add(v.name);
 	return findGaps({
 		plan,
 		selection: filesSelection(plan, listRepos(db), liveReleases(db)),
@@ -311,10 +345,12 @@ export async function readGaps(
 			own: c.managed || c.labels['atc.kind'] !== undefined || stacks.has(c.composeProject ?? ''),
 			mounts: (d.details.get(c.name)?.mounts ?? []).map((x) => ({
 				type: x.type,
-				source: x.type === 'bind' ? at(x.source) : x.source
+				source: x.type === 'bind' ? at(x.source) : x.source,
+				destination: x.destination
 			}))
 		})),
 		volumes: d.volumes.map((v) => ({ name: v.name, path: v.mountpoint })),
+		nameless,
 		folders: await filledFolders(mounts),
 		off: switchedOff(plan, db)
 	});

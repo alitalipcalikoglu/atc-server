@@ -10,10 +10,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 import type { Db } from '#lib/server/db/index.js';
+import * as schema from '#lib/server/db/schema.js';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { auditLog, notificationEvent } from '#lib/server/db/schema.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { pruneRecords } from '#lib/server/panel/records.js';
-import { audit, auditRetry, trimAudit, unwrittenAudit } from './audit.js';
+import { audit, auditRetry, trimAudit, unwrittenAudit, writeLeftAudit } from './audit.js';
+import { leftWaiting } from './audit-waiting.js';
 import {
 	ExportChangedError,
 	exportView,
@@ -24,7 +27,22 @@ import {
 	type AuditExport
 } from './audit-export.js';
 
+const own = vi.hoisted(() => ({ dir: '' }));
+vi.mock('#lib/server/config.js', async (importActual) => {
+	const { config } = await importActual<typeof import('#lib/server/config.js')>();
+	return {
+		config: {
+			...config,
+			get DATA_DIR() {
+				return own.dir || config.DATA_DIR;
+			}
+		}
+	};
+});
+
 let db: Db;
+/** The same database under another handle, as the next run of the panel has it. */
+const drizzleOver = (of: Db): Db => drizzle(of.$client, { schema });
 let servers: Server[] = [];
 beforeEach(() => (db = testDb()));
 afterEach(() => {
@@ -173,6 +191,48 @@ describe('sending the audit log by syslog', () => {
 		expect(lines).toHaveLength(1001);
 		expect(lines[0]).toMatchObject({ action: 'system.audit_lost', detail: '{"lines":3}' });
 		expect(lines[1].action).toBe('x.n3');
+	});
+
+	// regression: lines that waited were in memory only, and gone with the panel
+	it('keeps waiting lines on the disk over a restart, and writes each once', () => {
+		own.dir = mkdtempSync(join(tmpdir(), 'audit-'));
+		writeLeftAudit(db);
+		db.$client.exec(
+			"create trigger full before insert on audit_log begin select raise(abort, 'disk full'); end"
+		);
+		write('apps.create', { a: 1 });
+		write('apps.remove');
+		// the panel ends here; the next one opens the same database anew
+		const next = drizzleOver(db);
+		db.$client.exec('drop trigger full');
+		audit('admin', 'apps.create', 'hedef', { a: 1 }, '203.0.113.7', next);
+		const waits = leftWaiting();
+		expect(waits.map((l) => l.action)).toEqual(['apps.create', 'apps.remove']);
+		next.update(auditLog).set({ at: waits[0].at }).run();
+		writeLeftAudit(next);
+		const actions = next.select().from(auditLog).all();
+		expect(actions.map((l) => l.action)).toEqual(['apps.create', 'apps.remove']);
+		expect(leftWaiting()).toEqual([]);
+		rmSync(own.dir, { recursive: true, force: true });
+		own.dir = '';
+	});
+
+	// regression: a target saved and taken away while another one was tried looked like nothing
+	it('refuses a try that a save and a stop have overtaken', async () => {
+		const port = await listen(createServer(reader().take));
+		let overtake = (): void => undefined;
+		const slow = createServer((socket) => {
+			overtake();
+			reader().take(socket);
+		});
+		const slowPort = await listen(slow);
+		await startExport(syslog(port), 'admin', db);
+		stopExport(db);
+		overtake = () => {
+			setSetting('audit_export_turn', getSetting('audit_export_turn', db)! + 2, db);
+		};
+		await expect(startExport(syslog(slowPort), 'admin', db)).rejects.toThrow(ExportChangedError);
+		expect(getSetting('audit_export', db)).toBeUndefined();
 	});
 
 	// regression: the same settings saved twice were one and the same: the try of the first ended as

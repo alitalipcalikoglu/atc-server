@@ -1,12 +1,14 @@
 // What a backup reads, and how it is read whole: SQLite files copied beside, a stopped database
 // started for its dump, the databases and volumes of a Docker source, the first pass before a stop.
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { OpParams } from '#lib/shared/agent/ops.js';
-import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { PARTIAL_TAG } from '#lib/backups.js';
 import { formatBytes } from '#lib/format.js';
 import { openRepo } from '#lib/server/backup/backup-connect.js';
 import {
 	askOf,
+	dumpName,
 	dumpStdin,
 	OTHER_SCHEMAS_SCRIPT,
 	otherSchemas,
@@ -15,7 +17,7 @@ import {
 	type DockerDatabase,
 	type DockerSource
 } from '#lib/server/backup/backup-docker.js';
-import { forgetStarted, noteStarted } from '#lib/server/backup/backup-pause.js';
+import { forgetStarted, noteStarted } from '#lib/server/databases/started-for-dump.js';
 import { ownerTag } from '#lib/server/backup/backup-owner.js';
 import { getRepo, keepsItself, type BackupRepo } from '#lib/server/backup/backup-repos.js';
 import {
@@ -28,7 +30,7 @@ import {
 import { SQLITE_COPIES } from '#lib/server/backup/backup-selection.js';
 import type { BackupWriter } from '#lib/server/backup/backup-writer.js';
 import { answers } from '#lib/server/databases/containers.js';
-import { assertAnswers } from '#lib/server/databases/standstill.js';
+import { assertAnswers, DUMP_STALL_MS } from '#lib/server/databases/standstill.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { imageMarks, imageToSave, SAVED_IMAGE } from '#lib/server/images/image-saved.js';
 import { log } from '#lib/server/log.js';
@@ -68,6 +70,20 @@ export async function withSqlite<T>(
 	}
 }
 
+/** Between the tries to stop a database again. */
+export const stopPauses = [5000, 20_000];
+async function stopAgain(stop: () => Promise<unknown>): Promise<void> {
+	for (let i = 0; ; i++)
+		try {
+			return void (await stop());
+		} catch (e) {
+			// gone with its database: nothing runs any more
+			if (e instanceof AgentError && e.code === 'not_found') return;
+			if (i >= stopPauses.length) throw e;
+			await sleep(stopPauses[i]);
+		}
+}
+
 /**
  * A database the user keeps stopped runs for as long as its dump takes. `leftRunning`: it could not
  * be stopped again; the backup says so in its outcome (before: only its log did).
@@ -94,11 +110,14 @@ export async function whileRunning<T>(
 		await answers(row, a);
 		return await work();
 	} finally {
-		await act('stop').catch((e: unknown) => {
+		try {
+			await stopAgain(() => act('stop'));
+			forgetStarted(id, db);
+		} catch (e) {
+			// still written down: the next backup and the next start of the panel try once more
 			emit(`db ${row.name}: not stopped again: ${message(e)}`);
 			leftRunning(message(e));
-		});
-		forgetStarted(id, db);
+		}
 	}
 }
 
@@ -153,22 +172,28 @@ export async function takeSource(
 	const undumped = new Set<string>();
 	/** Why the files of a database that was dumped come along. */
 	const more: string[] = [];
+	if (source.mixedImages?.length)
+		emit(
+			`docker ${source.name}: containers of ${source.mixedImages.join(', ')} run different images; a restore starts them with one`
+		);
 	for (const d of source.databases) {
+		const name = dumpName(source, d);
 		const ok = await attempt(
 			tag,
-			`docker ${source.name}/${d.service}`,
+			`docker ${source.name}/${name}`,
 			{
 				paths: [],
 				exclude: [],
-				tags: ['docker', tag, serviceTag(d.service), ...partial],
-				...dumpStdin(d)
+				tags: ['docker', tag, serviceTag(name), ...partial],
+				...dumpStdin(d, name),
+				stallMs: DUMP_STALL_MS
 			},
 			{ ready: () => assertAnswers(a, askOf(d), run.signal) }
 		);
 		const beyond = ok ? await notDumped(run, d) : null;
 		if (beyond) {
-			emit(`docker ${source.name}/${d.service}: ${beyond}`);
-			more.push(`${d.service}: ${beyond}`);
+			emit(`docker ${source.name}/${name}: ${beyond}`);
+			more.push(`${name}: ${beyond}`);
 		}
 		const whole = ok && !beyond;
 		for (const v of d.volumes) (whole ? dumped : undumped).add(v);

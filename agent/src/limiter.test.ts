@@ -121,6 +121,7 @@ describe('changes while old workers run', () => {
 		'realpath',
 		'list',
 		'read',
+		'hashes',
 		'download',
 		'du',
 		'search',

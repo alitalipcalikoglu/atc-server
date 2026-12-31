@@ -32,7 +32,7 @@
 	});
 
 	type Fact = { label: string; tone: Tone; text: string; at?: string };
-	const answer = (label: string, a: StoreFacts['page'], none: string): Fact =>
+	const answer = (label: string, a: StoreFacts['page'], none = ''): Fact =>
 		a === null
 			? { label, tone: 'muted', text: none }
 			: {
@@ -45,6 +45,27 @@
 							? m.store_facts_silent()
 							: m.store_facts_error({ status: a.status })
 				};
+	/** An address: the web server here, its certificate and where its name leads, each by itself. */
+	const ofSite = (s: StoreFacts['sites'][number]): Fact[] => [
+		answer(m.store_facts_site(), s),
+		...(s.trusted === null
+			? []
+			: [
+					{
+						label: m.store_facts_cert(),
+						at: s.at,
+						tone: s.trusted ? ('ok' as const) : ('warn' as const),
+						text: s.trusted ? m.store_facts_cert_ok() : m.store_facts_cert_bad()
+					}
+				]),
+		{ label: m.store_facts_dns(), at: s.at, ...leads[s.dns ?? 'unknown'] }
+	];
+	const leads: Record<string, Pick<Fact, 'tone' | 'text'>> = {
+		here: { tone: 'ok', text: m.store_facts_dns_here() },
+		elsewhere: { tone: 'info', text: m.store_facts_dns_elsewhere() },
+		none: { tone: 'warn', text: m.store_facts_dns_none() },
+		unknown: { tone: 'muted', text: m.store_facts_dns_unknown() }
+	};
 	const health = (f: StoreFacts): Fact => {
 		const label = m.store_facts_health();
 		if (f.unhealthy)
@@ -65,7 +86,9 @@
 					},
 					health(facts),
 					answer(m.store_facts_page(), facts.page, m.store_facts_no_page()),
-					answer(m.store_facts_site(), facts.site, m.store_facts_no_site())
+					...(facts.sites.length === 0
+						? [answer(m.store_facts_site(), null, m.store_facts_no_site())]
+						: facts.sites.flatMap(ofSite))
 				]
 	);
 </script>
@@ -99,7 +122,7 @@
 		<RecordTable
 			label={m.store_facts_title({ name: stack })}
 			items={lines}
-			rowKey={(f: Fact) => f.label}
+			rowKey={(f: Fact) => `${f.label} ${f.at ?? ''}`}
 			columns={[
 				{ label: m.store_facts_what(), main: true, wrap: true, cell: what },
 				{ label: m.store_col_state(), cell: state }

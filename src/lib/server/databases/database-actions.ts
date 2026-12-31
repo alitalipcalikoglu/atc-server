@@ -43,6 +43,7 @@ import {
 import { restoreDatabase, restoreToNewDatabase } from '#lib/server/databases/load.js';
 import { testConnection } from '#lib/server/databases/connection.js';
 import { changeVersion } from '#lib/server/databases/database-upgrade.js';
+import { forgetStarted } from '#lib/server/databases/started-for-dump.js';
 import { containerAction } from '#lib/server/docker/docker.js';
 import { needsDocker } from '#lib/server/docker/needs-docker.js';
 import { parseForm } from '#lib/server/platform/forms.js';
@@ -146,6 +147,8 @@ export async function controlAction(event: RequestEvent): Promise<Outcome> {
 	// not under a restore, an update or a new password: they stop and start the container themselves
 	return guarded(event, AREA, action, row.id, () =>
 		withDatabase(row.id, async () => {
+			// what its owner does with it from now on is no longer the backup's to undo
+			forgetStarted(row.containerName);
 			await containerAction(row.containerName, action);
 		})
 	).then((o) => {

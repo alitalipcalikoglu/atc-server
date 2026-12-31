@@ -295,6 +295,10 @@ export type Run = {
 	docker: DockerSource[];
 	/** Nothing is let go of after it: a restore out of an older backup follows. */
 	keepAll?: boolean;
+	/** What it saves is to be changed next: a part that may not be sound fails it. */
+	whole?: boolean;
+	/** What belongs to saved things and is in no backup could not be found out. */
+	gapsUnread?: boolean;
 	/** Only this, whatever the plan includes; else everything the plan says. */
 	only?: BackupScope;
 	/** Why the Docker part could not be read; it counts as a failed part in every repository. */

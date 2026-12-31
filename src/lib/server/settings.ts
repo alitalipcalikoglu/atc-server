@@ -495,6 +495,8 @@ export const settingSchemas = {
 		/** Another one with each save: the same values set again are told from ones nobody touched. */
 		rev: z.string().optional()
 	}),
+	/** Counts every save and every stop of it: one that is under way is told from both. */
+	audit_export_turn: z.number().int(),
 	/** The last line that reached it, and since when and why the next ones wait. */
 	audit_export_state: z.object({
 		sent: z.number(),

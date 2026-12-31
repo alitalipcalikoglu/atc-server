@@ -5,6 +5,9 @@
 import { fake } from '#lib/server/fake.js';
 import http from 'node:http';
 import https from 'node:https';
+import { TLSSocket } from 'node:tls';
+import { serverAddresses } from '#lib/server/host/server-identity.js';
+import { NameError, resolveName } from '#lib/server/platform/names.js';
 import { eq } from 'drizzle-orm';
 import { containerRef, webPorts, type LinkedSite, type SiteTarget } from '#lib/docker.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -335,24 +338,43 @@ export const askHttp = (
 	to: { host: string; port: number },
 	name: string,
 	tls: boolean
-): Promise<{ ok: boolean; status: number | null }> =>
-	played<{ ok: boolean; status: number | null }>(
-		() => ({ ok: true, status: 200 }),
+): Promise<{ ok: boolean; status: number | null; trusted: boolean | null }> =>
+	played<{ ok: boolean; status: number | null; trusted: boolean | null }>(
+		() => ({ ok: true, status: 200, trusted: tls ? true : null }),
 		() =>
 			new Promise((resolve) => {
 				const options = { ...to, path: '/', timeout: 10_000, headers: { host: name } };
 				const answer = (res: http.IncomingMessage): void => {
 					const status = res.statusCode ?? 0;
+					const trusted = res.socket instanceof TLSSocket ? res.socket.authorized : null;
 					res.destroy();
-					resolve({ ok: status > 0 && status < 500, status });
+					resolve({ ok: status > 0 && status < 500, status, trusted });
 				};
 				const req = tls
-					? // whether browsers trust the certificate is told elsewhere; the way is asked here
+					? // the way is asked; whether browsers trust the certificate is told beside it
 						https.get({ ...options, servername: name, rejectUnauthorized: false }, answer)
 					: http.get(options, answer);
 				req.on('timeout', () => req.destroy(new Error('timeout')));
-				req.on('error', () => resolve({ ok: false, status: null }));
+				req.on('error', () => resolve({ ok: false, status: null, trusted: null }));
 			})
+	);
+
+/** Where a name leads, as the name servers of this server tell it; null: nobody could say. */
+export type NameLeads = 'here' | 'elsewhere' | 'none' | null;
+export const leadsHere = (name: string): Promise<NameLeads> =>
+	played<NameLeads>(
+		() => 'here',
+		async () => {
+			let found: string[];
+			try {
+				found = await resolveName(name, { ms: 5000 });
+			} catch (e) {
+				return e instanceof NameError && !e.unanswered ? 'none' : null;
+			}
+			const own = await serverAddresses().catch(() => null);
+			if (!own) return null;
+			return found.some((ip) => ip === own.v4 || ip === own.v6) ? 'here' : 'elsewhere';
+		}
 	);
 
 /** Asks the container for its first page under the site's domain. */

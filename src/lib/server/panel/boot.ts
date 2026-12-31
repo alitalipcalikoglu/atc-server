@@ -37,6 +37,7 @@ import { registerImages } from '#lib/server/images/image-deploy.js';
 import { registerMissedPushes } from '#lib/server/apps/deploy-missed.js';
 import { registerSkippedTasks } from '#lib/server/host/task-runs.js';
 import { registerMaintenance } from '#lib/server/panel/maintenance.js';
+import { writeLeftAudit } from '#lib/server/platform/audit.js';
 import { flushGuests } from '#lib/server/platform/audit-guest.js';
 import { setJobStore, untilDone } from '#lib/server/platform/jobs.js';
 import { dbJobStore, interruptOnBoot } from '#lib/server/platform/job-store.js';
@@ -102,6 +103,7 @@ export const LEFTOVERS: readonly Step[] = [
 	// it gave up after its own four tries when the agent came later than that: on a restored server no
 	// task had its timer until somebody saved one
 	step(syncTasksOnBoot, 'scheduled tasks not written at start'),
+	step(() => writeLeftAudit(), 'audit lines of the last run not written'),
 	step(endInterruptedPause, 'backup: stopped apps not started again'),
 	step(endInterruptedStarts, 'backup: databases started for their dump not stopped'),
 	step(sweepRestoreFolders, 'opened backups not looked at', 'opened backups put in order', (r) =>

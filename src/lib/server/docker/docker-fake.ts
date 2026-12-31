@@ -705,7 +705,7 @@ const handlers: Handlers = {
 			throw new AgentError('exec_failed', 'the registry refused the login');
 		return OK;
 	},
-	'docker.dataKinds': () => ({ kinds: [] }),
+	'docker.dataKinds': () => ({ kinds: [], unread: [], cut: [] }),
 	'docker.volume.hold': () => ({ held: true }),
 	...fileHandlers({ found, up: composeUp, down: composeDown, current: imagesCurrent }),
 	'docker.events.follow': (_p, say, signal) =>

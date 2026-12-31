@@ -31,6 +31,7 @@ import { eq } from 'drizzle-orm';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { journalOf, type UpdateJournal } from '#lib/server/store/update-journal.js';
 import { defaultSteps, errorText, type UpdateSteps } from '#lib/server/store/update-steps.js';
+import { webOf } from '#lib/server/store/web-target.js';
 
 type Pointed = { pointed: string[]; failed: { domain: string; error: string }[] };
 /**
@@ -55,7 +56,9 @@ export async function setInstallAddress(
 ): Promise<{ job: Job; domain: string; made: boolean }> {
 	const t = findTemplate(templateRef(row.source as StoreSource, row.templateId), db)?.template;
 	if (!t) throw new StoreError('not_found', 'template not found');
-	if (!t.web) throw new StoreError('domain', 'no web service');
+	// of the version that runs, which may not be the newest one
+	const web = webOf(row, t, db);
+	if (!web) throw new StoreError('domain', 'no web service');
 	const kind = `${STORE_JOB}.update:${row.stack}` as const;
 	needHeavyPlace(kind);
 	if (storeWorkRunning(row.stack)) throw new StoreError('running', row.stack);
@@ -78,11 +81,11 @@ export async function setInstallAddress(
 	});
 	let loose: SiteRow | undefined;
 	if (siteDomain(row, db) === null) {
-		loose = looseSites(row, t, db).find((s) => parseDomains(s).includes(given.domain));
+		loose = looseSites(row, { web }, db).find((s) => parseDomains(s).includes(given.domain));
 		if (!loose && domainConflicts([given.domain], listSites(db), undefined, panelSite(), db).length)
 			throw new StoreError('domain_taken', given.domain);
 		// a site opened by hand counts as it is, not as the form asked
-		if (t.web.https === 'required' && !(loose ? loose.tls !== 'none' : given.https))
+		if (web.https === 'required' && !(loose ? loose.tls !== 'none' : given.https))
 			throw new StoreError('https_required', given.domain);
 		if (!loose && given.gate) await noOtherWayIn(getStack(row.stack));
 	}
@@ -97,7 +100,7 @@ export async function setInstallAddress(
 			throw new StoreError('running', row.stack);
 		const made =
 			siteDomain(row, db) === null && !loose
-				? siteFor(t, row.stack, given.domain, given.https, given.gate === true, db)
+				? siteFor({ ...t, web }, row.stack, given.domain, given.https, given.gate === true, db)
 				: null;
 		const journal = journalWith(made?.id ?? null);
 		set({
@@ -141,7 +144,7 @@ export async function setInstallAddress(
 					pendingUpdate: null,
 					updatedAt: new Date().toISOString()
 				});
-				await tellVisit(s, emit);
+				await tellVisit(s, values.ATC_DOMAIN, emit);
 				// only now: a record made for a change that was taken back stayed at the DNS service
 				const dns = made && given.point ? await given.point(given.domain) : null;
 				for (const f of dns?.failed ?? []) emit(`!! DNS ${f.domain}: ${f.error}`);
@@ -163,9 +166,13 @@ export async function setInstallAddress(
 }
 
 /** A new site may wait for its certificate for a while: said, and no reason to take it back. */
-async function tellVisit(s: UpdateSteps, emit: (line: string) => void): Promise<void> {
+async function tellVisit(
+	s: UpdateSteps,
+	domain: string,
+	emit: (line: string) => void
+): Promise<void> {
 	for (let left = visitWait.tries; ;) {
-		const now = await s.visit?.().catch(() => null);
+		const now = (await s.visit?.().catch(() => null))?.find((v) => v.domain === domain);
 		if (!now) return;
 		if (now.ok) return emit(`-- the address answers (${now.status})`);
 		if (--left <= 0)

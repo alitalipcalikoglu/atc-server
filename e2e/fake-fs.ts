@@ -177,6 +177,13 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 					return links.get(path) ?? path;
 				})
 			};
+		case 'fs.hashes':
+			return {
+				hashes: (p.paths as string[]).map((path) => {
+					const n = tree.get(path);
+					return n?.type === 'file' ? createHash('sha256').update(n.data).digest('hex') : null;
+				})
+			};
 		case 'fs.read': {
 			const path = str(p.path);
 			const n = need(path);

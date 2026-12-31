@@ -13,6 +13,7 @@ import { endMarked, EXEC_MARK } from '../marked.ts';
 import { holdBack } from '../output-flow.ts';
 import { DOCKER_BIN } from './docker-engine.ts';
 import { partOf, putInPlace } from '../part-file.ts';
+import { stalledFor, stallWatch } from '../stall.ts';
 import { defineOp } from './registry.ts';
 
 /** The file into `to`, unpacked `layers` times on the way. */
@@ -108,7 +109,8 @@ export function execEnv(env: readonly string[]): { args: string[]; own: Record<s
 }
 
 defineOp('docker.exec', async (params, ctx) => {
-	const { id, cmd, env, stdoutFile, stdoutMax, stdinFile, stdin, raw, gunzip, timeoutMs } = params;
+	const { id, cmd, env, stdoutFile, stdoutMax, stdinFile, stdin, raw, gunzip, timeoutMs, stallMs } =
+		params;
 	const layers =
 		stdinFile && gunzip
 			? await gzipLayers(
@@ -144,6 +146,7 @@ defineOp('docker.exec', async (params, ctx) => {
 			if (settled) return;
 			settled = true;
 			client.over();
+			stall.over();
 			// gone already when it was put in its place
 			if (part)
 				void rm(part, { force: true })
@@ -176,6 +179,9 @@ defineOp('docker.exec', async (params, ctx) => {
 			ending ??= why;
 			client.end();
 		};
+		const stall = stallWatch(part ? stallMs : undefined, () =>
+			end(new AgentError('timeout', `docker exec: ${stalledFor(stallMs!)}`))
+		);
 		// a command that ends before it has read everything tells why itself
 		child.stdin?.on('error', () => undefined);
 		if (stdin !== undefined) child.stdin?.end(stdin);
@@ -191,6 +197,7 @@ defineOp('docker.exec', async (params, ctx) => {
 			const out = createWriteStream(part, { mode: 0o600 });
 			stdout.on('data', (c: Buffer) => {
 				bytes += c.length;
+				stall.seen(bytes);
 				if (stdoutMax === undefined || bytes <= stdoutMax || ending) return;
 				end(new AgentError('exec_failed', `more than ${stdoutMax} bytes`, { full: true }));
 				stdout.destroy();

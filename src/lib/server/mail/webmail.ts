@@ -3,9 +3,10 @@
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
-import { installViews } from '#lib/server/store/store.js';
-import { storeItem } from '#lib/server/store/templates.js';
+import { installViews } from '#lib/server/store/install-views.js';
+import { storeItem, templateRef } from '#lib/server/store/templates.js';
 import type { WebmailView } from '#lib/mail.js';
+import type { StoreSource } from '#lib/store.js';
 import { getMail, listDomains } from './store.js';
 
 const APP = 'builtin/roundcube';
@@ -14,7 +15,10 @@ export async function webmailView(locale: string, db: Db = getDb()): Promise<Web
 	const mail = getMail(db);
 	const item = storeItem(APP, locale, db);
 	if (!mail || !item) return null;
-	const installed = (await installViews(db)).find((i) => i.ref === APP);
+	const [installed] = await installViews(
+		db,
+		(r) => templateRef(r.source as StoreSource, r.templateId) === APP
+	);
 	const domain = listDomains(db)[0]?.domain;
 	return {
 		installed: installed

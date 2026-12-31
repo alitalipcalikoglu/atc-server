@@ -258,7 +258,7 @@ describe('old containers made again', () => {
 		put(`${dir}/.atc-old-images.yaml`, 'mine');
 		seen((op, p) => {
 			const c = p as { verb: string; file: string };
-			if (op !== 'docker.compose' || c.verb === 'down' || c.verb === 'config') return;
+			if (op !== 'docker.compose' || !/^(up|create)$/.test(c.verb)) return;
 			// compose applies the file it is given: the image the containers run is that one's
 			ran.push(`${c.verb} ${/image: (\S+)/.exec(read(`${dir}/${c.file}`) ?? '')?.[1]}`);
 			own.push(read(`${dir}/compose.yaml`));
@@ -283,7 +283,7 @@ describe('old containers made again', () => {
 		const ran: string[] = [];
 		seen((op, p) => {
 			const c = p as { verb: string; file: string };
-			if (op === 'docker.compose' && c.verb !== 'down' && c.verb !== 'config')
+			if (op === 'docker.compose' && /^(up|create)$/.test(c.verb))
 				ran.push(`${c.verb} ${/image: (\S+)/.exec(read(`${dir}/${c.file}`) ?? '')?.[1]}`);
 		});
 		journal({ kind: 'stack', name: 'shop', dir, images: { web: id } });
@@ -306,7 +306,7 @@ describe('old containers made again', () => {
 		const ran: string[] = [];
 		seen((op, p) => {
 			const c = p as { verb: string; file: string };
-			if (op === 'docker.compose' && c.verb !== 'down' && c.verb !== 'config')
+			if (op === 'docker.compose' && /^(up|create)$/.test(c.verb))
 				ran.push(`${c.verb} ${/ {4}image: (\S+)/.exec(read(`${dir}/${c.file}`) ?? '')?.[1]}`);
 		});
 		const base = `x-base: &base\n  image: shop:2\nservices:\n`;
@@ -356,7 +356,7 @@ describe('old containers made again', () => {
 		const ran: string[] = [];
 		seen((op, p) => {
 			const c = p as { verb: string; file: string };
-			if (op === 'docker.compose' && c.verb !== 'down' && c.verb !== 'config')
+			if (op === 'docker.compose' && /^(up|create)$/.test(c.verb))
 				ran.push(`${c.verb} ${/image: (\S+)/.exec(read(`${dir}/${c.file}`) ?? '')?.[1]}`);
 		});
 		journal({ kind: 'stack', name: 'shop', dir, images: { web: DIGEST } });

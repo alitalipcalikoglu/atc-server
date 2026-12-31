@@ -11,6 +11,7 @@ type Answer<P> = {
 	percent?: number | null;
 	unmeasuredMs?: number;
 	assumedMs?: number;
+	estimatedUntil?: string | null;
 };
 
 export class RangeHistory<R extends string, P = MetricRow> {

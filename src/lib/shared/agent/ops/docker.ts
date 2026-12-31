@@ -165,7 +165,11 @@ export const dockerOps = {
 		// (MongoDB, LevelDB, RocksDB, LMDB) is only sound while its container is stopped.
 		params: z.object({ paths: z.array(absPath).max(2000) }).strict(),
 		result: z.object({
-			kinds: z.array(z.object({ path: z.string(), kind: z.enum(['postgres', 'mysql', 'other']) }))
+			kinds: z.array(z.object({ path: z.string(), kind: z.enum(['postgres', 'mysql', 'other']) })),
+			/** Could not be read: whether a database lies there is not known. */
+			unread: z.array(z.string()),
+			/** Has more folders than are looked into; none of those was one. */
+			cut: z.array(z.string())
 		})
 	},
 	/**
@@ -339,7 +343,9 @@ export const dockerOps = {
 				raw: z.boolean().optional(),
 				/** Unpacks a gzip `stdinFile` on the way; a damaged one is refused before anything runs. */
 				gunzip: z.boolean().optional(),
-				timeoutMs: z.number().int().min(1000).max(UNLIMITED_MS).default(600_000)
+				timeoutMs: z.number().int().min(1000).max(UNLIMITED_MS).default(600_000),
+				/** The command is ended when nothing more came for `stdoutFile` in this time. */
+				stallMs: z.number().int().min(100).optional()
 			})
 			.strict(),
 		result: z.object({ ok: z.literal(true), exitCode: z.number().int(), bytes: nonNeg })

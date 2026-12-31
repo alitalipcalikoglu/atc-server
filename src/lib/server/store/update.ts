@@ -6,7 +6,7 @@ import { encryptSecret } from '#lib/server/crypto.js';
 import { onDisk } from '#lib/server/db/durable.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { storeInstall } from '#lib/server/db/schema.js';
-import { type ImagePins } from '#lib/server/docker/image-pins.js';
+import { type ImagePins, type PinDoubts } from '#lib/server/docker/image-pins.js';
 import { getStack } from '#lib/server/docker/stacks.js';
 import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
@@ -57,11 +57,11 @@ import { plannedMove, readShape, shapeOf, webNow } from '#lib/server/store/web-t
  * Reads what the containers run a few times: right after a start the engine is busy, and without the
  * digests the version that runs now cannot be brought back exactly.
  */
-async function pinsNow(s: UpdateSteps): Promise<ImagePins> {
+async function pinsNow(s: UpdateSteps, doubt?: (d: PinDoubts) => void): Promise<ImagePins> {
 	for (let left = pinsAgain.tries; ;) {
 		try {
 			// (none at all is an answer too: images built here have no digest)
-			return await s.pins();
+			return await s.pins(doubt);
 		} catch (e) {
 			if (--left <= 0) throw e;
 		}
@@ -79,15 +79,24 @@ async function pinsBefore(
 	s: UpdateSteps,
 	row: InstallRow,
 	emit: (line: string) => void
-): Promise<ImagePins> {
-	const running = await pinsNow(s).catch((e: unknown) => {
+): Promise<{ pins: ImagePins; doubts: string[] }> {
+	let doubts: string[] = [];
+	const running = await pinsNow(s, ({ loose, mixed }) => {
+		if (loose.length)
+			emit(
+				`!! neither digest nor id, a way back has only the tag of the image: ${loose.join(', ')}`
+			);
+		if (mixed.length)
+			emit(`!! its containers run different images, a way back starts one: ${mixed.join(', ')}`);
+		doubts = [...new Set([...loose, ...mixed])].sort();
+	}).catch((e: unknown) => {
 		throw new Error(m.store_update_pins_unread({ why: errorText(e) }), { cause: e });
 	});
 	const saved = savedPins(row);
 	const alone = Object.keys(saved).filter((k) => !(k in running));
 	if (alone.length)
 		emit(`-- not running, known from the last start only: ${alone.sort().join(', ')}`);
-	return { ...saved, ...running };
+	return { pins: { ...saved, ...running }, doubts };
 }
 
 /**
@@ -205,7 +214,9 @@ export function updateInstall(
 				...panelValues(row.stack, siteDomain(row, db), siteHttps(row, db))
 			});
 			const current = await s.current();
-			const pins = cut ? cut.pins : await pinsBefore(s, row, emit);
+			const { pins, doubts } = cut
+				? { pins: cut.pins, doubts: cut.doubts ?? [] }
+				: await pinsBefore(s, row, emit);
 			const edited = editedByHand(row, current.compose);
 			const bare = withoutPins(row, current.compose, t, pins);
 			// The way back: the files as they are and the exact images running now. An update that
@@ -217,16 +228,19 @@ export function updateInstall(
 				env: current.env,
 				pins,
 				at: new Date().toISOString(),
-				edited
+				edited,
+				doubts
 			};
 			if (rewrite && edited && !opts.overwrite) throw new Error(m.store_error_edited());
 			const old = webNow(row, t, db);
+			// asked before anything is brought: a version without the page its sites lead to is refused
+			if (rewrite) plannedMove(row, journal.compose, t, db);
 			emit(`== ${t.name} ${row.version} → ${t.version}`);
 			if (rewrite) await s.prepare(t.compose, env, emit, signal);
 			stopped();
 			// a page that did not answer before says nothing about the new version
-			const answered = (await s.answers?.(old).catch(() => null))?.ok === true;
-			const visited = (await s.visit?.().catch(() => null))?.ok === true;
+			const answered = await s.answers?.(old).catch(() => null);
+			const visited = ((await s.visit?.().catch(() => null)) ?? []).filter((v) => v.ok);
 			// (sites an update that did not end had moved already are taken back first)
 			if (cut?.web) await s.move?.(cut.web, true);
 			const web = rewrite ? (plannedMove(row, journal.compose, t, db) ?? undefined) : undefined;
@@ -251,8 +265,15 @@ export function updateInstall(
 					emit(`-- its page is at ${web.to.service}:${web.to.port} now: its sites follow`);
 					await s.move?.(web, false);
 				}
-				if (answered) await pageBack(() => s.answers?.(rewrite ? t.web : old), emit);
-				if (visited) await pageBack(() => s.visit?.(), emit, 'its site');
+				if (answered?.ok) await pageBack(answered, () => s.answers?.(rewrite ? t.web : old), emit);
+				// every address that answered before, not the first one alone
+				for (const v of visited)
+					await pageBack(
+						v,
+						async () => (await s.visit?.())?.find((x) => x.domain === v.domain) ?? null,
+						emit,
+						v.domain
+					);
 			} catch (e) {
 				// given up while the images came: nothing was changed but the pins taken out
 				if (signal.aborted) {
@@ -271,9 +292,11 @@ export function updateInstall(
 					});
 				}
 				set({ pendingUpdate: null, ...back });
-				throw new Error(m.store_update_undone({ version: journal.version, why: errorText(e) }), {
-					cause: e
-				});
+				const undone = m.store_update_undone({ version: journal.version, why: errorText(e) });
+				const unsure = journal.doubts?.length
+					? ` ${m.store_update_doubts({ services: journal.doubts.join(', ') })}`
+					: '';
+				throw new Error(undone + unsure, { cause: e });
 			}
 			const now = await pinsNow(s).catch((e: unknown) => {
 				emit(
@@ -339,6 +362,14 @@ export function recoverInstall(
 			{ db }
 		);
 	};
+	/** Whether the app is back does not hang on whether the word of it could be written. */
+	const tell = (ok: boolean, body: string): void => {
+		try {
+			told(ok, body);
+		} catch (err) {
+			log.error({ err, ok, ...app }, 'store: that an app was put back could not be told');
+		}
+	};
 	return startJob(
 		`${STORE_JOB}.update:${row.stack}`,
 		async (emit) => {
@@ -363,11 +394,11 @@ export function recoverInstall(
 					.set({ pendingUpdate: null, ...back })
 					.where(eq(storeInstall.stack, row.stack))
 					.run();
-				told(true, '');
 			} catch (e) {
-				told(false, errorText(e));
+				tell(false, errorText(e));
 				throw e;
 			}
+			tell(true, '');
 			return { ok: true };
 		},
 		{ exclusive: true }

@@ -2,6 +2,7 @@
 	"accounts-contract.real.spec.ts": 2,
 	"app-isolation.real.spec.ts": 2,
 	"backup-restore.real.spec.ts": 46,
+	"backup-stacks.real.spec.ts": 75,
 	"caddy-front.real.spec.ts": 4,
 	"compose-rules.real.spec.ts": 18,
 	"container-swap.real.spec.ts": 70,

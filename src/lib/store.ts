@@ -319,8 +319,13 @@ export type StoreFacts = {
 	starting: number;
 	/** Its page, asked from this server; null: it has none. */
 	page: StoreAnswer | null;
-	/** Its address, asked through the web server; null: it has none, or it is closed on purpose. */
-	site: StoreAnswer | null;
+	/** Each of its addresses, asked of the web server here; none: it has none, or they are closed. */
+	sites: (StoreAnswer & {
+		/** Whether a browser trusts its certificate; null: plain HTTP, or no answer. */
+		trusted: boolean | null;
+		/** Where the name leads: to this server, elsewhere, nowhere; null: nobody could tell. */
+		dns: 'here' | 'elsewhere' | 'none' | null;
+	})[];
 };
 
 export const STORE_TABS = ['catalog', 'installed', 'templates'] as const;

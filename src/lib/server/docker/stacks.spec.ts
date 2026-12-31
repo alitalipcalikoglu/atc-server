@@ -605,11 +605,14 @@ describe('the services of a stack after a start', () => {
 					off: { healthcheck: { disable: true } },
 					app: { depends_on: { cache: { condition: 'service_healthy' } } },
 					cache: {},
-					job: { restart: 'on-failure:3', ports: [{ target: 80 }] }
+					// regression: a server that is started again after an error only was taken for a job
+					site: { restart: 'on-failure:3', ports: [{ target: 80 }] },
+					job: {},
+					app2: { depends_on: { job: { condition: 'service_completed_successfully' } } }
 				}
 			})
 		);
-		expect([...plan.lasting].sort()).toEqual(['cache', 'db']);
+		expect([...plan.lasting].sort()).toEqual(['cache', 'db', 'site']);
 		expect([...plan.ends]).toEqual(['job']);
 	});
 
@@ -618,7 +621,11 @@ describe('the services of a stack after a start', () => {
 		fast();
 		const ended = { state: 'exited' };
 		const file = JSON.stringify({
-			services: { web: {}, worker: {}, job: { restart: 'on-failure' } }
+			services: {
+				web: { depends_on: { job: { condition: 'service_completed_successfully' } } },
+				worker: { restart: 'on-failure' },
+				job: {}
+			}
 		});
 		const r = start([{ web: { state: 'running' }, worker: ended, job: ended }], file);
 		await r.done;

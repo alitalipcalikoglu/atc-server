@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
-import type { DockerSource } from './backup-docker.js';
+import { dumpName, dumpStdin, type DockerSource } from './backup-docker.js';
 import { assertNoMounts } from './restore-context.js';
-import { missingData } from '#lib/server/backup/restore-docker.js';
+import { missingData, ownContainer } from '#lib/server/backup/restore-docker.js';
 
 const snapshot = (tags: string[], paths: string[] = []): ResticSnapshot => ({
 	id: tags.join(),
@@ -57,6 +57,45 @@ describe('what a backup lacks of a stack', () => {
 		const files = snapshot([], ['/v/files']);
 		const one = { ...source, volumes: [source.volumes[0]], databases: [db] };
 		expect(missingData(one, [files])).toEqual([]);
+	});
+});
+
+// regression: several databases of one service had one name for all their dumps, and a restore loaded
+// the same one into the first container it found
+describe('several databases of one service', () => {
+	const copy = (n: number) => ({
+		...{ service: 'db', containerName: `shop-db-${n}`, engine: 'postgres' as const },
+		volumes: [`${n}`.repeat(64)]
+	});
+	const two: DockerSource = { ...source, volumes: [], databases: [copy(1), copy(2)] };
+
+	it('have dumps of their own, and one that lacks its own is named', () => {
+		expect(two.databases.map((d) => dumpName(two, d))).toEqual(['shop-db-1', 'shop-db-2']);
+		expect(dumpName(source, source.databases[0])).toBe('db');
+		expect(dumpStdin(copy(2), 'shop-db-2').stdinFilename).toBe('docker/shop-db-2.sql');
+		expect(missingData(two, [snapshot(['service:db'])])).toEqual(['shop-db-1', 'shop-db-2']);
+		expect(missingData(two, [snapshot(['service:shop-db-1'])])).toEqual(['shop-db-2']);
+		expect(
+			missingData(two, [snapshot(['service:shop-db-1']), snapshot(['service:shop-db-2'])])
+		).toEqual([]);
+	});
+
+	// its data is in a volume without a name, which no copy of the files holds
+	it('is blocked without its dump also when other files of the stack are there', () => {
+		const one = { ...source, volumes: [source.volumes[0]], databases: [copy(1)] };
+		expect(missingData(one, [snapshot([], ['/v/files'])])).toEqual(['db']);
+	});
+
+	it('are loaded into the container each came from, or into none', () => {
+		const c = (name: string, service: string) => ({
+			name,
+			labels: { 'com.docker.compose.service': service }
+		});
+		const list = [c('shop-db-1', 'db'), c('shop-db-2', 'db'), c('shop-web-1', 'web')];
+		expect(ownContainer(list, copy(2), true)?.name).toBe('shop-db-2');
+		expect(ownContainer(list, copy(3), true)).toBeUndefined();
+		expect(ownContainer([c('shop-new', 'db')], copy(1), true)?.name).toBe('shop-new');
+		expect(ownContainer(list, copy(3), false)?.name).toBe('shop-db-1');
 	});
 });
 

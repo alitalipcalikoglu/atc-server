@@ -50,7 +50,12 @@ import { listApps } from '#lib/server/apps/apps.js';
 import { ensureDefaultRepo } from '#lib/server/backup/backup-connect.js';
 import { remoteDiskOf, uploadsLeft } from '#lib/server/backup/backup-uploads.js';
 import { rehearse, type Rehearsal } from '#lib/server/backup/backup-rehearsal.js';
-import { lastSources, pauseTargets, pause } from '#lib/server/backup/backup-pause.js';
+import {
+	endInterruptedStarts,
+	lastSources,
+	pauseTargets,
+	pause
+} from '#lib/server/backup/backup-pause.js';
 import { setStatus } from '#lib/server/backup/backup-sets.js';
 import { say } from '#lib/server/notify/text.js';
 import { schedule } from '#lib/server/platform/scheduler.js';
@@ -59,7 +64,7 @@ import { signInTo } from '#lib/server/databases/connection.js';
 import { DatabaseBusyError, shareDatabase } from '#lib/server/databases/holds.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { listDatabases } from '#lib/server/databases/rows.js';
-import { assertAnswers } from '#lib/server/databases/standstill.js';
+import { assertAnswers, DUMP_STALL_MS } from '#lib/server/databases/standstill.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { type Job, startJob, untilDone } from '#lib/server/platform/jobs.js';
 import {
@@ -97,7 +102,15 @@ function chooseSources(run: Run) {
 	const { db, only } = run;
 	const plan = getPlan(db);
 	const live = liveReleases(db);
-	const held = pauseTargets(plan.pause, only || !plan.includeApps ? [] : listApps(db), run.docker);
+	const held = pauseTargets(
+		[
+			...plan.pause,
+			// what must be whole stands still for the copy where no dump can be taken of it
+			...(run.whole ? run.docker.filter((s) => s.live?.length).map(sourceTag) : [])
+		],
+		only || !plan.includeApps ? [] : listApps(db),
+		run.docker
+	);
 	// folders with a database that is dumped: a copy of the live files would only mislead
 	const folders = run.docker.flatMap((s) => s.databases.flatMap((d) => d.folders ?? []));
 	const selection = only
@@ -164,7 +177,8 @@ function takeDatabase(
 						tags: ['db', dbTag(row.id)],
 						stdinCommand: s.command,
 						stdinEnv: s.env,
-						stdinFilename: s.filename
+						stdinFilename: s.filename,
+						stallMs: DUMP_STALL_MS
 					},
 					{ ready: () => assertAnswers(run.a, signInTo(row), run.signal) }
 				),
@@ -228,10 +242,14 @@ function noteMissing(run: Run, { mark }: BackupWriter): void {
 	if (run.unreadSettings?.length)
 		mark(
 			`server settings (${run.unreadSettings.length} not read now)`,
-			run.only?.settings === 'needed' ? 'failed' : 'warning'
+			run.only?.settings === 'needed' ? 'failed' : 'warning',
+			// (the update of an app changes none of them: no reason to refuse it)
+			run.whole === true
 		);
 	// a disk or a folder of what is saved that is not: a backup without it is no clean one
 	for (const path of run.missed ?? []) mark(`not in the backup: ${path}`, 'warning');
+	// nobody knows then what else should be in it
+	if (run.gapsUnread) mark('what is in no backup (not looked for)', 'warning', true);
 	// what lies in the folders was not looked at: a database among them may be there as files only
 	if (run.kindsError !== undefined) {
 		run.emit(`the data in the volumes could not be told apart: ${run.kindsError}`);
@@ -331,8 +349,8 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 			run.now()
 		);
 	}
-	// a restore follows and replaces what was saved: a warning is no detail then
-	return run.keepAll ? unsoundLabels() : failedLabels();
+	// a restore or a new version follows and changes what was saved: a warning is no detail then
+	return run.keepAll || run.whole ? unsoundLabels() : failedLabels();
 }
 /**
  * Retention runs after every backup that got this far. One with warnings or with a part missing
@@ -401,6 +419,8 @@ type Targets = {
 	repoIds?: readonly string[];
 	/** Nothing is let go of after it: a restore out of an older backup follows. */
 	keepAll?: boolean;
+	/** What it saves is to be changed next: a part that may not be sound fails it. */
+	whole?: boolean;
 	/** Only this Docker stack, with the panel's records (whatever the plan includes). */
 	stack?: string;
 	/** Only what a restore is about to replace; what of it is not here is no failure. */
@@ -418,6 +438,8 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 		(emit, signal) =>
 			besideNoBackup(emit, signal, async () => {
 				const repos = chosen(db, deps.repoIds);
+				// a database an earlier backup could not stop again
+				await endInterruptedStarts({ db, agent: deps.agent });
 				const { includeData, includeDocker } = getPlan(db);
 				const { stack } = deps;
 				const only: BackupScope | undefined = stack
@@ -473,12 +495,14 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 					}
 				}
 				// what cannot be found out is told, and is no reason to go without a backup
+				let gapsUnread = false;
 				const missed = only
 					? []
 					: await (deps.gaps ?? readGaps)(db, docker).then(
 							(gaps) => gaps.filter(gapWarns).map((g) => g.name),
 							(e: unknown) => {
 								emit(`what is in no backup could not be looked for: ${errMessage(e)}`);
+								gapsUnread = true;
 								return [];
 							}
 						);
@@ -494,6 +518,8 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 					docker,
 					only,
 					keepAll: deps.keepAll,
+					whole: deps.whole,
+					gapsUnread,
 					dockerError,
 					kindsError,
 					unreadSettings

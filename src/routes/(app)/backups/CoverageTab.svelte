@@ -35,6 +35,7 @@
 		bind: (g) => m.backup_gap_bind({ owners: shortList(g.owners) }),
 		off: (g) => m.backup_gap_off({ names: shortList(g.owners) }),
 		container: (g) => m.backup_gap_container({ paths: shortList(g.paths) }),
+		nameless: (g) => m.backup_gap_nameless({ owners: shortList(g.owners) }),
 		volume: () => m.backup_gap_volume(),
 		folder: () => m.backup_gap_folder()
 	};
@@ -99,7 +100,7 @@
 			]}
 		>
 			{#snippet actions(g: BackupGap)}
-				{#if !g.accepted}
+				{#if !g.accepted && g.kind !== 'nameless'}
 					<LoadingButton
 						variant="outline"
 						class="tap"

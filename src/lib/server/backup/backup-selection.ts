@@ -1,5 +1,6 @@
 // What a backup takes: the plan, the folders, the live releases, Docker's sources and the databases
 // that are dumped.
+import { COMPOSE_LABEL } from '#lib/docker.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
@@ -205,8 +206,11 @@ async function dataKinds(
 			.catch((err: unknown) => {
 				log.warn({ err }, 'the kinds of data in the volumes could not be read');
 				unread(errMessage(err));
-				return { kinds: [] };
+				return { kinds: [], unread: [], cut: [] };
 			});
+		if (answer.unread.length > 0) unread(`not readable: ${answer.unread.join(', ')}`);
+		if (answer.cut.length > 0)
+			log.info({ paths: answer.cut }, 'volumes with too many folders to look for databases in');
 		for (const k of answer.kinds) out.set(k.path, k.kind);
 	}
 	return out;
@@ -254,8 +258,12 @@ export async function listDockerSources(
 	if (stacks.length === 0 && containers.length === 0) return [];
 	const details = await inspectAll(containers);
 	const volumes = await listVolumes();
+	// of one stack only what it uses: the volumes of all the others have nothing to say here
+	const used = new Set([...details.values()].flatMap((d) => d.mounts.map((x) => x.source)));
 	const folders = [
-		...volumes.map((v) => v.mountpoint),
+		...volumes
+			.filter((v) => only === undefined || used.has(v.name) || v.labels[COMPOSE_LABEL] === only)
+			.map((v) => v.mountpoint),
 		...[...details.values()].flatMap((d) =>
 			d.mounts.filter((x) => x.type === 'bind').map((x) => x.source)
 		)

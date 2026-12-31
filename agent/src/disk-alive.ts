@@ -23,6 +23,7 @@ export const USER_READS: Reads = {
 	'fs.realpath': (p) => ({ paths: p.paths, deadline: true }),
 	'fs.list': (p) => ({ paths: [p.path], deadline: true }),
 	'fs.read': (p) => ({ paths: [p.path], deadline: true }),
+	'fs.hashes': (p) => ({ paths: p.paths, deadline: true }),
 	'fs.strayLinks': (p) => ({ paths: [p.path] }),
 	'fs.download': (p) => ({ paths: [p.path] }),
 	'fs.du': (p) => ({ paths: [p.path] }),

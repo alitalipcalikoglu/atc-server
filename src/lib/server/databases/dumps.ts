@@ -8,7 +8,7 @@ import { signInTo } from '#lib/server/databases/connection.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { databaseJob, dumpJobKind } from '#lib/server/databases/holds.js';
 import { secretsOf } from '#lib/server/databases/rows.js';
-import { assertAnswers } from '#lib/server/databases/standstill.js';
+import { assertAnswers, DUMP_STALL_MS } from '#lib/server/databases/standstill.js';
 import type { AutoDump, DatabaseRow, DumpRow, Engine } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { dbDump } from '#lib/server/db/schema.js';
@@ -191,7 +191,14 @@ export async function takeDump(
 		emit(`$ docker exec ${row.containerName} ${cmd.join(' ')} > ${path}`);
 		const r = await a.call(
 			'docker.exec',
-			{ id: row.containerName, cmd, env, stdoutFile: path, timeoutMs: UNLIMITED_MS },
+			{
+				id: row.containerName,
+				cmd,
+				env,
+				stdoutFile: path,
+				timeoutMs: UNLIMITED_MS,
+				stallMs: DUMP_STALL_MS
+			},
 			{
 				timeoutMs: UNLIMITED_MS,
 				onEvent: (e, d) => e === 'log' && emit(String((d as { line: string }).line))
