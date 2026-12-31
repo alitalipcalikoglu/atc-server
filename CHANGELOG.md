@@ -6,7 +6,6 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Güvenlik
 
-- **Başarısız güncellemeden dönüş.** Önceki ayarlar, yalnız root'un yazabildiği kayıttan geri konur. Ele geçirilmiş bir panel süreci, dönüş sırasında bu kaydın yerine kendi dosyalarını koyabilirdi. Güncelleyin.
 - **PHP uygulamalarının günlüğü.** Geri çevrilen bir isteğin adresi, sorgu bölümü olmadan yazılır. Sorguda anahtarlar ve adlar olabilir. Güncelleyin; çalışan uygulama yeniden başlatılınca geçerli olur.
 - **Zip arşivi.** Dosyalar arşive klasör klasör ilerlenerek okunur. Daha önce, arşiv hazırlanırken bağlantıya çevrilen bir klasör, seçilmeyen dosyaların da arşive girmesine yol açabiliyordu. Güncelleyin.
 - **Web sunucusunun günlüğü.** Yanıtı yarıda kesilen bir istek sunucu günlüğüne başlıkları olmadan, adresi de sorgu bölümü olmadan yazılır. Daha önce panelin iç imzası, PHP uygulamalarının gizli başlığı ve webhook çağrılarının anahtarları oraya düşüyordu. Günlüğü root, `adm` ve `systemd-journal` gruplarındaki hesaplar ve panelin yöneticisi okuyabilir. Eski satırlar günlükte ve varsa `/var/log/syslog` dosyalarında kendi süreleri dolana kadar durur; bu gruplarda başkaları varsa webhook anahtarlarını yenileyin. Güncelleme sırasında açık olan bağlantılar bitene kadar eski kurala göre yazılabilir; Caddy'yi bir kez yeniden başlatmak bunu hemen bitirir. Güncelleyin.
