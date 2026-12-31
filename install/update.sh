@@ -46,10 +46,24 @@ settings_keep() { # settings_keep <settings folder> <Caddy override> <copies fol
 # (CADDY_MOVED=1: Caddy has to be restarted to run with the override that came back)
 CADDY_MOVED=0
 settings_back() { # settings_back <copies folder> <settings folder> <Caddy override>
-	[ -d "$1/conf" ] && cp -a "$1/conf/." "$2/" || return 1
+	local rc=0
+	{ [ -d "$1/conf" ] && cp -a "$1/conf/." "$2/"; } || rc=1
+	# each on its own: Caddy serves every site, whatever became of the settings of the panel
 	if [ -f "$1/caddy.conf" ] && ! cmp -s "$1/caddy.conf" "$3"; then
-		install -D -m 0644 "$1/caddy.conf" "$3" || return 1
-		CADDY_MOVED=1
+		if install -D -m 0644 "$1/caddy.conf" "$3"; then CADDY_MOVED=1; else rc=1; fi
+	fi
+	return "$rc"
+}
+settings_lost() { # settings_lost <copies folder>
+	# the copies go with the record of the update; these stay, for the person who puts them back
+	local kept; kept="/var/backups/atc-server/settings-$(date -u +%Y%m%dT%H%M%SZ)"
+	# on a full disk a copy is cut short; a second name for the same files takes no room
+	if cp -a "$1/conf" "$kept" || { rm -rf "$kept"; cp -al "$1/conf" "$kept"; }; then
+		[ ! -f "$1/caddy.conf" ] || cp -a "$1/caddy.conf" "$kept.caddy.conf" || cp -al "$1/caddy.conf" "$kept.caddy.conf" || true
+		log "önceki ayarların tümü geri konamadı; kopyaları: $kept, $kept.caddy.conf" "not all of the earlier settings could be put back; copies: $kept, $kept.caddy.conf"
+	else
+		rm -rf "$kept"
+		log "önceki ayarlar geri konamadı ve kopyalanamadı" "the earlier settings could not be put back, nor copied"
 	fi
 }
 
@@ -245,6 +259,38 @@ fetch_to() { # fetch_to <url> <out file> <max seconds>
 	fi
 }
 
+# The units of a release, and whether the panel came up: the same for the updater, the installer and
+# the way back of both. install.sh carries these with `settings_back` once more, for a release whose
+# file has none or older ones (scripts/install-fresh.test.mjs holds the two copies the same).
+units_from() { # units_from <release dir>
+	install -m 0644 "$1/install/atc-agent.service" /etc/systemd/system/atc-agent.service
+	install -m 0644 "$1/install/atc-panel.service" /etc/systemd/system/atc-panel.service
+	# (an old release has none)
+	[ ! -f "$1/install/pm2-root.service" ] || install -m 0644 "$1/install/pm2-root.service" /etc/systemd/system/pm2-root.service
+	systemctl daemon-reload
+}
+# The panel's /api/health on <port> answers ok with <version>, and the sign-in page renders. With
+# `deep` the agent (same version, a management operation) and Caddy must answer too; a release before
+# 1.31 ignores it.
+panel_answers() { # panel_answers <port> <version> <socket, empty for none> [deep]
+	local body
+	body="$(curl -fsS -m 10 ${3:+--unix-socket "$3"} "http://127.0.0.1:$1/api/health${4:+?deep=1}" 2>/dev/null || true)"
+	printf '%s' "$body" | grep -q '"ok":true' && printf '%s' "$body" | grep -q "\"version\":\"$2\"" &&
+		[ "$(curl -s -o /dev/null -m 5 ${3:+--unix-socket "$3"} -w '%{http_code}' "http://127.0.0.1:$1/login")" -lt 500 ]
+}
+# A minute and a half for the installed panel, at its own socket when that release has one: its port may
+# be another program's (server/listen.mjs)
+panel_up() { # panel_up <port> <version> [deep]
+	local sock
+	for _ in $(seq 1 45); do
+		sleep 2
+		sock=/run/atc-panel/panel.sock
+		[ -S "$sock" ] || sock=""
+		panel_answers "$1" "$2" "$sock" "${3:-}" && return 0
+	done
+	return 1
+}
+
 [ "${ATC_UPDATE_LIB:-}" = 1 ] && return 0
 
 APP_DIR=/opt/atc-server
@@ -333,22 +379,9 @@ log() { printf '%s ==> %s\n' "$(date +%H:%M:%S)" "$(say "$@")"; }
 went_back() { state rolled_back "$PHASE" "$(say "$@")$ROLLED_DB"; exit 1; }
 fail() { log "HATA: $1" "ERROR: ${2:-$1}"; state failed "$PHASE" "$(say "$@")"; exit 1; }
 port() { sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" 2>/dev/null | head -1; }
-health() { # health <expected version> [deep: the agent of that version and Caddy answer too]
-	local p; p="$(port)"; p="${p:-3900}"
-	for _ in $(seq 1 45); do
-		sleep 2
-		# its own socket when that release has one: the port may be another program's (server/listen.mjs)
-		local sock=""; [ ! -S /run/atc-panel/panel.sock ] || sock=/run/atc-panel/panel.sock
-		local body; body="$(curl -fsS -m 10 ${sock:+--unix-socket "$sock"} "http://127.0.0.1:$p/api/health${2:+?deep=1}" 2>/dev/null || true)"
-		if printf '%s' "$body" | grep -q '"ok":true' && printf '%s' "$body" | grep -q "\"version\":\"$1\""; then return 0; fi
-	done
-	return 1
-}
-units_from() { # units_from <release dir>
-	install -m 0644 "$1/install/atc-agent.service" /etc/systemd/system/atc-agent.service
-	install -m 0644 "$1/install/atc-panel.service" /etc/systemd/system/atc-panel.service
-	install -m 0644 "$1/install/pm2-root.service" /etc/systemd/system/pm2-root.service 2>/dev/null || true
-	systemctl daemon-reload
+health() { # health <expected version> [deep]
+	local p; p="$(port)"
+	panel_up "${p:-3900}" "$1" "${2:-}"
 }
 # the folder as an argument, never as a piece of the program text
 version_of() { node -p "require(process.argv[1] + '/package.json').version" "$1" 2>/dev/null || echo unknown; }
@@ -363,7 +396,7 @@ CADDY_CONF=/etc/systemd/system/caddy.service.d/atc.conf
 # database too; echoes what was done for the state message
 roll_back() {
 	local node
-	[ -z "$KEPT" ] || settings_back "$KEPT" "$CONF_DIR" "$CADDY_CONF" || log "önceki ayarlar geri konamadı; kopyası: $KEPT" "the earlier settings could not be put back; copy: $KEPT"
+	[ -z "$KEPT" ] || settings_back "$KEPT" "$CONF_DIR" "$CADDY_CONF" || settings_lost "$KEPT"
 	units_from "$PREV"; point_current "$PREV" "$APP_DIR"
 	node="$(node_of "$PREV" || true)"
 	node="${node:-$NODE_BEFORE}"

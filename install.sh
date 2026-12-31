@@ -438,6 +438,53 @@ release="$APP_DIR/releases/$version-$(date -u +%Y%m%d%H%M%S)"
 # (the release's own, if it has one, replaces this: 1.31 and older have none)
 point_current() { ln -sfn "$1" "$2/current.new" && mv -Tf "$2/current.new" "$2/current"; }
 ATC_UPDATE_LIB=1 . "$stage/install/update.sh"
+# The way back is this script's own, defined after the release's file: that of an older release has none
+# of these, or an earlier `settings_back`. Each is described in install/update.sh.
+CADDY_MOVED=0
+settings_back() { # settings_back <copies folder> <settings folder> <Caddy override>
+	local rc=0
+	{ [ -d "$1/conf" ] && cp -a "$1/conf/." "$2/"; } || rc=1
+	# each on its own: Caddy serves every site, whatever became of the settings of the panel
+	if [ -f "$1/caddy.conf" ] && ! cmp -s "$1/caddy.conf" "$3"; then
+		if install -D -m 0644 "$1/caddy.conf" "$3"; then CADDY_MOVED=1; else rc=1; fi
+	fi
+	return "$rc"
+}
+settings_lost() { # settings_lost <copies folder>
+	# the copies go with the record of the update; these stay, for the person who puts them back
+	local kept; kept="/var/backups/atc-server/settings-$(date -u +%Y%m%dT%H%M%SZ)"
+	# on a full disk a copy is cut short; a second name for the same files takes no room
+	if cp -a "$1/conf" "$kept" || { rm -rf "$kept"; cp -al "$1/conf" "$kept"; }; then
+		[ ! -f "$1/caddy.conf" ] || cp -a "$1/caddy.conf" "$kept.caddy.conf" || cp -al "$1/caddy.conf" "$kept.caddy.conf" || true
+		log "önceki ayarların tümü geri konamadı; kopyaları: $kept, $kept.caddy.conf" "not all of the earlier settings could be put back; copies: $kept, $kept.caddy.conf"
+	else
+		rm -rf "$kept"
+		log "önceki ayarlar geri konamadı ve kopyalanamadı" "the earlier settings could not be put back, nor copied"
+	fi
+}
+units_from() { # units_from <release dir>
+	install -m 0644 "$1/install/atc-agent.service" /etc/systemd/system/atc-agent.service
+	install -m 0644 "$1/install/atc-panel.service" /etc/systemd/system/atc-panel.service
+	# (an old release has none)
+	[ ! -f "$1/install/pm2-root.service" ] || install -m 0644 "$1/install/pm2-root.service" /etc/systemd/system/pm2-root.service
+	systemctl daemon-reload
+}
+panel_answers() { # panel_answers <port> <version> <socket, empty for none> [deep]
+	local body
+	body="$(curl -fsS -m 10 ${3:+--unix-socket "$3"} "http://127.0.0.1:$1/api/health${4:+?deep=1}" 2>/dev/null || true)"
+	printf '%s' "$body" | grep -q '"ok":true' && printf '%s' "$body" | grep -q "\"version\":\"$2\"" &&
+		[ "$(curl -s -o /dev/null -m 5 ${3:+--unix-socket "$3"} -w '%{http_code}' "http://127.0.0.1:$1/login")" -lt 500 ]
+}
+panel_up() { # panel_up <port> <version> [deep]
+	local sock
+	for _ in $(seq 1 45); do
+		sleep 2
+		sock=/run/atc-panel/panel.sock
+		[ -S "$sock" ] || sock=""
+		panel_answers "$1" "$2" "$sock" "${3:-}" && return 0
+	done
+	return 1
+}
 DB="$(db_path "$CONF_DIR")"
 # The room a build takes, asked here when no update asks it (the updater watches the disks around
 # this whole script and says so): run by hand, or by `npm run update`, the build and the copy of
@@ -605,18 +652,6 @@ chmod -R a+rX "$stage"
 # functions are the self-update's (install/update.sh): one copy of that logic.
 PREV="$(readlink -f "$APP_DIR/current" 2>/dev/null || true)"
 SNAPSHOT=""
-# The panel's /api/health on <port> answers ok with <version>, and the sign-in page renders. With
-# `deep` the agent (same version, a management operation) and Caddy must answer too; a release before
-# 1.31 ignores it.
-answers() { # answers <port> <version> [deep]
-	local body sock=""
-	# the installed panel at its own socket when that release has one: its port may be another
-	# program's (server/listen.mjs). A trial start has only its port
-	[ "$1" != "${panel_port:-}" ] || [ ! -S /run/atc-panel/panel.sock ] || sock=/run/atc-panel/panel.sock
-	body="$(curl -fsS -m 10 ${sock:+--unix-socket "$sock"} "http://127.0.0.1:$1/api/health${3:+?deep=1}" 2>/dev/null || true)"
-	printf '%s' "$body" | grep -q '"ok":true' && printf '%s' "$body" | grep -q "\"version\":\"$2\"" &&
-		[ "$(curl -s -o /dev/null -m 5 ${sock:+--unix-socket "$sock"} -w '%{http_code}' "http://127.0.0.1:$1/login")" -lt 500 ]
-}
 # Starts a release on a free port with a copy of the database, as the panel user, with the trial
 # flag (migrations only, nothing that reaches outside); succeeds when it answers in time.
 preflight() { # preflight <release dir>
@@ -640,7 +675,7 @@ preflight() { # preflight <release dir>
 	pid=$!
 	for _ in $(seq 1 60); do
 		sleep 1
-		if answers "$port" "$version"; then ok=0; break; fi
+		if panel_answers "$port" "$version" ""; then ok=0; break; fi
 		kill -0 "$pid" 2>/dev/null || break
 	done
 	kill "$pid" 2>/dev/null || true
@@ -689,13 +724,11 @@ load_record() { # load_record <release dir>
 }
 load_record "$stage"
 CONF_BEFORE=""
-CADDY_BEFORE=""
+CADDY_CONF=/etc/systemd/system/caddy.service.d/atc.conf
 if [ -n "$PREV" ]; then
 	txn_begin "$PREV" "$release" "$version" "$SNAPSHOT" "$(schema_changed "$PREV" "$stage" && echo 1 || echo 0)" "$NODE_BEFORE" \
 		|| die "güncelleme kaydı diske yazılamadı; etkin sürüm değişmedi." "the record of the update could not be written to the disk; the active release was not changed."
 	CONF_BEFORE="$TXN_DIR/conf"
-	CADDY_BEFORE="$TXN_DIR/caddy.conf"
-	[ -f "$CADDY_BEFORE" ] || CADDY_BEFORE=""
 fi
 switch_back() {
 	local rc=$? prev_version
@@ -718,17 +751,8 @@ switch_back() {
 	# and its Node with it: the release before is started with what it ran on
 	[ -z "$NODE_BEFORE" ] || [ ! -x "$NODE_BEFORE/bin/node" ] || point_node "$NODE_BEFORE" "$APP_DIR"
 	export PATH="${NODE_BEFORE:-$NODE_DIR}/bin:$PATH"
-	install -m 0644 "$PREV/install/atc-agent.service" /etc/systemd/system/atc-agent.service
-	install -m 0644 "$PREV/install/atc-panel.service" /etc/systemd/system/atc-panel.service
-	install -m 0644 "$PREV/install/pm2-root.service" /etc/systemd/system/pm2-root.service 2>/dev/null
-	# every site is behind Caddy: it is restarted only when what it runs with was changed
-	local caddy_unit=/etc/systemd/system/caddy.service.d/atc.conf caddy_moved=0
-	if [ -n "$CADDY_BEFORE" ] && ! cmp -s "$CADDY_BEFORE" "$caddy_unit"; then
-		install -m 0644 "$CADDY_BEFORE" "$caddy_unit"
-		caddy_moved=1
-	fi
-	cp -a "$CONF_BEFORE/." "$CONF_DIR/"
-	systemctl daemon-reload
+	settings_back "$TXN_DIR" "$CONF_DIR" "$CADDY_CONF" || settings_lost "$TXN_DIR"
+	units_from "$PREV"
 	# the new release's migrations may have changed the schema the old one reads
 	if [ -n "$SNAPSHOT" ] && schema_changed "$PREV" "$release"; then
 		systemctl stop atc-panel
@@ -737,9 +761,10 @@ switch_back() {
 			|| log "veritabanı geri yüklenemedi; kopya: $SNAPSHOT" "the database could not be restored; copy: $SNAPSHOT"
 	fi
 	systemctl restart atc-agent atc-panel
-	if [ "$caddy_moved" = 1 ] || ! systemctl is-active --quiet caddy; then systemctl restart caddy; fi
+	# every site is behind Caddy: it is restarted only when what it runs with was changed
+	if [ "$CADDY_MOVED" = 1 ] || ! systemctl is-active --quiet caddy; then systemctl restart caddy; fi
 	sync
-	if healthy "$prev_version"; then
+	if panel_up "$panel_port" "$prev_version"; then
 		txn_end
 		problem "$version kurulamadı; $prev_version sürümüne dönüldü." "$version could not be installed; the server is back on $prev_version."
 	else
@@ -752,10 +777,6 @@ switch_back() {
 # (a first installation has no panel.env yet: the port is read again once setup wrote it)
 panel_port="$(sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" 2>/dev/null | head -1 || true)"
 panel_port="${panel_port:-3900}"
-healthy() { # healthy <version> [deep]
-	for _ in $(seq 1 45); do sleep 2; answers "$panel_port" "$1" "${2:-}" && return 0; done
-	return 1
-}
 # scripts/install-rollback-check.sh fails a step on purpose, or cuts the run there like a power loss
 # (no trap runs: the boot-time recovery has to set it right)
 fail_point() {
@@ -769,17 +790,14 @@ point_current "$release" "$APP_DIR"
 
 
 log "systemd birimleri" "systemd units"
-install -m 0644 "$release/install/atc-agent.service" /etc/systemd/system/atc-agent.service
-install -m 0644 "$release/install/atc-panel.service" /etc/systemd/system/atc-panel.service
-install -m 0644 "$release/install/pm2-root.service" /etc/systemd/system/pm2-root.service
+units_from "$release"
 install -d -m 0755 "$APP_DIR/runtimes" /srv/apps /srv/sites
 # the Node versions of the apps were unpacked the same way (see the panel's own above)
 chown -hR root:root "$APP_DIR/runtimes"
 install -d /etc/systemd/system/caddy.service.d
-caddy_unit=/etc/systemd/system/caddy.service.d/atc.conf
 caddy_verb=reload-or-restart
-cmp -s "$release/install/caddy-override.conf" "$caddy_unit" || caddy_verb=restart
-install -m 0644 "$release/install/caddy-override.conf" "$caddy_unit"
+cmp -s "$release/install/caddy-override.conf" "$CADDY_CONF" || caddy_verb=restart
+install -m 0644 "$release/install/caddy-override.conf" "$CADDY_CONF"
 systemctl daemon-reload
 fail_point units
 # `atc doctor` is what the documents name first when the panel does not open: a first installation
@@ -817,7 +835,7 @@ fail_point services
 # ---- the new panel, its agent and Caddy must answer; otherwise back to the release that ran ------
 panel_port="$(sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" | head -1)"
 panel_port="${panel_port:-3900}"
-healthy "$version" deep || die "panel $version sağlıklı açılmadı (journalctl -u atc-panel)." "panel $version did not start healthy (journalctl -u atc-panel)."
+panel_up "$panel_port" "$version" deep || die "panel $version sağlıklı açılmadı (journalctl -u atc-panel)." "panel $version did not start healthy (journalctl -u atc-panel)."
 trap cleanup EXIT
 # the new release on disk before the record says it answered; a cut from here on keeps it
 sync

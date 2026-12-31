@@ -29,7 +29,7 @@ test('the keys of the panel reach the trial start through its environment, not i
 				'-c',
 				`set -euo pipefail
 APP_DIR=${dir}/app CONF_DIR=${dir}/conf NODE_DIR=/node PANEL_USER=panel DB=x PREV=x version=1 SCRATCH=()
-with_node_before() { :; }; chown() { :; }; answers() { return 1; }; sleep() { command sleep 0.3; }
+with_node_before() { :; }; chown() { :; }; panel_answers() { return 1; }; sleep() { command sleep 0.3; }
 ${preflight}
 preflight ${dir}/release || true`
 			],

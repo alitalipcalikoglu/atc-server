@@ -499,18 +499,20 @@ test('the panel is closed to changes until the installer can no longer go back',
 // regression: going back restarted Caddy, and with it every site, although nothing of it had changed
 test('going back leaves Caddy running unless what it runs with was changed', () => {
 	const from = fn('switch_back');
-	const part = from.slice(from.indexOf('local caddy_unit='), from.indexOf('cp -a "$CONF_BEFORE'));
+	assert.match(from, /settings_back "\$TXN_DIR" "\$CONF_DIR" "\$CADDY_CONF"/);
 	const end = from.split('\n').find((l) => l.includes('systemctl restart caddy'));
 	const run = (same, active) => {
 		const dir = mkdtempSync(join(tmpdir(), 'atc-back-'));
 		try {
-			writeFileSync(join(dir, 'before'), 'a');
+			mkdirSync(join(dir, 'kept/conf'), { recursive: true });
+			mkdirSync(join(dir, 'etc'));
+			writeFileSync(join(dir, 'kept/caddy.conf'), 'a');
 			writeFileSync(join(dir, 'atc.conf'), same ? 'a' : 'b');
 			const body = `systemctl() { [ "$1" = is-active ] && return ${active ? 0 : 1}; echo "$*"; }
-back() { ${part.replace('/etc/systemd/system/caddy.service.d/atc.conf', join(dir, 'atc.conf'))}
-${end}
-}
-CADDY_BEFORE=${join(dir, 'before')}; back`;
+${fn('settings_back')}
+CADDY_MOVED=0
+settings_back ${join(dir, 'kept')} ${join(dir, 'etc')} ${join(dir, 'atc.conf')}
+${end}`;
 			return spawnSync('bash', ['-c', body], { encoding: 'utf8' }).stdout;
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -747,4 +749,26 @@ function noGpg() {
 test('a first installation that fails at the end leaves `atc doctor` there', () => {
 	const early = install.indexOf('if [ -z "$PREV" ] && [ -f "$release/install/atc" ]');
 	assert.ok(early > 0 && early < install.indexOf('log "Yapılandırma"'));
+});
+
+// regression: the way back was written once in the installer and once in the updater, and the two had
+// come apart: the installer said nothing when the settings of before could not be put back
+test('the installer and the updater go back with the same functions', () => {
+	const update = readFileSync(
+		join(dirname(fileURLToPath(import.meta.url)), '../install/update.sh'),
+		'utf8'
+	);
+	const from = (text, name) =>
+		text.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}$`, 'm'))?.[0];
+	const names = ['units_from', 'settings_back', 'settings_lost', 'panel_answers', 'panel_up'];
+	const library = update.slice(0, update.indexOf('[ "${ATC_UPDATE_LIB:-}" = 1 ] && return 0'));
+	const loaded = install.indexOf('. "$stage/install/update.sh"');
+	for (const name of names) {
+		assert.ok(from(library, name), `${name} is not in the part of update.sh that is loaded`);
+		assert.equal(from(install, name), from(library, name), name);
+		// after the release's file is loaded: that of an older release would replace it
+		assert.ok(install.indexOf(`\n${name}() {`) > loaded, name);
+	}
+	assert.match(fn('switch_back'), /units_from "\$PREV"/);
+	assert.match(fn('switch_back'), /panel_up "\$panel_port" "\$prev_version"/);
 });

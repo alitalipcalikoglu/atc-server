@@ -100,6 +100,35 @@ test('the settings of before come back, Caddy is restarted only when its own cha
 		writeFileSync(caddy, 'new');
 		assert.equal(back(), '1');
 		assert.equal(readFileSync(caddy, 'utf8'), 'old');
+		// regression: settings that could not be copied back left Caddy with the override of the
+		// release that failed as well
+		writeFileSync(caddy, 'new');
+		const lost = sh(
+			'cp() { return 1; }; settings_back "$1" "$2" "$3" || echo lost; echo $CADDY_MOVED',
+			kept,
+			conf,
+			caddy
+		);
+		assert.equal(lost, 'lost\n1');
+		assert.equal(readFileSync(caddy, 'utf8'), 'old');
+		// regression: the message named a copy that was deleted with the record a moment later
+		const back2 = `${kept}-there`;
+		sh(
+			`log() { :; }; date() { echo there; }
+eval "$(declare -f settings_lost | sed "s#/var/backups/atc-server/settings#$1#")"; settings_lost "$1"`,
+			kept
+		);
+		assert.equal(readFileSync(join(back2, 'panel.env'), 'utf8'), 'PORT=3900\n');
+		// the Caddy override may be what could not be put back
+		assert.equal(readFileSync(`${back2}.caddy.conf`, 'utf8'), 'old');
+		// regression: on a full disk no copy was made, and the only whole one went with the record
+		rmSync(back2, { recursive: true });
+		sh(
+			`log() { :; }; date() { echo there; }; cp() { [ "$1" = -al ] && command cp "$@"; }
+eval "$(declare -f settings_lost | sed "s#/var/backups/atc-server/settings#$1#")"; settings_lost "$1"`,
+			kept
+		);
+		assert.equal(readFileSync(join(back2, 'panel.env'), 'utf8'), 'PORT=3900\n');
 		const roll = readFileSync(join(root, 'install/update.sh'), 'utf8').split('\nroll_back() {')[1];
 		assert.match(roll.split('\n}\n')[0], /settings_back "\$KEPT"/);
 	} finally {
