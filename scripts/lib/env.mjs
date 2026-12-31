@@ -33,6 +33,12 @@ export function readEnv(name) {
 }
 
 /**
+ * The database of the panel.
+ * @param {Record<string, string | undefined>} panel its environment file
+ */
+export const panelDbPath = (panel) => panel.DATABASE_URL ?? '/var/lib/atc-server/panel.db';
+
+/**
  * SESSION_SECURE, whether the panel is reached over HTTPS, as every part of the product reads it:
  * the panel (src/lib/server/config.ts), its own server in front (server/index.mjs), the agent and
  * the setup. One reading: three of the four took only `true` before, so a file

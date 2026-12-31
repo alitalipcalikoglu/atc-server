@@ -2,7 +2,10 @@ import { gate, settledNow } from '#lib/server/platform/turns-testing.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fakeAgent = vi.hoisted(() => ({ call: vi.fn() }));
-vi.mock('#lib/server/agent/client.js', () => ({ agent: fakeAgent }));
+vi.mock('#lib/server/agent/client.js', () => ({
+	agent: fakeAgent,
+	agentOf: (deps: { agent?: unknown }) => deps.agent ?? fakeAgent
+}));
 
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { type Db } from '#lib/server/db/index.js';

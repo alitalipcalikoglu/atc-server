@@ -2,6 +2,7 @@
 // older one, and an engine that can changes them for good: so the data goes through a dump into a new
 // volume, and the old volume stays as it was, as a database of its own. The name, the port and the
 // password do not change: whatever is connected finds the new version where the old one was.
+import { stopAndRemove } from '#lib/server/docker/container-ops.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { eq } from 'drizzle-orm';
@@ -33,8 +34,6 @@ import { follow, type Job } from '#lib/server/platform/jobs.js';
 import { dataPathOf, engineRepo, imageVersion, pgMajorOf } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
 import { log } from '#lib/server/log.js';
-
-const SLOW = { timeoutMs: 120_000 };
 
 type Deps = { db?: Db; agent?: AgentLike; waitMs?: number };
 
@@ -144,15 +143,8 @@ async function moveData(ctx: Move): Promise<{ id: string }> {
 	const secrets = secretsOf(row);
 	const from = { ...row, containerName: row.containerName + UPGRADE_FROM, port: null };
 	const to = { ...next, containerName: row.containerName + UPGRADE_TO, port: null };
-	const halt = async (id: string) => {
-		// a clean end: the next container reads the same files
-		await a.call(
-			'docker.container.action',
-			{ id, action: 'stop', timeoutSec: 60 },
-			{ timeoutMs: 180_000 }
-		);
-		await a.call('docker.container.action', { id, action: 'remove', timeoutSec: 10 }, SLOW);
-	};
+	// a clean end: the next container reads the same files
+	const halt = (id: string) => stopAndRemove(a, id);
 	const started = async (r: DatabaseRow, path: string) => {
 		await createContainerOf(a, r, secrets, path);
 		emit(`== waiting until ${imageVersion(r.image)} answers`);

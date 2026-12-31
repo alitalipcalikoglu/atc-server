@@ -18,12 +18,11 @@ export type ShellUser = OpResult<'users.list'>['users'][number] & {
 	keys: number;
 	keyList: OpResult<'ssh.keys.list'>['keys'];
 };
-import { agent, type AgentLike } from '#lib/server/agent/client.js';
+import { agentOf, type AgentLike } from '#lib/server/agent/client.js';
 export type { AgentLike };
 export const FAIL2BAN_INSTALL_JOB = 'fail2ban.install';
 
 type Deps = { agent?: AgentLike };
-const agentOf = (d: Deps) => d.agent ?? agent;
 
 // ---- firewall ----------------------------------------------------------------------------------
 /**

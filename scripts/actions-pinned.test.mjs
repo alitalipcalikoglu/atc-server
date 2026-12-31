@@ -3,12 +3,11 @@
 // the release workflow publishes what every server installs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const dir = join(root, '.github/workflows');
 
 /** The `uses:` lines of a workflow text that are not pinned: [line number, text]. */
 export function unpinned(text) {
@@ -26,10 +25,11 @@ export function unpinned(text) {
 }
 
 test('every action in the workflows is pinned to a commit SHA with its version', () => {
-	const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
-	assert.ok(files.length > 0);
+	// the repository's own actions use others as well
+	const files = globSync('.github/{workflows/*,actions/*/action}.{yml,yaml}', { cwd: root });
+	assert.ok(files.some((f) => f.includes('actions/')) && files.length > 1);
 	for (const f of files) {
-		const text = readFileSync(join(dir, f), 'utf8');
+		const text = readFileSync(join(root, f), 'utf8');
 		assert.ok(/uses:/.test(text), `${f} uses no action`);
 		assert.deepEqual(unpinned(text), [], `${f} has actions not pinned to a commit SHA`);
 	}

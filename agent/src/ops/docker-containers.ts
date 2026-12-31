@@ -10,6 +10,7 @@ import {
 	api,
 	createBody,
 	DEFAULT_NETWORK,
+	dockerRoot,
 	isImageId,
 	json,
 	MANAGED_LABEL,
@@ -109,14 +110,27 @@ type RawInspect = {
 	};
 };
 
+/**
+ * The log file of each container, by its id: the same for as long as the container lives and Docker's
+ * data folder stays where it is.
+ */
+const logPaths = new Map<string, string>();
+
 /** Json log file of every container (running or not); empty when docker is not available. */
 export async function containerLogFiles(): Promise<{ id: string; path: string }[]> {
 	try {
 		const list = JSON.parse((await api('GET', '/containers/json?all=1')).body) as { Id: string }[];
+		const root = await dockerRoot();
+		const ids = new Set(list.map((c) => c.Id));
+		for (const id of logPaths.keys()) if (!ids.has(id)) logPaths.delete(id);
 		const out: { id: string; path: string }[] = [];
-		for (const c of list) {
-			const d = await inspect(c.Id).catch(() => null);
-			if (d?.LogPath) out.push({ id: d.Id, path: d.LogPath });
+		for (const id of ids) {
+			// one that did not answer is asked again the next time
+			const known = logPaths.get(id);
+			const path = known?.startsWith(`${root}/`) ? known : await inspectLogPath(id);
+			if (!path) continue;
+			logPaths.set(id, path);
+			out.push({ id, path });
 		}
 		return out;
 	} catch {

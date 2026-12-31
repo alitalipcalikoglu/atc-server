@@ -15,14 +15,8 @@ import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { PG_DUMP } from '#lib/server/databases/engines/postgres.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { connectRepo } from '#lib/server/backup/backup-connect.js';
-import {
-	databaseStdin,
-	filesSelection,
-	getPlan,
-	setPlan,
-	backupHooks,
-	sqliteRoots
-} from '#lib/server/backup/backup-selection.js';
+import { databaseStdin, filesSelection, sqliteRoots } from '#lib/server/backup/backup-selection.js';
+import { getPlan, setPlan, backupHooks } from '#lib/server/backup/backup-plan.js';
 import {
 	listRuns,
 	partsOf,

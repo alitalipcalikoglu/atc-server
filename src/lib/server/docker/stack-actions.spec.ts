@@ -57,8 +57,8 @@ vi.mock('#lib/server/docker/stacks.js', async (actual) => {
 		updateStack: (row: { name: string }) => Promise.resolve(step(`updateStack ${row.name}`, row)),
 		dropStack: (row: { name: string }) => Promise.resolve(step(`dropStack ${row.name}`, undefined)),
 		getStack: (name: string) => step(`getStack ${name}`, { name }),
-		stackJob: (row: { name: string }, verb: string, volumes?: boolean) =>
-			step(`stackJob ${row.name} ${verb}${volumes ? ' volumes' : ''}`, { id: 'job-1' }),
+		stackJob: (row: { name: string }, verb: string, o?: { removeVolumes?: boolean }) =>
+			step(`stackJob ${row.name} ${verb}${o?.removeVolumes ? ' volumes' : ''}`, { id: 'job-1' }),
 		deleteStack: (row: { name: string }, volumes: boolean, o: { forget: boolean }) =>
 			step(`deleteStack ${row.name} volumes=${volumes} forget=${o.forget}`, { id: 'job-2' })
 	};

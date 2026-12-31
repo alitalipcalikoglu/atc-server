@@ -18,7 +18,11 @@ export type DbOrTx = BaseSQLiteDatabase<'sync', Database.RunResult, typeof schem
 export function createDb(url: string) {
 	if (url !== ':memory:') mkdirSync(dirname(url), { recursive: true });
 	makeRoomToOpen(url);
-	const client = new Database(url);
+	return dbOn(new Database(url));
+}
+
+/** The same over a connection that is open already (a test's copy of a migrated database). */
+export function dbOn(client: Database.Database) {
 	client.pragma('journal_mode = WAL');
 	// safe with WAL: the file stays consistent. FULL waits for the disk on every write, which stops the
 	// whole panel for seconds while a backup or a copy keeps the disk busy.

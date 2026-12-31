@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { CliError, parseArgs } from './lib/cli.mjs';
-import { CONF_DIR, readEnv } from './lib/env.mjs';
+import { CONF_DIR, panelDbPath, readEnv } from './lib/env.mjs';
 import { keepOf } from './lib/panel-copies.mjs';
 import { SENSITIVE_PATHS } from '../src/lib/shared/sensitive-paths.ts';
 import { say } from './lib/lang.mjs';
@@ -33,7 +33,7 @@ try {
 const require = createRequire(import.meta.url);
 const Database = require('better-sqlite3');
 const panel = readEnv('panel');
-const db = panel.DATABASE_URL ?? '/var/lib/atc-server/panel.db';
+const db = panelDbPath(panel);
 const outDir = process.env.BACKUP_DIR ?? '/var/backups/atc-server';
 const keep = keepOf(process.env.BACKUP_KEEP);
 if (keep === null) {

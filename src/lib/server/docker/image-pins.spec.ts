@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { repoOf } from '#lib/shared/image-ref.js';
-import { pinDoubts, pinnedRef, pinsOf } from './image-pins.js';
+import { pinDoubts, pinnedRef, pinsOf, sameImage } from './image-pins.js';
 import { notPinned, pullsAnew, resolvedImages } from '#lib/server/docker/compose-config.js';
 import { pinImages, serviceImages, unpinned } from '#lib/server/docker/compose-pins.js';
-import { sameImage } from '#lib/server/backup/restore-images.js';
 
 const D = (c: string) => `sha256:${c.repeat(64)}`;
 
@@ -164,6 +163,7 @@ describe('a tag in place of a pin', () => {
 	it('counts only while it names the very image', () => {
 		expect(sameImage(images, 'nginx:1', `nginx@${D('a')}`)).toBe(true);
 		expect(sameImage(images, 'docker.io/library/nginx:1', `nginx@${D('a')}`)).toBe(true);
+		expect(sameImage(images, 'index.docker.io/library/nginx:1', `nginx@${D('a')}`)).toBe(true);
 		expect(sameImage(images, 'shop', `sha256:${'b'.repeat(64)}`)).toBe(true);
 		expect(sameImage(images, 'shop:latest', 'bbbbbbbbbbbb')).toBe(true);
 		expect(sameImage(images, 'nginx:1', `nginx@${D('c')}`)).toBe(false);

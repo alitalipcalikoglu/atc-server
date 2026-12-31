@@ -1,21 +1,19 @@
 // Which snapshots go by the retention, whole backups at a time, and what cut ones left.
-import { hostname } from 'node:os';
-import type { AgentLike } from '#lib/server/agent/client.js';
 import { isUnmarked, PARTIAL_TAG } from '#lib/backups.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { ownedBy } from '#lib/server/backup/backup-owner.js';
 import { PartsLost, partsOfBackup, sameBackup } from '#lib/server/backup/backup-parts.js';
 import { type BackupRepo, keepsItself } from '#lib/server/backup/backup-repos.js';
 import {
-	manifestOf,
 	isAhead,
+	manifestOf,
 	oldBackupsDue,
 	partsFirst,
 	retentionForget,
 	seriesOf,
 	type SetOf
 } from '#lib/server/backup/backup-retention.js';
-import { type Deps, depsOf, progressLines, WARM_TAG } from '#lib/server/backup/backup-runs.js';
-import { SQLITE_COPIES } from '#lib/server/backup/backup-selection.js';
+import { progressLines, WARM_TAG } from '#lib/server/backup/backup-runs.js';
 import {
 	forgetSetParts,
 	getSetStatus,
@@ -26,19 +24,19 @@ import {
 } from '#lib/server/backup/backup-sets.js';
 import { allSnapshots } from '#lib/server/backup/backup-snapshots.js';
 import { releaseList } from '#lib/server/backup/snapshot-list.js';
-import { adoptDump, DUMPS_DIR } from '#lib/server/databases/dumps.js';
-import { listDatabases } from '#lib/server/databases/rows.js';
 import { onDisk } from '#lib/server/db/durable.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
-import { backupRun, dbDump } from '#lib/server/db/schema.js';
-import { log } from '#lib/server/log.js';
+import { backupRun } from '#lib/server/db/schema.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import type { ResticPolicy, ResticSnapshot } from '#lib/shared/agent/ops.js';
-import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { and, eq } from 'drizzle-orm';
+import { hostname } from 'node:os';
 
 type Keeping = { db: Db; a: AgentLike; signal: AbortSignal; emit: (line: string) => void };
+
 type Kept = { kept: number; removed: number; pruned: boolean };
+
 /** Applies the policy (see keepWhole) to every snapshot of the repository. */
 export async function keepWholeBackups(
 	repo: BackupRepo,
@@ -56,7 +54,7 @@ export async function keepWholeBackups(
 }
 
 /** Whether the data of what was let go of still waits in the repository for a prune. */
-function pruneDue(repoId: string, due: boolean, db: Db): void {
+function notePruneOwed(repoId: string, due: boolean, db: Db): void {
 	const now = { ...(getSetting('retention_prune_due', db) ?? {}) };
 	if (due) now[repoId] = true;
 	else delete now[repoId];
@@ -74,7 +72,7 @@ async function letGoOf(
 	setSetting('retention_pending', { ...pending, [repo.id]: ids }, db);
 	// the data of what goes stays in the repository until a prune: owed until one ran,
 	// whatever ends the run in between
-	pruneDue(repo.id, true, db);
+	notePruneOwed(repo.id, true, db);
 	// on the disk before the first is let go, or a power cut could lose what was begun
 	await onDisk(db);
 	for (let i = 0; i < ids.length; i += 100) {
@@ -274,7 +272,7 @@ async function keepWhole(
 			{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
 		);
 	}
-	if (prune && (forget.length > 0 || due)) pruneDue(repo.id, false, db);
+	if (prune && (forget.length > 0 || due)) notePruneOwed(repo.id, false, db);
 	return {
 		kept: mine.length - forget.length,
 		removed: left.length + forget.length,
@@ -311,59 +309,4 @@ export function cutBackupParts(repoId: string, filesId: string, db: Db = getDb()
 		.where(eq(backupRun.parentId, files.parentId))
 		.all()
 		.flatMap((r) => (r.snapshotId && r.snapshotId !== filesId ? [r.snapshotId] : []));
-}
-
-/** A dump file the panel named itself: one taken on the Databases page, uploaded there, or pulled out of a backup. */
-const OWN_DUMP =
-	/^(restic-.+|((deploy|load)-)?\d{8}T\d{6}Z(-\d+)?|\d{8}T\d{6}Z-upload-.+)\.[a-z0-9]+$/;
-/** One the agent was still writing (agent/src/part-file.ts). */
-const HALF_DUMP = /^(restic-.+|restore-.+|((deploy|load)-)?\d{8}T\d{6}Z(-\d+)?)\.[a-z0-9]+\.part$/;
-
-/**
- * Panel start, when no backup runs: what a panel that ended during a backup left on the disk with
- * nothing that lists it. The whole copies of SQLite files a backup reads (they went only when the
- * next backup began, never with the schedule off), and dumps that were still being written. A whole
- * dump no record knows gets one: the panel's database came back out of an older copy, and every dump
- * taken since that copy was deleted at the next start.
- */
-export async function sweepBackupLeftovers(
-	deps: Deps = {}
-): Promise<{ removed: string[]; adopted: string[] }> {
-	const { db, a } = depsOf(deps);
-	const removed: string[] = [];
-	const adopted: string[] = [];
-	const remove = (path: string, recursive: boolean) =>
-		a.call('fs.delete', { paths: [path], recursive }, { timeoutMs: UNLIMITED_MS }).then(
-			() => void removed.push(path),
-			(e: unknown) => {
-				if (!(e instanceof AgentError && e.code === 'not_found'))
-					log.warn({ err: e, path }, 'backup: a leftover of a cut backup is not removed');
-			}
-		);
-	const copies = await a
-		.call('fs.list', { path: SQLITE_COPIES(), hidden: true, limit: 1 })
-		.catch(() => null);
-	if (copies) await remove(SQLITE_COPIES(), true);
-	const recorded = new Set(
-		db
-			.select({ path: dbDump.path })
-			.from(dbDump)
-			.all()
-			.map((d) => d.path)
-	);
-	for (const row of listDatabases(db)) {
-		const dir = `${DUMPS_DIR()}/${row.id}`;
-		const list = await a.call('fs.list', { path: dir, hidden: true }).catch(() => null);
-		const files = (list?.entries ?? []).filter((f) => f.type === 'file');
-		for (const f of files) if (HALF_DUMP.test(f.name)) await remove(`${dir}/${f.name}`, false);
-		const unknown = files.filter(
-			(f) => !f.name.endsWith('.part') && OWN_DUMP.test(f.name) && !recorded.has(`${dir}/${f.name}`)
-		);
-		// the oldest first: the list shows them in the order of their records
-		for (const f of unknown.sort((x, y) => x.mtime.localeCompare(y.mtime))) {
-			adoptDump(row, `${dir}/${f.name}`, f, db);
-			adopted.push(`${dir}/${f.name}`);
-		}
-	}
-	return { removed, adopted };
 }

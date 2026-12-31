@@ -1,6 +1,7 @@
 <script lang="ts">
 	// A change on trial (shared/undo.ts): until when it waits and the two ways to end the wait. When
 	// nothing waits, how the last trial ended if nobody kept the change.
+	import { everyVisible } from '#lib/visible.js';
 	import { invalidate } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import TimerResetIcon from '@lucide/svelte/icons/timer-reset';
@@ -43,8 +44,7 @@
 		if (!undo) return;
 		const from = performance.now();
 		untrack(() => (passed = 0));
-		const tick = setInterval(() => (passed = Math.floor((performance.now() - from) / 1000)), 1000);
-		return () => clearInterval(tick);
+		return everyVisible(() => (passed = Math.floor((performance.now() - from) / 1000)), 1000);
 	});
 	const left = $derived(undo ? Math.max(0, undo.left - passed) : 0);
 	const due = $derived(undo !== undefined && left === 0);

@@ -27,15 +27,6 @@ import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
 export const PANEL_ENV_FILE = process.env.PANEL_ENV_FILE ?? '/etc/atc-server/panel.env';
 export const PANEL_UNIT = 'atc-panel.service';
 
-export function parseEnvFile(text: string): Record<string, string> {
-	const out: Record<string, string> = {};
-	for (const line of text.split('\n')) {
-		const m = /^([A-Z_][A-Z0-9_]*)=(.*)$/.exec(line);
-		if (m) out[m[1]!] = m[2]!;
-	}
-	return out;
-}
-
 /** Replaces the values of `keys` where they occur, appends the ones that are missing. */
 export function patchEnvText(text: string, keys: Record<string, string>): string {
 	// one value, one line: a line end in it would add keys of its own (before: `fallbackHost`)

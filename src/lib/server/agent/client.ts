@@ -1,7 +1,6 @@
 // Panel-side client for the root agent. One lazily opened socket, request/response by id.
 import type { AgentLike } from './agent-like.js';
-import { formatBytes } from '#lib/format.js';
-import { noSpaceText } from '#lib/server/platform/room.js';
+import { agentErrorOf } from '#lib/server/agent/error-text.js';
 import { pageReadSignal } from '#lib/server/platform/page-read.js';
 import { createConnection, type Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
@@ -18,101 +17,7 @@ import {
 } from '#lib/shared/agent/protocol.js';
 import { config } from '#lib/server/config.js';
 import { log } from '#lib/server/log.js';
-import * as m from '#lib/paraglide/messages.js';
 import { agentCallTimes } from '#lib/server/platform/self-stats.js';
-
-/** The agent refused an op because another one changes the same resource: said for the page. */
-export function resourceBusyText(detail: unknown): string | null {
-	const r = (detail as { resource?: unknown } | null | undefined)?.resource;
-	if (typeof r !== 'string') return null;
-	return m.agent_error_resource_busy({ name: r });
-}
-
-/** The agent refused an op it has no room for now. */
-const busyText = (detail: unknown): string =>
-	(detail as { leftover?: unknown } | null | undefined)?.leftover === true
-		? m.agent_error_leftover()
-		: m.agent_error_busy();
-
-function spaceText(detail: unknown): string | null {
-	const d = (
-		detail as {
-			disk?: { path?: unknown; free?: unknown; need?: unknown; tight?: unknown };
-		} | null
-	)?.disk;
-	if (typeof d?.path !== 'string' || typeof d.free !== 'number' || typeof d.need !== 'number')
-		return null;
-	return noSpaceText({
-		path: d.path,
-		free: d.free,
-		need: d.need,
-		...(d.tight === 'inodes' ? { tight: 'inodes' as const } : {})
-	});
-}
-
-/** The agent did not begin work the server has too little memory for (agent/src/memory-guard.ts). */
-export function memoryText(detail: unknown): string | null {
-	const d = (detail as { memory?: { free?: unknown; need?: unknown; total?: unknown } } | null)
-		?.memory;
-	if (typeof d?.free !== 'number' || typeof d.need !== 'number' || typeof d.total !== 'number')
-		return null;
-	return m.agent_error_no_memory({
-		free: formatBytes(d.free),
-		need: formatBytes(d.need),
-		total: formatBytes(d.total)
-	});
-}
-
-/** The agent did not read a path because the disk it is on does not answer. */
-export function deadDiskText(detail: unknown): string | null {
-	const path = (detail as { deadDisk?: unknown } | null)?.deadDisk;
-	return typeof path === 'string' ? m.agent_error_dead_disk({ path }) : null;
-}
-
-/** The agent did not take a Node release because of the signature on its list of sums. */
-export function signatureText(detail: unknown): string | null {
-	const d = detail as { reason?: unknown; why?: unknown; version?: unknown; key?: unknown } | null;
-	if (d?.reason !== 'signature') return null;
-	const version = typeof d.version === 'string' ? d.version : '';
-	if (d.why === 'unknown_key')
-		return m.agent_error_node_key_unknown({
-			version,
-			key: typeof d.key === 'string' ? d.key : '?'
-		});
-	if (d.why === 'missing') return m.agent_error_node_unsigned({ version });
-	if (d.why === 'no_verifier') return m.agent_error_node_no_verifier({ version });
-	return m.agent_error_node_signature_bad({ version });
-}
-
-/** An account could not be deleted: whether it can sign in as before or is left shut out. */
-export function accountKeptText(detail: unknown): string | null {
-	const k = (detail as { accountKept?: { name: string; why: string; shut: string | null } } | null)
-		?.accountKept;
-	if (!k) return null;
-	return k.shut === null
-		? m.agent_error_account_kept({ name: k.name, why: k.why })
-		: m.agent_error_account_shut({ name: k.name, why: k.why, left: k.shut });
-}
-
-/** Some of what was to be deleted is gone and some is not: which, as far as names fit in a message. */
-export function partlyDeletedText(detail: unknown): string | null {
-	const p = (detail as { partly?: Partly } | null | undefined)?.partly;
-	if (!p) return null;
-	const some = (names: string[], all: number) =>
-		names.slice(0, 5).join(', ') + (all > 5 ? ` (+${all - 5})` : '');
-	return m.agent_error_partly_deleted({
-		deleted: p.counts.deleted ? some(p.deleted, p.counts.deleted) : '-',
-		left: some(
-			p.left.map((l) => l.why),
-			p.counts.left
-		)
-	});
-}
-type Partly = {
-	deleted: string[];
-	left: { path: string; why: string }[];
-	counts: { deleted: number; left: number };
-};
 
 export type { AgentLike };
 
@@ -206,24 +111,7 @@ class AgentClient {
 		clearTimeout(p.timer);
 		this.pending.delete(frame.data.id);
 		if (frame.data.ok) p.resolve(frame.data.result);
-		else
-			p.reject(
-				new AgentError(
-					frame.data.error.code,
-					frame.data.error.code === 'busy'
-						? busyText(frame.data.error.detail)
-						: frame.data.error.code === 'no_space'
-							? (spaceText(frame.data.error.detail) ?? frame.data.error.message)
-							: (memoryText(frame.data.error.detail) ??
-								resourceBusyText(frame.data.error.detail) ??
-								deadDiskText(frame.data.error.detail) ??
-								signatureText(frame.data.error.detail) ??
-								partlyDeletedText(frame.data.error.detail) ??
-								accountKeptText(frame.data.error.detail) ??
-								frame.data.error.message),
-					frame.data.error.detail
-				)
-			);
+		else p.reject(agentErrorOf(frame.data.error));
 	}
 
 	private onClose() {
@@ -236,6 +124,12 @@ class AgentClient {
 			);
 			this.pending.delete(id);
 		}
+	}
+
+	/** The agent stops the work too, instead of finishing it for nobody. */
+	private stopThere(sock: Socket, id: string): void {
+		if (this.socket === sock && !sock.destroyed)
+			sock.write(JSON.stringify({ id: randomUUID(), op: 'agent.cancel', params: { id } }) + '\n');
 	}
 
 	async call<N extends OpName>(
@@ -277,8 +171,7 @@ class AgentClient {
 			clearTimeout(p.timer);
 			this.pending.delete(id);
 			p.reject(new AgentError('cancelled', `agent op ${op} cancelled`));
-			if (this.socket === sock && !sock.destroyed)
-				sock.write(JSON.stringify({ id: randomUUID(), op: 'agent.cancel', params: { id } }) + '\n');
+			this.stopThere(sock, id);
 		};
 		if (opts.signal?.aborted) throw new AgentError('cancelled', `agent op ${op} cancelled`);
 		opts.signal?.addEventListener('abort', onAbort, { once: true });
@@ -286,11 +179,7 @@ class AgentClient {
 			const giveUp = (): void => {
 				this.pending.delete(id);
 				reject(new AgentError('timeout', `agent op ${op} timed out`));
-				// the agent stops the work too, instead of finishing it for nobody
-				if (this.socket === sock && !sock.destroyed)
-					sock.write(
-						JSON.stringify({ id: randomUUID(), op: 'agent.cancel', params: { id } }) + '\n'
-					);
+				this.stopThere(sock, id);
 			};
 			const waiting: Pending = {
 				resolve,
@@ -327,3 +216,6 @@ class AgentClient {
 }
 
 export const agent = new AgentClient();
+
+/** The agent of a call that a test may give its own. */
+export const agentOf = (deps: { agent?: AgentLike }): AgentLike => deps.agent ?? agent;

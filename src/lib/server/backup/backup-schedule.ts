@@ -2,7 +2,7 @@
 import { STALE_HOURS, staleHours } from '#lib/backups.js';
 import { runCheck } from '#lib/server/backup/backup-check.js';
 import { listRepos } from '#lib/server/backup/backup-repos.js';
-import { backupHooks, getPlan } from '#lib/server/backup/backup-selection.js';
+import { backupHooks, getPlan } from '#lib/server/backup/backup-plan.js';
 import { runBackup } from '#lib/server/backup/backups.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { backupRun, setting } from '#lib/server/db/schema.js';

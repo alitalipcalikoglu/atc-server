@@ -259,7 +259,7 @@ describe('the room a stack needs', () => {
 			call: ((op: string) =>
 				op === 'docker.status' ? status() : Promise.resolve({ ok: true, output: '' })) as never
 		};
-		await follow(stackJob(row, verb, false, via), () => undefined);
+		await follow(stackJob(row, verb, { via }), () => undefined);
 		return room.asked;
 	};
 	it('is looked for on the disk Docker keeps its data on', async () => {
@@ -304,7 +304,7 @@ describe('the steps of a stack that is started', () => {
 	it('brings and builds the images first, each as a step of its own, then starts and looks', async () => {
 		resetJobs();
 		const up = host();
-		await follow(stackJob(row, 'up', false, up.via), () => undefined);
+		await follow(stackJob(row, 'up', { via: up.via }), () => undefined);
 		expect(up.calls.map((c) => [c.verb, c.missing])).toEqual([
 			['pull', true],
 			['build', undefined],
@@ -315,7 +315,7 @@ describe('the steps of a stack that is started', () => {
 		// no limit on the whole time of a step that says how it is getting on
 		expect(up.calls.slice(0, 3).every((c) => c.idleMs === 16 * 60_000)).toBe(true);
 		const update = host();
-		await follow(stackJob(row, 'update', false, update.via), () => undefined);
+		await follow(stackJob(row, 'update', { via: update.via }), () => undefined);
 		expect(update.calls.map((c) => [c.verb, c.missing])).toEqual([
 			['pull', false],
 			['build', undefined],
@@ -337,7 +337,7 @@ describe('the steps of a stack that is started', () => {
 					})
 				)
 		});
-		const job = stackJob(row, 'update', false, slow.via);
+		const job = stackJob(row, 'update', { via: slow.via });
 		expect(job.cancellable).toBe(true);
 		await vi.waitFor(() => expect(slow.calls).toHaveLength(1));
 		expect(cancelJob(job.id)).toBe(true);
@@ -350,14 +350,14 @@ describe('the steps of a stack that is started', () => {
 		resetJobs();
 		let release: (v: object) => void = () => undefined;
 		const started = host({ up: () => new Promise((done) => (release = done)) });
-		const job = stackJob(row, 'up', false, started.via);
+		const job = stackJob(row, 'up', { via: started.via });
 		await vi.waitFor(() => expect(started.calls.map((c) => c.verb)).toContain('up'));
 		expect(job.cancellable).toBe(false);
 		expect(cancelJob(job.id)).toBe(false);
 		release({ ok: true, output: '' });
 		await follow(job, () => undefined);
 		// what starts nothing is given up while it waits in the line, or not at all
-		const down = stackJob(row, 'down', false, host().via);
+		const down = stackJob(row, 'down', { via: host().via });
 		await follow(down, () => undefined);
 		expect(down.cancellable).toBe(false);
 	});
@@ -373,7 +373,7 @@ describe('the steps of a stack that is started', () => {
 					signal?.addEventListener('abort', () => fail(new Error('cancelled')));
 				})
 		});
-		const job = stackJob(row, 'up', false, slow.via, outer.signal);
+		const job = stackJob(row, 'up', { via: slow.via, within: outer.signal });
 		await vi.waitFor(() => expect(slow.calls).toHaveLength(1));
 		outer.abort();
 		await expect(follow(job, () => undefined)).rejects.toThrow();
@@ -415,7 +415,7 @@ describe('the services of a stack after a start', () => {
 			}) as never
 		};
 		const lines: string[] = [];
-		const done = follow(stackJob(row, 'up', false, via), (l) => lines.push(l));
+		const done = follow(stackJob(row, 'up', { via }), (l) => lines.push(l));
 		return { done, lines, logs, via, looks: () => n };
 	};
 	const fast = () => Object.assign(stackWatch, { ms: 40, againMs: 80, healthMs: 200, everyMs: 10 });
@@ -499,7 +499,7 @@ describe('the services of a stack after a start', () => {
 					});
 				}) as never
 			};
-			return follow(stackJob(row, 'up', false, via), () => undefined);
+			return follow(stackJob(row, 'up', { via }), () => undefined);
 		};
 		await expect(until(1)).rejects.toThrow('web');
 		await expect(until(Infinity)).rejects.toThrow('compose ps: no answer');
@@ -539,7 +539,7 @@ describe('the services of a stack after a start', () => {
 		await done;
 		const outer = startJob(
 			'store.install:x',
-			(emit) => follow(stackJob(row, 'up', false, via), emit),
+			(emit) => follow(stackJob(row, 'up', { via }), emit),
 			{}
 		);
 		await follow(outer, () => undefined);
@@ -576,7 +576,7 @@ describe('the services of a stack after a start', () => {
 				p.verb === 'config' && n++ < reads
 					? Promise.reject(new Error('no answer'))
 					: via.call(op as never, p as never, o)) as never;
-			return follow(stackJob(row, 'up', false, { call }), () => undefined);
+			return follow(stackJob(row, 'up', { via: { call } }), () => undefined);
 		};
 		await expect(until(1)).rejects.toThrow('db');
 		await expect(until(Infinity)).rejects.toThrow(m.stacks_error_unread({ why: 'no answer' }));

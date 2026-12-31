@@ -11,7 +11,7 @@ import {
 	startAudited,
 	type Outcome
 } from '#lib/server/platform/action-kit.js';
-import { parseForm } from '#lib/server/platform/forms.js';
+import { bool, parseForm } from '#lib/server/platform/forms.js';
 import { generateEd25519 } from '#lib/server/git/ssh-keygen.js';
 import { keyFileName } from '#lib/security.js';
 import {
@@ -66,7 +66,6 @@ const linuxPassword = () =>
 		short: m.security_error_password_short({ min: MIN_PASSWORD_LENGTH }),
 		text: m.security_error_password_text()
 	});
-const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 /** An invalid form reports its first field message when the dialog has no field to show it on. */
 const badForm = (kind: string, fieldErrors: Record<string, string>): Outcome =>
 	invalid(kind, Object.values(fieldErrors)[0] ?? m.security_error_invalid(), fieldErrors);

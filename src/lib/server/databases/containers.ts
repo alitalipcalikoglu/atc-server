@@ -5,7 +5,7 @@ import { dataPathOf, ENGINES, pgMajorOf } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { removeGone } from '#lib/server/host/remove-files.js';
+import { removeGone } from '#lib/server/platform/remove-files.js';
 import { deleteDump, dumpDatabase, DUMPS_DIR, listDumps } from '#lib/server/databases/dumps.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { databaseJob, provisionJobKind, updateJobKind } from '#lib/server/databases/holds.js';
@@ -26,7 +26,7 @@ import { swapContainer } from '#lib/server/docker/container-swap.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { log } from '#lib/server/log.js';
 import { follow, type Job, settled } from '#lib/server/platform/jobs.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { eq } from 'drizzle-orm';
 
@@ -180,7 +180,7 @@ export function provisionDatabase(
 /** A container by its name; null when there is none. */
 export const containerNamed = (a: AgentLike, name: string) =>
 	a.call('docker.container.inspect', { id: name }, { timeoutMs: 20_000 }).catch((e: unknown) => {
-		if (e instanceof AgentError && e.code === 'not_found') return null;
+		if (notThere(e)) return null;
 		throw e;
 	});
 
@@ -304,23 +304,31 @@ export async function syncDataVolumes(a: AgentLike = agent, db: Db = getDb()): P
 	return fixed;
 }
 
+/** What every step of a job on one database works with. */
+export type DbWork = {
+	db: Db;
+	a: AgentLike;
+	row: DatabaseRow;
+	secrets: { password: string; rootPassword: string | null };
+	emit: (line: string) => void;
+};
+
 /**
  * Replaces the container on the same volume with the environment and command `next` and `secrets`
  * call for (a short outage): used when identifiers, the port or a key/value store's password change.
  */
 export async function recreateContainer(
-	db: Db,
-	a: AgentLike,
-	row: DatabaseRow,
-	next: DatabaseRow,
-	secrets: { password: string; rootPassword: string | null },
-	emit: (line: string) => void,
+	{ db, a, row, secrets, emit }: DbWork,
 	/**
+	 * `next`: the database as it is to be, when something of it changes.
 	 * `volume`: the data is put on this one, which is written to the record once it runs there.
 	 * `newImage`: the image the tag names now is wanted (an update); otherwise the container is made
 	 * from the very image it runs.
 	 */
-	opts: { appendonly?: boolean; volume?: string; newImage?: boolean } = {}
+	{
+		next = row,
+		...opts
+	}: { next?: DatabaseRow; appendonly?: boolean; volume?: string; newImage?: boolean } = {}
 ): Promise<string> {
 	emit(`== recreating ${row.containerName}`);
 	const current = await a.call(
@@ -454,9 +462,10 @@ export function upgradeDatabase(
 				throw new Error(`nothing was changed, the dump failed: ${dump.error}`);
 			const { path } = dump.result as { path: string };
 			emit(path);
-			await recreateContainer(deps.db ?? getDb(), a, row, row, secretsOf(row), emit, {
-				newImage: true
-			});
+			await recreateContainer(
+				{ db: deps.db ?? getDb(), a, row, secrets: secretsOf(row), emit },
+				{ newImage: true }
+			);
 			emit('== waiting until it answers');
 			if (!(await answers(row, a, deps.waitMs)))
 				throw new Error(`the new version does not answer; the dump taken before it: ${path}`);
@@ -482,7 +491,7 @@ export async function destroyDatabase(
 ): Promise<void> {
 	// asked before the container goes: afterwards nothing says where its data was
 	const failed = (e: unknown): void => {
-		if (opts.forget || (e instanceof AgentError && e.code === 'not_found')) return;
+		if (opts.forget || notThere(e)) return;
 		throw new Error(m.db_error_delete({ why: errMessage(e) }), { cause: e });
 	};
 	if (opts.removeVolume)

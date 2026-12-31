@@ -26,7 +26,7 @@ import { startSelfSampler } from '#lib/server/panel/self.js';
 import { closeInterruptedRuns } from '#lib/server/backup/backup-runs.js';
 import { ensureDefaultRepoOnBoot } from '#lib/server/backup/backup-connect.js';
 import { registerSchedules } from '#lib/server/backup/backup-schedule.js';
-import { sweepBackupLeftovers } from '#lib/server/backup/retention-run.js';
+import { sweepBackupLeftovers } from '#lib/server/backup/backup-leftovers.js';
 import { sweepRestoreFolders } from '#lib/server/backup/restore-folders.js';
 import { startSchedules } from '#lib/server/panel/schedules.js';
 import { startNotifications } from '#lib/server/notify/index.js';

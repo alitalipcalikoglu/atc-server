@@ -1,6 +1,7 @@
 // Puts one item of an opened backup back where it belongs: checks first, the current one is set
 // aside, the one from the backup takes its place with its records and links, and only when it works
 // is the old one deleted. Anything that fails on the way brings the old state back.
+import { agentOf } from '#lib/server/agent/client.js';
 import { besideNoBackup } from '#lib/server/backup/backup-gate.js';
 import { releaseList } from '#lib/server/backup/snapshot-list.js';
 import { errMessage } from '#lib/shared/error-message.js';
@@ -12,7 +13,6 @@ import { getDatabase } from '#lib/server/databases/rows.js';
 import { holding } from '#lib/server/backup/restore-holding.js';
 import { scopeOf, stateOf } from '#lib/server/backup/restore-scope.js';
 import { getRepo } from '#lib/server/backup/backup-repos.js';
-import { agentOf } from '#lib/server/backup/backup-selection.js';
 import { listSnapshots } from '#lib/server/backup/backup-snapshots.js';
 import { recorded } from '#lib/server/backup/backup-runs.js';
 import type { AgentLike } from '#lib/server/agent/client.js';

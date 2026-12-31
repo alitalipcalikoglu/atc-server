@@ -2,7 +2,7 @@
 // stay up. This moves it to the active release when the user asks for it.
 import { appOfProcess } from '#lib/server/apps/app-names.js';
 import { JobConflictError, listJobs, startJob, type Job } from '#lib/server/platform/jobs.js';
-import { agentOf, type AgentLike } from '#lib/server/panel/updates.js';
+import { agentOf, type AgentLike } from '#lib/server/agent/client.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export const PM2_RENEW_JOB = 'panel.pm2';

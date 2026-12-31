@@ -2,7 +2,7 @@
 // image made from a repository). It has no shell and a home of its own under a folder of the panel.
 import { createHash } from 'node:crypto';
 import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
-import { removeGone } from '#lib/server/host/remove-files.js';
+import { removeGone } from '#lib/server/platform/remove-files.js';
 import { errMessage } from '#lib/shared/error-message.js';
 
 export type BuildAccount = { name: string; home: string };

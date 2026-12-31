@@ -7,7 +7,7 @@ import type { StepRunner } from '#lib/server/apps/deploy-steps.js';
 import type { Db } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
 import { errMessage } from '#lib/shared/error-message.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 import { phpOf } from '#lib/server/apps/php-settings.js';
 import { INSTALL_DIR, PROGRAM_DIR } from '#lib/shared/paths.js';
 import { eq } from 'drizzle-orm';
@@ -42,7 +42,7 @@ export function cappedLog(tell?: (line: string) => void): {
 export const agentThere = (a: AgentLike, dir: string): Promise<boolean> =>
 	a.call('fs.stat', { path: dir }).then(
 		() => true,
-		(e: unknown) => e instanceof AgentError && e.code === 'not_found'
+		(e: unknown) => notThere(e)
 	);
 
 export type DeployDeps = {

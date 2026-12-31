@@ -1,4 +1,5 @@
 // The folders a restore writes its files to: made, measured and cleared.
+import { agentOf } from '#lib/server/agent/client.js';
 import { formatBytes } from '#lib/format.js';
 import * as m from '#lib/paraglide/messages.js';
 import { closeArchive, forgetView } from '#lib/server/backup/archive-use.js';
@@ -6,19 +7,19 @@ import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
 import {
 	type Deps,
 	depsOf,
-	inTurn,
 	listRestores,
 	message,
 	progressLines,
 	recorded
 } from '#lib/server/backup/backup-runs.js';
-import { agentOf, RESTORE_DIR } from '#lib/server/backup/backup-selection.js';
+import { inTurn } from '#lib/server/backup/repo-turn.js';
+import { RESTORE_DIR } from '#lib/server/backup/backup-selection.js';
 import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { backupRun } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
 import { type Job, runningJob, startJob } from '#lib/server/platform/jobs.js';
-import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { notThere, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { eq } from 'drizzle-orm';
 
 const shortId = (snapshot: string): string => snapshot.slice(0, 8);
@@ -106,7 +107,7 @@ export async function deleteRestore(run: BackupRunRow, deps: Deps = {}): Promise
 		await agentOf(deps)
 			.call('fs.delete', { paths: [dir], recursive: true }, { timeoutMs: 600_000 })
 			.catch((e: unknown) => {
-				if (!(e instanceof AgentError && e.code === 'not_found')) throw e;
+				if (!notThere(e)) throw e;
 			});
 		forgetView(run.id);
 		db.delete(backupRun).where(eq(backupRun.id, run.id)).run();

@@ -38,7 +38,7 @@ import { dropQueued } from '#lib/server/platform/job-queue.js';
 import { jobHooks, noStopFromHere } from '#lib/server/platform/jobs.js';
 import { needRoom } from '#lib/server/platform/room.js';
 import { followContainers } from '#lib/server/sites/container-sites.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { buildImage, bringImage } from '#lib/server/images/image-build.js';
 import {
@@ -136,7 +136,7 @@ export async function runImageDeploy(
 		compose = kept ?? composeOf(name, saved, tag, made);
 		// "could not be read" is not "there is none": the app would be taken down as a first deploy
 		const old = await readCompose(stack, agent).catch((e: unknown) => {
-			if (e instanceof AgentError && e.code === 'not_found') return null;
+			if (notThere(e)) return null;
 			throw e;
 		});
 		db.update(deploy)

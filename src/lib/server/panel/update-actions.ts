@@ -5,7 +5,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
-import { parseForm } from '#lib/server/platform/forms.js';
+import { bool, parseForm } from '#lib/server/platform/forms.js';
 import {
 	checkForUpdate,
 	clearLastUpdate,
@@ -25,7 +25,6 @@ import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'update';
 
-const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 const emptyForm = z.object({}).strict();
 /** Whether to wait for running work: said only by a window that listed some. */
 const wait = z

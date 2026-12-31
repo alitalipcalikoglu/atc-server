@@ -46,6 +46,7 @@ import {
 	deployCounts,
 	liveCommit,
 	lastStartedWith,
+	deployView,
 	listDeploySummaries
 } from '#lib/server/apps/deploy-records.js';
 import {
@@ -233,15 +234,7 @@ export const load: PageServerLoad = async (event) => {
 		releases:
 			tab === 'releases'
 				? deploys.map((d) => ({
-						id: d.id,
-						kind: d.kind,
-						status: d.status,
-						actor: d.actor,
-						startedAt: d.startedAt,
-						finishedAt: d.finishedAt,
-						releaseDir: d.releaseDir,
-						commit: d.commit,
-						error: d.error,
+						...deployView(d),
 						dbChange: parseDbChange(d.dbChange),
 						// folders that could not be listed are not folders that are gone
 						onDisk: dirsUnread ? undefined : dirOf(d.releaseDir) !== undefined,

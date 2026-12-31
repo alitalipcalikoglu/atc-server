@@ -35,7 +35,8 @@ import {
 	undeletable,
 	type BackupRepo
 } from '#lib/server/backup/backup-repos.js';
-import { filesSelection, getPlan, backupHooks } from '#lib/server/backup/backup-selection.js';
+import { filesSelection } from '#lib/server/backup/backup-selection.js';
+import { getPlan, backupHooks } from '#lib/server/backup/backup-plan.js';
 import {
 	lastBackup,
 	listRestores,

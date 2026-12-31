@@ -26,7 +26,7 @@ import {
 } from '#lib/server/backup/backup-runs.js';
 import { pullDatabaseDump, pulledDumps } from '#lib/server/backup/backup-snapshots.js';
 import { SQLITE_COPIES, RESTORE_DIR } from '#lib/server/backup/backup-selection.js';
-import { sweepBackupLeftovers } from '#lib/server/backup/retention-run.js';
+import { sweepBackupLeftovers } from '#lib/server/backup/backup-leftovers.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { Db } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';

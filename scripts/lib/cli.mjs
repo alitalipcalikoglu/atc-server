@@ -42,6 +42,18 @@ export function parseArgs(argv, { flags = [], values = [], positionals = 0 } = {
 	return out;
 }
 
+/** Ends the command with a word about it unless it runs as root. */
+export function needRoot() {
+	if (process.getuid?.() === 0) return;
+	console.error(
+		say(
+			'Bu komut root yetkisi ister; başına sudo ekleyin.',
+			'This command needs root; put sudo in front of it.'
+		)
+	);
+	process.exit(1);
+}
+
 /** The lock install.sh, install/update.sh and every script that changes the installation take. */
 export const ADMIN_LOCK = '/run/lock/atc-server-admin.lock';
 const BUSY = 75;

@@ -1,4 +1,5 @@
 // A command inside a container, its input and output to files (dumps and restores).
+import { ROOT_PATH } from '../account-env.ts';
 import { endable } from '../endable.ts';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -131,7 +132,7 @@ defineOp('docker.exec', async (params, ctx) => {
 		const child = spawn(DOCKER_BIN, args, {
 			env: {
 				...given.own,
-				PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+				PATH: ROOT_PATH,
 				HOME: '/root'
 			},
 			stdio: [stdinFile || stdin !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],

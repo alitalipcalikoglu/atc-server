@@ -45,6 +45,12 @@ export const load: PageServerLoad = async (event) => {
 	const domain = mail.domains.find((d) => d.domain === asked) ?? mail.domains[0];
 	const running = mail.server?.state === 'running' || mail.server?.state === 'unhealthy';
 	const score = tab === 'score' ? mailScore() : null;
+	const [bans, webmail] = await Promise.all([
+		tab === 'server' && running ? reads.or(mailBans(), null, 'mail.bans') : null,
+		tab === 'server' && mail.server
+			? reads.or(webmailView(getLocale()), null, 'mail.webmail')
+			: null
+	]);
 	return {
 		tab,
 		mail,
@@ -64,11 +70,8 @@ export const load: PageServerLoad = async (event) => {
 						'mail.boxes'
 					)
 				: null,
-		bans: tab === 'server' && running ? await reads.or(mailBans(), null, 'mail.bans') : null,
-		webmail:
-			tab === 'server' && mail.server
-				? await reads.or(webmailView(getLocale()), null, 'mail.webmail')
-				: null,
+		bans,
+		webmail,
 		score,
 		reports: score ? mailReports(score.v4) : [],
 		unread: reads.error

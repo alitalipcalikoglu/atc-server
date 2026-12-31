@@ -13,9 +13,9 @@ import {
 } from '#lib/server/apps/apps.js';
 import { generateDeployKey } from '#lib/server/apps/deploy-key.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
-import { removeGone } from '#lib/server/host/remove-files.js';
+import { removeGone } from '#lib/server/platform/remove-files.js';
 import { because, retried } from '#lib/server/platform/retry.js';
-import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { notThere, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
 
 /** Creates the unix user and the directory layout; idempotent. */
@@ -55,8 +55,7 @@ export async function ensureDeployKey(row: AppRow, db: Db = getDb()): Promise<st
 }
 
 /** pm2 says it has no such process: for a removal that is the wanted end, not a failure. */
-const noSuchProcess = (err: unknown): boolean =>
-	err instanceof AgentError && err.code === 'not_found';
+const noSuchProcess = (err: unknown): boolean => notThere(err);
 
 /**
  * Takes one pm2 process away. One pm2 does not have counts as taken; any other answer, and no

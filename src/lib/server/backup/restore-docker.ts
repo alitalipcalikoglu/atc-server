@@ -1,5 +1,6 @@
 // Databases, stacks and single containers out of an opened backup. Data is prepared first, then the
 // old container goes and its volumes are set aside; they are deleted only once the new one answers.
+import { pinsOf } from '#lib/server/docker/image-pins.js';
 import { CONTENT_TAG_PREFIX, IMAGE_TAG, markedWith } from '#lib/backups.js';
 import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -47,12 +48,7 @@ import {
 	withTags
 } from '#lib/server/backup/restore-docker-steps.js';
 import { restoreLinkedSites } from '#lib/server/backup/restore-files.js';
-import {
-	bringImages,
-	checkPins,
-	createPinned,
-	imagesOf
-} from '#lib/server/backup/restore-images.js';
+import { bringImages, checkPins, createPinned } from '#lib/server/backup/restore-images.js';
 import { putMailRecords } from '#lib/server/backup/restore-panel.js';
 import { stack } from '#lib/server/db/schema.js';
 import { STACK_FILE } from '#lib/server/docker/compose-run.js';
@@ -77,7 +73,7 @@ import { follow } from '#lib/server/platform/jobs.js';
 import { getSetting } from '#lib/server/settings.js';
 import { putStoreLink } from '#lib/server/store/install-restore.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
-import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { notThere, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { MAIL_STACK } from '#lib/shared/mail-stack.js';
 import { eq } from 'drizzle-orm';
 import { dirname } from 'node:path';
@@ -112,7 +108,7 @@ export async function freshFolder(
 	const st = await a
 		.call('fs.stat', { path: folder }, { timeoutMs: 20_000 })
 		.catch((e: unknown) => {
-			if (e instanceof AgentError && e.code === 'not_found') return null;
+			if (notThere(e)) return null;
 			throw e;
 		});
 	// a backup without any of it: the files that came with the stack's own folder are used
@@ -386,7 +382,9 @@ async function setPresentAside(
 						kind: 'stack',
 						name,
 						dir,
-						images: await imagesOf(there),
+						images: pinsOf(await Promise.all(there.map((c) => inspectContainer(c.id))), {
+							here: true
+						}),
 						runningContainers: there.filter((c) => c.state === 'running').map((c) => c.name)
 					}
 				: null

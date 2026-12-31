@@ -6,7 +6,7 @@ import { resetJobs } from '#lib/server/platform/jobs.js';
 import { stopScheduler } from '#lib/server/platform/scheduler.js';
 import { getSetStatus } from './backup-sets.js';
 import { connectRepo, repairRepo, REPAIRS } from '#lib/server/backup/backup-connect.js';
-import { getPlan, setPlan } from '#lib/server/backup/backup-selection.js';
+import { getPlan, setPlan } from '#lib/server/backup/backup-plan.js';
 import { lastRun, listRuns, partsOf } from '#lib/server/backup/backup-runs.js';
 import { runCheck, checkHints } from '#lib/server/backup/backup-check.js';
 import type { AgentLike } from '#lib/server/agent/client.js';

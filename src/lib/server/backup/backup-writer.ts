@@ -68,6 +68,18 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 		parts.push(part);
 		if (beside) besides.add(part);
 	};
+	/** The snapshots its parts left so far: the one of the files, and the others. */
+	const savedParts = () => {
+		const rows = db
+			.select({ kind: backupRun.kind, snapshotId: backupRun.snapshotId })
+			.from(backupRun)
+			.where(eq(backupRun.parentId, summary.id))
+			.all();
+		return {
+			files: rows.find((r) => r.kind === 'files' && r.snapshotId)?.snapshotId,
+			others: rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : []))
+		};
+	};
 	/**
 	 * Written down as the backup goes, as one that did not end: when it is stopped, or the panel
 	 * ends, its parts are known for what they are, and retention lets them go once a later backup
@@ -75,21 +87,10 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 	 * that looked like one whose list was lost, which is kept for ever, with every snapshot near it.
 	 */
 	const noteSet = () => {
-		const rows = db
-			.select({ kind: backupRun.kind, snapshotId: backupRun.snapshotId })
-			.from(backupRun)
-			.where(eq(backupRun.parentId, summary.id))
-			.all();
-		const files = rows.find((r) => r.kind === 'files' && r.snapshotId)?.snapshotId;
+		const { files, others } = savedParts();
 		if (!files) return;
 		setFiles = files;
-		recordSet(
-			repo.id,
-			files,
-			rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : [])),
-			'failed',
-			db
-		);
+		recordSet(repo.id, files, others, 'failed', db);
 	};
 	/**
 	 * Which snapshots make this backup, as a snapshot in the repository: a server without this
@@ -98,12 +99,7 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 	 * retention that would push older backups out does not run.
 	 */
 	const writeManifest = async () => {
-		const rows = db
-			.select({ kind: backupRun.kind, snapshotId: backupRun.snapshotId })
-			.from(backupRun)
-			.where(eq(backupRun.parentId, summary.id))
-			.all();
-		const files = rows.find((r) => r.kind === 'files' && r.snapshotId)?.snapshotId;
+		const { files, others } = savedParts();
 		const startedAt = run.now().toISOString();
 		const failed = () =>
 			parts.push({
@@ -119,23 +115,13 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 		}
 		// kept apart from the run history: clearing it does not break the backup into pieces
 		setFiles = files;
-		recordSet(
-			repo.id,
-			files,
-			rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : [])),
-			null,
-			db
-		);
+		recordSet(repo.id, files, others, null, db);
 		const outcome = backupOutcome(parts);
 		const whole = outcome === 'ok' || outcome === 'warning';
 		// what a restore can read back: one it could not is not written
 		let text: string;
 		try {
-			text = manifestText(
-				files,
-				rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : [])),
-				outcome
-			);
+			text = manifestText(files, others, outcome);
 		} catch (e) {
 			emit(`list of parts not written: ${message(e)}`);
 			return void failed();

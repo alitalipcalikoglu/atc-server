@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import { isIPv4 } from 'node:net';
 import { needsStartConfig, panelOnlyConfig, panelOrigin } from './lib/caddy-start.mjs';
-import { CliError, parseArgs, underAdminLock } from './lib/cli.mjs';
+import { CliError, needRoot, parseArgs, underAdminLock } from './lib/cli.mjs';
 import { writeDurable } from './lib/durable.mjs';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
 import { agentEnvLines, firstAnswers, hostFromUrl, panelEnvLines } from './lib/setup-answers.mjs';
@@ -87,12 +87,7 @@ if (has('--print-setup-token')) {
 	process.exit(0);
 }
 
-if (process.getuid?.() !== 0) {
-	console.error(
-		say('Bu komut root yetkisi ister: sudo atc setup', 'This command needs root: sudo atc setup')
-	);
-	process.exit(1);
-}
+needRoot();
 // one installation, update, restore or setup at a time (the installer that runs this holds the lock)
 underAdminLock();
 

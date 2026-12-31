@@ -37,7 +37,7 @@ import { exec } from '../exec.ts';
 import { fsError } from '../fs-error.ts';
 import { chmodTree, held, O_PATH, pinBelow, pinDir, removeIn } from '../pinned.ts';
 import { assertMayGo, entryIn, isProtected, realPathOf } from '../protected-paths.ts';
-import { runInWorker } from '../worker-process.ts';
+import { runInWorker } from '../worker-rpc.ts';
 import { openFile } from '../open-file.ts';
 import { fileVersion, placeNew } from './fs-write.ts';
 import { defineOp, type OpContext } from './registry.ts';

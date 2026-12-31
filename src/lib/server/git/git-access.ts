@@ -4,7 +4,7 @@
 // of its own (GIT_USER) fetches into a mirror under /srv/atc-git that the app account can only read, with no git
 // configuration but its own, and the app clones and pulls from that mirror.
 import { keyedTurns } from '#lib/server/platform/turns.js';
-import { removeGone } from '#lib/server/host/remove-files.js';
+import { removeGone } from '#lib/server/platform/remove-files.js';
 import { appSource, setAppSource, type AppRow } from '#lib/server/apps/apps.js';
 import { type AppSource } from '#lib/server/apps/source.js';
 import type { Db } from '#lib/server/db/index.js';

@@ -13,7 +13,7 @@ vi.mock('#lib/server/config.js', () => ({
 }));
 vi.mock('#lib/server/platform/audit.js', () => ({ audit: vi.fn() }));
 vi.mock('#lib/server/auth/sessions.js', () => ({ sudoActive: () => true }));
-vi.mock('#lib/server/apps/service-form.js', () => ({ serviceActionHandler: vi.fn() }));
+vi.mock('#lib/server/host/service-form.js', () => ({ serviceActionHandler: vi.fn() }));
 vi.mock('#lib/server/panel/log-actions.js', () => ({ journalClearAction: vi.fn() }));
 vi.mock('#lib/server/panel/log-maintenance.js', () => ({
 	logUsage: () => Promise.resolve({ appsBytes: 0, dockerBytes: 0, journalBytes: 48 * 1024 * 1024 })

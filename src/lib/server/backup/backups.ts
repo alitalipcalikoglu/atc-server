@@ -2,6 +2,7 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
+import { agentOf } from '#lib/server/agent/client.js';
 import { gapWarns } from '#lib/backups.js';
 import { ensureDefaultRepo } from '#lib/server/backup/backup-connect.js';
 import { type DockerSource, sourceTag } from '#lib/server/backup/backup-docker.js';
@@ -39,13 +40,8 @@ import {
 	STOPPED,
 	type Targets
 } from '#lib/server/backup/backup-runs.js';
-import {
-	agentOf,
-	getPlan,
-	listDockerSources,
-	markPruned,
-	pruneDue
-} from '#lib/server/backup/backup-selection.js';
+import { getPlan, markPruned, pruneDue } from '#lib/server/backup/backup-plan.js';
+import { listDockerSources } from '#lib/server/backup/docker-sources.js';
 import { setStatus } from '#lib/server/backup/backup-sets.js';
 import { takeImages, takeSource } from '#lib/server/backup/backup-sources.js';
 import type { BackupPlan, BackupRunRow } from '#lib/server/backup/backup-types.js';

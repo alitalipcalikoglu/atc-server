@@ -2,14 +2,8 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
-import {
-	listenersIn,
-	listenersOn,
-	nameOf,
-	parentIn,
-	strangersOn,
-	withChildren
-} from './net-listener.ts';
+import { listenersIn, listenersOn, nameOf, strangersOn, withChildren } from './net-listener.ts';
+import { parentIn } from '../proc-stat.ts';
 
 const TABLE = `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
    0: 0100007F:0FA1 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 11 1 0 100 0 0 10 0

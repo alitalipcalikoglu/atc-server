@@ -4,8 +4,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { hostname } from 'node:os';
-import { CliError, parseArgs } from './lib/cli.mjs';
-import { readEnv } from './lib/env.mjs';
+import { CliError, needRoot, parseArgs } from './lib/cli.mjs';
+import { panelDbPath, readEnv } from './lib/env.mjs';
 import { addPairKey, removePairKey } from './lib/pair-core.mjs';
 import { say } from './lib/lang.mjs';
 
@@ -29,19 +29,11 @@ try {
 	);
 	process.exit(1);
 }
-if (process.getuid?.() !== 0) {
-	console.error(
-		say(
-			'Bu komut root yetkisi ister; başına sudo ekleyin.',
-			'This command needs root; put sudo in front of it.'
-		)
-	);
-	process.exit(1);
-}
+needRoot();
 
 const panel = readEnv('panel');
 const Database = createRequire(import.meta.url)('better-sqlite3');
-const db = new Database(panel.DATABASE_URL ?? '/var/lib/atc-server/panel.db', {
+const db = new Database(panelDbPath(panel), {
 	fileMustExist: true
 });
 db.pragma('busy_timeout = 10000');

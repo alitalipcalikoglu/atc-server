@@ -26,7 +26,7 @@ import { log } from '#lib/server/log.js';
 import { deleteSetting, getSetting, setSetting, type SettingValue } from '#lib/server/settings.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere, AgentError } from '#lib/shared/agent/protocol.js';
 
 /** Nothing stays stopped longer, however slow the repository is. */
 const PAUSE_LIMIT_MS = PAUSE_LIMIT_MINUTES * 60_000;
@@ -60,7 +60,7 @@ async function startAgain(held: Stopped, { db = getDb(), agent: a = agent, emit 
 			// Removed since it was stopped (with its app, or by hand because it would not start):
 			// there is nothing to start. Audit 2026-12-23: it stayed on the list for ever, the alert
 			// never closed and every later backup that stops apps ended incomplete over it.
-			if (e instanceof AgentError && e.code === 'not_found') {
+			if (notThere(e)) {
 				emit?.(`${name} is no longer there: nothing to start again`);
 				return;
 			}
@@ -344,7 +344,7 @@ export async function endInterruptedStarts({ db = getDb(), agent: a = agent }: D
 		// not under a load or a new version somebody started meanwhile
 		await (id === undefined ? stop() : withDatabase(id, stop)).catch((e: unknown) => {
 			if (e instanceof DatabaseBusyError) return void busy.push(name);
-			if (e instanceof AgentError && e.code === 'not_found') return;
+			if (notThere(e)) return;
 			log.error({ err: e, name }, 'backup: a database started for its dump is not stopped');
 			failed.push(name);
 		});

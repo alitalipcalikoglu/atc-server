@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build } from 'esbuild';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { runInWorker } from './worker-process.ts';
+import { runInWorker } from './worker-rpc.ts';
 import { transfer } from './ops/transfer.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 
@@ -14,7 +14,7 @@ beforeAll(async () => {
 	await build({
 		stdin: {
 			contents: `import './ops/transfer.ts';
-				import { workerMain } from './worker-process.ts';
+				import { workerMain } from './worker-rpc.ts';
 				process.exit(await workerMain(process.argv[3]));`,
 			resolveDir: resolve('agent/src'),
 			loader: 'ts'

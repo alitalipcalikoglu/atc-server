@@ -2,7 +2,7 @@ import { forReader } from '#lib/server/auth/reader.js';
 import { mayChange } from '#lib/server/auth/access.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { deployHookActions, hookView } from '#lib/server/apps/deploy-hook-actions.js';
-import { listDeploySummaries } from '#lib/server/apps/deploy-records.js';
+import { deployView, listDeploySummaries } from '#lib/server/apps/deploy-records.js';
 import { accountOptions, sourceView } from '#lib/server/apps/source-input.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import { networkNames } from '#lib/server/docker/docker.js';
@@ -59,15 +59,7 @@ export const load: PageServerLoad = async (event) => {
 		releases:
 			tab === 'releases'
 				? listDeploySummaries(name, 20, undefined, 'stack').map((d) => ({
-						id: d.id,
-						kind: d.kind,
-						status: d.status,
-						actor: d.actor,
-						startedAt: d.startedAt,
-						finishedAt: d.finishedAt,
-						releaseDir: d.releaseDir,
-						commit: d.commit,
-						error: d.error,
+						...deployView(d),
 						// a release is its image here
 						onDisk:
 							images === null ||

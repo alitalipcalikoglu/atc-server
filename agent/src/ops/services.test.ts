@@ -10,7 +10,8 @@ import {
 	startedAt
 } from './services.ts';
 import { parseJournalLines } from './journal.ts';
-import { parsePs, startOf } from './processes.ts';
+import { startOf } from '../proc-stat.ts';
+import { parsePs } from './processes.ts';
 import { spawn } from 'node:child_process';
 import { callOp } from './op-call.ts';
 import { parseAptList } from '../os/apt.ts';

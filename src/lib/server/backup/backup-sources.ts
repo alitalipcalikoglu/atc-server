@@ -3,7 +3,7 @@
 import { partLabel } from '#lib/server/backup/part-labels.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { OpParams } from '#lib/shared/agent/ops.js';
-import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { notThere, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { PARTIAL_TAG } from '#lib/backups.js';
 import { formatBytes } from '#lib/format.js';
 import { openRepo } from '#lib/server/backup/backup-connect.js';
@@ -79,7 +79,7 @@ async function stopAgain(stop: () => Promise<unknown>): Promise<void> {
 			return void (await stop());
 		} catch (e) {
 			// gone with its database: nothing runs any more
-			if (e instanceof AgentError && e.code === 'not_found') return;
+			if (notThere(e)) return;
 			if (i >= stopPauses.length) throw e;
 			await sleep(stopPauses[i]);
 		}

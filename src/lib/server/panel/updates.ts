@@ -30,7 +30,7 @@ import * as m from '#lib/paraglide/messages.js';
 export type UpdateSource = SettingValue<'update_source'>;
 export type UpdateStatus = OpResult<'panel.update.status'>;
 export type Releases = OpResult<'panel.releases'>;
-import { agent, type AgentLike } from '#lib/server/agent/client.js';
+import { agentOf, type AgentLike } from '#lib/server/agent/client.js';
 export type { AgentLike };
 export type ReleaseInfo = {
 	version: string;
@@ -400,8 +400,6 @@ export const startUpdateChecks = (db: Db = getDb()): void => {
 	if (!fake())
 		schedule('updates.check', dailyCron(getNightly(db).updateCheck), () => runScheduledCheck());
 };
-
-export const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? agent;
 
 // ---- running an update -------------------------------------------------------------------------
 /**

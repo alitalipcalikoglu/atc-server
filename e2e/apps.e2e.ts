@@ -897,8 +897,7 @@ ownTest(
 		await expect(job.getByTestId('deploy-diagnosis')).toContainText('Depoya erişilemedi');
 		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 
-		// then a working source deploys fine (a second later: release names carry the second)
-		await page.waitForTimeout(1100);
+		// then a working source deploys fine
 		await page.getByLabel('Depo adresi').fill('git@github.com:acme/workers.git');
 		await page.getByRole('button', { name: 'Kaynağı kaydet' }).click();
 		await expect(page.getByText('Kaynak kaydedildi')).toBeVisible();
@@ -998,7 +997,6 @@ ownTest(
 		await backup.click();
 		await expect(page.getByText('Dağıtımlardan önce veritabanı yedeklenecek.')).toBeVisible();
 		await expect(backup).toBeChecked();
-		await page.waitForTimeout(1100);
 		await deployFromGit(page);
 		await expectNoOverflow(page);
 
@@ -1011,7 +1009,6 @@ ownTest(
 			'site kesilmez'
 		);
 		await page.keyboard.press('Escape');
-		await page.waitForTimeout(1100);
 		await deployFromGit(page);
 		await expect(noGap).toBeChecked();
 

@@ -209,3 +209,16 @@ export function deployedRelease(
 	);
 	return known && releaseDir.startsWith(`${dir}/releases/`) ? releaseDir : null;
 }
+
+/** A deploy as the history of a page shows it. */
+export const deployView = (d: DeploySummary) => ({
+	id: d.id,
+	kind: d.kind,
+	status: d.status,
+	actor: d.actor,
+	startedAt: d.startedAt,
+	finishedAt: d.finishedAt,
+	releaseDir: d.releaseDir,
+	commit: d.commit,
+	error: d.error
+});

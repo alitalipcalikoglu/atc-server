@@ -1,4 +1,5 @@
 // What the parts of a restore of Docker have in common: the definition in the archive, making and starting it, taking a container away.
+import { stopAndRemove } from '#lib/server/docker/container-ops.js';
 import { COMPOSE_LABEL } from '#lib/docker.js';
 import * as m from '#lib/paraglide/messages.js';
 import { type DockerSource, sourceTag } from '#lib/server/backup/backup-docker.js';
@@ -15,7 +16,7 @@ import type { ImagePins } from '#lib/server/docker/image-pins.js';
 import { keepCopies } from '#lib/server/docker/stack-plan.js';
 import { watchServices } from '#lib/server/docker/stack-watch.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
-import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { notThere, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -31,24 +32,15 @@ export async function until(what: string, test: () => Promise<boolean>, ms = 100
 	throw new Error(m.restore_error_no_answer({ name: what }));
 }
 
-export const notThere = (e: unknown): boolean => e instanceof AgentError && e.code === 'not_found';
-
 /**
  * Stops a container before it goes, so that a database closes its files. One that is not there is
  * gone already. A stop that failed is said and the removal still tried; a removal that failed is
  * thrown with its own reason: what comes next would only fail on "the name is in use" and hide it.
  */
 export async function takeAway(ctx: DockerCtx, name: string): Promise<void> {
-	const act = (action: 'stop' | 'remove') =>
-		ctx.a.call(
-			'docker.container.action',
-			{ id: name, action, timeoutSec: 60 },
-			{ timeoutMs: 180_000 }
-		);
-	await act('stop').catch((e: unknown) => {
+	await stopAndRemove(ctx.a, name, (e) => {
 		if (!notThere(e)) ctx.emit(`-- ${name} was not stopped: ${errMessage(e)}`);
-	});
-	await act('remove').catch((e: unknown) => {
+	}).catch((e: unknown) => {
 		if (!notThere(e)) throw new Error(`${name} was not removed: ${errMessage(e)}`, { cause: e });
 	});
 }

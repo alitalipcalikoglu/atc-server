@@ -11,7 +11,7 @@ import {
 	STOPPED,
 	type BackupPart
 } from './backup-runs.js';
-import { backupHooks } from './backup-selection.js';
+import { backupHooks } from '#lib/server/backup/backup-plan.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 const open = () => {

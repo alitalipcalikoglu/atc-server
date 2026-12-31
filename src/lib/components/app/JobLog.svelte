@@ -13,12 +13,8 @@
 	import Notice from '#lib/components/app/Notice.svelte';
 	import { jobsTray } from '#lib/jobs-tray.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { LogRow } from '#lib/services.js';
-	import { live } from '#lib/live.svelte.js';
-	import { LiveLines } from '#lib/live-lines.svelte.js';
-	import { createSseClient } from '#lib/sse-client.svelte.js';
+	import { JobStream } from '#lib/live-log.svelte.js';
 
-	const MAX_LINES = 2000;
 	type JobEnd = {
 		status: 'ok' | 'failed';
 		error: string | null;
@@ -39,18 +35,16 @@
 	} = $props();
 
 	// the lines of the job or connection before stay until the first line of the new one
-	const log = new LiveLines<LogRow>(MAX_LINES);
-	let end = $state<JobEnd | null>(null);
+	const stream = new JobStream<JobEnd>();
+	const { log } = stream;
 	let stopping = $state(false);
-	let counter = 0;
 	let waiting = $state(false);
 	/** Output comes within a moment; only a later one is worth saying that it is awaited. */
 	const PATIENCE_MS = 400;
-	const sse = createSseClient();
 	const listed = $derived(jobsTray.jobs.find((j) => j.id === jobId));
 	// an ended job shows its state at once, not "running" until the stream says so
 	const job = $derived(
-		end ??
+		stream.end ??
 			(listed && listed.status !== 'running'
 				? listed
 				: { status: 'running' as const, error: null, notReady: [] })
@@ -67,7 +61,7 @@
 	$effect(() => {
 		const id = current;
 		untrack(() => {
-			end = null;
+			stream.end = null;
 			log.live = true;
 			log.renew();
 			waiting = false;
@@ -79,22 +73,7 @@
 		}, PATIENCE_MS);
 		// the tray shows the new job at once and its final state when it ends
 		void jobsTray.refresh();
-		const close = sse.start(() => `/api/jobs/${id}/stream`, {
-			// the server replays every retained line on (re)connect
-			onopen: () => log.renew(),
-			events: {
-				line: (data) => log.add({ id: counter++, text: JSON.parse(data) as string }),
-				end: (data, close) => {
-					log.flush();
-					end = JSON.parse(data) as JobEnd;
-					onend?.(end.status === 'ok', end.result);
-					close();
-					// the page loads its data again, once (`live.jobsEnded`); the tray shows the end
-					live.jobsEnded([id]);
-					void jobsTray.refresh();
-				}
-			}
-		});
+		const close = stream.follow(id, (end) => onend?.(end.status === 'ok', end.result));
 		return () => {
 			clearTimeout(patience);
 			close();

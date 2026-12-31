@@ -9,7 +9,7 @@ import type { Db } from '#lib/server/db/index.js';
 import { defaultRunners, type Runners } from '#lib/server/apps/deploy-jobs.js';
 import type { Undo } from '#lib/server/backup/undo.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
-import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { notThere, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { mountsWithin, parseMounts } from '#lib/shared/node/disk-ask.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -45,7 +45,7 @@ export const exists = (a: AgentLike, path: string): Promise<boolean> =>
 	a.call('fs.stat', { path }, { timeoutMs: 20_000 }).then(
 		() => true,
 		(e: unknown) => {
-			if (e instanceof AgentError && e.code === 'not_found') return false;
+			if (notThere(e)) return false;
 			throw e;
 		}
 	);

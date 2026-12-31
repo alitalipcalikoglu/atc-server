@@ -5,7 +5,7 @@ import type { Db } from '#lib/server/db/index.js';
 
 const call = vi.hoisted(() => vi.fn());
 vi.mock('#lib/server/agent/client.js', () => ({ agent: { call } }));
-const { listDockerSources } = await import('./backup-selection.js');
+const { listDockerSources } = await import('./docker-sources.js');
 
 let db: Db;
 beforeEach(() => (db = testDb()));

@@ -368,7 +368,7 @@ describe('beside the stack', () => {
 	it('neither is deployed while its containers are changed by hand, nor the other way round', async () => {
 		const stop = Promise.withResolvers<never>();
 		const held: AgentLike = { call: () => stop.promise };
-		const byHand = stackJob(getStack('blog'), 'restart', undefined, held);
+		const byHand = stackJob(getStack('blog'), 'restart', { via: held });
 		expect(() => startDeploy('stack', 'blog', { kind: 'git', actor: 'a' })).toThrow(
 			JobConflictError
 		);

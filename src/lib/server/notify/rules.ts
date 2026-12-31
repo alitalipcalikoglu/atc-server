@@ -3,7 +3,6 @@
 import type { RunError } from '#lib/backups.js';
 import { HYSTERESIS_POINTS } from '#lib/notifications.js';
 import type { DeployOutcome } from '#lib/server/apps/deploy-context.js';
-import { getRepo } from '#lib/server/backup/backup-repos.js';
 import type { Db } from '#lib/server/db/index.js';
 import { loginAttempt } from '#lib/server/db/schema.js';
 import {
@@ -678,6 +677,8 @@ export function onBackupFinished(
 	run: {
 		kind: string;
 		repoId?: string | null;
+		/** The name of that repository. */
+		repo?: string;
 		status: string;
 		error: string | null;
 		bytes: number;
@@ -693,7 +694,7 @@ export function onBackupFinished(
 		return;
 	// the user stopped it and knows
 	if (run.error === ('stopped' satisfies RunError)) return;
-	const repo = run.repoId ? getRepo(run.repoId, deps.db)?.name : undefined;
+	const { repo } = run;
 	const label =
 		run.kind === 'backup'
 			? say('run_backup')

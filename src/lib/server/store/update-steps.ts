@@ -25,7 +25,7 @@ import {
 	type WebMove
 } from '#lib/server/store/web-target.js';
 import { type InstallRow } from '#lib/server/store/store.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 import { type StoreTemplate } from '#lib/store.js';
 
 /** What an update does to the stack on the server; tests put their own in. */
@@ -83,7 +83,7 @@ export function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): Updat
 			// update before anything changes, or the way back would write an empty file over the
 			// passwords
 			env: await read(`${stackRow.dir}/${STACK_ENV}`).catch((err: unknown) => {
-				if (err instanceof AgentError && err.code === 'not_found') return '';
+				if (notThere(err)) return '';
 				throw new Error(`${STACK_ENV} could not be read: ${errMessage(err)}`, { cause: err });
 			})
 		}),
@@ -91,7 +91,7 @@ export function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): Updat
 		prepare: (compose, env, emit, signal) => prepareStack(stackRow, compose, env, emit, signal),
 		keep: (compose, env) => keepPrevious(stackRow, compose, env),
 		write: (compose, env) => updateStack(stackRow, compose, env),
-		run: (verb, within) => stackJob(stackRow, verb, false, agent, within),
+		run: (verb, within) => stackJob(stackRow, verb, { within }),
 		resolved: () => stackImages(stackRow),
 		answers: (web) => pageAnswers(row.stack, web),
 		visit: () => siteAnswers(row.stack, db),

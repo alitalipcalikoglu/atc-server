@@ -12,7 +12,7 @@ import { assertAnswers, DUMP_STALL_MS } from '#lib/server/databases/standstill.j
 import type { AutoDump, DatabaseRow, DumpRow, Engine } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { dbDump } from '#lib/server/db/schema.js';
-import { removeGone } from '#lib/server/host/remove-files.js';
+import { removeGone } from '#lib/server/platform/remove-files.js';
 import { log } from '#lib/server/log.js';
 import type { Job } from '#lib/server/platform/jobs.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';

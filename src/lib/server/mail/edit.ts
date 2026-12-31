@@ -8,7 +8,7 @@ import { errText } from '#lib/server/platform/error-text.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { follow, type Job } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 import { hashPassword } from '#lib/server/security/password.js';
 import { MAIL_STACK } from '#lib/shared/mail-stack.js';
 import { mailDomainOf } from '#lib/mail.js';
@@ -210,7 +210,7 @@ async function removeBox(address: string, via: AgentLike): Promise<void> {
 		.call('fs.delete', { paths: [box], recursive: true }, { timeoutMs: 10 * 60_000 })
 		.catch((e: unknown) => {
 			// no mail ever came to it
-			if (!(e instanceof AgentError && e.code === 'not_found')) throw e;
+			if (!notThere(e)) throw e;
 		});
 }
 

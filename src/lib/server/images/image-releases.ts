@@ -14,7 +14,7 @@ import { getStack, readCompose } from '#lib/server/docker/stacks.js';
 import { imageHome, imageIn } from '#lib/server/images/image-apps.js';
 import { log } from '#lib/server/log.js';
 import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 import { builtImage } from '#lib/shared/built-image.js';
 import { errMessage } from '#lib/shared/error-message.js';
 
@@ -74,7 +74,7 @@ export const contentHere = (image: string, agent: AgentLike): Promise<string | n
 	agent.call('docker.image.config', { image, local: true }, { timeoutMs: 20_000 }).then(
 		(c) => c.content ?? null,
 		(e: unknown) => {
-			if (e instanceof AgentError && e.code === 'not_found') return null;
+			if (notThere(e)) return null;
 			throw e;
 		}
 	);

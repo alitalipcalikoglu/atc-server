@@ -19,6 +19,8 @@
 	// failure. It opens a large window with every job beside the live output of the chosen one; on a
 	// phone the window fills the screen and shows either the list or one job.
 	const POLL_MS = 4000;
+	/** While the window is open and nothing runs: only what started somewhere else is missed. */
+	const IDLE_POLL_MS = 15_000;
 
 	const jobs = $derived(sortJobs(jobsTray.jobs));
 	const running = $derived(jobsTray.running);
@@ -32,7 +34,7 @@
 	onMount(() => void jobsTray.refresh());
 	$effect(() => {
 		if (running === 0 && !trayWindow.open) return;
-		return everyVisible(() => void jobsTray.refresh(), POLL_MS);
+		return everyVisible(() => void jobsTray.refresh(), running > 0 ? POLL_MS : IDLE_POLL_MS);
 	});
 
 	const label = $derived(

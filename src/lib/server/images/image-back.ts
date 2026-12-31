@@ -38,7 +38,7 @@ import {
 } from '#lib/server/platform/job-queue.js';
 import { type Job, JobConflictError, startJob } from '#lib/server/platform/jobs.js';
 import { containerAddress, followContainers } from '#lib/server/sites/container-sites.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -87,7 +87,7 @@ export const touch = (name: string, db: Db): void => {
 };
 
 const ifThere = (e: unknown): null => {
-	if (e instanceof AgentError && e.code === 'not_found') return null;
+	if (notThere(e)) return null;
 	throw e;
 };
 

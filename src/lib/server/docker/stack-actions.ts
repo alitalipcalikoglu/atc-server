@@ -142,7 +142,7 @@ export async function stackVerbAction(event: RequestEvent): Promise<Outcome> {
 			AREA,
 			`stack.${verb}`,
 			name,
-			() => stackJob(row, verb, removeVolumes),
+			() => stackJob(row, verb, { removeVolumes }),
 			m.docker_stack_error_running(),
 			removeVolumes ? { removeVolumes } : undefined
 		);

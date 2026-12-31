@@ -1,6 +1,7 @@
 // A long-lived agent call on its own socket: closing the socket makes the agent abort the op.
 // (The shared client socket cannot cancel one call without dropping every other call.)
-import { errMessage } from '#lib/shared/error-message.js';
+import { agentErrorOf } from '#lib/server/agent/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
 import { createConnection } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { ops, type OpName, type OpParams, type OpResult } from '#lib/shared/agent/ops.js';
@@ -70,10 +71,7 @@ export function streamOp<N extends OpName>(
 			} else if (!settled) {
 				settled = true;
 				if (frame.data.ok) resolve(ops[op].result.parse(frame.data.result) as OpResult<N>);
-				else
-					reject(
-						new AgentError(frame.data.error.code, frame.data.error.message, frame.data.error.detail)
-					);
+				else reject(agentErrorOf(frame.data.error));
 				sock.destroy();
 			}
 		};
@@ -104,7 +102,7 @@ export function followOp<N extends OpName>(
 	const stream = open(op, params, onEvent);
 	void stream.done.then(
 		() => !closed && onEnd?.({ reason: 'ended' }),
-		(err: unknown) => !closed && onEnd?.({ reason: 'failed', message: errMessage(err) })
+		(err: unknown) => !closed && onEnd?.({ reason: 'failed', message: errText(err) })
 	);
 	return () => {
 		closed = true;

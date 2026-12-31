@@ -13,7 +13,7 @@ import { listSites } from '#lib/server/sites/site-rows.js';
 import { log } from '#lib/server/log.js';
 import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
 import { MB } from '#lib/maintenance.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 
 /**
  * Only these, by name: folders that hold nothing but what is downloaded again when it is missing.
@@ -41,7 +41,7 @@ export async function cacheUsage(row: Pick<AppRow, 'dir'>, a: AgentLike = agent)
 			a.call('fs.du', { path: `${row.dir}/${c}`, files: false }, { timeoutMs: 120_000 }).then(
 				(r) => r.bytes,
 				(e: unknown) => {
-					if (e instanceof AgentError && e.code === 'not_found') return 0;
+					if (notThere(e)) return 0;
 					throw e;
 				}
 			)

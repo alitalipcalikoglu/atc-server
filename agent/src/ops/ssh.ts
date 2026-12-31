@@ -12,7 +12,7 @@ import { hasProgram } from '../os/files.ts';
 import { platform } from '../os/index.ts';
 import { readOwnFile, rewriteOwnFile } from '../os/own-file.ts';
 import { openSshPort, SSH_RULE, restartSsh, restartSshOrGoBack, sshd } from '../os/sshd.ts';
-import { parsePasswd } from '../passwd.ts';
+import { accountNamed } from '../passwd.ts';
 import { orTakenBack, writeOnTrial, writeRootFile } from '../root-file.ts';
 import {
 	ignoredSettings,
@@ -33,7 +33,7 @@ import { VPN_TAG } from './vpn-guards.ts';
 async function authorizedKeysPath(
 	user: string
 ): Promise<{ path: string; uid: number; gid: number; home: string }> {
-	const u = parsePasswd(await readFile('/etc/passwd', 'utf8')).find((x) => x.name === user);
+	const u = await accountNamed(user);
 	if (!u) throw new AgentError('not_found', `user ${user} not found`);
 	return { path: `${u.home}/.ssh/authorized_keys`, uid: u.uid, gid: u.gid, home: u.home };
 }

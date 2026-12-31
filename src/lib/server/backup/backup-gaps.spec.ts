@@ -1,7 +1,7 @@
 // What of the server is in no backup.
 import { describe, expect, it } from 'vitest';
 import { acceptGap, closeGap, findGaps, leftOut, type GapFacts } from './backup-gaps.js';
-import { getPlan, DEFAULT_PLAN } from './backup-selection.js';
+import { getPlan, DEFAULT_PLAN } from '#lib/server/backup/backup-plan.js';
 import type { DockerSource } from './backup-docker.js';
 import { gapWarns } from '#lib/backups.js';
 import { testDb } from '#lib/server/db/db-testing.js';

@@ -12,7 +12,7 @@ import { log } from '#lib/server/log.js';
 import { fire, notify, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 import { deleteSetting, getSetting, setSetting, type SettingValue } from '#lib/server/settings.js';
 
 type Agent = Pick<typeof agent, 'call'>;
@@ -167,7 +167,7 @@ const exists = (a: Agent, id: string) =>
 		.then((c) => c as { state: string; mounts?: { type: string; source: string }[] })
 		.catch((e: unknown) => {
 			// an engine that does not answer says nothing about the container: the entry stays
-			if (e instanceof AgentError && e.code === 'not_found') return null;
+			if (notThere(e)) return null;
 			throw e;
 		});
 /** Takes a container away; true once it is gone. */

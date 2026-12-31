@@ -15,12 +15,10 @@ import { listRepos } from '#lib/server/backup/backup-repos.js';
 import {
 	filesSelection,
 	scopeSelection,
-	getPlan,
-	inspectAll,
-	listDockerSources,
-	liveReleases,
-	setPlan
+	liveReleases
 } from '#lib/server/backup/backup-selection.js';
+import { getPlan, setPlan } from '#lib/server/backup/backup-plan.js';
+import { inspectAll, listDockerSources } from '#lib/server/backup/docker-sources.js';
 import type { BackupPlan } from '#lib/server/backup/backup-types.js';
 import { listDatabases } from '#lib/server/databases/rows.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -312,12 +310,17 @@ export async function readGaps(
 	const plan = getPlan(db);
 	const mounts = await mountTable();
 	const docker = async () => {
-		const containers = await listContainers(true, false);
-		return {
+		const containers = await listContainers(true, sources === undefined && plan.includeDocker);
+		const read = {
 			containers,
 			details: await inspectAll(containers),
-			volumes: await listVolumes(),
-			sources: sources ?? (plan.includeDocker ? await listDockerSources(db) : [])
+			volumes: await listVolumes()
+		};
+		return {
+			...read,
+			sources:
+				sources ??
+				(plan.includeDocker ? await listDockerSources(db, undefined, undefined, read) : [])
 		};
 	};
 	// a server without Docker, or with one that does not answer, still has its disks and folders

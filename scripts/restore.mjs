@@ -8,15 +8,14 @@
 //              read from RESTIC_PASSWORD; keys for S3 and the like come from the environment)
 //   --verify   only checks the copy (integrity_check), changes nothing
 //   --undo     finishes the way back from a restore that did not end (a crash, a power cut)
-import { setTimeout as sleep } from 'node:timers/promises';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { CONF_DIR, readEnv } from './lib/env.mjs';
+import { CONF_DIR, panelDbPath, readEnv } from './lib/env.mjs';
 import { bringUp } from './lib/units.mjs';
-import { askPanel, panelAt } from './lib/panel-http.mjs';
+import { panelAnswers } from './lib/panel-http.mjs';
 import {
 	DEFAULT_REPO,
 	keyProblemOf,
@@ -99,7 +98,7 @@ if (!verifyOnly && !list) underAdminLock();
 
 const panel = readEnv('panel');
 const deps = {
-	db: panel.DATABASE_URL ?? '/var/lib/atc-server/panel.db',
+	db: panelDbPath(panel),
 	confDir: CONF_DIR,
 	backupDir: BACKUP_DIR,
 	Database,
@@ -107,20 +106,7 @@ const deps = {
 	start: () => bringUp('start', ['atc-panel']),
 	owner: (file) => execFileSync('chown', ['atc-panel:atc-panel', file]),
 	note: (line) => console.log(line),
-	async healthy() {
-		for (let i = 0; i < 90; i++) {
-			try {
-				const res = await askPanel(panelAt(panel.PORT ?? 3900), '/api/health', {
-					signal: AbortSignal.timeout(3000)
-				});
-				if (res.ok) return true;
-			} catch {
-				// starting
-			}
-			await sleep(1000);
-		}
-		return false;
-	}
+	healthy: () => panelAnswers(panel)
 };
 
 if (undo) {

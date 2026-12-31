@@ -12,7 +12,7 @@ import { invalidateIds } from '../account-ids.ts';
 import { log } from '../log.ts';
 import { held, pinDir, removeIn } from '../pinned.ts';
 import { entryAt, isProtected as isProtectedPath, realPathOf } from '../protected-paths.ts';
-import { parsePasswd } from '../passwd.ts';
+import { accountNamed, parsePasswd } from '../passwd.ts';
 import { inAccountsTurn } from './accounts-turn.ts';
 import { keepSomebodyIn } from './ssh.ts';
 import { dropQuota } from './quota.ts';
@@ -58,7 +58,7 @@ defineOp('users.list', async () => ({ users: parsePasswd(await readFile('/etc/pa
 /** Makes the account that fetches from Git servers, with a group of its own and no home. */
 export const ensureGitUser = (): Promise<void> => inAccountsTurn(makeGitUser);
 async function makeGitUser(): Promise<void> {
-	const known = parsePasswd(await readFile('/etc/passwd', 'utf8')).some((u) => u.name === GIT_USER);
+	const known = (await accountNamed(GIT_USER)) !== undefined;
 	if (known) return;
 	await exec(
 		'useradd',
@@ -82,7 +82,7 @@ defineOp('users.create', (p) => inAccountsTurn(() => createUser(p)));
 async function createUser({ name, home, shell, system }: OpParams<'users.create'>) {
 	if (isProtected(name)) throw new AgentError('forbidden', `${name} is reserved`);
 	await notLeaving(name, home);
-	const existing = parsePasswd(await readFile('/etc/passwd', 'utf8')).find((u) => u.name === name);
+	const existing = await accountNamed(name);
 	if (existing) throw new AgentError('conflict', `user ${name} already exists`);
 	const homeMade = await lstat(home).then(
 		() => false,
@@ -106,7 +106,7 @@ async function createUser({ name, home, shell, system }: OpParams<'users.create'
 	invalidateIds();
 	// the number may have been somebody's before, with a limit that stayed
 	await dropQuota(name);
-	const u = parsePasswd(await readFile('/etc/passwd', 'utf8')).find((x) => x.name === name);
+	const u = await accountNamed(name);
 	if (!u) throw new AgentError('internal', 'useradd succeeded but the user is missing');
 	return { ok: true as const, uid: u.uid, gid: u.gid, homeMade };
 }
@@ -138,8 +138,7 @@ defineOp('users.delete', async ({ name, removeHome }) => {
 	}
 });
 
-const exists = async (name: string): Promise<boolean> =>
-	parsePasswd(await readFile('/etc/passwd', 'utf8')).some((u) => u.name === name);
+const exists = async (name: string): Promise<boolean> => (await accountNamed(name)) !== undefined;
 
 /** Shuts an account out, and the way back to how it could sign in before. */
 async function shutOut(name: string) {
@@ -187,7 +186,7 @@ async function letInAgain(
 /** Everything but the removal of the folder, which is handed back held; null when none is to go. */
 async function deleteAccount(name: string, removeHome: boolean): Promise<HeldHome | null> {
 	await keepSomebodyIn({ removeAdmin: name });
-	const account = parsePasswd(await readFile('/etc/passwd', 'utf8')).find((u) => u.name === name);
+	const account = await accountNamed(name);
 	const home = removeHome && account ? await holdHome(account.home, name, account.uid) : null;
 	const shut = account ? await shutOut(name) : null;
 	try {

@@ -5,7 +5,7 @@ import { deleteJobKind } from '#lib/server/apps/deploy-jobs.js';
 import { dropDeploys } from '#lib/server/apps/deploy-records.js';
 import { caddyOrUndo } from '#lib/server/caddy/load-or-undo.js';
 import { mirrorDir, removeMirror, siteMirrorId } from '#lib/server/git/git-access.js';
-import { removeGone } from '#lib/server/host/remove-files.js';
+import { removeGone } from '#lib/server/platform/remove-files.js';
 import { type Job, startJob } from '#lib/server/platform/jobs.js';
 import { buildHome, removeBuilder } from '#lib/server/sites/site-build.js';
 import { siteDir, siteSource } from '#lib/server/sites/site-deploy.js';

@@ -1,4 +1,5 @@
 // Loads a dump into a managed database, or into a new one beside it.
+import { stopAndRemove } from '#lib/server/docker/container-ops.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { engineRepo, ENGINES, imageVersion } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -7,6 +8,7 @@ import type { AgentLike } from '#lib/server/agent/client.js';
 import {
 	containerNamed,
 	createContainerOf,
+	type DbWork,
 	provisionDatabase,
 	recreateContainer
 } from '#lib/server/databases/containers.js';
@@ -66,12 +68,8 @@ export function restoreDatabase(
 			}
 			if (!rc) {
 				await (deps.scratch ? loadRdbInPlace : restoreRdb)(
-					deps.db ?? getDb(),
-					a,
-					row,
-					secrets,
-					dump,
-					emit
+					{ db: deps.db ?? getDb(), a, row, secrets, emit },
+					dump
 				);
 				emit('== done');
 				return { ok: true };
@@ -269,21 +267,15 @@ function rdbServer(
  * only for one that holds nothing yet (a copy being made, a version change, a restore from a
  * backup into a new volume).
  */
-async function loadRdbInPlace(
-	db: Db,
-	a: AgentLike,
-	row: DatabaseRow,
-	secrets: { password: string; rootPassword: string | null },
-	dump: DumpRow,
-	emit: (line: string) => void
-): Promise<void> {
+async function loadRdbInPlace(work: DbWork, dump: DumpRow): Promise<void> {
+	const { a, row, secrets, emit } = work;
 	const server = rdbServer(a, row, row.containerName, secrets, emit);
 	await server.put(dump.path);
-	await recreateContainer(db, a, row, row, secrets, emit, { appendonly: false });
+	await recreateContainer(work, { appendonly: false });
 	emit('== waiting for the server');
 	await server.up('server did not come back after the restore');
 	await server.persist();
-	await recreateContainer(db, a, row, row, secrets, emit);
+	await recreateContainer(work);
 }
 
 /** Marks the copy a key/value store is loaded into before it takes the place of the one in use. */
@@ -304,14 +296,7 @@ export async function sweepRdbRestores(a: AgentLike = agent, id?: string): Promi
 		const of = c.labels[RDB_RESTORE_LABEL];
 		if (!of || (id && of !== id)) continue;
 		const detail = await containerNamed(a, c.name);
-		for (const action of ['stop', 'remove'] as const)
-			await a
-				.call(
-					'docker.container.action',
-					{ id: c.name, action, timeoutSec: 30 },
-					{ timeoutMs: 120_000 }
-				)
-				.catch(() => undefined);
+		await stopAndRemove(a, c.name, () => undefined).catch(() => undefined);
 		for (const mount of detail?.mounts ?? [])
 			if (mount.type === 'volume' && mount.source.startsWith(`${volumeFor(of)}-`))
 				await a
@@ -329,14 +314,8 @@ export async function sweepRdbRestores(a: AgentLike = agent, id?: string): Promi
  * Audit 2026-12-23: this ran on the volume in use, where a file that did not load, or a panel that
  * ended between the steps, left the old keys deleted or the server without persistence.
  */
-async function restoreRdb(
-	db: Db,
-	a: AgentLike,
-	row: DatabaseRow,
-	secrets: { password: string; rootPassword: string | null },
-	dump: DumpRow,
-	emit: (line: string) => void
-): Promise<void> {
+async function restoreRdb(work: DbWork, dump: DumpRow): Promise<void> {
+	const { a, row, secrets, emit } = work;
 	const copy: DatabaseRow = {
 		...row,
 		containerName: `${row.containerName}-restoring`,
@@ -345,12 +324,6 @@ async function restoreRdb(
 		port: null
 	};
 	const server = rdbServer(a, row, copy.containerName, secrets, emit);
-	const act = (action: 'stop' | 'remove' | 'restart') =>
-		a.call(
-			'docker.container.action',
-			{ id: copy.containerName, action, timeoutSec: 60 },
-			{ timeoutMs: 180_000 }
-		);
 	const dropVolume = (name: string) =>
 		a.call('docker.volume.remove', { name }, { timeoutMs: 60_000 }).catch(() => undefined);
 	try {
@@ -364,22 +337,24 @@ async function restoreRdb(
 		await server.up('the copy of the server did not start');
 		await server.put(dump.path);
 		// it does not save when it stops (told so above) and reads the file when it starts
-		await act('restart');
+		await a.call(
+			'docker.container.action',
+			{ id: copy.containerName, action: 'restart', timeoutSec: 60 },
+			{ timeoutMs: 180_000 }
+		);
 		emit('== waiting for the server');
 		await server.up(
 			'the server did not come up with this file; the database in use was not changed'
 		);
 		await server.persist();
 		// stopped in its own time: what it holds is in the volume, which stays
-		await act('stop');
-		await act('remove');
+		await stopAndRemove(a, copy.containerName);
 		// only now is the database in use touched; a container that does not start there brings
 		// the old one back on its own volume
-		const old = await recreateContainer(db, a, row, row, secrets, emit, { volume: copy.volume });
+		const old = await recreateContainer(work, { volume: copy.volume });
 		if (old !== copy.volume) await dropVolume(old);
 	} catch (err) {
-		await act('stop').catch(() => undefined);
-		await act('remove').catch(() => undefined);
+		await stopAndRemove(a, copy.containerName, () => undefined).catch(() => undefined);
 		// in use only when the database moved to it, and then the engine refuses to remove it
 		await dropVolume(copy.volume);
 		throw err;

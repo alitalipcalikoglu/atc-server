@@ -27,7 +27,7 @@ import { REFRESH } from '#lib/refresh.js';
 import { pageReads } from '#lib/server/platform/reads.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { errMessage } from '#lib/shared/error-message.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 import { log } from '#lib/server/log.js';
 
 const TABS = ['overview', 'logs', 'console'] as const;
@@ -53,7 +53,7 @@ export const load: PageServerLoad = async (event) => {
 	]).catch((err: unknown) => {
 		// only a container Docker says it does not have sends back to the list; an answer that did
 		// not come is said as that, on a page that can ask again
-		if (err instanceof AgentError && err.code === 'not_found') goneTo('/docker');
+		if (notThere(err)) goneTo('/docker');
 		log.warn({ page: 'container', err: errMessage(err) }, 'a page could not read what it shows');
 		error(503, mayChange(event) ? errText(err) : m.reader_hidden());
 	});

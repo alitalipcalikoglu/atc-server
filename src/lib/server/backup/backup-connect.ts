@@ -1,8 +1,9 @@
 // The repositories: restic itself, connecting, emptying and opening them.
+import { agentOf } from '#lib/server/agent/client.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import * as m from '#lib/paraglide/messages.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
-import { agentOf, removeRepo, planChanged } from '#lib/server/backup/backup-selection.js';
+import { removeRepo, planChanged } from '#lib/server/backup/backup-plan.js';
 import { log } from '#lib/server/log.js';
 import {
 	type BackupRepo,
@@ -18,7 +19,8 @@ import {
 import { listSnapshots } from '#lib/server/backup/backup-snapshots.js';
 import { reconcileSets } from '#lib/server/backup/backup-sets.js';
 import { releaseList } from '#lib/server/backup/snapshot-list.js';
-import { type Deps, depsOf, inTurn, progressLines } from '#lib/server/backup/backup-runs.js';
+import { type Deps, depsOf, progressLines } from '#lib/server/backup/backup-runs.js';
+import { inTurn } from '#lib/server/backup/repo-turn.js';
 import { type Job, startJob } from '#lib/server/platform/jobs.js';
 import { type ResticRepo, DEFAULT_REPO_PATH } from '#lib/shared/agent/ops.js';
 

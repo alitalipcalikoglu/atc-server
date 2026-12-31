@@ -11,7 +11,7 @@ import { deleteJobKind } from '#lib/server/apps/deploy-jobs.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { removeMirror, siteMirrorId } from '#lib/server/git/git-access.js';
 import { runningJob } from '#lib/server/platform/jobs.js';
-import { removeGone } from '#lib/server/host/remove-files.js';
+import { removeGone } from '#lib/server/platform/remove-files.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { getSite } from '#lib/server/sites/sites.js';
 import { siteDir } from '#lib/server/sites/site-deploy.js';

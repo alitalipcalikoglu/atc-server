@@ -1,5 +1,6 @@
 // Whether the programs that listen on a TCP port of this server are those of a pm2 process, from the
 // kernel's own tables: the port of an app may be held by anybody else, under the same account too.
+import { parentIn } from '../proc-stat.ts';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { pidsOf } from './pm2.ts';
@@ -30,10 +31,6 @@ export function withChildren(roots: readonly number[], parents: ReadonlyMap<numb
 	}
 	return all;
 }
-
-/** `ppid` of `/proc/<pid>/stat`: after the name, which may hold spaces and brackets. */
-export const parentIn = (stat: string): number =>
-	Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
 
 async function parentsNow(): Promise<Map<number, number>> {
 	const pids = (await readdir('/proc')).filter((n) => /^\d+$/.test(n));

@@ -14,9 +14,11 @@ import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 /** On a memory disk: nothing of it reaches a real one, a restart of the server empties it. */
 export const ENV_DIR = '/run/atc-server/env';
 
+/** Where root looks for programs. */
+export const ROOT_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 /** What the programs of root in front of the account's own get: nothing of the application. */
 export const ROOT_ENV: Readonly<Record<string, string>> = {
-	PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+	PATH: ROOT_PATH
 };
 
 /**

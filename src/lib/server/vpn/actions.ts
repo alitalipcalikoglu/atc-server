@@ -8,7 +8,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
-import { parseForm } from '#lib/server/platform/forms.js';
+import { bool, parseForm } from '#lib/server/platform/forms.js';
 import { handOver, startJob, type Job } from '#lib/server/platform/jobs.js';
 import { qrSvg } from '#lib/server/platform/qr.js';
 import { firewallStatus } from '#lib/server/security/security.js';
@@ -53,7 +53,6 @@ import {
 const AREA = 'vpn';
 export const VPN_INSTALL_JOB = 'vpn.install';
 
-const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 const port = z.coerce.number().int().min(1).max(65535);
 /** Where devices reach the server: a hostname, an IPv4 or an IPv6 address. */
 const endpoint = z

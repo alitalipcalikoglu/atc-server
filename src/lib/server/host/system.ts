@@ -10,7 +10,7 @@ import { publishUnit } from '#lib/server/platform/live.js';
 import { isActionAllowed, type ServiceAction } from '#lib/services.js';
 import type { ProcessSort, SortOrder } from '#lib/processes.js';
 import type { JournalEntry, OpParams, OpResult } from '#lib/shared/agent/ops.js';
-import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { notThere, AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 /** Job kind of the (single) running package upgrade; stored in old job and audit records. */
 export const APT_JOB = 'apt.upgrade';
@@ -210,7 +210,7 @@ export async function runUpgrade(
 				);
 			} catch (err) {
 				// nothing to read on: it ended while nobody could be told
-				if (attach && err instanceof AgentError && err.code === 'not_found')
+				if (attach && notThere(err))
 					throw new Error(m.updates_upgrade_end_unseen(), { cause: err });
 				if (!lostCall(err) || lost >= MAX_LOST_CALLS) throw err;
 				attach = true;

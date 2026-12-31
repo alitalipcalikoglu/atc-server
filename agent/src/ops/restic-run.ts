@@ -1,6 +1,7 @@
 // One run of restic. Secrets never touch argv: the repository password goes to a file only root reads
 // and cloud keys into the child's environment. Output is `--json`, a line each; exit codes follow
 // restic's table (3 = warning).
+import { ROOT_PATH } from '../account-env.ts';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
@@ -267,7 +268,7 @@ export async function runRestic(args: string[], o: RunOptions): Promise<RunResul
 			const run = o.lock ? lockedCommand(o.lock, plain) : plain;
 			const child = spawn(run.cmd, run.args, {
 				env: {
-					PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+					PATH: ROOT_PATH,
 					HOME: '/root',
 					LANG: 'C.UTF-8',
 					RESTIC_REPOSITORY: repository,

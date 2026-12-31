@@ -32,7 +32,8 @@ vi.mock('#lib/server/agent/client.js', async (importActual) => {
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { agent } from '#lib/server/agent/client.js';
 import { connectRepo } from '#lib/server/backup/backup-connect.js';
-import { getPlan, listDockerSources, setPlan } from '#lib/server/backup/backup-selection.js';
+import { getPlan, setPlan } from '#lib/server/backup/backup-plan.js';
+import { listDockerSources } from '#lib/server/backup/docker-sources.js';
 import { lastRun, listRestores } from '#lib/server/backup/backup-runs.js';
 import { listSnapshots } from '#lib/server/backup/backup-snapshots.js';
 import { restoreFiles } from '#lib/server/backup/restore-folders.js';

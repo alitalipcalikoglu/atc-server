@@ -119,3 +119,46 @@ export async function stackPins(
 	doubt?.(pinDoubts(details));
 	return pinsOf(details, { here: doubt !== undefined });
 }
+
+/** Whether the name a service asks for and its pin are one image on this server. */
+export function sameImage(
+	images: readonly { id: string; tags: string[]; digests?: string[] }[],
+	ref: string | null | undefined,
+	pin: string
+): boolean {
+	if (!ref) return false;
+	const named = images.find((i) => i.tags.some((t) => imageKey(t) === imageKey(ref)));
+	// one built here is pinned by its short id already
+	const pinned = images.some((i) => i.id === pin) ? pin : localImage(images, pin);
+	return (
+		named !== undefined &&
+		pinned !== null &&
+		(named.id === pinned || (named.digests?.includes(pinned) ?? false))
+	);
+}
+
+/** `nginx`, `library/nginx:latest` and `docker.io/library/nginx:latest` are one name. */
+const imageKey = (ref: string): string => {
+	const bare = familiar(ref);
+	return bare.slice(bare.lastIndexOf('/') + 1).includes(':') ? bare : `${bare}:latest`;
+};
+/**
+ * How the image `ref` (a `repo@sha256:…` digest, or the `sha256:<64 hex>` id a container names) is
+ * named here: the digest itself when an image here has it, else the id (12 hex, as the image list
+ * gives it) of the image with that content, whatever its name now; null when none is here.
+ * Before: the full id never matched the short ones, and an image built here, whose name moved on,
+ * was asked for at a registry that never had it.
+ */
+export function localImage(
+	images: readonly { id: string; digests?: string[] }[],
+	ref: string
+): string | null {
+	if (images.some((i) => i.digests?.includes(ref))) return ref;
+	const hash = /sha256:([a-f0-9]{64})$/.exec(ref)?.[1];
+	if (!hash) return null;
+	const same = images.find(
+		(i) =>
+			i.id === hash.slice(0, 12) || (i.digests ?? []).some((d) => d.endsWith(`@sha256:${hash}`))
+	);
+	return same?.id ?? null;
+}

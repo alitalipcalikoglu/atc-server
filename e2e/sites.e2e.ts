@@ -504,8 +504,7 @@ ownTest(
 		await expect(rows.first()).toContainText('deadbee');
 		await expect(rows.first().getByTestId('release-current')).toBeVisible();
 
-		// archive upload; a second later so the release directories differ
-		await page.waitForTimeout(1100);
+		// archive upload
 		await page.getByRole('tab', { name: 'Dağıtım' }).click();
 		await page.getByRole('button', { name: 'Arşiv yükle ve dağıt…' }).click();
 		await page.getByTestId('archive-input').setInputFiles({
@@ -535,7 +534,6 @@ ownTest(
 			.click();
 
 		// roll back to it: confirm names the impact, a rollback row becomes the current one
-		await page.waitForTimeout(1100);
 		await rowMenu(rows.nth(1), 'Geri al…');
 		const rollback = page.getByRole('dialog');
 		await expect(rollback).toContainText('hemen');

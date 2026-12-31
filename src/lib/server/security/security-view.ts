@@ -27,7 +27,7 @@ import {
 import { ruleCovers, sshReach } from '#lib/shared/firewall.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import { vpnGuards } from '#lib/server/vpn/view.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 import { log } from '#lib/server/log.js';
 import { config } from '#lib/server/config.js';
 
@@ -115,7 +115,7 @@ export async function dockerOpen(
 		return openToInternet(await list());
 	} catch (err) {
 		// no socket, or nobody behind it: no Docker runs, so nothing of it is open
-		if (err instanceof AgentError && err.code === 'not_found') return [];
+		if (notThere(err)) return [];
 		log.warn({ err }, 'security: the containers could not be listed');
 		return null;
 	}

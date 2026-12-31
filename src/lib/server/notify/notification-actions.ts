@@ -5,7 +5,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, type Outcome } from '#lib/server/platform/action-kit.js';
-import { parseForm } from '#lib/server/platform/forms.js';
+import { bool, parseForm } from '#lib/server/platform/forms.js';
 import { getDb } from '#lib/server/db/index.js';
 import { pushSubscription } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
@@ -43,7 +43,6 @@ import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'notify';
 
-const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 const channelId = z.string().regex(/^[0-9a-f-]{36}$/);
 
 const fieldShape = Object.fromEntries(

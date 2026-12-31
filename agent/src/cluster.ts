@@ -1,6 +1,7 @@
 // Apps in several instances. They run under install/cluster-runner.mjs as one pm2 process, so that
 // nothing of the app ever starts as root (the reason is in that file). This is the agent's side: how
 // such a process is started, read back as what it is, and replaced without a gap.
+import { fieldsOf } from './proc-stat.ts';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Pm2Process } from '../../src/lib/shared/agent/ops.ts';
@@ -74,11 +75,12 @@ export async function descendantsOf(pid: number): Promise<number[]> {
 	return all;
 }
 const rssIn = (status: string): number => Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0) * 1024;
-/** What the processes below this one hold in memory. */
-export async function treeMemory(pid: number): Promise<number> {
+/** What the processes below this one hold in memory; null when there are none. */
+export async function treeMemory(pid: number): Promise<number | null> {
+	const below = await descendantsOf(pid);
+	if (below.length === 0) return null;
 	let sum = 0;
-	for (const c of await descendantsOf(pid))
-		sum += rssIn(await readFile(`/proc/${c}/status`, 'utf8').catch(() => ''));
+	for (const c of below) sum += rssIn(await readFile(`/proc/${c}/status`, 'utf8').catch(() => ''));
 	return sum;
 }
 
@@ -101,8 +103,7 @@ export async function withInstances(list: readonly Pm2Process[]): Promise<Pm2Pro
 			);
 			if (!stat || !status) continue;
 			memoryBytes += rssIn(status);
-			// the name in the second field may hold spaces: count from the bracket that closes it
-			const f = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+			const f = fieldsOf(stat);
 			const now = { ticks: Number(f[11]) + Number(f[12]), at: performance.now() };
 			const before = readings.get(pid);
 			next.set(pid, now);

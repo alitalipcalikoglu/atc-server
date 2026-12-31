@@ -81,6 +81,16 @@ export async function siteDns(domains: readonly string[]): Promise<SiteDns> {
 	}
 }
 
+/** Where the records of a name are kept, and the addresses of this server, asked now. */
+async function placeOf(domain: string) {
+	const provider = currentProvider();
+	if (!provider) throw new DnsError(m.dns_error_no_provider());
+	const [zones, own] = await Promise.all([zonesOf(provider), serverAddresses(true)]);
+	const zone = zoneOf(domain, zones);
+	if (!zone) throw new DnsError(m.dns_error_no_zone({ domain }));
+	return { provider, zone, own };
+}
+
 /**
  * Points a name at this server, with the address asked now. One record per family is kept: IPv4 is
  * opened when missing; IPv6 is corrected when the server has such an address and stays as it is when
@@ -90,11 +100,7 @@ export async function siteDns(domains: readonly string[]): Promise<SiteDns> {
 export async function pointAtServer(
 	domain: string
 ): Promise<{ address: string; record: DnsRecord }> {
-	const provider = currentProvider();
-	if (!provider) throw new DnsError(m.dns_error_no_provider());
-	const [zones, own] = await Promise.all([zonesOf(provider), serverAddresses(true)]);
-	const zone = zoneOf(domain, zones);
-	if (!zone) throw new DnsError(m.dns_error_no_zone({ domain }));
+	const { provider, zone, own } = await placeOf(domain);
 	const records = await provider.records(zone, domain);
 	if (records.some((r) => r.type === 'CNAME')) throw new DnsError(m.dns_error_cname({ domain }));
 	const addr = records.filter((r) => ADDRESS.has(r.type));
@@ -126,11 +132,7 @@ export async function pointAtServer(
  * record pointing anywhere else, an alias and every other type stay. Returns how many went.
  */
 export async function removeServerRecords(domain: string): Promise<number> {
-	const provider = currentProvider();
-	if (!provider) throw new DnsError(m.dns_error_no_provider());
-	const [zones, own] = await Promise.all([zonesOf(provider), serverAddresses(true)]);
-	const zone = zoneOf(domain, zones);
-	if (!zone) throw new DnsError(m.dns_error_no_zone({ domain }));
+	const { provider, zone, own } = await placeOf(domain);
 	const here = new Set([own.v4, own.v6].filter((x) => x !== null).map(same));
 	const mine = (await provider.records(zone, domain)).filter(
 		(r) => ADDRESS.has(r.type) && here.has(same(r.content))

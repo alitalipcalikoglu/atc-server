@@ -245,4 +245,4 @@
 | 233 | Hız | bitti (2026-12-31) |
 | 234 | Dosya bölme | bitti (2026-12-31) |
 | 235 | Kurulum ve güncellemenin geri dönüşü | bitti (2026-12-31) |
-| 236 | Temizlik | sırada |
+| 236 | Temizlik | bitti (2026-12-31) |

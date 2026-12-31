@@ -4,7 +4,7 @@ import { gateOf, pastGate } from '#lib/server/sites/gate.js';
 import { mayChange } from '#lib/server/auth/access.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { listApps } from '#lib/server/apps/apps.js';
-import { listDeploySummaries } from '#lib/server/apps/deploy-records.js';
+import { deployView, listDeploySummaries } from '#lib/server/apps/deploy-records.js';
 import { currentSiteRelease, siteSource } from '#lib/server/sites/site-deploy.js';
 import {
 	deleteSiteAction,
@@ -66,26 +66,29 @@ export const load: PageServerLoad = async (event) => {
 	// only the settings tab offers the app picker
 	const apps = tab === 'settings' ? listApps().map((a) => ({ id: a.id, name: a.name })) : [];
 	const gate = mayChange(event) ? gateOf(row) : null;
+	const [vpn, doors] = await Promise.all([
+		tab === 'access'
+			? vpnAccess('site', {
+					id: row.id,
+					name: row.name,
+					appId: row.kind === 'app' ? row.appId : null
+				})
+			: null,
+		gate ? pastGate(row) : []
+	]);
 	return {
 		tab,
 		tabs,
 		rules: ['access', 'shield', 'cache', 'log'].includes(tab) ? rulesView(row) : null,
 		shield: tab === 'shield' ? await filterView() : null,
 		visits: tab === 'log' ? await visitsView(row.id, event.url.searchParams) : null,
-		vpn:
-			tab === 'access'
-				? await vpnAccess('site', {
-						id: row.id,
-						name: row.name,
-						appId: row.kind === 'app' ? row.appId : null
-					})
-				: null,
+		vpn,
 		apps,
 		appIds: tab === 'access' ? listApps().map((a) => a.id) : [],
 		site: siteView(row),
 		// the link lets its holder in: for those who may open the site to everybody
 		gate,
-		doors: gate ? await pastGate(row) : [],
+		doors,
 		targets: tab === 'settings' ? await containerTargets() : [],
 		dnsReady:
 			(tab === 'settings' && dnsSettings() !== null) ||
@@ -99,19 +102,7 @@ export const load: PageServerLoad = async (event) => {
 		hook:
 			tab === 'deploy' && row.kind === 'static' ? hookView('site', row.id, event.url.origin) : null,
 		releases:
-			tab === 'releases'
-				? listDeploySummaries(row.id, 20, undefined, 'site').map((d) => ({
-						id: d.id,
-						kind: d.kind,
-						status: d.status,
-						actor: d.actor,
-						startedAt: d.startedAt,
-						finishedAt: d.finishedAt,
-						releaseDir: d.releaseDir,
-						commit: d.commit,
-						error: d.error
-					}))
-				: []
+			tab === 'releases' ? listDeploySummaries(row.id, 20, undefined, 'site').map(deployView) : []
 	};
 };
 

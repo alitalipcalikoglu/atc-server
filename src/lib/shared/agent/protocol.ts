@@ -38,7 +38,6 @@ export const requestFrame = z
 		params: z.unknown().optional()
 	})
 	.strict();
-export type RequestFrame = z.infer<typeof requestFrame>;
 
 export const responseFrame = z.discriminatedUnion('ok', [
 	z.object({ id: z.string(), ok: z.literal(true), result: z.unknown() }).strict(),
@@ -60,7 +59,6 @@ export const eventFrame = z
 		data: z.unknown()
 	})
 	.strict();
-export type EventFrame = z.infer<typeof eventFrame>;
 
 export const serverFrame = z.union([responseFrame, eventFrame]);
 export type ServerFrame = z.infer<typeof serverFrame>;
@@ -75,6 +73,10 @@ export class AgentError extends Error {
 		this.name = 'AgentError';
 	}
 }
+
+/** The agent says that what it was asked about is not there. */
+export const notThere = (e: unknown): e is AgentError =>
+	e instanceof AgentError && e.code === 'not_found';
 
 export const MAX_FRAME_BYTES = 1024 * 1024;
 

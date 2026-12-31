@@ -175,4 +175,50 @@ describe('changes while old workers run', () => {
 			].sort()
 		);
 	});
+
+	// a new operation is thought about once: held back while old workers run, or named here
+	it('every other operation is known to go on, or is held back', () => {
+		const GOES_ON: Record<string, string> = {
+			agent: 'cancel ping',
+			caddy:
+				'access.clear access.read authority cert.remove cert.renew certs certs.prune certs.sync config.check config.load config.part filter.install filter.remove filter.status logs.age status',
+			deps: 'status',
+			disk: 'parts',
+			events: 'follow',
+			fail2ban: 'ban config.set install set status',
+			firewall: 'rule.add rule.delete set status',
+			git: 'lfs.ensure',
+			journal: 'follow query',
+			logs: 'clear configure trimApps trimDocker usage',
+			mail: 'bans boxes cert.sync queue queue.act reports reports.read sent test unban',
+			net: 'listener',
+			packages: 'updates upgrade upgrading',
+			panel: 'config.set releases restart update.start update.status',
+			php: 'list',
+			pm2: 'action describe env flush follow list logs renew save',
+			process: 'kill',
+			quota: 'enable set status usage',
+			rclone: 'install',
+			remote: 'check hostKeys install pair unpair',
+			remotedisk: 'apply reconnect status',
+			restic: 'install open snapshot snapshot-list stats status',
+			runtime: 'list resolve',
+			service: 'action get list',
+			ssh: 'config config.set keys.add keys.list keys.remove',
+			system:
+				'disks info patchRuns poweroff processes reboot selfUsage setAutoUpdates setDns setHostname setLocale setMemoryGuard setNtp setPatchTime setSwap setSwappiness setTimezone settings stats unitRestarts',
+			tasks: 'crontabDisable crontabs output runs start stop sync',
+			terminal: 'attach close input list open resize',
+			undo: 'ack keep now',
+			users: 'create groups list setPassword setSudo',
+			vpn: 'apply install peers remove status'
+		};
+		const known = Object.entries(GOES_ON).flatMap(([area, names]) =>
+			names.split(' ').map((n) => `${area}.${n}`)
+		);
+		const open = (Object.keys(ops) as OpName[]).filter(
+			(op) => !LEFTOVER_CONFLICTS.has(op) && !/^(fs|docker)\./.test(op)
+		);
+		expect(open.sort()).toEqual(known.sort());
+	});
 });

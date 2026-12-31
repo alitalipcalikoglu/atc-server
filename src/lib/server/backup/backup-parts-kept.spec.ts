@@ -26,7 +26,7 @@ import { forgetSnapshots } from '#lib/server/backup/backup-snapshots.js';
 import { SET_TAG_PREFIX } from '#lib/backups.js';
 import { adoptServer, otherServers, ownerTag } from '#lib/server/backup/backup-owner.js';
 import { keepWholeBackups } from '#lib/server/backup/retention-run.js';
-import { getPlan, setPlan } from '#lib/server/backup/backup-selection.js';
+import { getPlan, setPlan } from '#lib/server/backup/backup-plan.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { listRepos } from './backup-repos.js';
 import type { Db } from '#lib/server/db/index.js';

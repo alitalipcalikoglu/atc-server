@@ -20,7 +20,7 @@ import {
 	leftoverUnits,
 	strayWorkers,
 	workersAlive
-} from '../agent/src/worker-process.js';
+} from '../agent/src/worker-leftovers.ts';
 import { needs } from './lib.js';
 
 const ready = existsSync('/run/systemd/system') && process.getuid?.() === 0;

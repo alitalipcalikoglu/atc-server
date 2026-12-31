@@ -5,7 +5,7 @@ import { agent } from '#lib/server/agent/client.js';
 import { releaseOf, type DeployRow } from '#lib/server/apps/deploy-records.js';
 import type { AppRow } from '#lib/server/apps/apps.js';
 import { keptStandbys } from '#lib/server/apps/standby.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 
 export type ReleaseDir = {
 	name: string;
@@ -36,7 +36,7 @@ export async function listReleaseDirs(appDir: string): Promise<ReleaseDir[]> {
 		if (paths[1] !== releasesRoot(paths[0] ?? '')) return [];
 		entries = await listDir(releasesRoot(appDir));
 	} catch (err) {
-		if (err instanceof AgentError && err.code === 'not_found') return [];
+		if (notThere(err)) return [];
 		throw err;
 	}
 	const dirs = entries.filter((e) => e.type === 'dir');
@@ -115,7 +115,7 @@ export async function removeReleaseDirs(
 		try {
 			await a.call('fs.delete', { paths: [path], recursive: true, below: row.dir });
 		} catch (err) {
-			if (!(err instanceof AgentError && err.code === 'not_found')) throw err;
+			if (!notThere(err)) throw err;
 		}
 		gone.push(path);
 	}

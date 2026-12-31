@@ -14,7 +14,12 @@ vi.mock('#lib/server/config.js', () => ({
 	}
 }));
 
-import { agent, deadDiskText, resourceBusyText, signatureText } from './client.js';
+import { agent } from './client.js';
+import { agentErrorOf } from './error-text.js';
+
+/** What is said of a refusal with this detail; `x`, the agent's own words, when nothing else is. */
+const textOf = (detail: unknown): string =>
+	agentErrorOf({ code: 'conflict', message: 'x', detail }).message;
 import { asPageRead } from '#lib/server/platform/page-read.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -136,14 +141,14 @@ describe('agent client', () => {
 	});
 
 	it('says which resource is busy in the page language', () => {
-		expect(resourceBusyText({ resource: 'nginx' })).toContain('nginx');
-		expect(resourceBusyText(undefined)).toBeNull();
+		expect(textOf({ resource: 'nginx' })).toContain('nginx');
+		expect(textOf(undefined)).toBe('x');
 	});
 
 	// regression: a Node release whose list of sums nobody of Node's team signed is refused by
 	// the agent; the job has to say why in the page language, and what to do about it
 	it('says why a Node release was not taken', async () => {
-		const said = (detail: unknown) => signatureText(detail) ?? '';
+		const said = (detail: unknown) => textOf(detail);
 		const refusal = { reason: 'signature', version: 'v26.1.0' };
 		expect(said({ ...refusal, why: 'unknown_key', key: 'ABCD1234' })).toMatch(
 			/v26\.1\.0.*ABCD1234.*paneli güncelleyip/
@@ -153,12 +158,11 @@ describe('agent client', () => {
 		expect(said({ ...refusal, why: 'no_verifier' })).toContain('gpgv paketini');
 		// a refusal of a kind this panel does not know yet is still a refusal
 		expect(said({ ...refusal, why: 'something new' })).toContain('imzası geçerli değil');
-		expect(signatureText({ reason: 'ssh_lockout' })).toBeNull();
-		expect(signatureText(null)).toBeNull();
+		expect(textOf({ reason: 'ssh_lockout' })).toBe('x');
+		expect(textOf(null)).toBe('x');
 		// regression: a read on a disk that does not answer names the path, not "no answer"
-		expect(deadDiskText({ deadDisk: '/mnt/nfs/a' })).toContain('/mnt/nfs/a');
-		expect(deadDiskText({ resource: 'x' })).toBeNull();
-		expect(deadDiskText(null)).toBeNull();
+		expect(textOf({ deadDisk: '/mnt/nfs/a' })).toContain('/mnt/nfs/a');
+		expect(textOf(null)).toBe('x');
 		// and it is what the caller gets, in place of the agent's own line
 		frames.length = 0;
 		const call = agent.call('runtime.install', { version: 'v26.1.0' });

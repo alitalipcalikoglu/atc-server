@@ -146,7 +146,7 @@ async function start(row: StackRow, emit: (l: string) => void, db: Db, via: Agen
 		await syncMailCert(db, via);
 	}
 	if (getMail(db)?.cert?.source === 'self') emit(m.mail_step_cert_self());
-	await follow(stackJob(row, 'up', false, via), emit);
+	await follow(stackJob(row, 'up', { via }), emit);
 	changeMail({ started: runStamp(db) }, db);
 }
 
@@ -200,7 +200,7 @@ export function switchMail(on: boolean, db: Db = getDb(), via: AgentLike = agent
 			await start(row, emit, db, via);
 			return;
 		}
-		await follow(stackJob(row, 'down', false, via), emit);
+		await follow(stackJob(row, 'down', { via }), emit);
 		changeMail({ enabled: false }, db);
 		await tellCaddy(db);
 	});

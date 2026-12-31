@@ -2,10 +2,10 @@ import { error } from '@sveltejs/kit';
 import { config } from '#lib/server/config.js';
 import { journalClearAction } from '#lib/server/panel/log-actions.js';
 import { logUsage } from '#lib/server/panel/log-maintenance.js';
-import { serviceActionHandler } from '#lib/server/apps/service-form.js';
+import { serviceActionHandler } from '#lib/server/host/service-form.js';
 import { agentReady, getService, queryJournal } from '#lib/server/host/system.js';
 import { unitName } from '#lib/shared/agent/ops.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
@@ -43,7 +43,7 @@ export const load: PageServerLoad = async ({ params, depends }) => {
 			journalBytes
 		};
 	} catch (err) {
-		if (err instanceof AgentError && err.code === 'not_found') error(404, 'unit not found');
+		if (notThere(err)) error(404, 'unit not found');
 		throw err;
 	}
 };

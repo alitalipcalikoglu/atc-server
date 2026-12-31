@@ -3,6 +3,7 @@
 // any program on the server can take it then; the socket's folder is made by systemd and no hosted
 // app can put anything there. So whoever sends a cookie, a password or trust goes to the socket.
 import http from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { existsSync } from 'node:fs';
 
 export const PANEL_SOCKET = '/run/atc-panel/panel.sock';
@@ -60,4 +61,24 @@ export function askPanel(at, path, { method = 'GET', headers = {}, body, signal 
 		req.on('error', reject);
 		req.end(body);
 	});
+}
+
+/** How long a panel that was just started may take: its migrations run before it answers. */
+const START_SECONDS = 90;
+/**
+ * Waits until the panel answers; false when it did not in that time.
+ * @param {Record<string, string | undefined>} panel its environment file
+ */
+export async function panelAnswers(panel, seconds = START_SECONDS) {
+	for (let i = 0; i < seconds; i++) {
+		const ok = await askPanel(panelAt(panel.PORT ?? 3900), '/api/health', {
+			signal: AbortSignal.timeout(3000)
+		}).then(
+			(r) => r.ok,
+			() => false
+		);
+		if (ok) return true;
+		await sleep(1000);
+	}
+	return false;
 }

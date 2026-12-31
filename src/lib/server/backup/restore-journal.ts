@@ -3,6 +3,7 @@
 // reverse: the folders that were set aside come back, the half-copied ones go, the records are the
 // old ones again and the web server follows. Steps that are not data (containers, a database to
 // provision again) are named in a notification for the admin to look at.
+import { stopAndRemove } from '#lib/server/docker/container-ops.js';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
 import { MAIL_STACK } from '#lib/shared/mail-stack.js';
 import { holdMail } from '#lib/server/mail/turn.js';
@@ -40,7 +41,7 @@ import { exists } from '#lib/server/backup/restore-context.js';
 import { applyCaddy } from '#lib/server/caddy/load.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 import type { JournalStep, UndoJournal } from '#lib/server/backup/undo.js';
-import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { notThere, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 /** The journal of the restore that runs in this process: the start's recovery leaves it alone. */
 let live: string | null = null;
@@ -214,14 +215,7 @@ export async function takeBack(
 		case 'db-back':
 			return databaseBack(step.id, step.name, step.aside, { agent: a, db, emit });
 		case 'container-remove':
-			for (const action of ['stop', 'remove'] as const)
-				await a
-					.call(
-						'docker.container.action',
-						{ id: step.name, action, timeoutSec: 60 },
-						{ timeoutMs: 180_000 }
-					)
-					.catch(gone);
+			await stopAndRemove(a, step.name, gone).catch(gone);
 			if (step.volume)
 				await a
 					.call('docker.volume.remove', { name: step.volume }, { timeoutMs: 60_000 })
@@ -249,7 +243,7 @@ const DELETABLE = {
 
 /** Taken back already, or never there: a step run a second time finds nothing to do. */
 const gone = (e: unknown): void => {
-	if (!(e instanceof AgentError && e.code === 'not_found')) throw e;
+	if (!notThere(e)) throw e;
 };
 
 let running: Promise<unknown> = Promise.resolve();

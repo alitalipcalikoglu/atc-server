@@ -53,8 +53,6 @@ const FORGOTTEN = {
 	measuredAt: null
 } as const;
 
-export const checkId = (kind: 'site' | 'app', id: string) => `${kind}:${id}`;
-
 /**
  * The address a visitor opens: the first whole domain, https unless the site serves plain http. A
  * site of wildcards alone answers under any name in place of the star.

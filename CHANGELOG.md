@@ -16,7 +16,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Geri yükleme, büyük imajlar.** Yığının imajları yarım saatten uzun sürede inse de geri yükleme kesilmez; yalnız uzun süre hiç ses çıkmazsa durur.
 - **Zamanlanmış görevler.** 29 Şubat'a yazılan görevin sonraki tarihi görünür.
 - **Saatin geri alınması.** Sunucunun saati geri alınırsa ölçümler ve denetim günlüğü yazılmayı sürdürür.
-- **Canlı günlük.** Günlük okunamazsa "bitti" yerine nedeni yazılır.
+- **Canlı günlük.** Uygulama, kapsayıcı ve servis günlüğü izlenemezse nedeni sayfada yazılır ve bağlanma yeniden denenir. Daha önce günlük canlı görünmeye devam ediyordu.
 - **Site adresleri.** Bir kapsayıcı durmadan yeniden başlasa da öteki kapsayıcılara giden sitelerin adresi yenilenir.
 - **Denetim günlüğü.** Siteye kaynak bağlama, otomatik dağıtım ayarları ve görev çalıştırma başarısız olursa bu da nedeniyle yazılır. Paket güncellemesi ile Caddy hazırlığı kayıtlarında hedef artık işlemin numarası değil, neyin değiştiğidir (`apt`, `caddy`, `packages`).
 - **Kurulum ve güncelleme.** Başarısız kurulumdan dönüşte Caddy, ayarı değişmediyse yeniden başlatılmaz. Güncelleme hataları panelin dilinde yazılır. Panelin anahtarlarını tutan dosya ve güvenlik duvarı dosyaları elektrik kesilse de yarım kalmaz. systemd'nin okuyamadığı birim dosyası bir sonraki açılışta yeniden okutulur.

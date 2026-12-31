@@ -2,7 +2,7 @@
 import { accessSync, constants, existsSync, readFileSync, statfsSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { APP_DIR, CONF_DIR, readEnv } from './lib/env.mjs';
+import { APP_DIR, CONF_DIR, panelDbPath, readEnv } from './lib/env.mjs';
 import { askPanel, panelAt } from './lib/panel-http.mjs';
 import { problemOf, unreadableSettingsOf } from './lib/panel-copies.mjs';
 import { pendingRestore } from './lib/restore-core.mjs';
@@ -78,7 +78,7 @@ ok(
 		: ''
 );
 // a damaged database keeps the panel from starting; only who may read the file is told
-const dbFile = panelEnv.DATABASE_URL ?? '/var/lib/atc-server/panel.db';
+const dbFile = panelDbPath(panelEnv);
 try {
 	accessSync(dbFile, constants.R_OK);
 	const Sqlite = createRequire(import.meta.url)('better-sqlite3');

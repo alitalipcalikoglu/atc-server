@@ -9,7 +9,7 @@ import { parseForm } from '#lib/server/platform/forms.js';
 import { runningJob, startJob } from '#lib/server/platform/jobs.js';
 import { journalClearAction } from '#lib/server/panel/log-actions.js';
 import { logUsage } from '#lib/server/panel/log-maintenance.js';
-import { serviceActionHandler } from '#lib/server/apps/service-form.js';
+import { serviceActionHandler } from '#lib/server/host/service-form.js';
 import {
 	APT_JOB,
 	agentReady,

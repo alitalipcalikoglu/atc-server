@@ -2,7 +2,7 @@
 // so the mail server of the panel cannot start beside it: the set-up offers to switch it off.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 import type { LocalMail } from '#lib/mail.js';
 
 const PROGRAMS: readonly LocalMail[] = [
@@ -20,7 +20,7 @@ export async function localMail(a: AgentLike = agent): Promise<LocalMail[]> {
 			a.call('service.get', { name: unit }).then(
 				(s) => s.active === 'active',
 				(e: unknown) => {
-					if (e instanceof AgentError && e.code === 'not_found') return false;
+					if (notThere(e)) return false;
 					throw e;
 				}
 			)

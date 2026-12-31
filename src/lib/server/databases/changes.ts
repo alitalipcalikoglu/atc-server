@@ -7,7 +7,7 @@ import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { recreateContainer } from '#lib/server/databases/containers.js';
+import { type DbWork, recreateContainer } from '#lib/server/databases/containers.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import {
 	databaseJob,
@@ -232,7 +232,9 @@ export function updateDatabase(
 		if (reserved) db.update(database).set({ port: row.port }).where(eq(database.id, row.id)).run();
 	};
 	if (reserved) db.update(database).set({ port: next.port }).where(eq(database.id, row.id)).run();
-	return guardedStart(giveBack, () => updateJob(db, a, row, next, renames, rebuild, giveBack));
+	return guardedStart(giveBack, () =>
+		updateJob({ db, a, row }, { next, renames, rebuild }, giveBack)
+	);
 }
 
 /** Starts a job; when it cannot even start, what was set aside for it is given back. */
@@ -246,12 +248,8 @@ function guardedStart(giveBack: () => void, start: () => Job): Job {
 }
 
 function updateJob(
-	db: Db,
-	a: AgentLike,
-	row: DatabaseRow,
-	next: DatabaseRow,
-	renames: boolean,
-	rebuild: boolean,
+	{ db, a, row }: Pick<DbWork, 'db' | 'a' | 'row'>,
+	{ next, renames, rebuild }: ReturnType<typeof applyPatch>,
 	giveBack: () => void
 ): Job {
 	return databaseJob(
@@ -292,11 +290,13 @@ function updateJob(
 					.run();
 			}
 			if (rebuild)
-				await recreateContainer(db, a, named, next, secrets, emit).catch((e: unknown) => {
-					// the container of before is back on the port of before
-					giveBack();
-					throw e;
-				});
+				await recreateContainer({ db, a, row: named, secrets, emit }, { next }).catch(
+					(e: unknown) => {
+						// the container of before is back on the port of before
+						giveBack();
+						throw e;
+					}
+				);
 			db.update(database)
 				.set({
 					name: next.name,
@@ -347,7 +347,7 @@ export function rotatePassword(row: DatabaseRow, deps: { db?: Db; agent?: AgentL
 			try {
 				await runSteps(a, row, steps, emit);
 				if (steps.length === 0)
-					await recreateContainer(db, a, row, row, { ...secrets, password }, emit);
+					await recreateContainer({ db, a, row, secrets: { ...secrets, password }, emit });
 			} catch (e) {
 				// a step that ran out of time may have changed it all the same: the database is asked
 				await settlePending({ ...row, pending: JSON.stringify({ passwordEnc }) }, { db, agent: a });

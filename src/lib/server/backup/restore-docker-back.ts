@@ -17,7 +17,8 @@ import {
 	watchRestored
 } from '#lib/server/backup/restore-docker-steps.js';
 import { fillVolume } from '#lib/server/backup/restore-docker-steps.js';
-import { localImage, writeOldImages } from '#lib/server/backup/restore-images.js';
+import { writeOldImages } from '#lib/server/backup/restore-images.js';
+import { localImage } from '#lib/server/docker/image-pins.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { pullWithProgress } from '#lib/server/databases/containers.js';
 import { STACK_FILE } from '#lib/server/docker/compose-run.js';

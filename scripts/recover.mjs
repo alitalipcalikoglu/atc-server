@@ -10,8 +10,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { askSecret } from './lib/ask.mjs';
-import { CliError, parseArgs, underAdminLock } from './lib/cli.mjs';
-import { CONF_DIR, readEnv } from './lib/env.mjs';
+import { CliError, needRoot, parseArgs, underAdminLock } from './lib/cli.mjs';
+import { CONF_DIR, panelDbPath, readEnv } from './lib/env.mjs';
 import {
 	disableTwoFactor,
 	findUser,
@@ -23,7 +23,7 @@ import {
 	unlock
 } from './lib/recover-core.mjs';
 import { makeRoomToOpen } from '../src/lib/shared/node/db-room.ts';
-import { askPanel, panelAt } from './lib/panel-http.mjs';
+import { panelAnswers } from './lib/panel-http.mjs';
 import { localCopies } from './lib/panel-copies.mjs';
 import { changeKey, keyChangePending, resealCopies } from './lib/rekey-core.mjs';
 import { say } from './lib/lang.mjs';
@@ -60,15 +60,7 @@ try {
 	console.error(`${e.message}\n\n${USAGE}`);
 	process.exit(1);
 }
-if (process.getuid?.() !== 0) {
-	console.error(
-		say(
-			'Bu komut root yetkisi ister; başına sudo ekleyin.',
-			'This command needs root; put sudo in front of it.'
-		)
-	);
-	process.exit(1);
-}
+needRoot();
 
 // One installation, update, restore or recovery at a time: an update taken back while the key was
 // being changed put the old configuration over the new key, for good.
@@ -76,7 +68,7 @@ underAdminLock();
 
 const panel = readEnv('panel');
 const Database = createRequire(import.meta.url)('better-sqlite3');
-const dbFile = panel.DATABASE_URL ?? '/var/lib/atc-server/panel.db';
+const dbFile = panelDbPath(panel);
 // on a full disk the database opens only with the room kept beside it for that
 makeRoomToOpen(dbFile);
 const db = new Database(dbFile, { fileMustExist: true });
@@ -124,19 +116,7 @@ function doorStatus() {
 	return Promise.resolve(r.status === 0 && code > 0 ? code : null);
 }
 
-async function healthy() {
-	for (let i = 0; i < 60; i++) {
-		const ok = await askPanel(panelAt(panel.PORT ?? 3900), '/api/health', {
-			signal: AbortSignal.timeout(3000)
-		}).then(
-			(r) => r.ok,
-			() => false
-		);
-		if (ok) return true;
-		await sleep(1000);
-	}
-	return false;
-}
+const healthy = () => panelAnswers(panel);
 
 let stopped = false;
 try {

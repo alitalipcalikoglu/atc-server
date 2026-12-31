@@ -22,20 +22,18 @@ vi.mock('./exec.ts', async (orig) => ({
 		});
 	}
 }));
+const { chooseExpansion, startWorkers, hasMemoryMax } = await import('./worker-process.ts');
 const {
-	chooseExpansion,
 	endLeftovers,
 	leftoverWait,
 	leftoverUnits,
 	signalStrays,
-	startWorkers,
-	hasMemoryMax,
 	strayWorkers,
 	workerMark,
 	knownMarks,
 	workersAlive,
 	workerScopes
-} = await import('./worker-process.ts');
+} = await import('./worker-leftovers.ts');
 const {
 	asWorker,
 	enableWorkers,

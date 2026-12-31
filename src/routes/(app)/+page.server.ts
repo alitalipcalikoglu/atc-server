@@ -6,7 +6,7 @@ import os from 'node:os';
 import { config } from '#lib/server/config.js';
 import { agentReady, latestStats, rootDisk } from '#lib/server/host/monitor.js';
 import { backupAttention, upcoming } from '#lib/server/backup/backup-view.js';
-import { getPlan } from '#lib/server/backup/backup-selection.js';
+import { getPlan } from '#lib/server/backup/backup-plan.js';
 import { getUserById, twoFactorSummary } from '#lib/server/auth/users.js';
 import { brokenChannels, openAlertCount } from '#lib/server/notify/notification-view.js';
 import { cachedFindings } from '#lib/server/security/security-view.js';

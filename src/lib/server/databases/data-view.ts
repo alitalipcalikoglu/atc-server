@@ -18,7 +18,7 @@ import { DataError, recordedError } from '#lib/server/databases/data/types.js';
 import { claimDatabase } from '#lib/server/databases/holds.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { downloadStream } from '#lib/server/host/files.js';
-import { removeGone } from '#lib/server/host/remove-files.js';
+import { removeGone } from '#lib/server/platform/remove-files.js';
 import { EXPORT_MS } from '#lib/server/databases/data/run.js';
 import { log } from '#lib/server/log.js';
 import { BusyError } from '#lib/server/platform/busy.js';

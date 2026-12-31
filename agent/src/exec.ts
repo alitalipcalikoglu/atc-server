@@ -1,5 +1,6 @@
 // The only way the agent runs external programs: argv arrays, no shell, clean env,
 // a timeout that kills the whole process group, bounded output.
+import { ROOT_PATH } from './account-env.ts';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
@@ -32,7 +33,7 @@ export const EXEC_STOP_GRACE_MS = 3000;
 export type ExecResult = { code: number; stdout: string; stderr: string };
 
 const BASE_ENV: Record<string, string> = {
-	PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+	PATH: ROOT_PATH,
 	LANG: 'C.UTF-8',
 	LC_ALL: 'C.UTF-8',
 	HOME: '/root',

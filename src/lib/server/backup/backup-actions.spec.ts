@@ -43,7 +43,7 @@ import {
 } from './backup-actions.js';
 import { fakeRestic } from './backup-fake.js';
 import { listRepos } from './backup-repos.js';
-import { getPlan } from '#lib/server/backup/backup-selection.js';
+import { getPlan } from '#lib/server/backup/backup-plan.js';
 import { listJobs, resetJobs } from '#lib/server/platform/jobs.js';
 import { stopScheduler } from '#lib/server/platform/scheduler.js';
 import { testDb } from '#lib/server/db/db-testing.js';

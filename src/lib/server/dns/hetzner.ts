@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { answerOf, askApi, type Method } from './ask.js';
+import { allPages, answerOf, askApi, type Method } from './ask.js';
 import { withDot, withinZone, withoutDot } from './names.js';
 import { plainTxt, quotedTxt } from './txt.js';
 import {
@@ -71,16 +71,15 @@ export function hetzner(token: string): DnsProvider {
 		if ([400, 401, 403, 422, 423].includes(res.status)) throw new DnsError(message);
 		throw new Error(`Hetzner: ${message}`);
 	}
-	async function all<T>(path: string, key: string): Promise<T[]> {
-		const out: T[] = [];
-		for (let page = 1; page <= PAGES; page++) {
-			const joint = path.includes('?') ? '&' : '?';
-			const said = await call<Listed>('GET', `${path}${joint}per_page=${PER_PAGE}&page=${page}`);
-			out.push(...((said as Record<string, T[]> | null)?.[key] ?? []));
-			if (!said?.meta?.pagination?.next_page) break;
-		}
-		return out;
-	}
+	const all = <T>(path: string, key: string): Promise<T[]> =>
+		allPages<Listed, T>(
+			(page) => call<Listed>('GET', page),
+			path,
+			key,
+			{ perPage: PER_PAGE, pages: PAGES },
+			(said) => said.meta?.pagination?.next_page
+		);
+
 	const setsOf = (zone: DnsZone) => `/zones/${encodeURIComponent(zone.id)}/rrsets`;
 	/** Changes a set and waits until Hetzner says it is done. */
 	async function change(

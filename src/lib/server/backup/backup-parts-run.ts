@@ -11,11 +11,11 @@ import {
 	databaseStdin,
 	dbTag,
 	filesSelection,
-	getPlan,
 	liveReleases,
 	scopeSelection,
 	sqliteRoots
 } from '#lib/server/backup/backup-selection.js';
+import { getPlan } from '#lib/server/backup/backup-plan.js';
 import {
 	forgetWarm,
 	takeSource,

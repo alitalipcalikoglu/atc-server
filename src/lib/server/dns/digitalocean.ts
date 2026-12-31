@@ -1,7 +1,7 @@
 // DigitalOcean's DNS API (v2) with an API token. Requests go only to api.digitalocean.com. The token
 // needs the scopes domain:read, domain:create, domain:update and domain:delete.
 // https://docs.digitalocean.com/reference/api/reference/domain-records/
-import { answerOf, askApi, type Method } from './ask.js';
+import { allPages, answerOf, askApi, type Method } from './ask.js';
 import { fullName, withDot, withinZone, withoutDot } from './names.js';
 import { plainTxt } from './txt.js';
 import { DnsError, type DnsProvider, type DnsRecord, type NewRecord } from './types.js';
@@ -33,16 +33,15 @@ export function digitalocean(token: string): DnsProvider {
 		throw new Error(`DigitalOcean: ${message}`);
 	}
 	/** Every page of a list, which stands under `key`. */
-	async function all<T>(path: string, key: string): Promise<T[]> {
-		const out: T[] = [];
-		for (let page = 1; page <= PAGES; page++) {
-			const joint = path.includes('?') ? '&' : '?';
-			const said = await call<Page>('GET', `${path}${joint}per_page=${PER_PAGE}&page=${page}`);
-			out.push(...((said as Record<string, T[]> | null)?.[key] ?? []));
-			if (!said?.links?.pages?.next) break;
-		}
-		return out;
-	}
+	const all = <T>(path: string, key: string): Promise<T[]> =>
+		allPages<Page, T>(
+			(page) => call<Page>('GET', page),
+			path,
+			key,
+			{ perPage: PER_PAGE, pages: PAGES },
+			(said) => said.links?.pages?.next
+		);
+
 	const recordsOf = (zone: string) => `/domains/${encodeURIComponent(zone)}/records`;
 	return {
 		async zones() {

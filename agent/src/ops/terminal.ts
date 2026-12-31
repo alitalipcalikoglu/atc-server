@@ -2,9 +2,9 @@
 // on a Caddy reload) the panel re-attaches within the grace period and gets the scrollback replayed.
 import { spawn, type IPty } from 'node-pty';
 import { randomUUID } from 'node:crypto';
-import { readFile, rm } from 'node:fs/promises';
-import { parsePasswd } from '../passwd.ts';
-import { ROOT_ENV, setAndRun, writeAccountEnv } from '../account-env.ts';
+import { rm } from 'node:fs/promises';
+import { accountNamed } from '../passwd.ts';
+import { ROOT_PATH, ROOT_ENV, setAndRun, writeAccountEnv } from '../account-env.ts';
 import { defineOp, type OpContext } from './registry.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { EXEC_MARK, endMarked } from '../marked.ts';
@@ -165,7 +165,7 @@ defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path, 
 		throw new AgentError('conflict', `at most ${MAX_SESSIONS} terminal sessions`);
 	const name = user ?? 'root';
 	// the shell runs as the chosen account: its uid/gid, home and login shell from passwd
-	const account = parsePasswd(await readFile('/etc/passwd', 'utf8')).find((u) => u.name === name);
+	const account = await accountNamed(name);
 	if (!account) throw new AgentError('not_found', `user ${name} not found`);
 	const mark = container ? randomUUID() : null;
 	const program = shellCommand(account, container, Boolean(path?.length), mark ?? undefined);
@@ -180,10 +180,7 @@ defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path, 
 		USER: name,
 		LOGNAME: name,
 		SHELL: shell,
-		PATH:
-			account.uid === 0
-				? '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
-				: '/usr/local/bin:/usr/bin:/bin',
+		PATH: account.uid === 0 ? ROOT_PATH : '/usr/local/bin:/usr/bin:/bin',
 		LANG: 'C.UTF-8',
 		ATC_TERMINAL: '1'
 	};

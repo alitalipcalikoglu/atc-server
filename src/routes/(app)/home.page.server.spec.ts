@@ -11,7 +11,7 @@ vi.mock('#lib/server/host/system.js', () => ({
 	summarize: () => ({ count: 3, security: 1 }),
 	getService: () => Promise.reject(new Error('the page does not read a service'))
 }));
-vi.mock('#lib/server/backup/backup-selection.js', () => ({
+vi.mock('#lib/server/backup/backup-plan.js', () => ({
 	getPlan: () => ({ enabled: true, cron: '0 3 * * *', checkCron: '0 5 * * 0' })
 }));
 vi.mock('#lib/server/auth/users.js', () => ({

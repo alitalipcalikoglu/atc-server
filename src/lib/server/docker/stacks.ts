@@ -383,27 +383,27 @@ export async function dockerFolders(via: AgentLike = agent): Promise<string[]> {
 	return [root ?? '/var/lib/docker', '/var/lib/containerd'];
 }
 
+type StackJobOptions = {
+	/** With `down`: the data in its volumes goes too. */
+	removeVolumes?: boolean;
+	via?: AgentLike;
+	/** The signal of the job this one is a step of; stopping that one stops this one. */
+	within?: AbortSignal;
+};
+
 /**
  * Runs one compose verb as a job whose lines are the compose output. The job can be stopped while
  * it waits in the line and while it brings and builds images; from the moment containers change it
  * cannot (before: a slow pull held its place for half an hour and nobody could end it).
- * `within`: the signal of the job this one is a step of; stopping that one stops this one.
  */
-export function stackJob(
-	row: StackRow,
-	verb: StackVerb,
-	removeVolumes = false,
-	via: AgentLike = agent,
-	within?: AbortSignal
-): Job {
+export function stackJob(row: StackRow, verb: StackVerb, opts: StackJobOptions = {}): Job {
 	needNoDeploy(row.name);
 	const job = startJob(
 		`${STACK_JOB}:${row.name}`,
-		(emit, signal) =>
-			runStack(row, verb, removeVolumes, emit, via, signal, within).finally(followContainers),
+		(emit, signal) => runStack(row, verb, { ...opts, emit, signal }).finally(followContainers),
 		{ exclusive: true, cancellable: true }
 	);
-	within?.addEventListener('abort', () => cancelJob(job.id), { once: true });
+	opts.within?.addEventListener('abort', () => cancelJob(job.id), { once: true });
 	return job;
 }
 
@@ -471,11 +471,13 @@ export async function startServices(
 async function runStack(
 	row: StackRow,
 	verb: StackVerb,
-	removeVolumes: boolean,
-	emit: (line: string) => void,
-	via: AgentLike,
-	signal: AbortSignal,
-	within?: AbortSignal
+	{
+		removeVolumes = false,
+		via = agent,
+		within,
+		emit,
+		signal
+	}: StackJobOptions & { emit: (line: string) => void; signal: AbortSignal }
 ): Promise<{ ok: true }> {
 	const noStop = (): void => {
 		noStopFromHere(signal);

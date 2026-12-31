@@ -20,8 +20,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // the recursive half of a mode change is a worker process of its own; here it runs in the test's
-vi.mock('../worker-process.ts', () => ({
-	WORKER_OPS: new Set(),
+vi.mock('../worker-rpc.ts', () => ({
 	runInWorker: async (op: string, params: unknown) =>
 		(await import('./op-call.ts')).callOp(op as 'fs.chmodTree', params as never)
 }));

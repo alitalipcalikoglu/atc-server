@@ -1,10 +1,11 @@
 // What the panel does by the clock: every timed look and how often it is taken.
+import { getRepo } from '#lib/server/backup/backup-repos.js';
 import { diskMount } from '#lib/remote-disks.js';
 import { agent } from '#lib/server/agent/client.js';
 import { sampleApps } from '#lib/server/apps/app-usage.js';
 import { listApps } from '#lib/server/apps/apps.js';
 import { deployHooks } from '#lib/server/apps/deploy-jobs.js';
-import { backupHooks } from '#lib/server/backup/backup-selection.js';
+import { backupHooks } from '#lib/server/backup/backup-plan.js';
 import { scheduledRepos } from '#lib/server/backup/backup-schedule.js';
 import { applyCaddy, caddyLater, lookForProxies } from '#lib/server/caddy/load.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
@@ -125,7 +126,9 @@ export function startSchedules(): void {
 	updateHooks.finished.push(async () =>
 		evaluateUpdates(await updatesSummary().catch(() => null), getRules())
 	);
-	backupHooks.finished.push((run) => onBackupFinished(run));
+	backupHooks.finished.push((run) =>
+		onBackupFinished({ ...run, repo: run.repoId ? getRepo(run.repoId)?.name : undefined })
+	);
 }
 
 function startTimedRules(): void {

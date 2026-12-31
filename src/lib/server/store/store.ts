@@ -3,7 +3,6 @@
 // APP_KEY, in `store_install`, so an update can write the file again with the template's new version.
 import { STORE_JOB } from '#lib/server/docker/stack-turn.js';
 import { createHash } from 'node:crypto';
-import { agent } from '#lib/server/agent/client.js';
 import { applyCaddy, caddyLater } from '#lib/server/caddy/load.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
@@ -231,7 +230,7 @@ export async function installTemplate(
 		job = startJob(
 			kind,
 			async (emit, signal) => {
-				await follow(stackJob(row, 'up', false, agent, signal), emit);
+				await follow(stackJob(row, 'up', { within: signal }), emit);
 				if (site) await resolveContainerSites().then(() => applyCaddy());
 				await recordPins(input.stack, db);
 				// only now: the record of an app that did not start stayed at the DNS service

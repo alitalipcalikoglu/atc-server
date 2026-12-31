@@ -18,10 +18,7 @@
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { Updates } from '#lib/server/host/system.js';
-	import type { LogRow } from '#lib/services.js';
-	import { live } from '#lib/live.svelte.js';
-	import { LiveLines } from '#lib/live-lines.svelte.js';
-	import { createSseClient } from '#lib/sse-client.svelte.js';
+	import { JobStream } from '#lib/live-log.svelte.js';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import CircleArrowUpIcon from '@lucide/svelte/icons/circle-arrow-up';
 	import RebootButton from '#lib/components/system/RebootButton.svelte';
@@ -41,7 +38,6 @@
 		refreshScope?: RefreshScope;
 	} = $props();
 
-	const MAX_LINES = 2000;
 	type JobEnd = {
 		status: 'ok' | 'failed';
 		result: { upgraded?: number } | null;
@@ -51,10 +47,8 @@
 	const refresh = new FormSubmit({ refresh: 'always' });
 	let rebooting = $state(false);
 	let jobId = $state<string | null>(untrack(() => upgradeJobId));
-	const log = new LiveLines<LogRow>(MAX_LINES);
-	let jobEnd = $state<JobEnd | null>(null);
-	let counter = 0;
-	const sse = createSseClient();
+	const stream = new JobStream<JobEnd>();
+	const jobEnd = $derived(stream.end);
 
 	// a job that is already running when the page opens is picked up
 	$effect(() => {
@@ -64,22 +58,8 @@
 	$effect(() => {
 		const id = jobId;
 		if (!id) return;
-		untrack(() => {
-			jobEnd = null;
-		});
-		return sse.start(() => `/api/jobs/${id}/stream`, {
-			// the server replays every retained line on (re)connect
-			onopen: () => log.renew(),
-			events: {
-				line: (data) => log.add({ id: counter++, text: JSON.parse(data) as string }),
-				end: (data, close) => {
-					jobEnd = JSON.parse(data) as JobEnd;
-					log.flush();
-					close();
-					live.jobsEnded([id]);
-				}
-			}
-		});
+		untrack(() => (stream.end = null));
+		return stream.follow(id);
 	});
 
 	const running = $derived(jobId !== null && jobEnd === null);
@@ -166,7 +146,7 @@
 				<FormError message={m.updates_job_error({ error: jobEnd.error ?? '' })} />
 			{/if}
 			<LogView
-				rows={log.rows}
+				rows={stream.log.rows}
 				follow
 				label={m.updates_job_log()}
 				empty={running ? m.job_waiting() : undefined}

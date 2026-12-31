@@ -6841,5 +6841,6 @@
 	"backup_problem_kinds_unread_text": "Birimlerin dosyaları kopyalandı, ama içlerinde bir veritabanı varsa dökümü alınmadı. Docker'ın çalıştığını denetleyin ve yeniden yedek alın.",
 	"backup_problem_parts_list": "Yedeğin parça listesi yazılamadı",
 	"backup_problem_parts_list_text": "Parçalar kaydedildi, ama başka bir sunucuda hangilerinin birlikte olduğu bilinemez. Bu yedek tam sayılmaz ve eski yedekler silinmez. Yeniden yedek alın.",
+	"log_follow_failed": "Canlı akış kesildi, yeniden deneniyor. Nedeni: {reason}",
 	"home_updates_reboot": "Güncellemeler: yüklendi, sunucu yeniden başlatılmayı bekliyor"
 }

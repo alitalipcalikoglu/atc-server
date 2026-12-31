@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { connectRepo, openRepo, repairRepo } from '#lib/server/backup/backup-connect.js';
 import { getRepo, undeletable } from '#lib/server/backup/backup-repos.js';
-import { getPlan, setPlan } from '#lib/server/backup/backup-selection.js';
+import { getPlan, setPlan } from '#lib/server/backup/backup-plan.js';
 import { listRuns } from '#lib/server/backup/backup-runs.js';
 import { forgetSnapshots } from '#lib/server/backup/backup-snapshots.js';
 import { testDb } from '#lib/server/db/db-testing.js';

@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 
 export type FieldErrors = Record<string, string>;
 
@@ -29,3 +29,6 @@ export async function parseForm<S extends z.ZodType>(
 	}
 	return { fieldErrors, values: raw };
 }
+
+/** A switch of a form, sent as text. */
+export const bool = z.enum(['true', 'false']).transform((v) => v === 'true');

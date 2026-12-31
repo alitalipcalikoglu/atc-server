@@ -28,7 +28,6 @@ export const LONG_FILES = {
 	'src/lib/server/notify/rules.ts': 'one list: the rules of the alerts, none knows another',
 	'src/lib/server/security/security-actions.ts': 'the actions of one page, short and apart',
 	'src/lib/server/settings.ts': 'one list: the settings, their shape and their defaults',
-	'src/lib/server/panel/updates.ts': 'one flow: from the list of releases to the end of an update',
 	'src/lib/server/store/actions.ts': 'the actions of one page, short and apart',
 	'src/lib/shared/agent/ops/system.ts': 'one list: the ops of the system'
 };

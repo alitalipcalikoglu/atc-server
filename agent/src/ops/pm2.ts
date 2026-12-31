@@ -8,7 +8,6 @@ import { appDirOf, secureAppDir } from '../app-dir.ts';
 import { APPS_GROUP, placeApps } from '../app-groups.ts';
 import { type Held, holdMemory } from '../app-memory.ts';
 import {
-	descendantsOf,
 	pm2Launch,
 	reloadInstances,
 	runnerInstances,
@@ -223,9 +222,9 @@ async function enforceLimits(): Promise<number> {
 			const d = held.find((x) => (x.name ?? '') === name);
 			if (!d?.pid || d.pm2_env?.status !== 'online') return;
 			const limit = Number(d.pm2_env.max_memory_restart);
-			const children = (await descendantsOf(d.pid)).length;
-			if (children === 0) return;
-			const used = (d.monit?.memory ?? 0) + (await treeMemory(d.pid));
+			const below = await treeMemory(d.pid);
+			if (below === null) return;
+			const used = (d.monit?.memory ?? 0) + below;
 			if (used <= limit) return;
 			log.warn({ name, used, limit }, 'pm2 app over its memory limit, restarted');
 			await call('restart', (a) => cb1((cb) => a.restart(name, { updateEnv: false }, cb)), 60_000);

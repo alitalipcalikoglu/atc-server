@@ -18,7 +18,7 @@ import {
 	startAudited,
 	type Outcome
 } from '#lib/server/platform/action-kit.js';
-import { parseForm } from '#lib/server/platform/forms.js';
+import { bool, parseForm } from '#lib/server/platform/forms.js';
 import {
 	describeRepo,
 	freeName,
@@ -30,7 +30,8 @@ import {
 	updateRepo,
 	type BackupRepo
 } from '#lib/server/backup/backup-repos.js';
-import { clearRuns, getRun, repoBusy } from '#lib/server/backup/backup-runs.js';
+import { clearRuns, getRun } from '#lib/server/backup/backup-runs.js';
+import { repoBusy } from '#lib/server/backup/repo-turn.js';
 import {
 	connectRepo,
 	openRepo,
@@ -53,7 +54,7 @@ import {
 	pullDatabaseDump,
 	pulledDumps
 } from '#lib/server/backup/backup-snapshots.js';
-import { getPlan, removeRepo, scheduleRepo, setPlan } from '#lib/server/backup/backup-selection.js';
+import { getPlan, removeRepo, scheduleRepo, setPlan } from '#lib/server/backup/backup-plan.js';
 import { installRestic, runBackup } from '#lib/server/backup/backups.js';
 import { runCheck } from '#lib/server/backup/backup-check.js';
 import { isValidCron } from '#lib/server/platform/cron.js';
@@ -72,7 +73,6 @@ import * as m from '#lib/paraglide/messages.js';
 const AREA = 'backups';
 
 const policyNumber = z.coerce.number().int().min(0).max(POLICY_MAX);
-const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 const snapshotId = z.string().regex(/^[0-9a-f]{8,64}$/);
 
 const repoId = z.string().regex(/^[a-z0-9]{1,16}$/);

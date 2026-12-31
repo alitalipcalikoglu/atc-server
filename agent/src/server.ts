@@ -10,7 +10,8 @@ import { getOp } from './ops/registry.ts';
 import { claimAfterEnding, endingWork, resourcesOf } from './resource-lock.ts';
 import { conflictsWithLeftovers, inLine } from './limiter.ts';
 import { assertNoLeftovers } from './worker.ts';
-import { runInWorker, WORKER_OPS } from './worker-process.ts';
+import { WORKER_OPS } from './worker-process.ts';
+import { runInWorker } from './worker-rpc.ts';
 import { isOpName, type OpName } from '../../src/lib/shared/agent/ops.ts';
 import {
 	AgentError,

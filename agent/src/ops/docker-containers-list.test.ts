@@ -2,11 +2,17 @@
 // whose image name had moved on, all at once, and again at the next list five seconds later
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const engine = vi.hoisted(() => ({ asked: [] as string[], open: 0, most: 0 }));
+const engine = vi.hoisted(() => ({
+	asked: [] as string[],
+	open: 0,
+	most: 0,
+	root: '/var/lib/docker'
+}));
 const ID = (n: number) => `${n}`.padStart(64, 'a');
 const IMAGE = (n: number) => `sha256:${`${n}`.padStart(64, 'b')}`;
 vi.mock('./docker-engine.ts', async (actual) => ({
 	...(await actual<typeof import('./docker-engine.ts')>()),
+	dockerRoot: () => Promise.resolve(engine.root),
 	api: async (_method: string, path: string) => {
 		engine.asked.push(path.split('?')[0] ?? path);
 		engine.most = Math.max(engine.most, ++engine.open);
@@ -23,7 +29,11 @@ vi.mock('./docker-engine.ts', async (actual) => ({
 					Created: 1
 				}))
 			: path.startsWith('/containers/')
-				? { Id: path.split('/')[2], Config: { Image: 'nginx:1' } }
+				? {
+						Id: path.split('/')[2],
+						Config: { Image: 'nginx:1' },
+						LogPath: `${engine.root}/containers/${path.split('/')[2]}-json.log`
+					}
 				: { Id: IMAGE(99), RepoTags: ['nginx:1'], RepoDigests: [] };
 		return { status: 200, body: JSON.stringify(body), headers: {} };
 	}
@@ -31,7 +41,7 @@ vi.mock('./docker-engine.ts', async (actual) => ({
 
 const { callOp } = await import('./op-call.ts');
 
-const { stopContainer } = await import('./docker-containers.ts');
+const { containerLogFiles, stopContainer } = await import('./docker-containers.ts');
 const inspects = () => engine.asked.filter((p) => /^\/containers\/a+\d*\/json$/.test(p)).length;
 
 beforeEach(() => {
@@ -59,6 +69,19 @@ describe('the list of containers', () => {
 		const second = await callOp('docker.containers', { all: true, managed: false });
 		expect(second.containers[0]?.image).toBe('nginx:1');
 		expect(inspects()).toBe(0);
+	});
+});
+
+describe('the log files of the containers', () => {
+	it('are asked for once, and again when the data folder of Docker moved', async () => {
+		expect((await containerLogFiles())[0]?.path).toMatch(/^\/var\/lib\/docker\//);
+		expect(inspects()).toBe(12);
+		engine.asked = [];
+		expect(await containerLogFiles()).toHaveLength(12);
+		expect(inspects()).toBe(0);
+		engine.root = '/mnt/big/docker';
+		expect((await containerLogFiles())[0]?.path).toMatch(/^\/mnt\/big\/docker\//);
+		expect(inspects()).toBe(12);
 	});
 });
 

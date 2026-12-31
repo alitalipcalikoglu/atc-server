@@ -44,6 +44,27 @@ export async function askApi(
 	return res;
 }
 
+/**
+ * Every page of a list, which stands under `key`. `more`: whether the provider names a page after
+ * this one.
+ */
+export async function allPages<P extends object, T>(
+	get: (path: string) => Promise<P | null>,
+	path: string,
+	key: string,
+	limits: { perPage: number; pages: number },
+	more: (said: P) => unknown
+): Promise<T[]> {
+	const out: T[] = [];
+	for (let page = 1; page <= limits.pages; page++) {
+		const joint = path.includes('?') ? '&' : '?';
+		const said = await get(`${path}${joint}per_page=${limits.perPage}&page=${page}`);
+		out.push(...((said as Record<string, T[]> | null)?.[key] ?? []));
+		if (!said || !more(said)) break;
+	}
+	return out;
+}
+
 /** The JSON of an answer; one that is none is told by its status. */
 export function answerOf<T extends object>(res: SafeResponse, provider: string): T {
 	let parsed: T | null = null;
