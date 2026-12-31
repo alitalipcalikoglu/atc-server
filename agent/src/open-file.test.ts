@@ -1,14 +1,14 @@
 // regression: the file that was looked at and the one that was read could be two, and a pipe nobody
 // writes to held the call for good
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { openFile } from './open-file.ts';
 
 let dir = '';
-beforeAll(async () => void (dir = await mkdtemp(join(tmpdir(), 'open-file-'))));
+beforeAll(() => void (dir = tempDir('open-file-')));
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
 it('reads the file it looked at, also when another one takes its name', async () => {

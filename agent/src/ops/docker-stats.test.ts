@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { containerFigures, readContainers, type Known } from './docker-stats.ts';
 
 const WEEK = 7 * 24 * 3600_000;
@@ -55,8 +55,7 @@ describe('what a container uses now', () => {
 
 describe('the control group of a container', () => {
 	let root: string;
-	beforeEach(() => void (root = mkdtempSync(join(tmpdir(), 'cg-'))));
-	afterEach(() => rmSync(root, { recursive: true, force: true }));
+	beforeEach(() => void (root = tempDir('cg-')));
 
 	it('says the time it used and the memory it holds, as docker stats does', async () => {
 		const id = 'a'.repeat(64);

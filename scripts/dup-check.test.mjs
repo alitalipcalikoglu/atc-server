@@ -1,7 +1,7 @@
+import { tempDir } from './lib/temp-dir.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import {
 	checkCookies,
@@ -34,7 +34,9 @@ import {
 	checkFakeBranches,
 	checkFakeImports,
 	checkFolderPairs,
+	checkGuardTable,
 	checkLongFiles,
+	checkPm2Turns,
 	checkLoads,
 	checkPackages,
 	checkUnused
@@ -280,7 +282,7 @@ function write(rel, lines) {
 }
 
 before(() => {
-	root = mkdtempSync(join(tmpdir(), 'dup-check-'));
+	root = tempDir('dup-check-');
 	for (const c of CASES) {
 		const lines = c.header === false ? c.body : [...HEADER, ...c.body];
 		write(c.file, lines);
@@ -924,6 +926,43 @@ describe('checkSource() unit cases', () => {
 			checkLongFiles(files, reasons, 5).map((f) => f.path),
 			['src/a.ts', 'src/c.ts', 'src/gone.ts']
 		);
+		// however good the reason: past 1.6 times the limit the entry says how long it may get
+		const long = new Map([['src/b.ts', 'x\n'.repeat(9)]]);
+		assert.equal(checkLongFiles(long, { 'src/b.ts': 'one list' }, 5).length, 1);
+		assert.deepEqual(checkLongFiles(long, { 'src/b.ts': [9, 'one list'] }, 5), []);
+	});
+
+	test('guard-table: every guard is in the table, and none that is gone', () => {
+		const doc = '| Mail | `inMailTurn` (`mail/turn.ts`) |\n| Gone | `held` (`old.ts`) |\n';
+		const files = new Map([
+			['src/lib/server/mail/turn.ts', 'const inMailTurn = oneAtATime();\n'],
+			['src/lib/server/new.ts', 'const turns = keyedTurns();\n'],
+			['src/lib/server/new.spec.ts', 'const turns = keyedTurns();\n']
+		]);
+		assert.deepEqual(
+			checkGuardTable(files, doc).map((f) => f.path),
+			['src/lib/server/new.ts', 'docs/DEVELOPMENT.md']
+		);
+	});
+
+	test('process-turn: a process changes only in the turn of its app', () => {
+		const table = [
+			'src/lib/server/apps/app-turn.ts',
+			"\t'pm2.start': 'turn',\n\t'pm2.list': 'reads'\n"
+		];
+		const found = checkPm2Turns(
+			new Map([
+				table,
+				['src/a.ts', "x;\nawait agent.call(\n\t'pm2.start', {});\nagent.call('pm2.list', {});\n"],
+				['src/a.spec.ts', "agent.call('pm2.start', {});\n"]
+			])
+		);
+		assert.deepEqual(
+			found.map((f) => [f.path, f.line]),
+			[['src/a.ts', 2]]
+		);
+		// a table written another way must not leave the rule with nothing to look for
+		assert.equal(checkPm2Turns(new Map([[table[0], 'const x = 1;']])).length, 1);
 	});
 
 	test('fake-branch: a branch for the browser tests is counted, and the count only goes down', () => {
@@ -1175,7 +1214,12 @@ describe('checkSource() unit cases', () => {
 			rules('src/lib/server/notify/index.spec.ts', "title: 'Test notification'"),
 			[]
 		);
-		assert.deepEqual(rules('src/lib/server/sites/sites.ts', "error: 'two words'"), []);
+		const other = 'src/lib/server/sites/sites.ts';
+		assert.deepEqual(rules(other, "error: 'two words'"), []);
+		assert.deepEqual(rules(other, "fire('site.down', id, {\n	severity,\n	title: `down`\n});"), [
+			'notice-literal'
+		]);
+		assert.deepEqual(rules(other, "resolve('site.down', id, { title: say('up') }, { db });"), []);
 	});
 
 	// regression: three removals named no `secure`; on plain http the cookies stayed

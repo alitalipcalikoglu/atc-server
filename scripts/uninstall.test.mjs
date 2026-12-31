@@ -1,17 +1,9 @@
 // install/uninstall.sh on a made-up system: what goes, what stays.
+import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import {
-	chmodSync,
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	statSync,
-	writeFileSync
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
 	SITE_AUTH_URI,
@@ -61,7 +53,7 @@ const GUARDS = {
  * @param {Record<string, string>} [more] files that are there as well, with their text
  */
 function run(args, more = {}) {
-	const root = mkdtempSync(join(tmpdir(), 'atc-uninstall-'));
+	const root = tempDir('atc-uninstall-');
 	for (const f of FILES) {
 		mkdirSync(join(root, f, '..'), { recursive: true });
 		writeFileSync(join(root, f), '');
@@ -297,7 +289,7 @@ test('the firewall rules of the VPN that stay are named with the command that re
 // The script the unit runs, against stand-ins for iptables that keep what they were given.
 /** @param {{ chain?: boolean, held?: string[] }} o */
 function guard(o = {}) {
-	const root = mkdtempSync(join(tmpdir(), 'atc-guards-'));
+	const root = tempDir('atc-guards-');
 	const bin = join(root, 'bin');
 	mkdirSync(bin);
 	const held = (o.held ?? []).map((l) => `-A DOCKER-USER ${l}`).join('\n');

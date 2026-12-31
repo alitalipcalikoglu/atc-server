@@ -13,6 +13,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Düzeltmeler
 
 - **Açık uyarılar.** "Güncellemeler için sunucuyu yeniden başlatın" uyarısı, sunucu yeniden başlayınca bir iki dakika içinde kendiliğinden kapanır. Daha önce bir saate kadar açık kalıyordu. Sertifika, bekleyen güncelleme, geciken yedek ve saat uyarıları da açıkken on dakikada bir yeniden denetlenir.
+- **Docker, çok sayıda uygulama.** Yaklaşık otuzuncu uygulamadan sonra yenisi "address pools have been fully subnetted" hatasıyla kurulamıyordu, çünkü Docker kendi ayarıyla daha çok ağa yer vermez. Panelin kurduğu Docker'da artık beş yüzden çok ağa yer vardır; kurulu sunucularda Docker'ın bir sonraki yeniden başlatılmasıyla geçerli olur. Hata yine çıkarsa iş penceresi ne yapılacağını yazar.
 - **Kapanmayan uyarılar.** Yedek için durdurulanların uyarısı, panel yeniden başlasa da her şey çalışınca kapanır. Bellek sınırı kaldırılan uygulamanın ve kapatılan güncelleme bildiriminin açık uyarıları da kapanır.
 - **İzleme sayfası, hız.** Yüzdeler hesaplanırken biten saatler yeniden toplanmaz.
 - **İzleme, yedek sırasında.** Yedek için durdurulan uygulama ve ona giden site kapalı sayılmaz, bildirim gönderilmez. Deneme "Yedek için durduruldu, ölçülmedi" diye yazılır.

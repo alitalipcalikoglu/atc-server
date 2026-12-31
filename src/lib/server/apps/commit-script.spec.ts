@@ -1,7 +1,7 @@
 // COMMIT_SCRIPT with the real git: the release folder holds that commit, whatever came after it.
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { COMMIT_SCRIPT } from './deploy-steps.js';
@@ -27,7 +27,7 @@ const commit = (text: string): string => {
 
 describe('one commit of a repository', () => {
 	beforeAll(() => {
-		base = mkdtempSync(join(tmpdir(), 'atc-commit-'));
+		base = tempDir('atc-commit-');
 		execFileSync('git', ['init', '-q', join(base, 'repo')]);
 		old = commit('old');
 		commit('new');

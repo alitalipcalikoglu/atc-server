@@ -1,7 +1,7 @@
 // regression: a change to SSH or the firewall that shut the administrator out stayed for good;
 // nothing put the earlier state back when nobody confirmed the change.
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -22,8 +22,8 @@ const timers = { started: [] as [string, number][], stopped: [] as string[], fai
 const restored: unknown[] = [];
 let failures = 0;
 
-beforeEach(async () => {
-	dir = await mkdtemp(join(tmpdir(), 'atc-undo-'));
+beforeEach(() => {
+	dir = tempDir('atc-undo-');
 	process.env.ATC_UNDO_DIR = dir;
 	process.env.ATC_UNDO_SECONDS = '600';
 	process.env.ATC_UNDO_RETRY_MS = '1';

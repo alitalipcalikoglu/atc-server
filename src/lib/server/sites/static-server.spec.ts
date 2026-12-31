@@ -1,20 +1,12 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { spawn, type ChildProcess } from 'node:child_process';
-import {
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	readlinkSync,
-	rmSync,
-	symlinkSync,
-	writeFileSync
-} from 'node:fs';
+import { mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer, type AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-const dir = mkdtempSync(join(tmpdir(), 'static-server-'));
+const dir = tempDir('static-server-');
 let port = 0;
 let server: ChildProcess;
 

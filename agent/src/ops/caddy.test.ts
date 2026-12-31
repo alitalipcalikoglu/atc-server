@@ -1,5 +1,5 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
@@ -43,7 +43,7 @@ describe('caddy helpers', () => {
 
 	// regression: the old pairs went before the config that no longer named them was loaded
 	it('removes certificate files only when the saved config no longer names them', async () => {
-		const dir = await mkdtemp(join(tmpdir(), 'atc-certs-'));
+		const dir = tempDir('atc-certs-');
 		try {
 			const certs = join(dir, 'atc-certs');
 			mkdirSync(certs);
@@ -136,7 +136,7 @@ describe('caddy helpers', () => {
 	// device can be told to trust it, and nothing but a certificate ever is
 	it('hands out the root certificate of the own authority and nothing else from there', async () => {
 		expect(authorityRoot('/data')).toBe('/data/pki/authorities/local/root.crt');
-		const dir = await mkdtemp(join(tmpdir(), 'atc-authority-'));
+		const dir = tempDir('atc-authority-');
 		try {
 			expect(await readAuthority(join(dir, 'root.crt'))).toBeNull();
 			await writeFile(join(dir, 'root.crt'), `# a note\n${SAMPLE_PEM}`);

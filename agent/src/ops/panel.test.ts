@@ -1,6 +1,6 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -15,7 +15,9 @@ import {
 	pm2Release,
 	releaseInUse,
 	updateArgs,
-	updateLogLines
+	updateLogLines,
+	mustBeReadable,
+	releasesIn
 } from './panel.ts';
 
 const sample = `# ATC Server panel. Written by \`npm run setup\`.
@@ -77,29 +79,43 @@ describe('the version a release names', () => {
 		expect(versionIn('')).toBeNull();
 	});
 
-	it('lists such a release by its folder and never switches to it', () => {
-		const source = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8');
-		expect(source).toContain('{ ...base, version: n, unreadable: true }');
-		const start = source.slice(source.indexOf("defineOp('panel.update.start'"));
-		expect(start.slice(0, start.indexOf('\n});'))).toMatch(/versionIn\(text\) === null/);
+	it('lists such a release by its folder and never switches to it', async () => {
+		const app = tempDir('atc-rel-');
+		const release = (name: string, text: string): string => {
+			const dir = join(app, 'releases', name);
+			mkdirSync(dir, { recursive: true });
+			writeFileSync(join(dir, 'package.json'), text);
+			return dir;
+		};
+		const whole = release('1.0.0-a', '{"version":"1.0.0"}');
+		const cut = release('1.1.0-b', '{"version":"1.1');
+		mkdirSync(join(app, 'releases/no-release'));
+		const { releases } = await releasesIn(app);
+		expect(releases).toHaveLength(2);
+		expect(releases.find((r) => r.path === cut)).toMatchObject({
+			version: '1.1.0-b',
+			unreadable: true
+		});
+		expect(releases.find((r) => r.path === whole)).toMatchObject({ version: '1.0.0' });
+		await expect(mustBeReadable(cut)).rejects.toThrow('cannot be read');
+		await expect(mustBeReadable(join(app, 'releases/no-release'))).rejects.toThrow(
+			'cannot be read'
+		);
+		await expect(mustBeReadable(whole)).resolves.toBeUndefined();
 	});
 });
 
 describe('releases in use', () => {
 	it('keeps the active release and the one pm2 runs from', async () => {
-		const app = mkdtempSync(join(tmpdir(), 'atc-rel-'));
-		try {
-			const rel = (v: string) => join(app, 'releases', v);
-			for (const v of ['1.0.0', '1.1.0', '1.2.0']) mkdirSync(rel(v), { recursive: true });
-			symlinkSync(rel('1.2.0'), join(app, 'current'));
-			expect(await pm2Release(app)).toBeNull();
-			writeFileSync(join(app, 'pm2-release'), `${rel('1.0.0')}\n`);
-			expect(await releaseInUse(rel('1.2.0'), app)).toMatch(/active/);
-			expect(await releaseInUse(rel('1.0.0'), app)).toMatch(/pm2/);
-			expect(await releaseInUse(rel('1.1.0'), app)).toBeNull();
-		} finally {
-			rmSync(app, { recursive: true, force: true });
-		}
+		const app = tempDir('atc-rel-');
+		const rel = (v: string) => join(app, 'releases', v);
+		for (const v of ['1.0.0', '1.1.0', '1.2.0']) mkdirSync(rel(v), { recursive: true });
+		symlinkSync(rel('1.2.0'), join(app, 'current'));
+		expect(await pm2Release(app)).toBeNull();
+		writeFileSync(join(app, 'pm2-release'), `${rel('1.0.0')}\n`);
+		expect(await releaseInUse(rel('1.2.0'), app)).toMatch(/active/);
+		expect(await releaseInUse(rel('1.0.0'), app)).toMatch(/pm2/);
+		expect(await releaseInUse(rel('1.1.0'), app)).toBeNull();
 	});
 });
 
@@ -165,7 +181,7 @@ describe('self-update arguments', () => {
 // regression: a runner that was killed left "running" behind until the server was restarted
 describe('the state of an update whose runner is gone', () => {
 	const setup = (status: string, record: boolean) => {
-		const dir = mkdtempSync(join(tmpdir(), 'atc-update-state-'));
+		const dir = tempDir('atc-update-state-');
 		writeFileSync(
 			join(dir, 'update-u1.json'),
 			JSON.stringify({ id: 'u1', status, phase: 'build', previous: '/p', error: null, at: 'then' })
@@ -239,22 +255,18 @@ describe('the state of an update whose runner is gone', () => {
 
 // regression: it asked for the exit code 1, which flock never gives here: a held lock was free
 it('knows a lock somebody holds', async () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-lock-'));
+	const dir = tempDir('atc-lock-');
 	const path = join(dir, 'lock');
-	try {
-		expect(await lockHeld(path)).toBe(false);
-		const holder = spawn('flock', [path, 'sh', '-c', 'echo held; read x'], {
-			stdio: ['pipe', 'pipe', 'ignore']
-		});
-		await new Promise((r) => holder.stdout.once('data', r));
-		expect(await lockHeld(path)).toBe(true);
-		const ended = new Promise((r) => holder.once('exit', r));
-		holder.stdin.end();
-		await ended;
-		expect(await lockHeld(path)).toBe(false);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+	expect(await lockHeld(path)).toBe(false);
+	const holder = spawn('flock', [path, 'sh', '-c', 'echo held; read x'], {
+		stdio: ['pipe', 'pipe', 'ignore']
+	});
+	await new Promise((r) => holder.stdout.once('data', r));
+	expect(await lockHeld(path)).toBe(true);
+	const ended = new Promise((r) => holder.once('exit', r));
+	holder.stdin.end();
+	await ended;
+	expect(await lockHeld(path)).toBe(false);
 });
 
 // regression: two requests passed the look at the lock before the first runner had taken it

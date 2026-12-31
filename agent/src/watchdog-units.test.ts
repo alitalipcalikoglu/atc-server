@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
 	ensureWatchdog,
 	WATCHDOG_LAST,
@@ -12,10 +12,9 @@ import {
 
 const install = new URL('../../install/', import.meta.url).pathname;
 let to: string;
-beforeEach(async () => {
-	to = await mkdtemp(join(tmpdir(), 'wd-'));
+beforeEach(() => {
+	to = tempDir('wd-');
 });
-afterEach(() => rm(to, { recursive: true, force: true }));
 
 /** A systemctl that remembers what it was asked and answers `is-…` from `state`. */
 const fake = (state: { active: boolean; enabled: boolean }) => {

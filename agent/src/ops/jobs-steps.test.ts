@@ -1,19 +1,18 @@
 // The steps of a job: how one ends, and what holds the lock of its key.
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { userInfo } from 'node:os';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { endScope, lockHeld, runStep } from './jobs.ts';
 import { getOp } from './registry.ts';
 import { WORKER_SLICE } from '../worker.ts';
 
 const me = userInfo();
 let dir: string;
-beforeEach(async () => {
-	dir = await mkdtemp(join(tmpdir(), 'steps-'));
+beforeEach(() => {
+	dir = tempDir('steps-');
 });
-afterEach(() => rm(dir, { recursive: true, force: true }));
 
 const alive = (pid: number): boolean => {
 	try {

@@ -1,12 +1,12 @@
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { saveList, savedCount } from './pm2-saved.ts';
 
 let home = '';
-beforeEach(async () => {
-	home = await mkdtemp(join(tmpdir(), 'atc-pm2-'));
+beforeEach(() => {
+	home = tempDir('atc-pm2-');
 });
 afterEach(() => rm(home, { recursive: true, force: true }));
 const at = (name: string) => join(home, name);

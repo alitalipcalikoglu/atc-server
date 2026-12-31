@@ -1,8 +1,8 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Db } from '#lib/server/db/index.js';
 import {
 	addUploadedCert,
@@ -16,7 +16,7 @@ import {
 import { testDb } from '#lib/server/db/db-testing.js';
 
 // throw-away pairs made on the spot; nothing here is a real site's key
-const dir = mkdtempSync(join(tmpdir(), 'atc-cert-'));
+const dir = tempDir('atc-cert-');
 const openssl = (...args: string[]) =>
 	execFileSync('openssl', args, { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] });
 const file = (name: string) => readFileSync(join(dir, name), 'utf8');
@@ -71,7 +71,6 @@ beforeAll(() => {
 	);
 	short = { leaf: file('leaf2.crt'), ca: file('short.crt'), key: file('leaf2.key') };
 }, 30_000);
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 let db: Db;
 beforeEach(() => {

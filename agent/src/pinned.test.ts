@@ -1,21 +1,19 @@
 // Root's work in a folder somebody else may write to goes through open handles (pinned.ts): what a
 // name is swapped for meanwhile is refused or left alone, never followed.
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import {
 	chmodSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
-	mkdtempSync,
 	readFileSync,
 	renameSync,
-	rmSync,
 	statSync,
 	symlinkSync,
 	writeFileSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
 	chmodTree,
 	createIn,
@@ -33,13 +31,12 @@ let root: string;
 const at = (...p: string[]) => join(root, ...p);
 const mode = (p: string) => statSync(p).mode & 0o7777;
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), 'pinned-'));
+	root = tempDir('pinned-');
 	// what the app must never reach through root's hands
 	mkdirSync(at('system'));
 	writeFileSync(at('system', 'shadow'), 'secret', { mode: 0o600 });
 	mkdirSync(at('app', 'data'), { recursive: true });
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe('a held folder', () => {
 	it('stays the place of the work when its name is given to a link meanwhile', async () => {

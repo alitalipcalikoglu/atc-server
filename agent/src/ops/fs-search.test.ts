@@ -1,15 +1,14 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { heavy, inLine, SEARCH_WAIT_MAX } from '../limiter.ts';
 import { searchCollector, searchCommand } from './fs-search.ts';
 import { execLines } from '../exec.ts';
 
-const root = mkdtempSync(join(tmpdir(), 'search-'));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir('search-');
 
 /** A search in its line, as the server runs it. */
 const turn = <T>(signal: AbortSignal, work: () => Promise<T>) => inLine('fs.search', work, signal);

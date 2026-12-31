@@ -9,6 +9,7 @@ export type Diagnosis =
 	| { code: 'memory' }
 	| { code: 'disk' }
 	| { code: 'disk_limit' }
+	| { code: 'networks' }
 	| { code: 'port_busy'; port: string }
 	| { code: 'not_listening' }
 	| { code: 'module_missing'; name: string }
@@ -55,6 +56,10 @@ const RULES: ((log: string) => Diagnosis | null)[] = [
 	(log) =>
 		/JavaScript heap out of memory|ENOMEM|Allocation failed|exit 137\b|SIGKILL|^Killed$/m.test(log)
 			? { code: 'memory' }
+			: null,
+	(log) =>
+		/address pools have been fully subnetted|non-overlapping IPv4 address pool/.test(log)
+			? { code: 'networks' }
 			: null,
 	(log) => {
 		const m = /EADDRINUSE[^\n]*?:(\d{2,5})/.exec(log);

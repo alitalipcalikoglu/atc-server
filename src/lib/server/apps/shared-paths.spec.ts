@@ -1,9 +1,9 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { execFileSync } from 'node:child_process';
 import {
 	existsSync,
 	lstatSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	readlinkSync,
@@ -11,9 +11,8 @@ import {
 	symlinkSync,
 	writeFileSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { pruneStep } from '#lib/server/apps/deploy-steps.js';
 import { sharedSteps, unmovedIn, unmovedStep, type SharedMode } from './shared-paths.js';
 
@@ -69,11 +68,10 @@ function tree(base: string, at = ''): string[] {
 }
 
 beforeEach(() => {
-	top = mkdtempSync(join(tmpdir(), 'atc-shared-'));
+	top = tempDir('atc-shared-');
 	dir = join(top, 'app');
 	mkdirSync(join(dir, 'shared'), { recursive: true });
 });
-afterEach(() => rmSync(top, { recursive: true, force: true }));
 
 describe('a release that was just fetched', () => {
 	it('seeds a path nobody has yet from the repository, or with an empty folder', () => {

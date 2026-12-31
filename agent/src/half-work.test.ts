@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { noteHalf, sweepHalf } from './half-work.ts';
@@ -9,7 +9,7 @@ import { transfer } from './ops/transfer.ts';
 let dir: string;
 const alive = () => Promise.resolve({ blocks: 1, bavail: 1, bfree: 1, bsize: 1 });
 beforeEach(() => {
-	dir = mkdtempSync(join(tmpdir(), 'atc-half-'));
+	dir = tempDir('atc-half-');
 	process.env.ATC_HALF_NOTES = join(dir, 'notes');
 });
 afterEach(() => {

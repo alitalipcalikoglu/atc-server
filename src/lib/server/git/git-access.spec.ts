@@ -1,9 +1,9 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { gate, settledNow } from '#lib/server/platform/turns-testing.js';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { MIRROR_SCRIPT, syncMirror } from './git-access.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { LFS_CHECK, MODULES_SCRIPT } from './git-fetch.js';
@@ -77,10 +77,9 @@ function release(dir: string): string {
 }
 
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), 'atc-mirror-'));
+	root = tempDir('atc-mirror-');
 	server = join(root, 'server');
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe('the mirror of an account repository', () => {
 	it('takes submodules of the same server along, however they are written and nested', () => {

@@ -1,14 +1,14 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runInstaller, wordpressEnv, wordpressInput } from './wordpress.js';
 import { wordpressArchive } from './wordpress-files.js';
 
 let dir = '';
-beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'wp-'))));
+beforeEach(() => void (dir = tempDir('wp-')));
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 /** wordpress.org with one release, and what was asked of it. */

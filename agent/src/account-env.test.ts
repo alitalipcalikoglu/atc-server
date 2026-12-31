@@ -1,8 +1,8 @@
 // regression: the variables of an application were in the environment of the programs of root
 // that start its steps and its terminal: `LD_PRELOAD` made root load a library of the account.
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { clearAccountEnvs, ROOT_ENV, setAndRun, writeAccountEnv } from './account-env.ts';
@@ -10,8 +10,8 @@ import { workerCommand } from './worker.ts';
 
 const uid = process.getuid!();
 let dir = '';
-beforeEach(async () => {
-	dir = join(await mkdtemp(join(tmpdir(), 'atc-env-')), 'env');
+beforeEach(() => {
+	dir = join(tempDir('atc-env-'), 'env');
 });
 afterEach(() => rm(join(dir, '..'), { recursive: true, force: true }));
 

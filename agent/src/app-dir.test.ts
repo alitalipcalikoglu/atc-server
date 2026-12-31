@@ -1,6 +1,6 @@
-import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { existsSync, linkSync, lstatSync, mkdirSync, symlinkSync } from 'node:fs';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { appDirOf, secureAllApps, secureAppDir, unsecuredApps } from './app-dir.ts';
@@ -8,7 +8,7 @@ import { appDirOf, secureAllApps, secureAppDir, unsecuredApps } from './app-dir.
 const me = { uid: process.getuid!(), gid: process.getgid!() };
 const mode = (p: string) => lstatSync(p).mode & 0o7777;
 const fresh = () => {
-	const root = mkdtempSync(join(tmpdir(), 'app-dir-'));
+	const root = tempDir('app-dir-');
 	const dir = join(root, 'shop');
 	mkdirSync(join(dir, 'logs'), { recursive: true });
 	return { root, dir, victim: join(root, 'victim') };

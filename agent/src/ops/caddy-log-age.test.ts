@@ -1,7 +1,7 @@
 // regression: a file was turned over by size alone, so the visits of a quiet site stayed for years
 // where the panel says fourteen days.
-import { mkdir, mkdtemp, open, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { mkdir, open, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readVisits } from './caddy-access.ts';
@@ -10,7 +10,7 @@ import { ageLogs } from './caddy-log-age.ts';
 const NOW = new Date('2026-12-28T03:00:00.000Z');
 const HOUR = 3_600_000;
 let dir = '';
-beforeEach(async () => void (dir = await mkdtemp(join(tmpdir(), 'log-age-'))));
+beforeEach(() => void (dir = tempDir('log-age-')));
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
 const visit = (hoursAgo: number, uri = '/') =>

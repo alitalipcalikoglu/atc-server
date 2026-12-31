@@ -1,6 +1,6 @@
 // A worker process asks the agent for the room of its work and writes nothing before the answer.
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { build } from 'esbuild';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -8,7 +8,7 @@ import { runInWorker } from './worker-rpc.ts';
 import { transfer } from './ops/transfer.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 
-const base = mkdtempSync(join(tmpdir(), 'atc-room-'));
+const base = tempDir('atc-room-');
 const entry = process.argv[1]!;
 beforeAll(async () => {
 	await build({

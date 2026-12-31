@@ -1,21 +1,17 @@
 // CI counts a real test only when it ran: scripts/none-skipped.sh reads the summary of the run.
+import { tempDir } from './lib/temp-dir.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 function verdict(output) {
-	const dir = mkdtempSync(join(tmpdir(), 'none-skipped-'));
-	try {
-		writeFileSync(join(dir, 'run.log'), output);
-		return spawnSync('bash', [join(root, 'scripts/none-skipped.sh'), join(dir, 'run.log')]).status;
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+	const dir = tempDir('none-skipped-');
+	writeFileSync(join(dir, 'run.log'), output);
+	return spawnSync('bash', [join(root, 'scripts/none-skipped.sh'), join(dir, 'run.log')]).status;
 }
 
 test('a run in which every test ran passes', () => {

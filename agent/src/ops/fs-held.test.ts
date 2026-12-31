@@ -1,12 +1,12 @@
 // regression: in a folder an app may write to, root saved files, changed modes and copied by
 // path. A link put in between two of its steps took the chown, the chmod or the read to a file of
 // the system. These run the operations with that step in between.
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import {
 	chmodSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	renameSync,
@@ -15,9 +15,8 @@ import {
 	symlinkSync,
 	writeFileSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // the recursive half of a mode change is a worker process of its own; here it runs in the test's
 vi.mock('../worker-rpc.ts', () => ({
@@ -34,13 +33,12 @@ let root: string;
 const at = (...p: string[]) => join(root, ...p);
 const mode = (p: string) => statSync(p).mode & 0o7777;
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), 'fs-held-'));
+	root = tempDir('fs-held-');
 	mkdirSync(at('system'));
 	writeFileSync(at('system', 'shadow'), 'secret', { mode: 0o600 });
 	mkdirSync(at('app', 'conf'), { recursive: true });
 	writeFileSync(at('app', 'conf', 'app.ini'), 'old', { mode: 0o640 });
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe('saving a file in a folder somebody else may write to', () => {
 	it('keeps the content, the mode and the place when nothing is in the way', async () => {

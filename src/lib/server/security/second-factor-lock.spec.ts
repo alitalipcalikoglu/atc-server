@@ -1,7 +1,6 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { join } from 'node:path';
-import { afterAll, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { createDb, runMigrations } from '../db/index.js';
 import { secondFactorLock, user } from '../db/schema.js';
 import {
@@ -13,8 +12,7 @@ import {
 	secondFactorWait
 } from './second-factor-lock.js';
 
-const dir = mkdtempSync(join(tmpdir(), 'second-factor-'));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir('second-factor-');
 const HOUR = 3600_000;
 
 // regression: five wrong codes every five minutes went on for ever; then the count of a day was kept in

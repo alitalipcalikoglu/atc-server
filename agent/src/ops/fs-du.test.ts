@@ -1,16 +1,15 @@
 // regression: a folder measured in part, or not at all, was reported as a plain figure: `du`
 // ending with 1 counted as done, and no output at all as "0 bytes"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { duSize } from './fs-du.ts';
 import { callOp } from './op-call.ts';
 import { enabledState } from './remote-disk-units.ts';
 import { freed } from './logs.ts';
 
-const base = mkdtempSync(join(tmpdir(), 'atc-du-'));
-afterAll(() => rmSync(base, { recursive: true, force: true }));
+const base = tempDir('atc-du-');
 
 describe('the size of a folder', () => {
 	it('is what du says, and marked when du could not read all of it', () => {

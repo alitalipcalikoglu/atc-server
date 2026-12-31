@@ -249,7 +249,7 @@
 | 237 | Kullanılmayan kod ve eski belgeler | bitti (2026-12-31, sonraki sürümde yayımlanır) |
 | 238 | Ertelenen küçük hatalar | bitti (2026-12-31, sonraki sürümde yayımlanır) |
 | 239 | İzleme hesabı ve grafik | bitti (2026-12-31, sonraki sürümde yayımlanır) |
-| 240 | Arayüz dosyaları | sırada |
-| 241 | Test araçları | sırada |
+| 240 | Arayüz dosyaları | bitti (2026-12-31, sonraki sürümde yayımlanır) |
+| 241 | Test araçları | bitti (2026-12-31, sonraki sürümde yayımlanır) |
 | 242 | Ölçümler | sırada |
 | 243 | İkonlar | bitti (2026-12-31, sonraki sürümde yayımlanır) |

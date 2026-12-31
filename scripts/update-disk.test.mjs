@@ -1,10 +1,10 @@
 // The disks of a self-update (install/update.sh): it is started by the agent and runs on alone, so
 // it asks for room and watches the disks itself, until the switch to the new release begins.
+import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,12 +32,8 @@ const sh = (dir, free, body) =>
 		{ encoding: 'utf8' }
 	).trim();
 const inDir = (fn) => () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-upd-disk-'));
-	try {
-		fn(dir);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+	const dir = tempDir('atc-upd-disk-');
+	fn(dir);
 };
 
 test(
@@ -185,7 +181,7 @@ test(
 );
 
 test('a stopped installer takes its build along, which has a process group of its own', async () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-build-stop-'));
+	const dir = tempDir('atc-build-stop-');
 	try {
 		const installer = readFileSync(join(root, 'install.sh'), 'utf8');
 		const fn = (name) => {

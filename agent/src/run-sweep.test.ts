@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sweepRunFolders } from './run-sweep.ts';
@@ -16,7 +16,7 @@ function left(name: string, old: boolean, file = 'password'): string {
 	return path;
 }
 beforeEach(() => {
-	dir = mkdtempSync(join(tmpdir(), 'atc-run-'));
+	dir = tempDir('atc-run-');
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

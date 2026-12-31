@@ -1,11 +1,11 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { ANSWER_MS } from './standstill.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { MARIA_LOAD, MYSQL_LOAD, PG_LOAD } from './db-load.js';
 import { MONGO_LOAD } from './mongo-load.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ops, type OpName } from '#lib/shared/agent/ops.js';
 import { ENGINE_IDS } from '#lib/databases.js';
@@ -153,7 +153,7 @@ describe('managed databases', () => {
 	// regression: a plain SQL dump was handed to pg_restore, which only reads its own format; before: a newer schema made the load fail, a file that was cut off counted as loaded.
 	// (with real servers: e2e-real/database-load.real.spec.ts)
 	describe('the SQL a dump becomes', () => {
-		const dir = mkdtempSync(join(tmpdir(), 'db-load-'));
+		const dir = tempDir('db-load-');
 		const tool = (name: string, body: string) =>
 			writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
 		tool('pg_restore', 'cat >/dev/null; cat "$DIR/plain"');
@@ -235,7 +235,7 @@ describe('managed databases', () => {
 
 		// regression: a client without the restriction loaded the file all the same
 		it('loads no file from elsewhere with a client that would run its commands', () => {
-			const old = mkdtempSync(join(tmpdir(), 'db-old-'));
+			const old = tempDir('db-old-');
 			const tool = (name: string, body: string) =>
 				writeFileSync(join(old, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
 			tool(

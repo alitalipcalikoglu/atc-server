@@ -1,10 +1,10 @@
 // The terminal WebSocket bridge (server/terminal-bridge.mjs) and its agent client (server/agent.mjs).
+import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bridge, closeReason, MOVED_CLOSE, SLOW_CLIENT_CLOSE } from '../server/terminal-bridge.mjs';
@@ -169,7 +169,7 @@ test('the bridge client and the agent protocol share one frame limit', () => {
 
 /** A unix-socket agent stand-in: `answer(line, sock)` for every request line. */
 async function fakeSocket(answer) {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-bridge-'));
+	const dir = tempDir('atc-bridge-');
 	const path = join(dir, 'agent.sock');
 	const lines = [];
 	const server = createServer((sock) => {

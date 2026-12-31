@@ -1,3 +1,4 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { describe, expect, it } from 'vitest';
 import {
 	composeStates,
@@ -13,13 +14,13 @@ import {
 	sameImage,
 	toContainer,
 	DAEMON_SETTINGS,
+	withMoreNetworks,
 	engineFacts
 } from './docker.ts';
 import { composeDangers } from '../../../src/lib/shared/compose-risk.ts';
 import { dockerSources } from '../os/apt.ts';
 import { LINE_PIECE } from '../lines.ts';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
@@ -377,7 +378,7 @@ describe('sameImage', () => {
 describe('a dump file fed into a container', () => {
 	// regression: the read of the whole file before the command could not be stopped
 	it('is not read on once the work is stopped or its time is up', async () => {
-		const dir = await mkdtemp(join(tmpdir(), 'gzip-stop-'));
+		const dir = tempDir('gzip-stop-');
 		await writeFile(join(dir, 'f'), gzipSync(Buffer.from('SELECT 1;\n'.repeat(20_000))));
 		const stopped = new AbortController();
 		stopped.abort();
@@ -391,7 +392,7 @@ describe('a dump file fed into a container', () => {
 	});
 
 	it('tells how often it is compressed and refuses a damaged one', async () => {
-		const dir = await mkdtemp(join(tmpdir(), 'gzip-layers-'));
+		const dir = tempDir('gzip-layers-');
 		const layers = async (data: Buffer) => {
 			await writeFile(join(dir, 'f'), data);
 			return gzipLayers(join(dir, 'f'));
@@ -426,6 +427,26 @@ describe('what Docker says of itself', () => {
 	it('a Docker the panel installs keeps its containers running while it restarts', () => {
 		expect(DAEMON_SETTINGS['live-restore']).toBe(true);
 		expect(DAEMON_SETTINGS.ip).toBe('127.0.0.1');
+	});
+	// regression: about thirty apps, each with its network, were all a server could hold
+	it('has room for hundreds of networks, on servers of an earlier panel too', () => {
+		const pools = DAEMON_SETTINGS['default-address-pools'];
+		const room = pools.map((p) => 2 ** (p.size - Number(p.base.split('/')[1])));
+		expect(room.reduce((a, b) => a + b, 0)).toBeGreaterThan(500);
+		// one starts where its prefix says, or Docker does not start at all
+		for (const { base } of pools) {
+			const [address, prefix] = base.split('/') as [string, string];
+			const number = address.split('.').reduce((n, part) => n * 256 + Number(part), 0);
+			expect(number % 2 ** (32 - Number(prefix)), base).toBe(0);
+		}
+		const earlier = { ...DAEMON_SETTINGS, 'default-address-pools': undefined };
+		expect(JSON.parse(withMoreNetworks(JSON.stringify(earlier))!)).toEqual(DAEMON_SETTINGS);
+		// a file somebody changed is theirs
+		expect(withMoreNetworks(JSON.stringify({ ...earlier, dns: ['1.1.1.1'] }))).toBeNull();
+		expect(withMoreNetworks(JSON.stringify(DAEMON_SETTINGS))).toBeNull();
+		expect(withMoreNetworks('')).toBeNull();
+	});
+	it('a Docker the panel installs keeps small logs', () => {
 		expect(DAEMON_SETTINGS['log-opts']).toEqual({ 'max-size': '10m', 'max-file': '3' });
 	});
 });

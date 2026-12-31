@@ -1,10 +1,10 @@
 // The release workflow signs a tag only when the CI run of its commit passed: scripts/ci-passed.sh
 // against a stand-in for `gh` that reports a given run.
+import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,7 +12,7 @@ const script = join(dirname(fileURLToPath(import.meta.url)), 'ci-passed.sh');
 
 /** Runs the script with `gh run list` answering `run` ("status conclusion id", or nothing). */
 function passes(run, minutes = '0') {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-ci-'));
+	const dir = tempDir('atc-ci-');
 	try {
 		writeFileSync(join(dir, 'gh'), `#!/bin/sh\nprintf '%s\\n' '${run}'\n`);
 		chmodSync(join(dir, 'gh'), 0o755);
@@ -59,7 +59,7 @@ test('the notes of a release name each of its long tests', () => {
 	const root = join(dirname(script), '..');
 	const flow = readFileSync(join(root, '.github/workflows/os-matrix.yml'), 'utf8');
 	assert.match(flow, /needs: \[system, memory, real\]/);
-	const dir = mkdtempSync(join(tmpdir(), 'atc-long-'));
+	const dir = tempDir('atc-long-');
 	try {
 		writeFileSync(
 			join(dir, 'gh'),

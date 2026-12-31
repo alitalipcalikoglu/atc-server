@@ -1,6 +1,5 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { readFile, rm, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { downloadVerified } from './download.ts';
@@ -27,7 +26,7 @@ describe('downloadVerified', () => {
 	const sum = (text: string) => createHash('sha256').update(text).digest('hex');
 
 	it('checks a file against the sum written in the code and asks for no list', async () => {
-		const dir = await mkdtemp(join(tmpdir(), 'dl-'));
+		const dir = tempDir('dl-');
 		try {
 			const asked = serve({ 'https://x.test/tool.bz2': 'the tool' });
 			await downloadVerified('https://x.test', 'tool.bz2', `${dir}/t`, ctx, {
@@ -41,7 +40,7 @@ describe('downloadVerified', () => {
 	});
 
 	it('throws a changed file away, whatever the list beside it says', async () => {
-		const dir = await mkdtemp(join(tmpdir(), 'dl-'));
+		const dir = tempDir('dl-');
 		try {
 			serve({
 				'https://x.test/tool.bz2': 'another tool',

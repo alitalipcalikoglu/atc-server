@@ -1,5 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { holdMemory, mostByAccount, mostOf, noteKills } from './app-memory.ts';
@@ -10,7 +10,7 @@ const MB = 1024 ** 2;
 const GB = 1024 ** 3;
 let group = '';
 beforeEach(() => {
-	group = mkdtempSync(join(tmpdir(), 'atc-memory-'));
+	group = tempDir('atc-memory-');
 });
 afterEach(() => rmSync(group, { recursive: true, force: true }));
 

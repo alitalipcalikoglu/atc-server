@@ -1,6 +1,6 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it, vi } from 'vitest';
@@ -69,7 +69,7 @@ describe('steps that change a database', () => {
 
 describe('saveDatabases', () => {
 	it('copies a SQLite file in use whole and keeps the newest sets', async () => {
-		const dir = mkdtempSync(join(tmpdir(), 'atc-save-'));
+		const dir = tempDir('atc-save-');
 		const db = testDb();
 		mkdirSync(join(dir, 'shared/data'), { recursive: true });
 		writeFileSync(join(dir, 'shared/data/notes.db'), 'not a database');

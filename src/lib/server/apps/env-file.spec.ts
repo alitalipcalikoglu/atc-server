@@ -1,14 +1,13 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { ENV_KEYS_VAR, envFileStep } from './env-file.js';
 
 describe('env file of a release', () => {
 	let dir: string;
-	beforeEach(() => (dir = mkdtempSync(join(tmpdir(), 'atc-env-'))));
-	afterEach(() => rmSync(dir, { recursive: true, force: true }));
+	beforeEach(() => (dir = tempDir('atc-env-')));
 	const step = () => envFileStep(process.execPath, dir);
 	const write = (env: Record<string, string>) =>
 		execFileSync(step().cmd, step().args, {

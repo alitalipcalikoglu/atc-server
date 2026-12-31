@@ -1,8 +1,8 @@
 // The parts of a deploy that need no app: commands, install steps, the health check, release names.
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { okFetch, downFetch, statusFetch } from './deploy-testing.js';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseStatusList } from '#lib/apps.js';
@@ -76,25 +76,21 @@ describe('deploy helpers', () => {
 			[{ name: 'i', command: 'npm ci --include=dev', timeoutMs: 1000 }],
 			'/r'
 		);
-		const dir = mkdtempSync(join(tmpdir(), 'atc-npm-ci-'));
-		try {
-			// a stand-in npm that prints its arguments
-			writeFileSync(join(dir, 'npm'), '#!/bin/sh\necho "npm $*"\n', { mode: 0o755 });
-			const run = () =>
-				execFileSync(step.cmd, step.args, {
-					cwd: dir,
-					env: { PATH: `${dir}:/usr/bin:/bin` },
-					encoding: 'utf8'
-				});
-			// a project without a package.json (Python, plain files) has nothing to install
-			expect(run()).toContain('no package.json in this folder: skipped');
-			writeFileSync(join(dir, 'package.json'), '{}');
-			expect(run()).toContain('npm install --no-audit --no-fund --include=dev');
-			writeFileSync(join(dir, 'package-lock.json'), '{}');
-			expect(run()).toBe('npm ci --include=dev\n');
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
+		const dir = tempDir('atc-npm-ci-');
+		// a stand-in npm that prints its arguments
+		writeFileSync(join(dir, 'npm'), '#!/bin/sh\necho "npm $*"\n', { mode: 0o755 });
+		const run = () =>
+			execFileSync(step.cmd, step.args, {
+				cwd: dir,
+				env: { PATH: `${dir}:/usr/bin:/bin` },
+				encoding: 'utf8'
+			});
+		// a project without a package.json (Python, plain files) has nothing to install
+		expect(run()).toContain('no package.json in this folder: skipped');
+		writeFileSync(join(dir, 'package.json'), '{}');
+		expect(run()).toContain('npm install --no-audit --no-fund --include=dev');
+		writeFileSync(join(dir, 'package-lock.json'), '{}');
+		expect(run()).toBe('npm ci --include=dev\n');
 	});
 	it('installs a pnpm, yarn or bun project with its own tool and leaves its packages alone', () => {
 		const [install, prune] = recipeToSteps(
@@ -105,7 +101,7 @@ describe('deploy helpers', () => {
 			'/r'
 		);
 		const run = (files: Record<string, string>) => {
-			const dir = mkdtempSync(join(tmpdir(), 'atc-pm-'));
+			const dir = tempDir('atc-pm-');
 			try {
 				for (const t of ['npm', 'pnpm', 'yarn', 'bun'])
 					writeFileSync(join(dir, t), `#!/bin/sh\necho "${t} $*"\n`, { mode: 0o755 });
@@ -150,7 +146,7 @@ describe('deploy helpers', () => {
 	it('installs a workspace package from the top of the workspace, anything else in its folder', () => {
 		const step = (command: string) =>
 			recipeToSteps([{ name: 'i', command, timeoutMs: 1000 }], '/r')[0];
-		const root = mkdtempSync(join(tmpdir(), 'atc-ws-'));
+		const root = tempDir('atc-ws-');
 		try {
 			const release = join(root, 'releases', 'r1');
 			const app = join(release, 'apps', 'web');

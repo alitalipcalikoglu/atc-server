@@ -1,16 +1,14 @@
-import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile, lstat } from 'node:fs/promises';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { mkdir, readFile, rm, stat, symlink, writeFile, lstat } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { readOwnFile, rewriteOwnFile } from './own-file.ts';
 
 const me = { uid: process.getuid!(), gid: process.getgid!() };
 let home: string;
-beforeEach(async () => {
-	home = await mkdtemp(join(tmpdir(), 'own-file-'));
+beforeEach(() => {
+	home = tempDir('own-file-');
 });
-afterEach(() => rm(home, { recursive: true, force: true }));
 
 describe('rewriteOwnFile', () => {
 	it('makes the folder and the file, and appends to what is there', async () => {

@@ -1,9 +1,9 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import {
 	chmod,
 	link,
 	lstat,
 	mkdir,
-	mkdtemp,
 	open,
 	readdir,
 	readFile,
@@ -13,15 +13,14 @@ import {
 	utimes,
 	writeFile
 } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { transfer, uploadPace } from './transfer.ts';
 
 let root: string;
 const at = (...p: string[]) => join(root, ...p);
 beforeEach(async () => {
-	root = await mkdtemp(join(tmpdir(), 'transfer-'));
+	root = tempDir('transfer-');
 	await mkdir(at('src', 'deep'), { recursive: true });
 	await mkdir(at('disk'));
 	await writeFile(at('src', 'deep', 'a.txt'), 'hello');
@@ -30,7 +29,6 @@ beforeEach(async () => {
 	await utimes(at('src', 'run.sh'), 1000, 1000);
 	await symlink('deep/a.txt', at('src', 'link'));
 });
-afterEach(() => rm(root, { recursive: true, force: true }));
 
 describe('transfer', () => {
 	it('copies a tree with modes, times and links and leaves the source', async () => {

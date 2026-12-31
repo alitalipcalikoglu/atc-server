@@ -1,13 +1,13 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MONGO_DUMP } from './mongo-load.js';
 
 let bin = '';
 beforeEach(() => {
-	bin = mkdtempSync(join(tmpdir(), 'atc-mongo-'));
+	bin = tempDir('atc-mongo-');
 });
 afterEach(() => rmSync(bin, { recursive: true, force: true }));
 

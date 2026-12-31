@@ -1,14 +1,13 @@
 // regression: `docker events` and `tail -F` were programs of their own for as long as a page
 // was open; the same is read from the engine's socket and from the file
-import { appendFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { appendFileSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { followContainerEvents, followFile, type ContainerChange } from './follow.ts';
 
-const dir = mkdtempSync(join(tmpdir(), 'atc-follow-'));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir('atc-follow-');
 const until = async (ok: () => boolean, ms = 4000): Promise<void> => {
 	const end = Date.now() + ms;
 	while (!ok() && Date.now() < end) await new Promise((r) => setTimeout(r, 20));

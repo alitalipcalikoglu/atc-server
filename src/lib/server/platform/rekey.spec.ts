@@ -1,14 +1,6 @@
 // scripts/recover.mjs new-key against a real panel database and the panel's own encryption.
-import {
-	copyFileSync,
-	existsSync,
-	mkdtempSync,
-	readFileSync,
-	rmSync,
-	statSync,
-	writeFileSync
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { copyFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -38,7 +30,7 @@ const put = (key: string, value: string) =>
 const keyNow = () => parseEnvFile(readFileSync(env, 'utf8')).APP_KEY!;
 
 beforeEach(() => {
-	dir = mkdtempSync(join(tmpdir(), 'atc-rekey-'));
+	dir = tempDir('atc-rekey-');
 	runMigrations(createDb(join(dir, 'panel.db')));
 	raw = new Database(join(dir, 'panel.db'));
 	env = join(dir, 'panel.env');

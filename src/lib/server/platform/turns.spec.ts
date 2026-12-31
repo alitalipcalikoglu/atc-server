@@ -1,38 +1,11 @@
-// Every guard is in the table of docs/DEVELOPMENT.md, and work that needs several takes them in its
-// order (before: at least six mechanisms, and nothing said which guards what).
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+// Work that needs several guards takes them in the order of the table in docs/DEVELOPMENT.md; that
+// every guard is in it is the lint rule `guard-table`.
 import { expect, it, vi } from 'vitest';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
 import { besideNoBackup } from '#lib/server/backup/backup-gate.js';
 import { holdMail, inMailTurn } from '#lib/server/mail/turn.js';
 import { keyedTurns } from './turns.js';
 import { settledNow } from './turns-testing.js';
-
-const table = readFileSync('docs/DEVELOPMENT.md', 'utf8')
-	.split('\n')
-	.filter((l) => l.startsWith('| '));
-
-it('names every guard with its file', () => {
-	const made = readdirSync('src/lib/server', { recursive: true, encoding: 'utf8' })
-		.filter((f) => f.endsWith('.ts') && !/\.spec\.ts$|-testing\.ts$/.test(f))
-		.filter((f) =>
-			/[=?] (oneAtATime|keyedTurns)\(\)/.test(readFileSync(join('src/lib/server', f), 'utf8'))
-		);
-	expect(made.length).toBeGreaterThan(8);
-	for (const f of made)
-		expect(
-			table.filter((l) => l.includes(`\`${f}\``)),
-			f
-		).not.toEqual([]);
-	// and the other way round: none that is gone
-	for (const [, name, file] of table
-		.join('\n')
-		.matchAll(/`(\w+)`[^|`]*(?:`\w+`[^|`]*)*\(`([\w/.-]+)`\)/g))
-		expect(readFileSync(join('src/lib/server', file), 'utf8'), `${name} in ${file}`).toContain(
-			name
-		);
-});
 
 it('ends when everything needs the same guards in the order of the table', async () => {
 	const never = new AbortController().signal;

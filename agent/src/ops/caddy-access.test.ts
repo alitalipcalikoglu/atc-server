@@ -1,6 +1,6 @@
 // The visits of a site: read from the newest record back over the files Caddy turned over.
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,7 @@ import {
 } from './caddy-access.ts';
 
 let dir = '';
-beforeEach(async () => void (dir = await mkdtemp(join(tmpdir(), 'visits-'))));
+beforeEach(() => void (dir = tempDir('visits-')));
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
 const line = (n: number, over: Record<string, unknown> = {}): string =>

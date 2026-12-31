@@ -1,6 +1,6 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { describe, expect, it } from 'vitest';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { remoteDisk, type RemoteDisk } from '../../../src/lib/shared/agent/ops.ts';
 import { parseMountPoints } from '../mounts.ts';
@@ -235,22 +235,18 @@ describe('a disk that does not come up', () => {
 // written while the new server was tried was never counted; both went with the cache
 describe('files of a remote disk that wait for their upload', () => {
 	it('counts them, takes a missing cache for none and an unreadable one for unknown', async () => {
-		const dir = mkdtempSync(join(tmpdir(), 'atc-vfs-'));
-		try {
-			expect(await pendingUploads('media', join(dir, 'none'))).toBe(0);
-			mkdirSync(join(dir, 'a/b'), { recursive: true });
-			writeFileSync(join(dir, 'a/one'), '{"Dirty": true}');
-			writeFileSync(join(dir, 'a/b/two'), '{"Dirty":true}');
-			writeFileSync(join(dir, 'a/b/done'), '{"Dirty": false}');
-			expect(await pendingUploads('media', dir)).toBe(2);
-			// root reads everything: nothing is unreadable for it
-			if (process.getuid?.() !== 0) {
-				chmodSync(join(dir, 'a/b'), 0);
-				await expect(pendingUploads('media', dir)).rejects.toThrow('cannot be read');
-				chmodSync(join(dir, 'a/b'), 0o700);
-			}
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
+		const dir = tempDir('atc-vfs-');
+		expect(await pendingUploads('media', join(dir, 'none'))).toBe(0);
+		mkdirSync(join(dir, 'a/b'), { recursive: true });
+		writeFileSync(join(dir, 'a/one'), '{"Dirty": true}');
+		writeFileSync(join(dir, 'a/b/two'), '{"Dirty":true}');
+		writeFileSync(join(dir, 'a/b/done'), '{"Dirty": false}');
+		expect(await pendingUploads('media', dir)).toBe(2);
+		// root reads everything: nothing is unreadable for it
+		if (process.getuid?.() !== 0) {
+			chmodSync(join(dir, 'a/b'), 0);
+			await expect(pendingUploads('media', dir)).rejects.toThrow('cannot be read');
+			chmodSync(join(dir, 'a/b'), 0o700);
 		}
 	});
 	it('refuses to go on while some wait or nobody can tell', async () => {

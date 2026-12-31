@@ -1,16 +1,15 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { createWriteStream } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { execEnv, savedWhole } from './docker-exec.ts';
 
 let dir: string;
-beforeEach(async () => {
-	dir = await mkdtemp(join(tmpdir(), 'dump-'));
+beforeEach(() => {
+	dir = tempDir('dump-');
 });
-afterEach(() => rm(dir, { recursive: true, force: true }));
 
 // regression: a dump counted as taken when its command ended; what was still on its way to
 // the disk, and whether it got there, nobody looked at

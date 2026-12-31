@@ -6845,5 +6845,7 @@
 	"event_held_for_backup": "Yedek için durduruldu, ölçülmedi",
 	"event_updates_unwatched": "Güncelleme uyarıları kapatıldı",
 	"event_backup_left_stopped": "Yedek için başlatılanların hepsi yeniden durdu",
-	"event_app_memory_unwatched": "{name} için bellek sınırı artık yok"
+	"event_app_memory_unwatched": "{name} için bellek sınırı artık yok",
+	"deploy_why_networks_title": "Docker yeni bir ağ açamıyor",
+	"deploy_why_networks": "Her uygulamanın kendi ağı vardır; Docker kendi ayarıyla yaklaşık otuz ağa yer verir. Docker'ı panel kurduysa yer çoktan artırıldı: Sunucu › Servisler sayfasından Docker'ı bir kez yeniden başlatın ve yeniden deneyin. Docker panelden önce kurulduysa ayar dosyasına (/etc/docker/daemon.json) “default-address-pools” ile yeni adres aralıkları ekleyin. Kullanılmayan ağlar Docker sayfasından silinebilir."
 }

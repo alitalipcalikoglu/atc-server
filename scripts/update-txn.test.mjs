@@ -1,6 +1,7 @@
 // An update cut off by a power loss (install/update-txn.sh): the switch is recorded on disk before it
 // happens, and the boot-time recovery goes back to the release that ran or finishes a switch whose
 // release had answered. Run on a temp root with systemctl replaced; no real service is touched.
+import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -8,7 +9,6 @@ import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readFileSync,
 	readlinkSync,
 	renameSync,
@@ -18,7 +18,6 @@ import {
 	utimesSync,
 	writeFileSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,7 +26,7 @@ const TXN = join(root, 'install/update-txn.sh');
 
 /** A server on <root>: release 1.0.0 running, 1.1.0 built beside it, its configuration and database. */
 function server() {
-	const r = mkdtempSync(join(tmpdir(), 'atc-txn-'));
+	const r = tempDir('atc-txn-');
 	const app = join(r, 'opt/atc-server');
 	for (const v of ['1.0.0-a', '1.1.0-b']) {
 		mkdirSync(join(app, 'releases', v, 'install'), { recursive: true });

@@ -1,12 +1,12 @@
 // regression: every load of a page started caddy, restic and rclone only to read their version
-import { mkdtempSync, rmSync } from 'node:fs';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { rmSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { perProgram } from './per-program.ts';
 
-const dir = mkdtempSync(join(tmpdir(), 'per-program-'));
+const dir = tempDir('per-program-');
 afterAll(() => {
 	vi.unstubAllEnvs();
 	rmSync(dir, { recursive: true, force: true });

@@ -1,22 +1,19 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import {
 	mkdirSync,
-	mkdtempSync,
 	readFileSync,
-	rmSync,
 	symlinkSync,
 	writeFileSync,
 	existsSync,
 	copyFileSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { callOp } from './op-call.ts';
 import { copyWhole, holdsWrites, noOwners, ONE_GO_MAX_MS } from './sqlite.ts';
 
-const base = mkdtempSync(join(tmpdir(), 'atc-sqlite-'));
-afterAll(() => rmSync(base, { recursive: true, force: true }));
+const base = tempDir('atc-sqlite-');
 let root = '';
 let target = '';
 let n = 0;

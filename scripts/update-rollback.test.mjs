@@ -1,11 +1,11 @@
 // The database side of the self-update rollback (install/update.sh), on real SQLite files.
+import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	readlinkSync,
@@ -13,7 +13,6 @@ import {
 	writeFileSync
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -39,51 +38,43 @@ function release(dir, tags) {
 }
 
 test('a release with a new migration counts as a schema change, the same list does not', () => {
-	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
-	try {
-		const prev = release(join(tmp, 'prev'), ['0000_init', '0001_users']);
-		const same = release(join(tmp, 'same'), ['0000_init', '0001_users']);
-		const next = release(join(tmp, 'next'), ['0000_init', '0001_users', '0002_drop_name']);
-		const changed = (a, b) => sh('schema_changed "$1" "$2" && echo yes || echo no', a, b);
-		assert.equal(changed(prev, next), 'yes');
-		assert.equal(changed(prev, same), 'no');
-	} finally {
-		rmSync(tmp, { recursive: true, force: true });
-	}
+	const tmp = tempDir('atc-upd-');
+	const prev = release(join(tmp, 'prev'), ['0000_init', '0001_users']);
+	const same = release(join(tmp, 'same'), ['0000_init', '0001_users']);
+	const next = release(join(tmp, 'next'), ['0000_init', '0001_users', '0002_drop_name']);
+	const changed = (a, b) => sh('schema_changed "$1" "$2" && echo yes || echo no', a, b);
+	assert.equal(changed(prev, next), 'yes');
+	assert.equal(changed(prev, same), 'no');
 });
 
 // regression: an automatic rollback switched the code back but left the database on
 // the new schema; an incompatible migration left the old release unable to start
 test('a rollback after a schema change puts the pre-update database back and keeps the new one', () => {
-	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
-	try {
-		const db = join(tmp, 'panel.db');
-		const snap = join(tmp, 'pre-update-x.db');
-		const live = new Database(db);
-		live.pragma('journal_mode = WAL');
-		live.exec("CREATE TABLE app (id TEXT, name TEXT); INSERT INTO app VALUES ('a1', 'shop')");
-		// the snapshot is taken while the panel holds the database open
-		sh('db_snapshot "$1" "$2" "$3"', root, db, snap);
-		// the new release's migration drops a column the old release reads
-		live.exec('ALTER TABLE app DROP COLUMN name');
-		live.close();
+	const tmp = tempDir('atc-upd-');
+	const db = join(tmp, 'panel.db');
+	const snap = join(tmp, 'pre-update-x.db');
+	const live = new Database(db);
+	live.pragma('journal_mode = WAL');
+	live.exec("CREATE TABLE app (id TEXT, name TEXT); INSERT INTO app VALUES ('a1', 'shop')");
+	// the snapshot is taken while the panel holds the database open
+	sh('db_snapshot "$1" "$2" "$3"', root, db, snap);
+	// the new release's migration drops a column the old release reads
+	live.exec('ALTER TABLE app DROP COLUMN name');
+	live.close();
 
-		sh('db_restore "$1" "$2" "$3"', snap, db, '20261219T000000Z');
-		const back = new Database(db, { readonly: true });
-		assert.deepEqual(back.prepare('SELECT id, name FROM app').all(), [{ id: 'a1', name: 'shop' }]);
-		back.close();
-		const failed = new Database(`${db}.failed-20261219T000000Z`, { readonly: true });
-		assert.deepEqual(failed.prepare('SELECT * FROM app').all(), [{ id: 'a1' }]);
-		failed.close();
-	} finally {
-		rmSync(tmp, { recursive: true, force: true });
-	}
+	sh('db_restore "$1" "$2" "$3"', snap, db, '20261219T000000Z');
+	const back = new Database(db, { readonly: true });
+	assert.deepEqual(back.prepare('SELECT id, name FROM app').all(), [{ id: 'a1', name: 'shop' }]);
+	back.close();
+	const failed = new Database(`${db}.failed-20261219T000000Z`, { readonly: true });
+	assert.deepEqual(failed.prepare('SELECT * FROM app').all(), [{ id: 'a1' }]);
+	failed.close();
 });
 
 // regression: of the three ways back only the one after a failed deep check of the updater left the
 // settings as the release that did not work had written them
 test('the settings of before come back, Caddy is restarted only when its own changed', () => {
-	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
+	const tmp = tempDir('atc-upd-');
 	try {
 		const conf = join(tmp, 'etc');
 		const caddy = join(tmp, 'caddy.service.d/atc.conf');
@@ -153,7 +144,7 @@ eval "$(declare -f settings_lost | sed "s#/var/backups/atc-server/settings#$1#")
 });
 
 test('only the newest pre-update snapshots are kept', () => {
-	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
+	const tmp = tempDir('atc-upd-');
 	try {
 		for (const [i, n] of ['a', 'b', 'c', 'd', 'e'].entries()) {
 			const f = join(tmp, `pre-update-${n}.db`);
@@ -188,7 +179,7 @@ function releaseWithSchema(dir, tables) {
 // regression: a manual switch to an older release kept a database a newer release
 // had changed in a way the older one cannot read, and the panel did not start
 test('a manual switch reads the schema the older release expects from the database', () => {
-	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
+	const tmp = tempDir('atc-upd-');
 	try {
 		const db = join(tmp, 'panel.db');
 		const live = new Database(db);
@@ -212,7 +203,7 @@ test('a manual switch reads the schema the older release expects from the databa
 // regression: the database in use was moved away before the copy was written; a copy the
 // full disk cut short left the panel with no database, which it then made anew, empty
 test('a copy that cannot be written leaves the database where it is', () => {
-	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
+	const tmp = tempDir('atc-upd-');
 	try {
 		const db = join(tmp, 'panel.db');
 		writeFileSync(db, 'live');
@@ -239,7 +230,7 @@ test('a copy that cannot be written leaves the database where it is', () => {
 });
 
 test('of the databases set aside only the newest stays, with its files', () => {
-	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
+	const tmp = tempDir('atc-upd-');
 	try {
 		const db = join(tmp, 'panel.db');
 		writeFileSync(db, 'live');
@@ -298,7 +289,7 @@ test('the archive that was unpacked must be the release that was asked for, and 
 });
 
 test('a release says which Node it was built with, and a folder that is gone is not one', () => {
-	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
+	const tmp = tempDir('atc-upd-');
 	try {
 		const node = join(tmp, 'runtime/node-v26');
 		mkdirSync(join(node, 'bin'), { recursive: true });

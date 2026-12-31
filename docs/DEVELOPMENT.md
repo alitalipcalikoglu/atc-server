@@ -265,6 +265,7 @@ Caddy derlemesini yükseltmek için: `caddy/` içinde `go get` ile modülleri y�
 | `field-row` | Alanın yanındaki düğme, alanın kendi satırındadır. |
 | `folder-direction` | `db`, `agent` ve `platform` klasörleri konu klasörlerinden bir şey yüklemez; herkesin kullandığı parça bir konuya bağlı kalmaz. |
 | `glossary` | Metinlerde sözlükteki terimler kullanılır. |
+| `guard-table` | Aynı anda çalışmayı önleyen her sıra bu belgedeki tabloda dosyasıyla yazılıdır. |
 | `hand-sleep` | Bekleme `node:timers/promises` ile yazılır; panelin kapanmasını geciktirip geciktirmediği görünür. |
 | `header-actions` | Kart başlığındaki düğmeler hep aynı türde ve sıradadır. |
 | `hint-misuse` | Soru işareti yalnızca ek bilgi içindir; gerekli bilgi görünür yazılır. |
@@ -272,7 +273,7 @@ Caddy derlemesini yükseltmek için: `caddy/` içinde `go get` ile modülleri y�
 | `label-dash` | Etiket tire ya da eksi simgesiyle başlamaz. |
 | `label-wrapper` | Alan etiketi elle yazılmaz. |
 | `lonely-form` | Tek anahtarlı ayar form değil, değişince uygulanan anahtardır. |
-| `long-file` | 500 satırı aşan kaynak dosyanın `scripts/long-files.mjs` içinde gerekçesi vardır; konusu birden çoksa bölünür. |
+| `long-file` | 500 satırı aşan kaynak dosyanın `scripts/long-files.mjs` içinde gerekçesi vardır; konusu birden çoksa bölünür. 800 satırı aşan için ne kadar uzayabileceği de yazılır. |
 | `unit-state` | Bir systemd biriminin durumu tek dosyadan (`agent/src/os/units.ts`) sorulur. |
 | `own-envelope` | İşlemi kimin yaptığı, işlem kaydı ve yanıtın biçimi tek dosyadan (`platform/action-kit.ts`) gelir. |
 | `loose-rename` | Yarım yazılmış dosya kalmaması için dosya tek yardımcıyla yerine konur. |
@@ -287,6 +288,7 @@ Caddy derlemesini yükseltmek için: `caddy/` içinde `go get` ile modülleri y�
 | `page-tabs` | Üç ya da daha çok konulu sayfa sekmelere ayrılır. |
 | `palette-tone` | Renk tonu yerine tema değişkeni kullanılır. |
 | `partial-agent` | Ajanın işlemlerini çalıştıran gerçek test hepsini yükler; dosya bölününce işlem kaybolmaz. |
+| `process-turn` | Bir süreç yalnızca uygulamasının sırasında değişir (`changeProcess`). |
 | `raw-action` | Satır düğmeleri `RowActions` ile gönderir. |
 | `raw-action-url` | Form adresi `act()` ile yazılır; açık sekme korunur. |
 | `raw-alert` | Uyarı kutusu `Notice` ya da `FormError` bileşenidir. |

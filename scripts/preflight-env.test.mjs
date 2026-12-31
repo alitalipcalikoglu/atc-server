@@ -1,10 +1,10 @@
 // The trial start of a new release (install.sh `preflight`): what the other accounts of the server can
 // see of it. Every account reads the arguments of every process.
+import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const SCRIPT = readFileSync(new URL('../install.sh', import.meta.url), 'utf8');
@@ -12,7 +12,7 @@ const preflight = /^preflight\(\) \{[\s\S]*?^\}$/m.exec(SCRIPT)?.[0];
 
 test('the keys of the panel reach the trial start through its environment, not its arguments', () => {
 	assert.ok(preflight, 'preflight not found in install.sh');
-	const dir = mkdtempSync(join(tmpdir(), 'preflight-'));
+	const dir = tempDir('preflight-');
 	try {
 		for (const d of ['bin', 'conf', 'app', 'release']) mkdirSync(join(dir, d));
 		writeFileSync(

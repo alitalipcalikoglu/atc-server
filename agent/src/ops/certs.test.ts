@@ -1,7 +1,7 @@
-import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
 	certDirName,
 	certError,
@@ -104,11 +104,10 @@ describe('renewCertificate', () => {
 		waitMs: 60_000,
 		pollMs: 10
 	});
-	beforeEach(async () => {
-		dataDir = await mkdtemp(join(tmpdir(), 'certs-'));
+	beforeEach(() => {
+		dataDir = tempDir('certs-');
 		loads = [];
 	});
-	afterEach(() => rm(dataDir, { recursive: true, force: true }));
 
 	it('replaces the files and leaves no copy of the old key behind', async () => {
 		await put('old');
@@ -202,10 +201,9 @@ describe('renewCertificate', () => {
 // renews it itself. Among the certificates of the domains it read as one that is late and unused
 describe('the certificates of the domains', () => {
 	let root: string;
-	beforeEach(async () => {
-		root = await mkdtemp(join(tmpdir(), 'stored-'));
+	beforeEach(() => {
+		root = tempDir('stored-');
 	});
-	afterEach(() => rm(root, { recursive: true, force: true }));
 	const put = async (issuer: string, name: string, pem = SAMPLE_PEM) => {
 		await mkdir(join(root, issuer, name), { recursive: true });
 		await writeFile(join(root, issuer, name, `${name}.crt`), pem);

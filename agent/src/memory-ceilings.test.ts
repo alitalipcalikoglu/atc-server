@@ -1,5 +1,5 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -53,10 +53,9 @@ describe('the memory ceilings follow the memory of the server', () => {
 
 describe("the panel's ceiling as a drop-in of its unit", () => {
 	let dir: string;
-	beforeEach(async () => {
-		dir = await mkdtemp(join(tmpdir(), 'ceil-'));
+	beforeEach(() => {
+		dir = tempDir('ceil-');
 	});
-	afterEach(() => rm(dir, { recursive: true, force: true }));
 
 	it('is written once and read by systemd, and left alone while it says the same', async () => {
 		const reload = vi.fn(() => Promise.resolve());

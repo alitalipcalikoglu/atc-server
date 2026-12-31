@@ -1,17 +1,9 @@
 // A first installation has no /etc/atc-server/panel.env until its setup step writes it.
+import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import {
-	chmodSync,
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	rmSync,
-	writeFileSync
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,45 +28,41 @@ test('install.sh reads nothing of panel.env before setup that fails without it',
 // the installer of 1.32.0 took the switch record and point_current from the release it installs, and
 // stopped on every older one (`--release v1.31.0`)
 test('install.sh installs a release that lacks the files newer ones brought', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-install-'));
-	try {
-		for (const d of ['app/bin', 'app/releases/old/install', 'data', 'conf'])
-			mkdirSync(join(dir, d), { recursive: true });
-		writeFileSync(join(dir, 'conf/panel.env'), 'PORT=3900\n');
-		writeFileSync(join(dir, 'app/releases/old/install/update.sh'), '');
-		const cut = (from, to) => {
-			const start = install.indexOf(from);
-			assert.ok(start >= 0, from);
-			return install.slice(start, install.indexOf(to, start) + to.length);
-		};
-		const r = spawnSync(
-			'bash',
+	const dir = tempDir('atc-install-');
+	for (const d of ['app/bin', 'app/releases/old/install', 'data', 'conf'])
+		mkdirSync(join(dir, d), { recursive: true });
+	writeFileSync(join(dir, 'conf/panel.env'), 'PORT=3900\n');
+	writeFileSync(join(dir, 'app/releases/old/install/update.sh'), '');
+	const cut = (from, to) => {
+		const start = install.indexOf(from);
+		assert.ok(start >= 0, from);
+		return install.slice(start, install.indexOf(to, start) + to.length);
+	};
+	const r = spawnSync(
+		'bash',
+		[
+			'-c',
 			[
-				'-c',
-				[
-					'set -euo pipefail',
-					'APP_DIR="$1/app" DATA_DIR="$1/data" CONF_DIR="$1/conf" stage="$1/app/releases/old"',
-					cut('point_current() {', '. "$stage/install/update.sh"'),
-					cut('load_record() {', '\n}\n'),
-					'load_record "$stage"',
-					'txn_begin a b 1 "" 0',
-					'test -f "$TXN_DIR/conf/panel.env"',
-					'point_current "$stage" "$APP_DIR"',
-					'txn_phase healthy',
-					'txn_end',
-					'readlink "$APP_DIR/current"'
-				].join('\n'),
-				'install',
-				dir
-			],
-			{ encoding: 'utf8' }
-		);
-		assert.equal(r.status, 0, r.stderr);
-		assert.equal(r.stdout.trim(), join(dir, 'app/releases/old'));
-		assert.ok(!existsSync(join(dir, 'data/.update')));
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+				'set -euo pipefail',
+				'APP_DIR="$1/app" DATA_DIR="$1/data" CONF_DIR="$1/conf" stage="$1/app/releases/old"',
+				cut('point_current() {', '. "$stage/install/update.sh"'),
+				cut('load_record() {', '\n}\n'),
+				'load_record "$stage"',
+				'txn_begin a b 1 "" 0',
+				'test -f "$TXN_DIR/conf/panel.env"',
+				'point_current "$stage" "$APP_DIR"',
+				'txn_phase healthy',
+				'txn_end',
+				'readlink "$APP_DIR/current"'
+			].join('\n'),
+			'install',
+			dir
+		],
+		{ encoding: 'utf8' }
+	);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(r.stdout.trim(), join(dir, 'app/releases/old'));
+	assert.ok(!existsSync(join(dir, 'data/.update')));
 });
 
 // an install stopped with 403 halfway: each file was one more request to the API, which answers an
@@ -153,7 +141,7 @@ test('install.sh runs nothing until the whole file is there', () => {
 // regression: apt ran at every update, without waiting for the lock, and one repository that
 // did not answer ended it
 test('apt is asked only for what is missing, waits for the lock and survives a list that fails', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-apt-'));
+	const dir = tempDir('atc-apt-');
 	try {
 		const log = join(dir, 'apt.log');
 		const bin = (name, body) => {
@@ -199,7 +187,7 @@ test('apt is asked only for what is missing, waits for the lock and survives a l
 // regression: `bin/node` alone was taken for a whole Node; a half-unpacked folder stopped
 // every later build
 test('a Node folder is whole only when node says the version and npm runs', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-node-'));
+	const dir = tempDir('atc-node-');
 	try {
 		const make = (name, { node, npm }) => {
 			mkdirSync(join(dir, name, 'bin'), { recursive: true });
@@ -297,7 +285,7 @@ test('a function install.sh and update.sh both name takes the same arguments in 
 // measured 2026-12-24 in a 1 GB system with an application, a database and Docker: the build of an
 // update takes about 700 MB more, the kernel ended it within seconds, and with swap it went through
 test('a server short of memory gets a swap file for the build, and only for the build', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-swap-'));
+	const dir = tempDir('atc-swap-');
 	try {
 		const log = join(dir, 'calls.log');
 		const bin = (name, body) => {
@@ -469,7 +457,7 @@ test('the panel is closed to changes until the installer can no longer go back',
 	const back = fn('switch_back');
 	assert.ok(back.indexOf('GOING_BACK=1') < back.indexOf('cleanup\n'));
 	assert.ok(back.indexOf('db_restore') < back.lastIndexOf('changes_open'));
-	const dir = mkdtempSync(join(tmpdir(), 'atc-closed-'));
+	const dir = tempDir('atc-closed-');
 	try {
 		const run = (body, before) => {
 			if (before) writeFileSync(join(dir, 'changing.pid'), before);
@@ -502,7 +490,7 @@ test('going back leaves Caddy running unless what it runs with was changed', () 
 	assert.match(from, /settings_back "\$TXN_DIR" "\$CONF_DIR" "\$CADDY_CONF"/);
 	const end = from.split('\n').find((l) => l.includes('systemctl restart caddy'));
 	const run = (same, active) => {
-		const dir = mkdtempSync(join(tmpdir(), 'atc-back-'));
+		const dir = tempDir('atc-back-');
 		try {
 			mkdirSync(join(dir, 'kept/conf'), { recursive: true });
 			mkdirSync(join(dir, 'etc'));
@@ -575,7 +563,7 @@ test('the build runs under an account of its own, and only named packages run a 
 // sites of a Caddy that was there before went off without a word
 test('a first installation says what holds the web ports before it changes anything', () => {
 	assert.ok(install.indexOf('|| web_free\n') < install.indexOf('log "Paketler"'));
-	const dir = mkdtempSync(join(tmpdir(), 'atc-ports-'));
+	const dir = tempDir('atc-ports-');
 	const row = (port, state) =>
 		`   0: 00000000:${port.toString(16).toUpperCase().padStart(4, '0')} 00000000:0000 ${state} 00000000:00000000\n`;
 	const run = ({ tcp = '', tcp6 = '', owner = '', caddyfile, packaged = '', replace = '' }) => {
@@ -665,7 +653,7 @@ test('a first installation stops at a firewall ufw would push out, and removes n
 // minutes of the build
 test('a first installation asks for systemd and for its own port before it changes anything', () => {
 	assert.ok(install.indexOf('can_run "$first_port"') < install.indexOf('log "Paketler"'));
-	const dir = mkdtempSync(join(tmpdir(), 'atc-can-run-'));
+	const dir = tempDir('atc-can-run-');
 	try {
 		const run = (port, systemd = dir) => {
 			writeFileSync(join(dir, 'tcp'), '   0: 0100007F:0F3C 00000000:0000 0A 0\n');
@@ -711,7 +699,7 @@ test('an option without its value and the help are answered in words', () => {
 
 // regression: the key of a package repository was trusted whatever it was
 test('a repository key is taken only when it is the one known', { skip: noGpg() }, () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-key-'));
+	const dir = tempDir('atc-key-');
 	const gpg = (...args) =>
 		spawnSync('gpg', ['--batch', '--homedir', dir, '--passphrase', '', ...args], {
 			encoding: 'utf8'

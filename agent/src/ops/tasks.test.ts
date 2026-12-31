@@ -1,6 +1,6 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { parseShows } from '../os/units.ts';
-import { appendFile, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { appendFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
@@ -207,7 +207,7 @@ describe('readRunLog', () => {
 		`{"inv":"${inv(n)}","event":"stop","at":"2026-12-19T10:0${n}:30Z","result":"success","status":"0"}\n`;
 
 	it('reads only what was added, holds an unfinished run back and rereads a trimmed log', async () => {
-		const dir = await mkdtemp(join(tmpdir(), 'runlog-'));
+		const dir = tempDir('runlog-');
 		const f = join(dir, 't.jsonl');
 		try {
 			await writeFile(f, start(1) + stop(1) + start(2));

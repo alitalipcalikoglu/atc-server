@@ -28,6 +28,8 @@
 				return { title: m.deploy_why_disk_title(), text: m.deploy_why_disk() };
 			case 'disk_limit':
 				return { title: m.deploy_why_disk_limit_title(), text: m.deploy_why_disk_limit() };
+			case 'networks':
+				return { title: m.deploy_why_networks_title(), text: m.deploy_why_networks() };
 			case 'port_busy':
 				return { title: m.deploy_why_port_title({ port: d.port }), text: m.deploy_why_port() };
 			case 'not_listening':

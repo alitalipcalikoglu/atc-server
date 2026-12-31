@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cpuModel, parseIpAddr, parseMounts, dmiValue, hostsWithName } from './system.ts';
 import { fstabWithSwap, nextSwapFile, parseProcSwaps, swapOfServer } from './swap.ts';
@@ -153,8 +152,6 @@ describe("the server's own name in /etc/hosts", () => {
 describe('the switch of the daily patches', () => {
 	it('lives in a file of the panel that apt reads after the others', () => {
 		expect(PERIODIC_CONF).toBe('/etc/apt/apt.conf.d/99zz-atc-server-periodic');
-		const source = readFileSync(new URL('../os/unattended-upgrades.ts', import.meta.url), 'utf8');
-		expect(source).not.toMatch(/write\(AUTO_UPGRADES/);
 	});
 
 	it('is read as apt reads it, and from the files when apt does not answer', () => {

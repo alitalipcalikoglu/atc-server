@@ -1,15 +1,14 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readWork, watchWork, worked, type Work } from './container-busy.ts';
 
 describe('what a container has done', () => {
 	let dir: string;
-	beforeEach(async () => {
-		dir = await mkdtemp(join(tmpdir(), 'busy-'));
+	beforeEach(() => {
+		dir = tempDir('busy-');
 	});
-	afterEach(() => rm(dir, { recursive: true, force: true }));
 
 	it('is read from its control group, all disks together', async () => {
 		expect(await readWork(dir)).toBeNull();

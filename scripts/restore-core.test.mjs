@@ -2,19 +2,11 @@
 // fail: the disk filling up, a crash or a power cut half way, the panel not starting, a broken
 // configuration in the backup. After each one the panel's database and configuration must be whole:
 // the old state, or the restored one.
+import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync
-} from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
 	checkpoint,
@@ -31,7 +23,7 @@ const Database = createRequire(import.meta.url)('better-sqlite3');
 
 /** A machine: a live WAL database and a configuration, plus a backup of another state. */
 function machine() {
-	const root = mkdtempSync(join(tmpdir(), 'atc-restore-'));
+	const root = tempDir('atc-restore-');
 	const db = join(root, 'var/panel.db');
 	const confDir = join(root, 'etc');
 	const backupDir = join(root, 'backups');

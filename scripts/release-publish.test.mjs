@@ -1,8 +1,8 @@
 // What a release is published with, and how the check of an update installs the one before.
+import { tempDir } from './lib/temp-dir.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -91,7 +91,7 @@ test('install.sh takes a build only when it was made for this Node and processor
 	const install = readFileSync(join(root, 'install.sh'), 'utf8');
 	const start = install.indexOf('came_built() {');
 	const fn = install.slice(start, install.indexOf('\n}\n', start) + 3);
-	const dir = mkdtempSync(join(tmpdir(), 'atc-prebuilt-'));
+	const dir = tempDir('atc-prebuilt-');
 	const put = (path, text) => {
 		mkdirSync(dirname(join(dir, path)), { recursive: true });
 		writeFileSync(join(dir, path), text);
@@ -107,20 +107,16 @@ test('install.sh takes a build only when it was made for this Node and processor
 			],
 			{ env: { PATH: `${dirname(process.execPath)}:${process.env.PATH}`, ...env } }
 		).status === 0;
-	try {
-		for (const f of ['build/handler.js', 'build-agent/agent.mjs']) put(f, '');
-		for (const f of ['argon2', 'node-pty']) put(`node_modules/${f}/index.js`, '');
-		assert.equal(taken(), false);
-		put('.prebuilt', '2.0.0 v26.1.0 x64\n');
-		assert.equal(taken(), true);
-		assert.equal(taken({ ATC_BUILD: '1' }), false);
-		put('.prebuilt', '2.0.0 v26.2.0 x64\n');
-		assert.equal(taken(), false);
-		put('.prebuilt', '2.0.0 v26.1.0 x64\n');
-		// made with a newer C library than the one here
-		put('node_modules/node-pty/index.js', 'throw new Error("GLIBC_2.99 not found")');
-		assert.equal(taken(), false);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+	for (const f of ['build/handler.js', 'build-agent/agent.mjs']) put(f, '');
+	for (const f of ['argon2', 'node-pty']) put(`node_modules/${f}/index.js`, '');
+	assert.equal(taken(), false);
+	put('.prebuilt', '2.0.0 v26.1.0 x64\n');
+	assert.equal(taken(), true);
+	assert.equal(taken({ ATC_BUILD: '1' }), false);
+	put('.prebuilt', '2.0.0 v26.2.0 x64\n');
+	assert.equal(taken(), false);
+	put('.prebuilt', '2.0.0 v26.1.0 x64\n');
+	// made with a newer C library than the one here
+	put('node_modules/node-pty/index.js', 'throw new Error("GLIBC_2.99 not found")');
+	assert.equal(taken(), false);
 });

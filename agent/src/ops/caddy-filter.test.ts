@@ -1,12 +1,12 @@
 // The panel's own build of Caddy put in place and taken back: what is on the disk at each end.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { rmSync } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CADDY_FILTER, filterAsset } from '../../../src/lib/shared/caddy-filter.ts';
 
-const dir = mkdtempSync(join(tmpdir(), 'caddy-filter-'));
+const dir = tempDir('caddy-filter-');
 vi.stubEnv('CADDY_FILTER_DIR', join(dir, 'filter'));
 vi.stubEnv('CADDY_FILTER_DROPIN', join(dir, 'zz.conf'));
 vi.stubEnv('CADDY_LOG_DIR', join(dir, 'log'));

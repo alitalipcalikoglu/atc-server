@@ -1,5 +1,5 @@
-import { mkdtempSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -23,7 +23,7 @@ const pragma = (db: ReturnType<typeof createDb>, p: string) =>
 
 describe('database care', () => {
 	it('turns on incremental vacuum, hands free pages back and checks the file on Sundays', async () => {
-		const db = createDb(join(mkdtempSync(join(tmpdir(), 'atc-care-')), 'panel.db'));
+		const db = createDb(join(tempDir('atc-care-'), 'panel.db'));
 		runMigrations(db);
 		const rows = Array.from({ length: 4_000 }, (_, i) => ({
 			at: new Date(i * 1000).toISOString(),
@@ -63,7 +63,7 @@ describe('database care', () => {
 
 	// a large file's check held the panel's event loop for its whole length
 	it('runs the integrity check on a thread of its own while the panel goes on', async () => {
-		const file = join(mkdtempSync(join(tmpdir(), 'atc-care-')), 'panel.db');
+		const file = join(tempDir('atc-care-'), 'panel.db');
 		const db = createDb(file);
 		runMigrations(db);
 		let ticks = 0;
@@ -77,7 +77,7 @@ describe('database care', () => {
 	// the copy for a backup went through the panel's connection: its page cache took the whole file,
 	// 26 MB with the reserve in it, and never gave it back
 	it('copies the file without its free pages and keeps none of it in memory', async () => {
-		const dir = mkdtempSync(join(tmpdir(), 'atc-care-'));
+		const dir = tempDir('atc-care-');
 		const db = createDb(join(dir, 'panel.db'));
 		runMigrations(db);
 		turnOnIncrementalVacuum(db);
@@ -101,7 +101,7 @@ describe('database care', () => {
 
 	// regression: rows whose owner is gone were never looked for
 	it('tells once a week of rows that point at a row that is not there', async () => {
-		const file = join(mkdtempSync(join(tmpdir(), 'atc-care-')), 'panel.db');
+		const file = join(tempDir('atc-care-'), 'panel.db');
 		const db = createDb(file);
 		runMigrations(db);
 		const sunday = () => careForDb(db, new Date('2026-12-20T03:30:00Z'), { pauseMs: 1 });
@@ -119,7 +119,7 @@ describe('database care', () => {
 
 	// the log was folded back on the panel's own thread, and a "busy" answer went unread
 	it('empties the write-ahead log beside the panel, which keeps writing meanwhile', async () => {
-		const file = join(mkdtempSync(join(tmpdir(), 'atc-care-')), 'panel.db');
+		const file = join(tempDir('atc-care-'), 'panel.db');
 		const db = createDb(file);
 		runMigrations(db);
 		const write = (n: number) =>
@@ -151,7 +151,7 @@ describe('database care', () => {
 
 	it('counts the nights somebody reads in the way, and tells after a few', async () => {
 		vi.mocked(fire).mockClear();
-		const file = join(mkdtempSync(join(tmpdir(), 'atc-care-')), 'panel.db');
+		const file = join(tempDir('atc-care-'), 'panel.db');
 		const db = createDb(file);
 		runMigrations(db);
 		const reader = createDb(file);

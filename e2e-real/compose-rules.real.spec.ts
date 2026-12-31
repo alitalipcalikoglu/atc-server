@@ -113,10 +113,14 @@ describe('a stack on the real Docker Compose', () => {
 			'compose.yaml': `services:\n  loop:\n    image: ${IMAGE}\n    command: ["sh", "-c", "exit 3"]\n    restart: always\n  once:\n    image: ${IMAGE}\n    command: ["sh", "-c", "exit 4"]\n  done:\n    image: ${IMAGE}\n    command: ["true"]\n`
 		});
 		await compose(dir, 'up');
-		await new Promise((r) => setTimeout(r, 4000));
-		const { services = [] } = await compose(dir, 'ps');
-		const by = Object.fromEntries(services.map((s) => [s.service, s]));
-		expect(by.loop?.restarts).toBeGreaterThan(0);
+		const look = async () => {
+			const { services = [] } = await compose(dir, 'ps');
+			return Object.fromEntries(services.map((s) => [s.service, s]));
+		};
+		await expect
+			.poll(async () => (await look()).loop?.restarts, { timeout: 30_000, interval: 300 })
+			.toBeGreaterThan(0);
+		const by = await look();
 		expect(by.once).toMatchObject({ state: 'exited', exitCode: 4, restarts: 0 });
 		expect(by.done).toMatchObject({ state: 'exited', exitCode: 0 });
 		await compose(dir, 'down');

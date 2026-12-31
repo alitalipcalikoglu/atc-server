@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
 	chooseTaker,
 	isDatabaseImage,
@@ -236,8 +236,7 @@ describe('who is ended', () => {
 describe('the control groups', () => {
 	let dir: string;
 	const id = 'a'.repeat(64);
-	beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'cg-'))));
-	afterEach(() => rmSync(dir, { recursive: true, force: true }));
+	beforeEach(() => void (dir = tempDir('cg-')));
 
 	it('are found in both layouts, and a container is ended through its own', () => {
 		mkdirSync(join(dir, `system.slice/docker-${id}.scope`), { recursive: true });
@@ -347,10 +346,9 @@ describe('the names of the running apps', () => {
 	const listed = (...pids: number[]) =>
 		writeFileSync(join(group(), 'cgroup.procs'), pids.join('\n') + '\n');
 	beforeEach(() => {
-		base = mkdtempSync(join(tmpdir(), 'atc-names-'));
+		base = tempDir('atc-names-');
 		mkdirSync(group(), { recursive: true });
 	});
-	afterEach(() => rmSync(base, { recursive: true, force: true }));
 
 	it('are read once for as long as the process is seen', () => {
 		const names: Parameters<typeof runningApps>[3] = new Map();

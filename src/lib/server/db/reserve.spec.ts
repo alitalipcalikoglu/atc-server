@@ -1,14 +1,13 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { careForDb } from './care.js';
 import Database from 'better-sqlite3';
 import { createDb, runMigrations } from './index.js';
 import { growLog, keepReserve, RESERVE_BYTES } from './reserve.js';
 
-const dir = mkdtempSync(join(tmpdir(), 'reserve-'));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir('reserve-');
 const num = (db: ReturnType<typeof createDb>, p: string) =>
 	Number(db.$client.pragma(p, { simple: true }));
 
@@ -89,19 +88,15 @@ it('closes its connection when the disk or the database refuses', async () => {
 // database connection of its own, which left memory behind in the process each time
 it('fills the file beside the database without a thread when only that is short', async () => {
 	const { fillRoom } = await import('./reserve.js');
-	const own = mkdtempSync(join(tmpdir(), 'atc-room-'));
-	try {
-		const room = join(own, 'room');
-		writeFileSync(room, Buffer.alloc(1000, 1));
-		expect(await fillRoom(room, 10_000, 4096)).toBe(true);
-		const bytes = readFileSync(room);
-		expect(bytes.length).toBeGreaterThanOrEqual(10_000);
-		// written, not a hole
-		expect(bytes.subarray(0, 10_000).every((b) => b === 1)).toBe(true);
-		expect(await fillRoom(room, 10_000, 4096)).toBe(false);
-	} finally {
-		rmSync(own, { recursive: true, force: true });
-	}
+	const own = tempDir('atc-room-');
+	const room = join(own, 'room');
+	writeFileSync(room, Buffer.alloc(1000, 1));
+	expect(await fillRoom(room, 10_000, 4096)).toBe(true);
+	const bytes = readFileSync(room);
+	expect(bytes.length).toBeGreaterThanOrEqual(10_000);
+	// written, not a hole
+	expect(bytes.subarray(0, 10_000).every((b) => b === 1)).toBe(true);
+	expect(await fillRoom(room, 10_000, 4096)).toBe(false);
 });
 
 it('makes a reserve that fell a little below its limit whole again, not just up to the limit', async () => {

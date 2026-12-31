@@ -1,5 +1,3 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { ops } from '#lib/shared/agent/ops.js';
 import { appAction, appProcesses } from './app-runtime.js';
@@ -98,20 +96,11 @@ it('refuses to change a process outside the turn of its app', async () => {
 	expect(call).toHaveBeenCalledTimes(3);
 });
 
-it('knows every operation on processes, and those that need a turn go through one door', () => {
+// (that those that need a turn go through one door is the lint rule `process-turn`)
+it('knows every operation on processes', () => {
 	expect(Object.keys(PM2_OPS).sort()).toEqual(
 		Object.keys(ops)
 			.filter((o) => o.startsWith('pm2.'))
 			.sort()
 	);
-	const guarded = Object.entries(PM2_OPS).flatMap(([op, kind]) => (kind === 'turn' ? [op] : []));
-	const direct = readdirSync('src', { recursive: true, encoding: 'utf8' })
-		.filter((f) => /\.(ts|svelte)$/.test(f) && !/\.(spec|test)\.ts$|-testing\.ts$/.test(f))
-		.flatMap((f) => {
-			const text = readFileSync(join('src', f), 'utf8');
-			return guarded
-				.filter((op) => new RegExp(`\\bcall\\(\\s*'${op.replace('.', '\\.')}'`).test(text))
-				.map((op) => `${f}: ${op}`);
-		});
-	expect(direct).toEqual([]);
 });

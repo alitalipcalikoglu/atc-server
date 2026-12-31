@@ -1,13 +1,13 @@
+import { tempDir } from './lib/temp-dir.mjs';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { watchSyncs, writeDurable } from './lib/durable.mjs';
 
 // regression: the setup wrote the only copy of the keys without forcing it to the disk
 test('a file and the folder that names it are on the disk, with its mode, and nothing is left beside it', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-durable-'));
+	const dir = tempDir('atc-durable-');
 	const synced = [];
 	watchSyncs((path) => synced.push(path));
 	try {

@@ -1,10 +1,10 @@
 // Installation, update and restore change the release in use or the database: each takes one lock,
 // and one started while another runs stops at once.
+import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -38,14 +38,13 @@ test('an update tells its end after its files are gone and the lock is free', ()
 		assert.ok(start > 0, `update.sh lacks ${from}`);
 		return script.slice(start, script.indexOf('\n}\n', start) + 3);
 	};
-	const dir = mkdtempSync(join(tmpdir(), 'atc-update-end-'));
-	try {
-		mkdirSync(join(dir, 'releases/.download.x/node_modules'), { recursive: true });
-		const r = spawnSync(
-			'bash',
-			[
-				'-c',
-				`set -euo pipefail
+	const dir = tempDir('atc-update-end-');
+	mkdirSync(join(dir, 'releases/.download.x/node_modules'), { recursive: true });
+	const r = spawnSync(
+		'bash',
+		[
+			'-c',
+			`set -euo pipefail
 APP_DIR="$1" RUN_DIR="$1/run" CHANGING="$1/changing.pid" STATE="$1/state.json" ID=x PREV=p PHASE=build STEPS="" WORK="" KEPT="" TOKEN_FILE=""
 ${cut('tidy() {')}
 ${cut('state() {')}
@@ -54,15 +53,12 @@ exec 9>"$1/lock"; flock -n 9
 mv() { command mv "$@"; echo "$(ls -A "$APP_DIR/releases" | wc -l) $(flock -n "$APP_DIR/lock" echo free || echo held)"; }
 state running build
 state rolled_back build "went back"`,
-				'bash',
-				dir
-			],
-			{ encoding: 'utf8' }
-		);
-		assert.equal(r.stderr, '');
-		assert.deepEqual(r.stdout.trim().split('\n'), ['1 held', '0 free']);
-		assert.equal(JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')).status, 'rolled_back');
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+			'bash',
+			dir
+		],
+		{ encoding: 'utf8' }
+	);
+	assert.equal(r.stderr, '');
+	assert.deepEqual(r.stdout.trim().split('\n'), ['1 held', '0 free']);
+	assert.equal(JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')).status, 'rolled_back');
 });

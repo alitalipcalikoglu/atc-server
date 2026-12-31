@@ -1,9 +1,9 @@
 // The arguments of the command-line scripts (scripts/lib/cli.mjs) and the `atc` command.
+import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ADMIN_LOCK, CliError, parseArgs, underAdminLock } from './lib/cli.mjs';
 
@@ -37,7 +37,7 @@ test('refuses what it does not know, what is there twice and what lacks its valu
 });
 
 test('each script stops on a mistyped option before it does anything', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-cli-'));
+	const dir = tempDir('atc-cli-');
 	try {
 		writeFileSync(join(dir, 'copy.db'), 'not a database');
 		const run = (script, ...args) =>
@@ -96,7 +96,7 @@ test('runs again under the lock, and not when the caller holds it', () => {
 // regression: the documents wrote `npm run doctor` and `npm run restore`; a server has
 // neither npm nor node on its PATH
 test("atc runs the scripts of the release in use with the panel's own Node", () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-cmd-'));
+	const dir = tempDir('atc-cmd-');
 	try {
 		mkdirSync(join(dir, 'runtime/node/bin'), { recursive: true });
 		mkdirSync(join(dir, 'current/scripts'), { recursive: true });

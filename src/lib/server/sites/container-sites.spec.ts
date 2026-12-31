@@ -251,14 +251,17 @@ describe('following the containers of sites', () => {
 		let tell: () => void = () => undefined;
 		const sync = vi.fn(() => Promise.resolve());
 		const follow = (onEvent: () => void) => ((tell = onEvent), stream());
+		// (its own clock: on a busy machine the pauses grew and it looked twice)
+		vi.useFakeTimers();
 		const w = watchContainers({ wanted: () => true, sync, follow, settleMs: 60, settleMaxMs: 150 });
 		w.look();
 		for (let i = 0; i < 25; i++) {
 			tell();
-			await wait(10);
+			await vi.advanceTimersByTimeAsync(10);
 		}
 		expect(sync).toHaveBeenCalledOnce();
 		w.stop();
+		vi.useRealTimers();
 	});
 
 	it('reads the list once after the events of one change, and follows only while a site needs it', async () => {

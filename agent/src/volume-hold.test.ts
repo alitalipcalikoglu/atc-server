@@ -1,7 +1,6 @@
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { readdirSync } from 'node:fs';
+import { beforeEach, expect, it } from 'vitest';
 import { holdVolume, mountArgs, releaseHeldVolumes, releaseVolume } from './volume-hold.ts';
 
 const POINT = '/var/lib/docker/volumes/shop_media/_data';
@@ -25,11 +24,10 @@ const deps = () => ({
 	}
 });
 beforeEach(() => {
-	dir = mkdtempSync(join(tmpdir(), 'atc-volume-hold-'));
+	dir = tempDir('atc-volume-hold-');
 	mounts = [];
 	ran = [];
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 // regression: a volume with driver options is mounted only while a container runs; the backup
 // of a stack that was down read its empty folder and counted as whole

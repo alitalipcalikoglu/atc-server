@@ -1,27 +1,28 @@
 // The source files of more than 500 lines, and why each is one file (rule `long-file` of
 // dup-check.mjs). A file grows past the limit only with a line here: a reason about its topic, never
-// about the work it would be. One that got shorter loses its line.
+// about the work it would be. One that got shorter loses its line. Past 800 lines the entry is
+// `[how long it may get, why]`.
 export const LONG_LIMIT = 500;
 
-/** @type {Record<string, string>} */
+/** @type {Record<string, string | [number, string]>} */
 export const LONG_FILES = {
 	'agent/src/ops/restic.ts': 'the ops on a repository; running and installing restic are apart',
 	'agent/src/ops/tasks.ts': 'one unit and timer per task: written, read and run',
 	'agent/src/os/ufw.ts': 'one interface, that of ufw: what it says beside what is asked of it',
-	'install.sh': 'runs as one file from `curl | bash`',
+	'install.sh': [900, 'runs as one file from `curl | bash`'],
 	'install/update.sh': 'one sequence: the steps of an update and the way back',
-	'scripts/os-test/exercise.mjs': 'one scenario, played in order',
-	'scripts/os-test/features.mjs': 'one scenario, played in order',
-	'scripts/os-test/memory.mjs': 'one scenario, played in order',
 	'scripts/soak.mjs': 'one run: the load and what is measured under it',
 	'src/lib/server/backup/backup-actions.ts': 'the actions of one page, apart from each other',
 	'src/lib/server/backup/backup-view.ts': 'what one page shows, a short part for each card',
 	'src/lib/server/backup/restore-docker.ts':
 		'one flow: a restore of Docker, from the repository to the new container',
-	'src/lib/server/caddy/config.ts': 'one document: the configuration of Caddy, part by part',
+	'src/lib/server/caddy/config.ts': [
+		1100,
+		'one document: the configuration of Caddy, part by part'
+	],
 	'src/lib/server/caddy/load.ts': 'one state: what Caddy runs with, and what it refused',
 	'src/lib/server/databases/containers.ts': 'the engines as containers, one topic',
-	'src/lib/server/db/schema.ts': 'one list: the tables',
+	'src/lib/server/db/schema.ts': [1300, 'one list: the tables'],
 	'src/lib/server/docker/docker-actions.ts': 'the actions of one page, short and apart',
 	'src/lib/server/docker/docker-fake.ts': 'one stand-in with one state',
 	'src/lib/server/docker/stacks.ts': 'the stacks: their files, their jobs, their record',

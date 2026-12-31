@@ -1,7 +1,7 @@
 // regression: doctor said "healthy" with Caddy down, the disk full or the recovery failed
+import { tempDir } from './lib/temp-dir.mjs';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
@@ -30,16 +30,12 @@ test('the Node version is the one the installer pins', () => {
 
 // regression: the timer ran every minute and its script did nothing, and doctor was content
 test('the watchdog counts as working only when it left its counts lately', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'doctor-'));
-	try {
-		const file = join(dir, 'misses.json');
-		assert.equal(watchdogLooked(file), false);
-		writeFileSync(file, '{}');
-		assert.equal(watchdogLooked(file), true);
-		assert.equal(watchdogLooked(file, Date.now() + 10 * 60_000), false);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+	const dir = tempDir('doctor-');
+	const file = join(dir, 'misses.json');
+	assert.equal(watchdogLooked(file), false);
+	writeFileSync(file, '{}');
+	assert.equal(watchdogLooked(file), true);
+	assert.equal(watchdogLooked(file, Date.now() + 10 * 60_000), false);
 });
 
 test('a file system is too full by bytes, by share or by file entries', () => {

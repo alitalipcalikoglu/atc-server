@@ -63,12 +63,67 @@ export function checkLongFiles(files, reasons = LONG_FILES, limit = LONG_LIMIT) 
 		const lines = text.split('\n').length - 1;
 		if (lines > limit && !reasons[path])
 			add(path, `${lines} lines; part it by topic, or say in scripts/long-files.mjs why it is one`);
+		// past twice that a sentence is not enough: the entry names how long it may get
+		const most = Array.isArray(reasons[path]) ? reasons[path][0] : limit * 1.6;
+		if (reasons[path] && lines > most)
+			add(path, `${lines} lines, ${most} allowed; part it by topic`);
 		if (lines <= limit && reasons[path])
 			add(path, 'no longer long; take its line out of scripts/long-files.mjs');
 	}
 	for (const path of Object.keys(reasons))
 		if (!files.has(path)) add(path, 'not there; take its line out of scripts/long-files.mjs');
 	return out;
+}
+
+// guard-table: every guard is in the table of docs/DEVELOPMENT.md with its file, and none that is gone:
+// there were six mechanisms, and nothing said which guards what.
+export function checkGuardTable(files, doc) {
+	const out = [];
+	const rows = doc.split('\n').filter((l) => l.startsWith('| '));
+	const add = (path, message) => out.push({ path, line: 1, rule: 'guard-table', message });
+	const at = 'src/lib/server/';
+	for (const [path, text] of files) {
+		if (!path.startsWith(at) || !/\.ts$/.test(path) || /\.spec\.ts$|-testing\.ts$/.test(path))
+			continue;
+		if (!/[=?] (oneAtATime|keyedTurns)\(\)/.test(text)) continue;
+		if (!rows.some((l) => l.includes(`\`${path.slice(at.length)}\``)))
+			add(path, 'a guard that is not in the table of docs/DEVELOPMENT.md');
+	}
+	for (const [, name, file] of rows
+		.join('\n')
+		.matchAll(/`(\w+)`[^|`]*(?:`\w+`[^|`]*)*\(`([\w/.-]+)`\)/g))
+		if (!files.get(at + file)?.includes(name))
+			add('docs/DEVELOPMENT.md', `${name} is not in ${file} any more`);
+	return out;
+}
+
+// process-turn: a process is started, stopped or removed through `changeProcess`, which asks for the turn
+// of its app: four releases in a row had one more place that did not.
+const TURN_OPS = /^\t'(pm2\.\w+)': 'turn'/gm;
+export function checkPm2Turns(files) {
+	const table = files.get('src/lib/server/apps/app-turn.ts');
+	if (table === undefined) return [];
+	const ops = [...table.matchAll(TURN_OPS)].map((m) => m[1].replace('.', '\\.'));
+	if (ops.length === 0)
+		return [
+			{
+				path: 'src/lib/server/apps/app-turn.ts',
+				line: 1,
+				rule: 'process-turn',
+				message: 'no operation of PM2_OPS needs a turn: the rule lost its list'
+			}
+		];
+	const direct = new RegExp(`\\bcall\\(\\s*'(?:${ops.join('|')})'`, 'g');
+	return [...files].flatMap(([path, text]) =>
+		!/^src\/.*\.(ts|svelte)$/.test(path) || /\.(spec|test)\.ts$|-testing\.ts$/.test(path)
+			? []
+			: [...text.matchAll(direct)].map((m) => ({
+					path,
+					line: text.slice(0, m.index).split('\n').length,
+					rule: 'process-turn',
+					message: 'a process is changed without the turn of its app; use changeProcess'
+				}))
+	);
 }
 
 // fake-branch: the panel's code does not ask whether a browser test runs it: a branch for the tests is

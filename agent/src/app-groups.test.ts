@@ -1,5 +1,5 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
@@ -26,7 +26,7 @@ let base = '';
 let group = '';
 let proc = '';
 beforeEach(() => {
-	base = mkdtempSync(join(tmpdir(), 'atc-groups-'));
+	base = tempDir('atc-groups-');
 	group = join(base, 'system.slice/pm2-root.service');
 	proc = join(base, 'proc');
 	mkdirSync(group, { recursive: true });

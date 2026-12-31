@@ -29,6 +29,7 @@ import { installedVersion as resticVersion, installRestic } from './ops/restic-i
 import { sweepCheckCaches, sweepOldCaches } from './ops/restic-cache.ts';
 import { watchRemoteDisks } from './ops/remote-disk-watch.ts';
 import { restoreDockerGuards } from './ops/vpn-guards.ts';
+import { moreNetworks } from './ops/docker.ts';
 import { jailNotSynced, syncJailPorts } from './ops/fail2ban.ts';
 import { maskFindings } from './ops/caddy-access.ts';
 import { watchApps } from './app-groups.ts';
@@ -87,6 +88,10 @@ await restoreReplaced().then(
 );
 await ensureGitUser().catch((err) => log.error({ err }, 'the account for Git could not be made'));
 await restoreDockerGuards();
+await moreNetworks().then(
+	(done) => done && log.info('Docker has room for more networks from its next start on'),
+	(err: unknown) => log.warn({ err }, 'the settings of Docker could not be written')
+);
 await resumeUndo().catch((err: unknown) => log.error({ err }, 'changes on trial were not resumed'));
 // Before the first request, but not for ever: a log folder kept on a disk that does not answer
 // held the start here, and the agent never listened. What is not done by the

@@ -1,13 +1,12 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { open, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it } from 'vitest';
 import { replaceSystemFile, rewriteSystemFile, writeDurable } from './system-file.ts';
 
 let dir: string;
-beforeEach(() => (dir = mkdtempSync(join(tmpdir(), 'atc-sysfile-'))));
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+beforeEach(() => (dir = tempDir('atc-sysfile-')));
 
 // regression: /etc/fstab was cut short and then written; a full disk or a power cut in
 // between left it empty, and a failed read wrote it anew from nothing

@@ -1,13 +1,5 @@
-import {
-	appendFileSync,
-	cpSync,
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	rmSync,
-	writeFileSync
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { appendFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createDb, MIGRATIONS_FOLDER, runMigrations, type Db } from './index.js';
@@ -33,7 +25,7 @@ function folderBefore(tag: string): string {
 	return folderOf(upTo);
 }
 function folderOf(count: number): string {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-migrations-'));
+	const dir = tempDir('atc-migrations-');
 	made.push(dir);
 	mkdirSync(join(dir, 'meta'));
 	const entries = journal.entries.slice(0, count);
@@ -314,7 +306,7 @@ it('a migration that is cut off leaves the database as it was, and the next star
 // regression: `PRAGMA foreign_keys=OFF` in a migration does nothing inside the transaction all of them
 // run in, so making a table anew deleted every row that pointed at it
 it('keeps the rows that point at a table a migration makes anew', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-migrations-'));
+	const dir = tempDir('atc-migrations-');
 	made.push(dir);
 	mkdirSync(join(dir, 'meta'));
 	const files = [

@@ -1,5 +1,5 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -334,7 +334,7 @@ describe('catalogs going away (migration 0035)', () => {
 	afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 	it('keeps a catalog template an app was installed from as an own template', () => {
-		dir = mkdtempSync(join(tmpdir(), 'atc-mig-'));
+		dir = tempDir('atc-mig-');
 		const folder = join(dir, 'drizzle');
 		cpSync('drizzle', folder, { recursive: true });
 		const journal = JSON.parse(readFileSync(join(folder, 'meta/_journal.json'), 'utf8')) as {

@@ -1,8 +1,8 @@
 // regression: path claims compared paths as text, so a move through a symbolic link ran
 // beside a delete of the same folder
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { realPathOf } from '../protected-paths.ts';
 import './fs.ts';
@@ -15,13 +15,12 @@ import {
 
 let root: string;
 beforeAll(() => {
-	root = realpathSync(mkdtempSync(join(tmpdir(), 'atc-realpath-')));
+	root = realpathSync(tempDir('atc-realpath-'));
 	mkdirSync(join(root, 'data/site'), { recursive: true });
 	writeFileSync(join(root, 'data/site/index.html'), 'x');
 	symlinkSync(join(root, 'data'), join(root, 'link'));
 	symlinkSync('data/site', join(root, 'rel-site'));
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
 beforeEach(() => resetPathClaims());
 
 const real: RealPaths = (paths) => Promise.all(paths.map(realPathOf));

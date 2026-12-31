@@ -1,6 +1,6 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
 	diskVerdict,
@@ -169,32 +169,28 @@ it('watches the disk where the uploads of a remote disk wait, without holding th
 // regression: a dump loaded into a database was no work that fills a disk; a large one took
 // Docker's disk to zero, and every database on it with it
 it('holds the size of a dump on the disk of Docker while it is loaded into a database', async () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-guard-'));
+	const dir = tempDir('atc-guard-');
 	const dump = join(dir, 'a.dump');
 	writeFileSync(dump, Buffer.alloc(4096));
-	try {
-		const held = new Holds();
-		const own = { ...watch, held };
-		const load = { id: 'db', cmd: ['psql'], env: [], stdinFile: dump, timeoutMs: 1000 } as never;
-		disk.free = 10 * GB;
-		const stop = vi.fn();
-		const guard = await guardDisk('docker.exec', load, stop, own);
-		expect(held.on('8:1')).toBe(4096);
-		disk.free = 0.9 * GB;
-		await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
-		expect(guard.end()).toMatchObject({ code: 'no_space' });
-		// and it does not begin below the reserve
-		disk.free = 1.5 * GB;
-		await expect(guardDisk('docker.exec', load, vi.fn(), own)).rejects.toMatchObject({
-			code: 'no_space',
-			detail: { disk: { path: '/var/lib/docker' } }
-		});
-		// a command that reads and writes no file is not looked at
-		const plain = { id: 'db', cmd: ['true'], env: [], timeoutMs: 1000 } as never;
-		expect((await guardDisk('docker.exec', plain, vi.fn(), own)).end()).toBeNull();
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+	const held = new Holds();
+	const own = { ...watch, held };
+	const load = { id: 'db', cmd: ['psql'], env: [], stdinFile: dump, timeoutMs: 1000 } as never;
+	disk.free = 10 * GB;
+	const stop = vi.fn();
+	const guard = await guardDisk('docker.exec', load, stop, own);
+	expect(held.on('8:1')).toBe(4096);
+	disk.free = 0.9 * GB;
+	await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+	expect(guard.end()).toMatchObject({ code: 'no_space' });
+	// and it does not begin below the reserve
+	disk.free = 1.5 * GB;
+	await expect(guardDisk('docker.exec', load, vi.fn(), own)).rejects.toMatchObject({
+		code: 'no_space',
+		detail: { disk: { path: '/var/lib/docker' } }
+	});
+	// a command that reads and writes no file is not looked at
+	const plain = { id: 'db', cmd: ['true'], env: [], timeoutMs: 1000 } as never;
+	expect((await guardDisk('docker.exec', plain, vi.fn(), own)).end()).toBeNull();
 });
 
 it('asks for the room a whole update takes on the disks it is made on', async () => {

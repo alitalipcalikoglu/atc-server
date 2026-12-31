@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { diagnose, failsAgain } from './deploy-diagnosis.js';
 
 describe('diagnose', () => {
+	it('knows a Docker that has no room for another network', () => {
+		expect(
+			diagnose('Error response from daemon: all predefined address pools have been fully subnetted')
+		).toEqual({ code: 'networks' });
+	});
 	it('names the missing variable', () => {
 		expect(
 			diagnose('error: Environment variable not found: DATABASE_URL.\n  -->  schema.prisma:10')

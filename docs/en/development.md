@@ -265,6 +265,7 @@ To upgrade the Caddy build: in `caddy/`, upgrade the modules with `go get` and r
 | `field-row` | The button next to a field is in the field's own row. |
 | `folder-direction` | The `db`, `agent` and `platform` folders load nothing from the topic folders. A part that everyone uses does not stay tied to one topic. |
 | `glossary` | The terms in the glossary are used in texts. |
+| `guard-table` | Every guard against work at the same time is in the table of this document, with its file. |
 | `hand-sleep` | A wait is written with `node:timers/promises`. It shows whether it delays the panel's shutdown. |
 | `header-actions` | The buttons in a card header are always of the same kind and in the same order. |
 | `hint-misuse` | The question mark is only for extra information. Information that is needed is written visibly. |
@@ -272,7 +273,7 @@ To upgrade the Caddy build: in `caddy/`, upgrade the modules with `go get` and r
 | `label-dash` | A label does not start with a hyphen or a minus icon. |
 | `label-wrapper` | A field label is not written by hand. |
 | `lonely-form` | A setting with a single switch is not a form. It is a switch that applies when it changes. |
-| `long-file` | A source file over 500 lines has its reason in `scripts/long-files.mjs`. If it has more than one topic, it is split. |
+| `long-file` | A source file over 500 lines has its reason in `scripts/long-files.mjs`. If it has more than one topic, it is split. Over 800 lines, the entry also says how long it may get. |
 | `unit-state` | The state of a systemd unit is asked through one file (`agent/src/os/units.ts`). |
 | `own-envelope` | Who did it, the line of the audit log and the shape of the answer come from one file (`platform/action-kit.ts`). |
 | `loose-rename` | So that no half-written file is left, a file is put in place with a single helper. |
@@ -287,6 +288,7 @@ To upgrade the Caddy build: in `caddy/`, upgrade the modules with `go get` and r
 | `page-tabs` | A page with three or more topics is split into tabs. |
 | `palette-tone` | The theme variable is used instead of a color tone. |
 | `partial-agent` | The real test that runs the agent's actions loads all of them. When a file is split, no action is lost. |
+| `process-turn` | A process changes only in the turn of its application (`changeProcess`). |
 | `raw-action` | Row buttons are sent with `RowActions`. |
 | `raw-action-url` | The form address is written with `act()`. The open tab is kept. |
 | `raw-alert` | An alert box is a `Notice` or `FormError` component. |

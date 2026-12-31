@@ -1,7 +1,5 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { describe, expect, it } from 'vitest';
 import { handleFs } from '../../../e2e/fake-fs.ts';
 import type { OpName } from '../../../src/lib/shared/agent/ops.ts';
 import { callOp } from './op-call.ts';
@@ -14,10 +12,9 @@ import './fs-write.ts';
 // review (whole-project analysis): the browser tests run on a stand-in for the file operations, and
 // nothing said when it answered differently from the agent. The same steps go to both: what is
 // refused, with which code, and what an accepted step answers have to be the same.
-const real = mkdtempSync(join(tmpdir(), 'fs-contract-'));
+const real = tempDir('fs-contract-');
 const fake = '/srv/contract';
 handleFs('fs.mkdir', { path: fake }, () => undefined);
-afterAll(() => rmSync(real, { recursive: true, force: true }));
 
 type Step = [op: OpName, params: Record<string, unknown>, show?: string[]];
 const b64 = (s: string) => Buffer.from(s).toString('base64');

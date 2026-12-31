@@ -1,13 +1,14 @@
 // Docker ops against a stand-in engine on a unix socket: what is left behind when Docker refuses a
 // step half way.
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { withSignal } from '../cancel.ts';
 
-const socketPath = join(mkdtempSync(join(tmpdir(), 'atc-engine-')), 'docker.sock');
+const socketPath = join(tempDir('atc-engine-'), 'docker.sock');
 process.env.DOCKER_SOCKET = socketPath;
 
 type Route = (req: IncomingMessage, body: string, res: ServerResponse) => boolean;
@@ -298,7 +299,7 @@ describe('docker ops that are cancelled half way', () => {
 // PostgreSQL 18 on the data is one level down, and MariaDB's was not looked for at all
 describe('the cleanup of volumes nobody uses', () => {
 	it('leaves the unnamed volumes that hold a database and says how many', async () => {
-		const root = mkdtempSync(join(tmpdir(), 'atc-volumes-'));
+		const root = tempDir('atc-volumes-');
 		const volume = (name: string, files: string[]) => {
 			for (const f of files) {
 				mkdirSync(join(root, name, f, '..'), { recursive: true });

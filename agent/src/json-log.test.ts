@@ -1,7 +1,7 @@
-import { appendFile, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { appendFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { diskSize, emptyJsonLog, parseJsonLog, tailJsonLog } from './json-log.ts';
 
 const rec = (log: string, stream = 'stdout') =>
@@ -12,11 +12,10 @@ const lines = (n: number, name = 'line') =>
 describe('json log', () => {
 	let dir: string;
 	let path: string;
-	beforeEach(async () => {
-		dir = await mkdtemp(join(tmpdir(), 'atc-json-log-'));
+	beforeEach(() => {
+		dir = tempDir('atc-json-log-');
 		path = join(dir, 'c-json.log');
 	});
-	afterEach(() => rm(dir, { recursive: true, force: true }));
 	const tail = async (n: number) => (await tailJsonLog(path, n)).map((r) => r.line);
 
 	it('reads the last lines across chunks and from the rotated copy', async () => {

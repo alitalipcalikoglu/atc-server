@@ -1,6 +1,6 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { claimDatabase } from '#lib/server/databases/holds.js';
@@ -187,27 +187,23 @@ describe('an update beside running work', () => {
 	// regression: the new panel answers while its installer still looks whether it is healthy, and took
 	// changes the way back threw away; an update on the command line never closed the panel at all
 	it('is closed to changes while an installer is at work, whoever started it', async () => {
-		const dir = mkdtempSync(join(tmpdir(), 'atc-mark-'));
+		const dir = tempDir('atc-mark-');
 		const mark = join(dir, 'changing.pid');
-		try {
-			expect(closedToChanges(mark)).toBe(false);
-			// root's process 1 is there although it may not be ours to signal
-			for (const pid of [process.pid, 1]) {
-				writeFileSync(mark, String(pid));
-				expect(closedToChanges(mark), String(pid)).toBe(true);
-			}
-			const gone = spawnSync('true').pid;
-			for (const left of [String(gone), '', 'x', '0']) {
-				writeFileSync(mark, left);
-				expect(closedToChanges(mark), left).toBe(false);
-			}
-			writeFileSync(mark, String(process.pid));
-			const longAgo = new Date(Date.now() - 7 * 3600_000);
-			utimesSync(mark, longAgo, longAgo);
-			expect(closedToChanges(mark)).toBe(false);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
+		expect(closedToChanges(mark)).toBe(false);
+		// root's process 1 is there although it may not be ours to signal
+		for (const pid of [process.pid, 1]) {
+			writeFileSync(mark, String(pid));
+			expect(closedToChanges(mark), String(pid)).toBe(true);
 		}
+		const gone = spawnSync('true').pid;
+		for (const left of [String(gone), '', 'x', '0']) {
+			writeFileSync(mark, left);
+			expect(closedToChanges(mark), left).toBe(false);
+		}
+		writeFileSync(mark, String(process.pid));
+		const longAgo = new Date(Date.now() - 7 * 3600_000);
+		utimesSync(mark, longAgo, longAgo);
+		expect(closedToChanges(mark)).toBe(false);
 		// an account made from an invitation would go with the database too; signing in stays open
 		closeToNewWork();
 		const guest = (id: string) =>

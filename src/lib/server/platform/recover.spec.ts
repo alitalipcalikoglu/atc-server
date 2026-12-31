@@ -1,6 +1,6 @@
 // scripts/recover.mjs against a real panel database: what it writes must work in the panel.
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -52,7 +52,7 @@ const add = (username: string) =>
 		.get();
 
 beforeEach(() => {
-	dir = mkdtempSync(join(tmpdir(), 'atc-recover-'));
+	dir = tempDir('atc-recover-');
 	db = createDb(join(dir, 'panel.db'));
 	runMigrations(db);
 	raw = new Database(join(dir, 'panel.db'));

@@ -1,7 +1,7 @@
+import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { exitCodes, idleGrowth, verdict } from './perf-verdict.mjs';
 
@@ -19,14 +19,10 @@ const soak = (findings) => ({
 });
 
 const inFolder = (files, fn) => {
-	const dir = mkdtempSync(join(tmpdir(), 'perf-'));
-	try {
-		for (const [name, data] of Object.entries(files))
-			writeFileSync(join(dir, name), typeof data === 'string' ? data : JSON.stringify(data));
-		return fn(dir);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+	const dir = tempDir('perf-');
+	for (const [name, data] of Object.entries(files))
+		writeFileSync(join(dir, name), typeof data === 'string' ? data : JSON.stringify(data));
+	return fn(dir);
 };
 
 // regression: the comparison went green whatever the soak said, and with measurements missing

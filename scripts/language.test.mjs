@@ -1,10 +1,10 @@
 // What the installer and the `atc` commands say exists in Turkish and in English: every message is
 // written in both side by side, and nothing Turkish is said outside such a pair.
+import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '..');
@@ -110,25 +110,21 @@ test('the installer speaks the language asked for, before anything else is read'
 });
 
 test('the commands speak the language the setup wrote', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-lang-'));
-	try {
-		const run = (file, env, ...args) =>
-			spawnSync(process.execPath, [join(root, file), ...args], {
-				encoding: 'utf8',
-				env: { PATH: process.env.PATH, ATC_CONF_DIR: dir, ...env }
-			}).stderr;
-		assert.match(run('scripts/logs.mjs', {}, '--x'), /^bilinmeyen seçenek: --x/);
-		writeFileSync(join(dir, 'panel.env'), 'ATC_LANG=en\n');
-		assert.match(run('scripts/logs.mjs', {}, '--x'), /^unknown option: --x\n\nUsage: atc logs/);
-		assert.match(run('scripts/logs.mjs', { ATC_LANG: 'tr' }, '--x'), /^bilinmeyen/);
-		assert.match(run('scripts/setup.mjs', {}, '--lang', 'tr', '--x'), /^bilinmeyen seçenek/);
-		assert.match(run('scripts/setup.mjs', {}, '--lang', 'de'), /--lang is either tr or en/);
-		const help = execFileSync('bash', [join(root, 'install/atc'), 'help'], {
+	const dir = tempDir('atc-lang-');
+	const run = (file, env, ...args) =>
+		spawnSync(process.execPath, [join(root, file), ...args], {
 			encoding: 'utf8',
-			env: { PATH: process.env.PATH, ATC_CONF_DIR: dir }
-		});
-		assert.match(help, /^Usage: atc/);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+			env: { PATH: process.env.PATH, ATC_CONF_DIR: dir, ...env }
+		}).stderr;
+	assert.match(run('scripts/logs.mjs', {}, '--x'), /^bilinmeyen seçenek: --x/);
+	writeFileSync(join(dir, 'panel.env'), 'ATC_LANG=en\n');
+	assert.match(run('scripts/logs.mjs', {}, '--x'), /^unknown option: --x\n\nUsage: atc logs/);
+	assert.match(run('scripts/logs.mjs', { ATC_LANG: 'tr' }, '--x'), /^bilinmeyen/);
+	assert.match(run('scripts/setup.mjs', {}, '--lang', 'tr', '--x'), /^bilinmeyen seçenek/);
+	assert.match(run('scripts/setup.mjs', {}, '--lang', 'de'), /--lang is either tr or en/);
+	const help = execFileSync('bash', [join(root, 'install/atc'), 'help'], {
+		encoding: 'utf8',
+		env: { PATH: process.env.PATH, ATC_CONF_DIR: dir }
+	});
+	assert.match(help, /^Usage: atc/);
 });

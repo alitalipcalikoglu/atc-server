@@ -1,11 +1,11 @@
 // What a backup takes along, and how it ends.
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import type { BackupPurpose } from '#lib/server/backup/backup-purpose.js';
 import { repo, runBackup, done, snapOf, fakeAgent, addDatabase } from './backups-testing.js';
 import { resetTurns } from '#lib/server/platform/turns.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { stopPauses } from './backup-sources.js';
 import { endInterruptedPause } from './backup-pause.js';
@@ -1141,13 +1141,9 @@ describe('a backup', () => {
 	});
 
 	it('writes a consistent copy of the panel database', async () => {
-		const dir = mkdtempSync(join(tmpdir(), 'atc-bk-'));
-		try {
-			const copy = await snapshotPanelDb(db, join(dir, 'sub', 'panel.db'));
-			expect(statSync(copy).size).toBeGreaterThan(0);
-			await snapshotPanelDb(db, copy); // overwrites
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
+		const dir = tempDir('atc-bk-');
+		const copy = await snapshotPanelDb(db, join(dir, 'sub', 'panel.db'));
+		expect(statSync(copy).size).toBeGreaterThan(0);
+		await snapshotPanelDb(db, copy); // overwrites
 	});
 });

@@ -1,12 +1,11 @@
-import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { linkSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { diskParts, notWhole } from './disk-parts.ts';
 
 const MB = 1024 * 1024;
-const base = mkdtempSync(join(tmpdir(), 'atc-parts-'));
-afterAll(() => rmSync(base, { recursive: true, force: true }));
+const base = tempDir('atc-parts-');
 const at = (...p: string[]) => join(base, ...p);
 const file = (path: string, mb: number) => {
 	mkdirSync(join(path, '..'), { recursive: true });

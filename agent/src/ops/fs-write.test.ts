@@ -1,7 +1,7 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import './fs.ts';
 import { getOp } from './registry.ts';
 
@@ -11,8 +11,7 @@ const call = (name: 'fs.read' | 'fs.write', params: Record<string, unknown>) => 
 	return op.handler(op.params.parse(params) as never, ctx) as Promise<{ version?: string }>;
 };
 
-const dir = mkdtempSync(join(tmpdir(), 'atc-write-'));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir('atc-write-');
 
 // regression: two tabs saving the same file; the last one won unseen
 describe('fs.write with the version that was read', () => {

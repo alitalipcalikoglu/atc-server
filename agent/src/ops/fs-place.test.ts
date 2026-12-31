@@ -1,23 +1,14 @@
-import {
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	readdirSync,
-	rmSync,
-	writeFileSync
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import './fs.ts';
 import './fs-upload.ts';
 import { placeNew } from './fs-write.ts';
 import { callOp } from './op-call.ts';
 
 let dir: string;
-beforeEach(() => (dir = mkdtempSync(join(tmpdir(), 'atc-place-'))));
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+beforeEach(() => (dir = tempDir('atc-place-')));
 const noLinks = () => Promise.reject(Object.assign(new Error('EPERM'), { code: 'EPERM' }));
 
 // regression: whether the name is free was asked when an upload began and the file was

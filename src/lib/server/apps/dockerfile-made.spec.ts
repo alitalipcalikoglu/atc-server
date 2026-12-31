@@ -1,6 +1,6 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { goProgram, makeDockerfile, NoStartError, pythonVersion } from './dockerfile-made.js';
@@ -134,34 +134,30 @@ it('makes nothing for a project of another kind', () => {
 
 describe('reading the folder', () => {
 	it('lists what is there and reads no link', () => {
-		const dir = mkdtempSync(join(tmpdir(), 'atc-look-'));
+		const dir = tempDir('atc-look-');
 		const put = (path: string, text: string) => {
 			mkdirSync(dirname(join(dir, path)), { recursive: true });
 			writeFileSync(join(dir, path), text);
 		};
-		try {
-			put('requirements.txt', 'flask\n');
-			put('my shop/app.py', 'ğ = 1');
-			put('cmd/x/main.go', MAIN);
-			put('main_test.go', MAIN);
-			put('node_modules/a/app.py', '');
-			put('.git/app.py', '');
-			symlinkSync('/etc/hostname', join(dir, 'pyproject.toml'));
-			symlinkSync('/etc/hostname', join(dir, 'main.py'));
-			symlinkSync('nowhere', join(dir, 'Dockerfile'));
-			const { list, texts } = parseLook(
-				execFileSync('bash', ['-c', LOOK_SCRIPT], { cwd: dir, encoding: 'utf8' })
-			);
-			expect(texts).toEqual({
-				'requirements.txt': 'flask\n',
-				'my shop/app.py': 'ğ = 1',
-				'cmd/x/main.go': MAIN
-			});
-			// a link of that name is there: it is refused by the build, not written over
-			expect(list.has('Dockerfile')).toBe(true);
-			expect([...list].some((p) => p.startsWith('node_modules'))).toBe(false);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
+		put('requirements.txt', 'flask\n');
+		put('my shop/app.py', 'ğ = 1');
+		put('cmd/x/main.go', MAIN);
+		put('main_test.go', MAIN);
+		put('node_modules/a/app.py', '');
+		put('.git/app.py', '');
+		symlinkSync('/etc/hostname', join(dir, 'pyproject.toml'));
+		symlinkSync('/etc/hostname', join(dir, 'main.py'));
+		symlinkSync('nowhere', join(dir, 'Dockerfile'));
+		const { list, texts } = parseLook(
+			execFileSync('bash', ['-c', LOOK_SCRIPT], { cwd: dir, encoding: 'utf8' })
+		);
+		expect(texts).toEqual({
+			'requirements.txt': 'flask\n',
+			'my shop/app.py': 'ğ = 1',
+			'cmd/x/main.go': MAIN
+		});
+		// a link of that name is there: it is refused by the build, not written over
+		expect(list.has('Dockerfile')).toBe(true);
+		expect([...list].some((p) => p.startsWith('node_modules'))).toBe(false);
 	});
 });

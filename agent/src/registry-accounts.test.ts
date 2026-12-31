@@ -1,5 +1,5 @@
-import { mkdtemp, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -12,8 +12,8 @@ import {
 } from './registry-accounts.ts';
 
 let paths: AccountPaths;
-beforeEach(async () => {
-	const dir = await mkdtemp(join(tmpdir(), 'atc-reg-'));
+beforeEach(() => {
+	const dir = tempDir('atc-reg-');
 	paths = {
 		file: join(dir, 'a/accounts.json'),
 		configDir: join(dir, 'docker'),

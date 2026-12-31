@@ -9,6 +9,9 @@ import { jobStep } from './stream.ts';
 import { log } from '../log.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { platform } from '../os/index.ts';
+import { read } from '../os/files.ts';
+import { writeRootFile } from '../root-file.ts';
+import { isDeepStrictEqual } from 'node:util';
 import { forgetStarts } from '../os/units.ts';
 export * from './docker-engine.ts';
 export * from './compose-judge.ts';
@@ -60,8 +63,47 @@ export const DAEMON_SETTINGS = {
 	// without it every one of them was stopped and started again. Tried on Docker 29.10
 	// (2026-12-24): the containers keep their start time, the rules of DOCKER-USER stay, and
 	// published ports and names answer again as soon as Docker is back.
-	'live-restore': true
+	'live-restore': true,
+	// Every Compose project has a network of its own, and with what Docker takes by itself there is
+	// room for about thirty: the next app failed with "all predefined address pools have been fully
+	// subnetted". Its own ranges, and 512 small networks beside them. Tried on Docker 29.1
+	// (2026-12-31): networks that are there stay as they are.
+	'default-address-pools': [
+		{ base: '172.17.0.0/16', size: 16 },
+		{ base: '172.18.0.0/16', size: 16 },
+		{ base: '172.19.0.0/16', size: 16 },
+		{ base: '172.20.0.0/14', size: 16 },
+		{ base: '172.24.0.0/14', size: 16 },
+		{ base: '172.28.0.0/14', size: 16 },
+		{ base: '192.168.0.0/16', size: 20 },
+		{ base: '10.210.0.0/15', size: 24 }
+	]
 } as const;
+
+/** The settings file with room for more networks, or null: it is not as an earlier panel wrote it. */
+export function withMoreNetworks(text: string): string | null {
+	const earlier = { ...DAEMON_SETTINGS, 'default-address-pools': undefined };
+	try {
+		return isDeepStrictEqual(JSON.parse(text), JSON.parse(JSON.stringify(earlier)))
+			? daemonFile()
+			: null;
+	} catch {
+		return null;
+	}
+}
+const daemonFile = (): string => JSON.stringify(DAEMON_SETTINGS, null, 2) + '\n';
+const DAEMON_FILE = '/etc/docker/daemon.json';
+
+/**
+ * A Docker an earlier panel installed gets it too. Docker reads it when it starts the next time: it
+ * is not restarted for this.
+ */
+export async function moreNetworks(): Promise<boolean> {
+	const next = withMoreNetworks(await read(DAEMON_FILE));
+	if (next === null) return false;
+	await writeRootFile(DAEMON_FILE, next);
+	return true;
+}
 
 defineOp('docker.status', async () => {
 	const isInstalled = await installed();
@@ -97,11 +139,9 @@ defineOp('docker.install', async (_p, ctx) => {
 	const step = jobStep(ctx);
 	await platform().installDocker(step, (line) => ctx.emit('log', { line }));
 	// default bind address: published ports stay on loopback unless Caddy fronts them
-	if (!existsSync('/etc/docker/daemon.json')) {
+	if (!existsSync(DAEMON_FILE)) {
 		await mkdir('/etc/docker', { recursive: true });
-		await writeFile('/etc/docker/daemon.json', JSON.stringify(DAEMON_SETTINGS, null, 2) + '\n', {
-			mode: 0o644
-		});
+		await writeFile(DAEMON_FILE, daemonFile(), { mode: 0o644 });
 		await forgetStarts('docker');
 		await step('systemctl', ['restart', 'docker'], { timeoutMs: 120_000 });
 	}

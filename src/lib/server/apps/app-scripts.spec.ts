@@ -1,15 +1,14 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { servePm2Requests } from './app-scripts.js';
 import { MIRROR_SCRIPT } from '#lib/server/git/git-access.js';
 
 const PM2 = resolve('install/script-bin/pm2');
 let dir: string;
-beforeEach(() => (dir = mkdtempSync(join(tmpdir(), 'atc-script-'))));
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+beforeEach(() => (dir = tempDir('atc-script-')));
 
 describe('pm2 in package.json scripts', () => {
 	/** The agent's file operations, on the real file system. */

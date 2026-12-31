@@ -1,6 +1,6 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { generateEd25519 } from './ssh-keygen.js';
@@ -30,15 +30,11 @@ describe('generateEd25519', () => {
 
 	it.skipIf(!hasSshKeygen)('is read by ssh-keygen: same public key and fingerprint', () => {
 		const k = generateEd25519('deploy@host');
-		const dir = mkdtempSync(join(tmpdir(), 'atc-key-'));
-		try {
-			const file = join(dir, 'id');
-			writeFileSync(file, k.privateKey);
-			chmodSync(file, 0o600);
-			expect(execFileSync('ssh-keygen', ['-y', '-f', file]).toString().trim()).toBe(k.publicKey);
-			expect(execFileSync('ssh-keygen', ['-l', '-f', file]).toString()).toContain(k.fingerprint);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
+		const dir = tempDir('atc-key-');
+		const file = join(dir, 'id');
+		writeFileSync(file, k.privateKey);
+		chmodSync(file, 0o600);
+		expect(execFileSync('ssh-keygen', ['-y', '-f', file]).toString().trim()).toBe(k.publicKey);
+		expect(execFileSync('ssh-keygen', ['-l', '-f', file]).toString()).toContain(k.fingerprint);
 	});
 });

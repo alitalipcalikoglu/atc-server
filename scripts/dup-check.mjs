@@ -12,7 +12,9 @@ import {
 	checkFakeImports,
 	checkFolderPairs,
 	checkLoads,
+	checkGuardTable,
 	checkLongFiles,
+	checkPm2Turns,
 	checkPackages,
 	checkTestTwins,
 	checkUnused,
@@ -69,6 +71,10 @@ function checkProject(rootDir) {
 		...checkLoads(files),
 		...checkFolderPairs(files),
 		...checkTestTwins(files),
+		...checkPm2Turns(files),
+		...(existsSync(join(rootDir, 'docs/DEVELOPMENT.md'))
+			? checkGuardTable(files, readFileSync(join(rootDir, 'docs/DEVELOPMENT.md'), 'utf8'))
+			: []),
 		...[...files].flatMap(([rel, text]) => checkWholeAgent(rel, text)),
 		...checkFakeBranches(files),
 		...[...files].flatMap(([rel, text]) => checkFakeImports(rel, text)),

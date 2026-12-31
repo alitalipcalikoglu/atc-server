@@ -60,6 +60,8 @@ export const RULES = new Set([
 	'error-message',
 	'icon-twice',
 	'fake-branch',
+	'guard-table',
+	'process-turn',
 	'folder-pair',
 	'fake-import',
 	'field-row',

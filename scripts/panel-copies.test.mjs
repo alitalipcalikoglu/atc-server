@@ -1,12 +1,12 @@
 // Finding a whole copy of the panel's database (scripts/lib/panel-copies.mjs): which files count,
 // which of them are whole, and when the configuration that came with one is needed.
+import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import {
 	keepOf,
@@ -32,7 +32,7 @@ function panelDb(file) {
 }
 
 test('lists the copies newest first and tells the whole ones from the damaged', () => {
-	const root = mkdtempSync(join(tmpdir(), 'atc-copies-'));
+	const root = tempDir('atc-copies-');
 	try {
 		const backupDir = join(root, 'backups');
 		const dataDir = join(root, 'data');
@@ -87,7 +87,7 @@ test('lists the copies newest first and tells the whole ones from the damaged', 
 // regression: after an update that changed the schema was rolled back, `--latest` put a copy
 // of the newer schema under the older release
 test('a copy of a newer release is passed over, and the one before it is taken', () => {
-	const root = mkdtempSync(join(tmpdir(), 'atc-copies-'));
+	const root = tempDir('atc-copies-');
 	try {
 		const release = join(root, 'release');
 		mkdirSync(join(release, 'drizzle/meta'), { recursive: true });
@@ -133,7 +133,7 @@ test('a copy of a newer release is passed over, and the one before it is taken',
 // regression: a copy of the database alone from before a change of the key passed every check;
 // `restore --latest` took it and the panel came back healthy with no secret it could open
 test('a copy whose secrets the key at hand does not open is not a copy to restore', () => {
-	const root = mkdtempSync(join(tmpdir(), 'atc-copies-key-'));
+	const root = tempDir('atc-copies-key-');
 	try {
 		const key = (n) => Buffer.alloc(32, n).toString('base64');
 		const conf = join(root, 'conf');
@@ -203,7 +203,7 @@ test('tells two servers of one name apart by their identity', () => {
 });
 
 test('knows this server by the record of its panel, on the machine it was made on', () => {
-	const root = mkdtempSync(join(tmpdir(), 'atc-own-'));
+	const root = tempDir('atc-own-');
 	try {
 		const file = join(root, 'panel.db');
 		const machine = createHash('sha256').update('atc-server:here').digest('hex').slice(0, 16);

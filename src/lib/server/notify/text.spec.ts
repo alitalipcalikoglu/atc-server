@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Db } from '../db/index.js';
 import { notificationChannel, notificationOutbox } from '../db/schema.js';
@@ -68,28 +67,5 @@ describe('event texts', () => {
 			'The root agent is not responding',
 			'Root ajanı yeniden çalışıyor'
 		]);
-	});
-
-	it('has no sentence written into a producer', () => {
-		const files = [
-			'notify/rules',
-			'apps/app-usage',
-			'host/tasks',
-			'host/task-runs',
-			'uptime/probe',
-			'panel/updates',
-			'store/sources',
-			'store/store',
-			'store/update',
-			'store/image-check',
-			'platform/schedule-ledger',
-			'db/care',
-			'dns/wildcard'
-		];
-		for (const f of files) {
-			const src = readFileSync(new URL(`../${f}.ts`, import.meta.url), 'utf8');
-			for (const call of src.split(/\b(?:fire|notify|resolve|resolveMissing)\(/).slice(1))
-				expect(call.slice(0, 400), f).not.toMatch(/\btitle:\s*['`]/);
-		}
 	});
 });

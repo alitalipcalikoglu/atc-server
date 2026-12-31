@@ -1,9 +1,9 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { outsideVolumes } from '#lib/server/backup/restore-docker-check.js';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { DockerContainer, OpResult } from '#lib/shared/agent/ops.js';
 
 type Detail = OpResult<'docker.container.inspect'>;
@@ -305,12 +305,11 @@ describe('what of Docker is backed up', () => {
 describe('which login dumps a MySQL or MariaDB', () => {
 	let dir: string;
 	beforeEach(() => {
-		dir = mkdtempSync(join(tmpdir(), 'atc-dump-'));
+		dir = tempDir('atc-dump-');
 		writeFileSync(join(dir, 'mariadb-dump'), '#!/bin/sh\necho "$MYSQL_PWD $*"\n');
 		chmodSync(join(dir, 'mariadb-dump'), 0o755);
 		writeFileSync(join(dir, 'secret'), 'from-file');
 	});
-	afterEach(() => rmSync(dir, { recursive: true, force: true }));
 	const run = (env: Record<string, string>) =>
 		spawnSync('sh', ['-c', DUMP_SCRIPT.mysql], {
 			env: { PATH: `${dir}:/usr/bin:/bin`, ...env },
@@ -332,35 +331,31 @@ describe('which login dumps a MySQL or MariaDB', () => {
 
 describe('the schemas a dump leaves out', () => {
 	it('are named out of the data folder, empty ones and the server own aside', () => {
-		const dir = mkdtempSync(join(tmpdir(), 'atc-schemas-'));
-		try {
-			for (const d of [
-				'mysql',
-				'sys',
-				'performance_schema',
-				'#innodb_temp',
-				'blog',
-				'shop@002done',
-				'none'
-			])
-				mkdirSync(join(dir, d));
-			for (const d of ['blog', 'shop@002done', 'sys']) writeFileSync(join(dir, d, 't.ibd'), 'x');
-			writeFileSync(join(dir, 'none', 'db.opt'), 'x');
-			const run = (env: Record<string, string>) => {
-				const r = spawnSync('sh', ['-c', OTHER_SCHEMAS_SCRIPT], {
-					env: { PATH: '/usr/bin:/bin', MYSQL_DATA_DIRS: `/nowhere ${dir}`, ...env },
-					encoding: 'utf8'
-				});
-				return otherSchemas(r.stdout.split('\n'));
-			};
-			const login = { MYSQL_USER: 'wp', MYSQL_PASSWORD: 'pw', MYSQL_DATABASE: 'Blog' };
-			expect(run(login)).toEqual(['shop-one']);
-			expect(run({ MYSQL_ROOT_PASSWORD: 'known', MYSQL_DATA_DIRS: '' })).toEqual([]);
-			// no data folder to look into: not known
-			expect(run({ ...login, MYSQL_DATA_DIRS: '/nowhere' })).toBeNull();
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
+		const dir = tempDir('atc-schemas-');
+		for (const d of [
+			'mysql',
+			'sys',
+			'performance_schema',
+			'#innodb_temp',
+			'blog',
+			'shop@002done',
+			'none'
+		])
+			mkdirSync(join(dir, d));
+		for (const d of ['blog', 'shop@002done', 'sys']) writeFileSync(join(dir, d, 't.ibd'), 'x');
+		writeFileSync(join(dir, 'none', 'db.opt'), 'x');
+		const run = (env: Record<string, string>) => {
+			const r = spawnSync('sh', ['-c', OTHER_SCHEMAS_SCRIPT], {
+				env: { PATH: '/usr/bin:/bin', MYSQL_DATA_DIRS: `/nowhere ${dir}`, ...env },
+				encoding: 'utf8'
+			});
+			return otherSchemas(r.stdout.split('\n'));
+		};
+		const login = { MYSQL_USER: 'wp', MYSQL_PASSWORD: 'pw', MYSQL_DATABASE: 'Blog' };
+		expect(run(login)).toEqual(['shop-one']);
+		expect(run({ MYSQL_ROOT_PASSWORD: 'known', MYSQL_DATA_DIRS: '' })).toEqual([]);
+		// no data folder to look into: not known
+		expect(run({ ...login, MYSQL_DATA_DIRS: '/nowhere' })).toBeNull();
 	});
 });
 
@@ -379,7 +374,7 @@ describe('loading a PostgreSQL dump', () => {
 	// regression: the dump gave the password the container has, its load did not: a database that asks
 	// for one also from inside could be saved and never put back
 	it('gives the password of the container, from its file too', () => {
-		const bin = mkdtempSync(join(tmpdir(), 'atc-load-'));
+		const bin = tempDir('atc-load-');
 		try {
 			writeFileSync(
 				join(bin, 'psql'),
@@ -401,7 +396,7 @@ describe('loading a PostgreSQL dump', () => {
 	});
 
 	it('hands over every byte but the lines of its own role', () => {
-		const bin = mkdtempSync(join(tmpdir(), 'atc-load-'));
+		const bin = tempDir('atc-load-');
 		try {
 			writeFileSync(join(bin, 'psql'), `#!/bin/sh\ncat > "${bin}/got"\n`);
 			chmodSync(join(bin, 'psql'), 0o755);

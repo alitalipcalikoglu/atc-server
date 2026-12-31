@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { caddyPair, covers, syncCert as sync, type CertPlaces } from './mail.ts';
 import { publiclyTrusted } from '../../../src/lib/shared/node/public-trust.ts';
 
@@ -18,13 +18,12 @@ const syncCert = (d: string, host: string, places: CertPlaces, owner: typeof me)
 	sync(d, host, places, owner, roots);
 beforeEach(async () => {
 	roots = [];
-	root = await mkdtemp(join(tmpdir(), 'mail-cert-'));
+	root = tempDir('mail-cert-');
 	dir = join(root, 'stack');
 	at = { store: join(root, 'store'), loaded: join(root, 'loaded') };
 	await mkdir(dir);
 	await mkdir(at.loaded);
 });
-afterEach(() => rm(root, { recursive: true, force: true }));
 
 /** A pair for `names`, signed by an authority of its own, so that it is not a self-signed one. */
 async function issue(certFile: string, keyFile: string, names: string, days: number, known = true) {

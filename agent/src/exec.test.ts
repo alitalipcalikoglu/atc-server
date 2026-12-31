@@ -1,5 +1,5 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { exec, execLines, LINE_MAX } from './exec.ts';
@@ -103,7 +103,7 @@ describe('a command of exec that is ended', () => {
 		await run;
 		expect(alive(pid)).toBe(false);
 		// the same through exec: the shell writes its number into a file exec does not read
-		const dir = await mkdtemp(join(tmpdir(), 'exec-'));
+		const dir = tempDir('exec-');
 		const file = join(dir, 'pid');
 		const stop = new AbortController();
 		const own = exec('sh', ['-c', `echo $$ > ${file}; ${deaf}`], {

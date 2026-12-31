@@ -1,14 +1,13 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { execFileSync } from 'node:child_process';
 import {
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	symlinkSync,
 	writeFileSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
@@ -202,7 +201,7 @@ describe('a static site built from its source', () => {
 		const step = runs(calls)
 			.flatMap((r) => r.steps)
 			.find((s) => s.name === 'collect')!;
-		const root = mkdtempSync(join(tmpdir(), 'site-build-'));
+		const root = tempDir('site-build-');
 		const release = join(root, 'r1');
 		mkdirSync(join(release, 'dist', 'a'), { recursive: true });
 		mkdirSync(join(release, 'node_modules'));

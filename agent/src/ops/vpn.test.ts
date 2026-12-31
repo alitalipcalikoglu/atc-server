@@ -1,8 +1,8 @@
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { describe, expect, it } from 'vitest';
 import { portPacketCount, taggedPlan, taggedRuleArgs } from '../os/ufw.ts';
 import { exec } from '../exec.ts';
-import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import {
@@ -187,7 +187,7 @@ describe('vpn link', () => {
 
 // regression: dnsmasq was given systemd-resolved's list on a server without it and never started
 it('picks the resolver list that exists; a dangling link does not count', async () => {
-	const dir = mkdtempSync(join(tmpdir(), 'atc-resolv-'));
+	const dir = tempDir('atc-resolv-');
 	const dangling = join(dir, 'resolved');
 	symlinkSync(join(dir, 'missing'), dangling);
 	const etc = join(dir, 'resolv.conf');
@@ -239,7 +239,7 @@ describe('vpn container guards across Docker restarts', () => {
 	// regression: the agent set the guards once at its start; Docker started after it (a reboot) or
 	// restarted later left the published ports open until the next VPN change
 	it('sets the guards each time Docker comes up, and stops once none are wanted', async () => {
-		const socketPath = join(mkdtempSync(join(tmpdir(), 'atc-dockerd-')), 'docker.sock');
+		const socketPath = join(tempDir('atc-dockerd-'), 'docker.sock');
 		let applied = 0;
 		let wanted = true;
 		const daemon = fakeDaemon(socketPath);
@@ -297,7 +297,7 @@ describe('guards that could not be set', () => {
 	};
 
 	it('are tried again with a growing wait until they stand, with Docker running all along', async () => {
-		const socketPath = join(mkdtempSync(join(tmpdir(), 'atc-dockerd-')), 'docker.sock');
+		const socketPath = join(tempDir('atc-dockerd-'), 'docker.sock');
 		const stopDaemon = await daemonAt(socketPath);
 		const at: number[] = [];
 		const keep = keepDockerGuards({
@@ -322,7 +322,7 @@ describe('guards that could not be set', () => {
 	});
 
 	it('are not tried any more once the watch is stopped', async () => {
-		const socketPath = join(mkdtempSync(join(tmpdir(), 'atc-dockerd-')), 'docker.sock');
+		const socketPath = join(tempDir('atc-dockerd-'), 'docker.sock');
 		const stopDaemon = await daemonAt(socketPath);
 		let applied = 0;
 		const keep = keepDockerGuards({

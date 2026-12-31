@@ -1,8 +1,8 @@
 // Where the panel listens (server/listen.mjs) and how the scripts ask it (scripts/lib/panel-http.mjs).
+import { tempDir } from './lib/temp-dir.mjs';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -18,7 +18,7 @@ const until = async (seen) => {
 // regression: an app that waited for the panel's port took it while the panel restarted. The panel
 // did not start any more, and Caddy sent its visitors, passwords and all, to that app
 test('a port another program took does not stop the panel or get its visitors', async () => {
-	const dir = mkdtempSync(join(tmpdir(), 'listen-'));
+	const dir = tempDir('listen-');
 	const socket = join(dir, 'panel.sock');
 	const thief = answering('thief');
 	await new Promise((done) => thief.listen(0, '127.0.0.1', () => done()));

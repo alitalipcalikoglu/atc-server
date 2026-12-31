@@ -211,6 +211,13 @@ export function oneUpdate(d: Pick<UpdateDeps, 'locked' | 'unitRuns'>) {
 }
 const updateTurn = oneUpdate(updateDeps);
 
+/** A release whose package.json cannot be read is not one to go back to. */
+export async function mustBeReadable(release: string): Promise<void> {
+	const text = await readFile(`${release}/package.json`, 'utf8').catch(() => null);
+	if (text === null || versionIn(text) === null)
+		throw new AgentError('bad_request', `${release}: this release cannot be read`);
+}
+
 defineOp('panel.update.start', async ({ source }) => ({
 	ok: true as const,
 	id: await updateTurn(() => startUpdate(source))
@@ -220,12 +227,7 @@ async function startUpdate(source: OpParams<'panel.update.start'>['source']): Pr
 	// the update installs packages and restarts the agent; apt has one lock
 	if (await platform().packages.upgrading())
 		throw new AgentError('conflict', 'a package upgrade is running; the update waits for its end');
-	if (source.kind === 'release') {
-		// a release whose package.json cannot be read is not one to go back to
-		const text = await readFile(`${source.path}/package.json`, 'utf8').catch(() => null);
-		if (text === null || versionIn(text) === null)
-			throw new AgentError('bad_request', `${source.path}: this release cannot be read`);
-	}
+	if (source.kind === 'release') await mustBeReadable(source.path);
 	const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 	await mkdir(UPDATE_RUN_DIR, { recursive: true });
 	// Copy the runner out of the release tree: bash reads scripts incrementally and the tree is swapped.
@@ -361,13 +363,14 @@ export function versionIn(text: string): string | null {
 	}
 }
 
-defineOp('panel.releases', async () => {
-	const current = await realpath(`${APP_DIR}/current`).catch(() => null);
-	const names = await readdir(`${APP_DIR}/releases`).catch(() => [] as string[]);
+/** Every release folder, the newest first. */
+export async function releasesIn(appDir = APP_DIR) {
+	const current = await realpath(`${appDir}/current`).catch(() => null);
+	const names = await readdir(`${appDir}/releases`).catch(() => [] as string[]);
 	const releases = [];
 	for (const n of names) {
 		if (n.startsWith('.')) continue;
-		const path = `${APP_DIR}/releases/${n}`;
+		const path = `${appDir}/releases/${n}`;
 		const text = await readFile(`${path}/package.json`, 'utf8').catch(() => null);
 		// not a release: no package.json at all
 		if (text === null) continue;
@@ -389,5 +392,7 @@ defineOp('panel.releases', async () => {
 		);
 	}
 	releases.sort((a, b) => (a.installedAt < b.installedAt ? 1 : -1));
-	return { current, pm2: await pm2Release(), releases };
-});
+	return { current, pm2: await pm2Release(appDir), releases };
+}
+
+defineOp('panel.releases', () => releasesIn());

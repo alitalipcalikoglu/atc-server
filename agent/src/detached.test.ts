@@ -1,5 +1,5 @@
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tempDir } from '#lib/shared/temp-dir-testing.js';
+import { appendFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { detachedArgs, followDetached, unitState, type UnitState } from './detached.ts';
@@ -86,8 +86,8 @@ describe('the command line of a detached run', () => {
 describe('reading a detached run along', () => {
 	let dir: string;
 	let log: string;
-	beforeEach(async () => {
-		dir = await mkdtemp(join(tmpdir(), 'detached-'));
+	beforeEach(() => {
+		dir = tempDir('detached-');
 		log = join(dir, 'run.log');
 	});
 	afterEach(() => rm(dir, { recursive: true }));

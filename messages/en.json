@@ -8446,5 +8446,7 @@
 	"event_held_for_backup": "Stopped for a backup, not measured",
 	"event_updates_unwatched": "Alerts about updates were switched off",
 	"event_backup_left_stopped": "Everything that was started for a backup is stopped again",
-	"event_app_memory_unwatched": "{name} no longer has a memory limit"
+	"event_app_memory_unwatched": "{name} no longer has a memory limit",
+	"deploy_why_networks_title": "Docker cannot make another network",
+	"deploy_why_networks": "Every app has a network of its own, and Docker by itself has room for about thirty. If the panel installed Docker, the room has already been enlarged: restart Docker once on Server › Services and try again. If Docker was there before the panel, add address ranges to its settings file (/etc/docker/daemon.json) with “default-address-pools”. Networks nobody uses can be deleted on the Docker page."
 }
