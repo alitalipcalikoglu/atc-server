@@ -42,7 +42,14 @@ import {
 	removeDepot,
 	switchDepot
 } from './service.js';
-import { changeClient, depotExcludes, getClient, getDepot, listClients } from './store.js';
+import {
+	changeClient,
+	depotExcludes,
+	getClient,
+	getDepot,
+	listClients,
+	saveDepot
+} from './store.js';
 import { evaluateClients, evaluateDepot, lookAtClients } from './watch.js';
 
 /** Answers like an agent; `fail`: what it refuses. */
@@ -51,7 +58,14 @@ function agentOf(fail: (op: string, p: Record<string, unknown>) => boolean = () 
 	const call = (op: string, p: Record<string, unknown>) => {
 		calls.push({ op, p });
 		if (fail(op, p)) return Promise.reject(new Error(`${op} refused`));
-		if (op === 'docker.containers') return Promise.resolve({ containers: [] });
+		if (op === 'docker.containers')
+			return Promise.resolve({
+				containers: [
+					'atc-depot-ofis-server-1',
+					'atc-depot-ofis-server-server-1',
+					'ofis-server-1'
+				].map((name) => ({ id: name, name, composeProject: 'atc-depot' }))
+			});
 		if (op === 'fs.list') return Promise.resolve({ entries: [] });
 		if (op === 'docker.volume.create')
 			return Promise.resolve({ ok: true, name: p.name, mount: '/mnt/yedek' });
@@ -167,13 +181,56 @@ describe('the backup service', () => {
 		await ended(removeClient('ofis', true, db, a.via));
 		expect(getClient('ofis', db)?.work).toBe('erase');
 		expect(a.written('compose.yaml')).not.toContain('ofis');
+		// the record may be of an older copy of the panel: a start of the panel deletes no backups
 		const b = agentOf();
-		await ended(finishDepot(db, b.via)!);
+		let done = false;
+		await ended(finishDepot(db, b.via, () => (done = true))!);
+		expect(done).toBe(true);
+		expect(b.calls.filter((c) => c.op === 'docker.container.action').map((c) => c.p.id)).toEqual([
+			'atc-depot-ofis-server-1'
+		]);
+		expect(b.calls.some((c) => c.op === 'fs.delete' && c.p.recursive)).toBe(false);
+		expect(() => editClient('ofis', { ...limits, keepDays: 30 }, db, b.via)).toThrow();
+		await ended(removeClient('ofis', true, db, b.via));
 		expect(b.calls.filter((c) => c.op === 'fs.delete').map((c) => c.p.paths)).toContainEqual([
 			'/mnt/yedek/atc-depot/ofis'
 		]);
 		expect(listClients(db)).toEqual([]);
 		expect(finishDepot(db, b.via)).toBeNull();
+	});
+
+	// regression: on the empty folder a disk is mounted at, the backups counted as deleted already
+	it('says so when the backups cannot be deleted because their disk is away', async () => {
+		const db = state.db!;
+		await withOffice();
+		const away = agentOf((op) => op === 'docker.volume.create');
+		await ended(removeClient('ofis', true, db, away.via));
+		expect(getClient('ofis', db)?.work).toBe('erase');
+		await ended(removeDepot(true, db, away.via));
+		expect(getDepot(db)).toMatchObject({ enabled: true });
+		expect(away.calls.some((c) => c.p.verb === 'down')).toBe(false);
+	});
+
+	// regression: on a full disk no other server starts, and no room could be made
+	it('deletes the backups of a server though the others do not start', async () => {
+		const db = state.db!;
+		await withOffice();
+		const a = agentOf((op, p) => op === 'docker.compose' && p.verb === 'up');
+		await ended(removeClient('ofis', true, db, a.via));
+		expect(a.calls.some((c) => c.op === 'fs.delete' && c.p.recursive)).toBe(true);
+		expect(listClients(db)).toEqual([]);
+	});
+
+	it('lets a removal that was cut short only be removed', async () => {
+		const db = state.db!;
+		await withOffice();
+		saveDepot({ ...getDepot(db)!, leaving: true }, db);
+		const a = agentOf();
+		expect(() => switchDepot(true, db, a.via)).toThrow();
+		await expect(addClient(limits, db, a.via)).rejects.toThrow();
+		expect(finishDepot(db, a.via)).toBeNull();
+		await ended(removeDepot(false, db, a.via));
+		expect(getDepot(db)).toBeUndefined();
 	});
 
 	it('starts a server whose addition was cut short', async () => {

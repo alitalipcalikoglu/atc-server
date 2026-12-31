@@ -29,6 +29,8 @@ export type DepotView = {
 		folder: string;
 		address: string | null;
 		siteId: string | null;
+		/** Its removal was cut short: only that can be done to it. */
+		leaving: boolean;
 	} | null;
 	clients: {
 		user: string;

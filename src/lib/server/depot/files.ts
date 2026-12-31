@@ -15,6 +15,8 @@ export type DepotClient = {
 
 /** The service the site of the address leads to. */
 export const GATEWAY = 'gateway';
+/** The two services of a server. */
+export const servicesOf = (user: string): string[] => [`${user}-server`, `${user}-keeper`];
 /** Its health is about old backups and the disk, not about whether it runs. */
 export const isKeeper = (service: string): boolean => service.endsWith('-keeper');
 export const GATEWAY_PORT = 8000;

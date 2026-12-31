@@ -116,12 +116,18 @@
 		data-testid="depot-service"
 	>
 		{#snippet tools()}<RefreshButton scope="backups" />{/snippet}
-		<SwitchRow
-			label={m.depot_enabled()}
-			description={m.depot_enabled_desc()}
-			checked={service.enabled}
-			onchange={(on: boolean) => ask({ kind: 'power', on })}
-		/>
+		{#if service.leaving}
+			<Notice tone="err" title={m.depot_leaving_title()} testid="depot-leaving">
+				{m.depot_leaving_desc()}
+			</Notice>
+		{:else}
+			<SwitchRow
+				label={m.depot_enabled()}
+				description={m.depot_enabled_desc()}
+				checked={service.enabled}
+				onchange={(on: boolean) => ask({ kind: 'power', on })}
+			/>
+		{/if}
 		<KeyValue
 			items={[
 				{ label: m.mail_state(), value: stateLabels[service.state]() },
@@ -129,7 +135,7 @@
 				{ label: m.depot_folder(), value: service.folder, mono: true }
 			]}
 		/>
-		{#if service.state === 'stopped'}
+		{#if service.state === 'stopped' && !service.leaving}
 			<Notice tone="err" title={m.depot_stopped_title()} testid="depot-stopped">
 				{m.depot_stopped_desc()}
 				<div class="mt-2">
@@ -139,7 +145,7 @@
 				</div>
 			</Notice>
 		{/if}
-		{#if !service.address}
+		{#if !service.address && !service.leaving}
 			<Notice tone="err" title={m.depot_no_address_title()} testid="depot-no-address">
 				{m.depot_no_address_desc()}
 				<a class="underline underline-offset-4" href={href('/sites')}>{m.nav_sites()}</a>
@@ -170,7 +176,7 @@
 	>
 		{#snippet tools()}
 			<RefreshButton scope="backups" />
-			{#if service.enabled && service.address}
+			{#if service.enabled && service.address && !service.leaving}
 				<AddButton label={m.depot_add()} onclick={() => ask({ kind: 'client', client: null })} />
 			{/if}
 			{#if depot.clients.length}

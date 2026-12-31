@@ -469,7 +469,9 @@ export const settingSchemas = {
 		folder: z.string().startsWith('/').max(500),
 		/** Where that disk is mounted; null: the system's own. Without it nothing is made there. */
 		mount: z.string().startsWith('/').max(500).nullable(),
-		enabled: z.boolean()
+		enabled: z.boolean(),
+		/** Its removal began: nothing else can be done to it until that is through. */
+		leaving: z.boolean().optional()
 	}),
 	/** Stand-ins that keep the visitors of an app: neither release answers on its own port (standby.ts). */
 	standbys: z.record(z.string().max(64), z.object({ port: z.number().int(), dir: z.string() })),

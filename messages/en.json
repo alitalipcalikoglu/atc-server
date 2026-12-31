@@ -8564,5 +8564,7 @@
 	"depot_error_folder_open": "{folder} is not safe for backups: a user other than root can change this path too. Choose a folder that belongs to root.",
 	"event_depot_off": "The backup service was turned off",
 	"event_mail_off": "The mail server was turned off: {host}",
-	"depot_leaving": "The removal was cut short; remove it again"
+	"depot_leaving": "The removal was cut short; remove it again",
+	"depot_leaving_title": "The removal of the backup service was cut short",
+	"depot_leaving_desc": "Remove it again. Until then nothing else can be done to it."
 }

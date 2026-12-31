@@ -60,7 +60,8 @@ export async function depotView(event: Pick<RequestEvent, 'cookies'>): Promise<D
 					enabled: s.enabled,
 					folder: s.folder,
 					address: depotAddress(),
-					siteId: depotSite()?.id ?? null
+					siteId: depotSite()?.id ?? null,
+					leaving: s.leaving === true && !depotWorkRunning()
 				}
 			: null,
 		clients: rows.map((c) => ({
@@ -211,7 +212,7 @@ export async function depotCodeAction(event: RequestEvent): Promise<Outcome> {
 	const kind = 'depotCode';
 	const p = await parseForm(event.request, z.object({ user: userField }).strict());
 	const c = p.data && getClient(p.data.user, getDb());
-	if (!c) return invalid(kind, m.depot_error_client_gone());
+	if (!c || leaves(c)) return invalid(kind, m.depot_error_client_gone());
 	return guarded(event, AREA, kind, c.user, () => ({ code: codeOf(c) }));
 }
 

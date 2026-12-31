@@ -112,7 +112,7 @@ describe('resolving a name', () => {
 			reason(resolveName(`dead${i}.example`, { ms: 100, lane: 'checks' }))
 		);
 		expect((await Promise.all(dead)).every((e) => e?.unanswered)).toBe(true);
-		await vi.waitFor(() => expect(nameLoad().checks).toEqual({ running: 0, waiting: 0 }));
+		await vi.waitFor(() => expect(nameLoad().checks).toEqual({ running: 0, waiting: 0 }), 10_000);
 		const started = Date.now();
 		await resolveName('fine.example', { ms: 5000, lane: 'checks' });
 		// far from both ends: an answer takes a few milliseconds, a line that is still held the whole

@@ -28,7 +28,15 @@ import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import { DEPOT_STACK, depotFolder } from '#lib/shared/depot-stack.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { siteUrl } from '#lib/sites.js';
-import { dataVolume, depotCompose, depotEnv, GATEWAY, GATEWAY_PORT, isKeeper } from './files.js';
+import {
+	dataVolume,
+	depotCompose,
+	depotEnv,
+	GATEWAY,
+	GATEWAY_PORT,
+	isKeeper,
+	servicesOf
+} from './files.js';
 import {
 	changeClient,
 	deleteClient,
@@ -67,7 +75,9 @@ const stackRow = (db: Db): StackRow | undefined =>
 	db.select().from(stack).where(eq(stack.name, DEPOT_STACK)).get();
 const needStack = (db: Db): StackRow => {
 	const row = stackRow(db);
-	if (!row || !getDepot(db)) throw new Error(m.depot_error_none());
+	const s = getDepot(db);
+	if (s?.leaving) throw new Error(m.depot_leaving_title());
+	if (!row || !s) throw new Error(m.depot_error_none());
 	return row;
 };
 
@@ -259,13 +269,14 @@ export async function addClient(
 				await bringUp(row, emit, db, via);
 			} catch (e) {
 				changeClient(user, { work: 'remove' }, db);
-				await takeOut(row, user, emit, db, via)
+				const warn = (err: unknown) =>
+					log.warn({ err, user }, 'a server that did not start was not taken out whole');
+				await clearAway(row, user, false, db, via)
 					.then(() => dropUnused(s.folder, user, via))
-					.catch((err: unknown) => {
-						log.warn({ err, user }, 'a server that did not start was not taken out whole');
-						// nobody was given its code; what is left of it goes with the next start
-						deleteClient(user, db);
-					});
+					.catch(warn);
+				// nobody was given its code; what is left of it goes with the next start
+				deleteClient(user, db);
+				await bringUp(row, emit, db, via).catch(warn);
 				throw e;
 			}
 		});
@@ -292,6 +303,8 @@ export function editClient(
 	needRest();
 	const row = needStack(db);
 	const before = needClient(user, db);
+	// asked for from a page that was open before
+	if (leaves(before)) throw new Error(m.depot_leaving());
 	changeClient(user, limits, db);
 	const same = before.keepDays === limits.keepDays && before.maxBytes === limits.maxBytes;
 	if (same || !getDepot(db)?.enabled) return null;
@@ -334,9 +347,36 @@ async function dropUnused(folder: string, user: string, via: AgentLike): Promise
 }
 
 /**
- * Ends what `work` says of a server on its way out: its services stop, its volumes go and with
- * `erase` its backups, and last its record. What fails can be done again from the page.
+ * Takes a server's services away, then its volumes and with `data` its backups. Its services by
+ * themselves: the others, which a full disk may keep from starting, have no say in making room.
  */
+async function clearAway(row: StackRow, user: string, data: boolean, db: Db, via: AgentLike) {
+	const s = getDepot(db);
+	// on an empty folder where the disk is to be, everything is "gone" already
+	if (data) await makeVolume(s?.folder ?? '', s?.mount ?? null, user, via);
+	await updateStack(row, composeNow(db), envNow(db), via);
+	await stopClient(user, via);
+	await dropData(user, s?.folder ?? '', data, via);
+}
+
+async function stopClient(user: string, via: AgentLike): Promise<void> {
+	const { containers } = await via.call(
+		'docker.containers',
+		{ all: true, images: false },
+		{ timeoutMs: 30_000 }
+	);
+	// whole names: `ofis-server` may be the account of another server
+	const own = servicesOf(user).map((service) => `${DEPOT_STACK}-${service}-1`);
+	for (const c of containers)
+		if (c.composeProject === DEPOT_STACK && own.includes(c.name))
+			await via.call(
+				'docker.container.action',
+				{ id: c.id, action: 'remove' },
+				{ timeoutMs: 60_000 }
+			);
+}
+
+/** Ends what `work` says of a server on its way out; last goes its record, so it can be done again. */
 async function takeOut(
 	row: StackRow,
 	user: string,
@@ -344,11 +384,9 @@ async function takeOut(
 	db: Db,
 	via: AgentLike
 ): Promise<void> {
-	const s = getDepot(db);
-	if (s?.enabled) await bringUp(row, emit, db, via);
-	else await updateStack(row, composeNow(db), envNow(db), via);
-	await dropData(user, s?.folder ?? '', getClient(user, db)?.work === 'erase', via);
+	await clearAway(row, user, getClient(user, db)?.work === 'erase', db, via);
 	deleteClient(user, db);
+	if (getDepot(db)?.enabled) await bringUp(row, emit, db, via);
 }
 
 /** Takes a server out; its backups go only with `data`. */
@@ -367,15 +405,26 @@ export function removeClient(
 	});
 }
 
-/** What a panel that stopped half way left: null when nothing is. Asked once after its start. */
-export function finishDepot(db: Db = getDb(), via: AgentLike = agent): Job | null {
+/**
+ * Finishes what a panel that stopped half way left; null when nothing is. Backups are not deleted
+ * here: the record may come from an older copy of the panel's data, and the name have a new owner.
+ */
+export function finishDepot(
+	db: Db = getDb(),
+	via: AgentLike = agent,
+	done: () => void = () => undefined
+): Job | null {
 	const row = stackRow(db);
+	const s = getDepot(db);
 	const left = listClients(db).filter((c) => c.work);
-	const on = getDepot(db)?.enabled;
-	if (!row || depotWorkRunning() || !left.some((c) => on || leaves(c))) return null;
+	if (!row || !s || s.leaving || depotWorkRunning()) return null;
+	if (!left.some((c) => s.enabled || leaves(c))) return null;
 	return work(async (emit) => {
-		if (on) await bringUp(row, emit, db, via);
-		for (const c of left.filter(leaves)) await takeOut(row, c.user, emit, db, via);
+		for (const c of left.filter((x) => x.work === 'erase')) await stopClient(c.user, via);
+		for (const c of left.filter((x) => x.work === 'remove'))
+			await takeOut(row, c.user, emit, db, via);
+		if (s.enabled) await bringUp(row, emit, db, via);
+		done();
 	});
 }
 
@@ -401,7 +450,14 @@ export function removeDepot(data: boolean, db: Db = getDb(), via: AgentLike = ag
 	return work(async (emit) => {
 		const row = stackRow(db);
 		const users = listClients(db).map((c) => c.user);
-		if (row) await follow(deleteStack(row, true, { via }), emit);
+		if (data) for (const user of users) await makeVolume(s.folder, s.mount, user, via);
+		// from here on it can only be removed; a stop that fails leaves it as it was
+		saveDepot({ ...s, leaving: true }, db);
+		if (row)
+			await follow(deleteStack(row, true, { via }), emit).catch((e: unknown) => {
+				saveDepot(s, db);
+				throw e;
+			});
 		for (const user of users) await dropData(user, s.folder, data, via);
 		const address = depotSite(db);
 		if (address) deleteSite(address.id, db);
