@@ -670,10 +670,16 @@ const visitEncoder = (uri: Record<string, unknown> = HIDE_SECRETS) => ({
  * each visitor request went to access.log and to the journal, and pushed the other units out of
  * the journal's share. Requests go to the file alone; the journal keeps the
  * rest (certificate errors are looked for there), with the admin API's line for every load of the
- * panel only from a warning on.
+ * panel only from a warning on. A request that was cut is among the rest: its headers name
+ * the panel's own token, a PHP app's secret and the keys of its callers, so they are left out here
+ * too, and of the address the path alone is kept (one site may have asked for that, and this log is
+ * of all of them).
  */
 const CADDY_LOGS = {
-	default: { exclude: ['http.log.access', 'admin.api', ...SHIELD_LOGGERS] },
+	default: {
+		exclude: ['http.log.access', 'admin.api', ...SHIELD_LOGGERS],
+		encoder: visitEncoder(NO_QUERY)
+	},
 	admin: { level: 'WARN', include: ['admin.api'] },
 	access: {
 		writer: {

@@ -4,6 +4,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Yayımlanmadı]
 
+### Güvenlik
+
+- **Web sunucusunun günlüğü.** Yanıtı yarıda kesilen bir istek sunucu günlüğüne başlıkları olmadan, adresi de sorgu bölümü olmadan yazılır. Daha önce panelin iç imzası, PHP uygulamalarının gizli başlığı ve webhook çağrılarının anahtarları oraya düşüyordu. Günlüğü root, `adm` ve `systemd-journal` gruplarındaki hesaplar ve panelin yöneticisi okuyabilir. Eski satırlar günlükte ve varsa `/var/log/syslog` dosyalarında kendi süreleri dolana kadar durur; bu gruplarda başkaları varsa webhook anahtarlarını yenileyin. Güncelleme sırasında açık olan bağlantılar bitene kadar eski kurala göre yazılabilir; Caddy'yi bir kez yeniden başlatmak bunu hemen bitirir. Güncelleyin.
+
 ### Değişiklikler
 
 - **Belgeler.** Kullanım belgeleri panelin bugünkü davranışıyla karşılaştırıldı ve yanlış kalan yerler düzeltildi: mağaza cevapları, Python uygulamalarının başlangıcı, içinde disk bağlı klasörler, uzak diske yedeğin bekleme süresi, posta ve sunucu bildirimleri. Ctrl+K araması ile terminal ve dosya pencerelerinin adresleri de yazıldı.

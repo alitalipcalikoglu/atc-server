@@ -18,6 +18,8 @@ const dir = mkdtempSync(join(tmpdir(), 'atc-caddy-'));
 const HTTP = 18_080;
 const HTTPS = 18_443;
 let caddy: ChildProcess | undefined;
+/** What the running Caddy wrote to its journal. */
+let log = '';
 const servers: http.Server[] = [];
 
 /** Answers with what it was asked: the path and the headers that name the visitor. */
@@ -130,7 +132,7 @@ async function serve(
 		before.kill();
 		await ended;
 	}
-	let log = '';
+	log = '';
 	caddy = spawn(opts.bin ?? 'caddy', ['run', '--config', join(dir, 'caddy.json')], {
 		env,
 		stdio: ['ignore', 'ignore', 'pipe']
@@ -255,6 +257,44 @@ describe('the generated Caddy configuration', () => {
 		expect((await ask('a.test', '/', { 'x-forwarded-for': '198.51.100.7' })).status).toBe(200);
 		expect((await ask('a.test', '/', { 'x-forwarded-for': '198.51.100.8' })).status).toBe(403);
 		expect((await ask('a.test', '/')).status).toBe(403);
+	});
+
+	// regression: a request the visitor cut was in the journal with all its headers: the panel's own
+	// token, and the key a caller had sent
+	it('writes a cut request to the journal without its headers and its query', async () => {
+		const slow = await listen(
+			http.createServer((req, res) => {
+				// (`serve` asks for `/` until it is answered)
+				if (!req.url?.startsWith('/stream')) return void res.end();
+				res.writeHead(200, { 'content-type': 'text/event-stream' });
+				res.write('data: 1\n\n');
+			})
+		);
+		await serve([site({ upstream: `127.0.0.1:${slow}` })], { port: slow });
+		for (const host of ['a.test', 'panel'])
+			await new Promise<void>((done, reject) => {
+				const req = http.get(
+					{
+						host: '127.0.0.1',
+						port: HTTP,
+						path: '/stream?anything=in-the-query',
+						headers: { host, 'x-gitlab-token': 'in-a-header' }
+					},
+					(res) =>
+						res.once('data', () => {
+							res.on('error', () => {});
+							req.destroy();
+							done();
+						})
+				);
+				req.on('error', reject);
+			});
+		const cut = () =>
+			log.split('\n').filter((l) => l.includes('aborting with incomplete response'));
+		await vi.waitFor(() => expect(cut()).toHaveLength(2), 5000);
+		for (const line of cut())
+			expect(JSON.parse(line)).toMatchObject({ request: { uri: '/stream', method: 'GET' } });
+		expect(log).not.toMatch(/x-atc-proxy|in-a-header|in-the-query/i);
 	});
 
 	// regression: the site of a new app stood open to whoever came before its owner

@@ -157,13 +157,28 @@ describe('where Caddy writes', () => {
 			logging: {
 				logs: Record<
 					string,
-					{ include?: string[]; exclude?: string[]; level?: string; writer?: { output: string } }
+					{
+						include?: string[];
+						exclude?: string[];
+						level?: string;
+						writer?: { output: string };
+						encoder?: unknown;
+					}
 				>;
 			};
 		};
 		const { default: rest, access, admin } = c.logging.logs;
 		expect(rest?.exclude).toContain('http.log.access');
 		expect(rest?.writer).toBeUndefined();
+		// regression: a request cut halfway was written with its headers, the panel's token among them
+		expect(rest?.encoder).toMatchObject({
+			format: 'filter',
+			wrap: { format: 'json' },
+			fields: {
+				'request>headers': { filter: 'delete' },
+				'request>uri': { filter: 'regexp', value: '' }
+			}
+		});
 		expect(access?.include).toEqual(['http.log.access']);
 		expect(access?.writer?.output).toBe('file');
 		// the admin API says a line for every load of the panel: only its warnings are kept
