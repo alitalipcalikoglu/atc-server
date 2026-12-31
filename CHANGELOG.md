@@ -2,6 +2,13 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [Yayımlanmadı]
+
+### Eklenenler
+
+- **Yedek hizmeti.** Bir panel öteki panellerin yedeklerini saklayabilir. **Yedekler › Yedek hizmeti** sekmesinde klasörü ve alan adını seçip hizmeti kurun, her sunucuyu ekleyin ve verilen bağlantı kodunu öteki panelde **Depo ekle** penceresine yapıştırın. Her sunucunun hesabı, saklama süresi ve isteğe bağlı boyut sınırı ayrıdır. Sunucular birbirinin yedeğini göremez, buradaki yedeklerini de silemez.
+- **Yedek hizmetinin bildirimleri.** Hizmet durursa, bir sunucudan yedek gelmezse ya da yedek yeri dolmaya yaklaşırsa haber verilir.
+
 ## [1.93.11] - 2026-12-31
 
 ### Güvenlik
@@ -2166,7 +2173,7 @@ Bu sürüm, sunucuya SSH ile girilememesine yol açabilen bir durumu kapatır.
 
 ## [1.60.0] - 2026-12-23
 
-### Yenilikler
+### Eklenenler
 
 - **Disk dolmaya karşı koruma.** Diskte az yer kaldığında yedekleme, dağıtım, yükleme, imaj indirme ve paket yükseltme başlamıyor, sürenler disk dolmadan durduruluyor; sayfada nedeni ve gereken yer yazıyor. Ayrılan pay diskin %5'i kadardır (512 MB ile 3 GB arası). Silme, geri alma, başlatma ve durdurma her zaman çalışır.
 - **Disk tamamen dolsa da panele girilebiliyor.** Panel, giriş ve temizlik için veritabanında önceden yer ayırıyor.

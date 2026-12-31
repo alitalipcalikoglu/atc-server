@@ -206,7 +206,7 @@ ownTest('connects with the code another panel gave out', async ({ own }, t) => {
 	await page.getByRole('button', { name: 'Depo ekle…' }).click();
 	const dialog = page.getByRole('dialog');
 	await dialog.getByRole('combobox', { name: 'Nerede' }).click();
-	await page.getByRole('option', { name: 'Bağlantı kodu (başka bir ATC Server paneli)' }).click();
+	await page.getByRole('option', { name: 'Bağlantı kodu (başka bir panelden)' }).click();
 	// the code brings the passwords with it
 	await expect(dialog.getByLabel('Depo parolası')).toHaveCount(0);
 	const code = connectionCode({

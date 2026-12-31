@@ -210,7 +210,7 @@ Genel bakış sekmesi, sunucu dışındaki hiçbir depoda yakın tarihli başar�
 
 Sunucuyu ele geçiren biri, sunucunun bağlı olduğu diskteki yedekleri de silebilir: silmek için gereken her şey o sunucudadır. Yedek sunucusu bunu engeller. Yeni yedek kabul eder ve okutur, ama eski yedeğin silinmesini ve değiştirilmesini reddeder; süresi dolan yedekleri kendisi siler.
 
-1. Yedek sunucusunu **başka bir makineye** kurun. O makinede de ATC Server varsa Uygulama mağazasındaki **Restic Server** uygulamasını kurun, HTTPS sitesini açın ve saklama süresini seçin. Yoksa restic'in `rest-server` programını `--append-only --private-repos` seçenekleriyle çalıştırın.
+1. Yedek sunucusunu **başka bir makineye** kurun. O makinede de ATC Server varsa en kolayı [Yedek hizmeti](#yedek-hizmeti) sekmesidir; tek sunucu için Uygulama mağazasındaki **Restic Server** uygulamasını kurun, HTTPS sitesini açın ve saklama süresini seçin. Yoksa restic'in `rest-server` programını `--append-only --private-repos` seçenekleriyle çalıştırın.
 2. Korunacak sunucuda **Yedekler › Depolar › Depo ekle** penceresinde **Yedek sunucusu**'nu seçin; adresi, kullanıcıyı ve iki parolayı girin.
 3. Panel, sunucudan yedeği oluşturan her türden (veri, dizin, anlık görüntü, anahtar) bir dosyayı silmesini ve depo kaydını değiştirmesini gerçekten ister. Hepsi reddedilirse depo **Silinemez** olarak işaretlenir; reddedilmezse depo yine eklenir ama uyarılırsınız.
 
@@ -270,6 +270,31 @@ Panel her anlık görüntüye sunucunun adıyla birlikte ona özgü bir kimlik y
 restic çalışırken depoya bir kilit dosyası koyar. Yedekleme, temizlik ya da doğrulama yarıda öldürülürse (elektrik kesintisi, bellek sınırı, sunucunun yeniden başlaması) bu kilit depoda kalır ve restic onu kendiliğinden yok saymaz: yedekten kalan kilit temizliği ve doğrulamayı, temizlikten kalan kilit yedeği ve geri yüklemeyi durdurur.
 
 Panel her yedekten, temizlikten, doğrulamadan ve geri yüklemeden önce sahibi kalmamış kilitleri kendisi kaldırır; çalışmakta olan bir işin kilidine dokunmaz. Aynı işlem elle de yapılabilir: Yedekler › Depolar sekmesinde deponun menüsünden **Bayat kilitleri kaldır**. Komut satırındaki karşılığı `restic unlock` komutudur; `--remove-all` seçeneği çalışan işlerin kilitlerini de sildiği için kullanılmaz.
+
+## Yedek hizmeti
+
+Bu sunucu öteki ATC Server sunucularının yedeklerini saklayabilir. Her sunucunun ayrı hesabı, klasörü ve parolası olur: sunucular birbirinin yedeğini göremez, buradaki yedeklerini de silemez. Hizmet Docker'da çalışan `atc-depot` yığınıdır; sunucu başına yaklaşık 3 MB bellek kullanır.
+
+1. Yedekleri saklayacak sunucuda **Yedekler › Yedek hizmeti › Yedek hizmetini kur** penceresini açın. Klasörü ve bu sunucuyu gösteren bir alan adını seçin. Başka bir disk için o diskteki bir klasörü seçin.
+2. **Sunucu ekle** ile yedeği alınacak her sunucuyu ayrı ayrı ekleyin; saklama süresini ve isterseniz en çok yeri seçin. Panel bir **bağlantı kodu** verir.
+3. Öteki panelde **Yedekler › Depolar › Depo ekle** penceresinde **Bağlantı kodu**'nu seçip kodu yapıştırın. Panel silme isteğinin reddedildiğini dener ve depoyu **Silinemez** olarak ekler.
+
+Bilinmesi gerekenler:
+
+- **Klasör.** Yolun tamamının sahibi root olmalı ve başka kullanıcı yazamamalıdır; panel öteki klasörleri kabul etmez. Seçilen klasör yoksa hizmet kurulmaz: disk bağlı değilken yedekler sistem diskini doldurmaz.
+- **En çok yer.** Sınır dolunca yalnız o sunucunun yeni yedekleri reddedilir; %90'da bildirim gider. Sınır koymazsanız bir sunucu bütün diski doldurabilir.
+- **Saklama.** Eski yedekleri bu sunucu günde bir kez siler. Kurallar [Silinemeyen depo](#silinemeyen-depo) bölümündeki Restic Server uygulamasınınkilerle aynıdır; yeni yedek gelmezse eskiler silinmez.
+- **Bildirimler.** Hizmet durursa, bir sunucudan seçtiğiniz gün kadar yedek gelmezse ve yer dolmaya yaklaşırsa haber verilir.
+- **Kod bir parola gibidir.** Bilen herkes o sunucunun yedeklerini okuyabilir. Kodu sunucuların dışında da saklayın: iki sunucu birden giderse yedekler yalnız onunla açılır.
+- **Kaldırma.** Sunucuyu ya da hizmeti kaldırırken yedeklerin silinip silinmeyeceğini siz seçersiniz. Kalan klasör, aynı adla sonradan eklenen sunucuya verilmez.
+- Mağazadan kurulmuş Restic Server uygulamaları olduğu gibi çalışır.
+
+Korumanın sınırları:
+
+- Yedekler gönderilmeden önce şifrelenir, ama eskileri silebilmek için depo parolaları bu sunucuda da durur. Bu sunucunun yöneticisi yedekleri açabilir.
+- `atc-depot` yığını bu sunucunun kendi yedeğine girmez. Bu sunucunun kendi yedeği için başka bir depo ekleyin.
+- Bu sunucu giderse üzerindeki yedekler de gider. Önemli sunucular için ikinci bir depo da kullanın.
+- [Silinemeyen depo](#silinemeyen-depo) bölümündeki sınırlar burada da geçerlidir.
 
 ## Komut satırından geri yükleme (`atc restore`)
 

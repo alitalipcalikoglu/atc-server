@@ -65,7 +65,8 @@ const DOC_TABS: Partial<Record<DocName, Record<string, string>>> = {
 		snapshots: '#anlık-görüntüler',
 		coverage: '#yedekte-olmayanlar',
 		plan: '#plan',
-		repository: '#depolar'
+		repository: '#depolar',
+		service: '#yedek-hizmeti'
 	},
 	notifications: { rules: '#kurallar', events: '#olaylar', browser: '#tarayıcı' },
 	settings: {
@@ -132,7 +133,8 @@ const TABS_EN: typeof DOC_TABS = {
 		snapshots: '#snapshots',
 		coverage: '#not-backed-up',
 		plan: '#plan',
-		repository: '#repositories'
+		repository: '#repositories',
+		service: '#backup-service'
 	},
 	notifications: { rules: '#rules', events: '#events', browser: '#browser' },
 	settings: {

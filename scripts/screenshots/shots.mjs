@@ -168,6 +168,7 @@ export const SHOTS = [
 	['yedekler-yedekte-olmayanlar', 'Yedekler › Yedekte olmayanlar', '/backups?tab=coverage'],
 	['yedekler-plan', 'Yedekler › Plan', '/backups?tab=plan'],
 	['yedekler-depolar', 'Yedekler › Depolar', '/backups?tab=repository'],
+	['yedekler-yedek-hizmeti', 'Yedekler › Yedek hizmeti', '/backups?tab=service'],
 	[
 		'yedekler-depo-onar',
 		'Yedekler › Depoyu onar',

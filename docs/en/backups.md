@@ -210,7 +210,7 @@ The Overview tab says so if there is no recent successful backup in any reposito
 
 Someone who takes over the server can also delete the backups on the disk that the server is connected to: everything needed to delete is on that server. A backup server prevents this. It accepts and serves new backups, but refuses to delete or change an old backup. It deletes the backups whose time is up itself.
 
-1. Install the backup server on **another machine**. If ATC Server is on that machine too, install the **Restic Server** app in the App store, open its HTTPS site and choose the retention time. If not, run restic's `rest-server` program with the `--append-only --private-repos` options.
+1. Install the backup server on **another machine**. If ATC Server is on that machine too, the [Backup service](#backup-service) tab is the easiest way. For a single server you can also install the **Restic Server** app in the App store, open its HTTPS site and choose the retention time. If not, run restic's `rest-server` program with the `--append-only --private-repos` options.
 2. On the server to be protected, in the **Backups › Repositories › Add repository** window, choose **Backup server**. Enter the address, the user and the two passwords.
 3. The panel really asks the server to delete one file of every kind that makes up a backup (data, index, snapshot, key) and to change the repository's record. If all of it is refused, the repository is marked **Undeletable**. If it is not refused, the repository is still added, but you are warned.
 
@@ -270,6 +270,31 @@ The panel writes into every snapshot an ID that is particular to the server, tog
 When restic runs, it puts a lock file in the repository. If a backup, cleanup or verification is killed halfway (a power failure, a memory limit, a restart of the server), this lock stays in the repository, and restic does not ignore it by itself. A lock left by a backup stops cleanup and verification, and a lock left by cleanup stops backup and restore.
 
 Before every backup, cleanup, verification and restore, the panel removes the locks that have no owner left. It does not touch the lock of a job that is running. The same can be done by hand: **Remove stale locks** from the repository's menu in the Backups › Repositories tab. The command-line equivalent is the `restic unlock` command. The `--remove-all` option is not used, because it also deletes the locks of running jobs.
+
+## Backup service
+
+This server can keep the backups of other servers that run ATC Server. Each server has an account, a folder and passwords of its own: servers cannot see each other's backups, and cannot delete their own here. The service is the `atc-depot` stack in Docker. It uses about 3 MB of memory for each server.
+
+1. On the server that will keep the backups, open **Backups › Backup service › Set up the backup service**. Choose the folder and a domain that points to this server. For another disk, choose a folder on that disk.
+2. Add every server to be backed up with **Add server**. Choose how long its backups are kept and, if you want, how much space it may use. The panel gives you a **connection code**.
+3. On the other panel, open **Backups › Repositories › Add repository**, choose **Connection code** and paste the code. The panel tries whether deleting is refused and adds the repository as **Undeletable**.
+
+What you should know:
+
+- **Folder.** Every folder on the path must belong to root and must not be writable by other users. The panel refuses other folders. If the folder is not there, nothing is set up: backups do not fill the system disk while the other disk is not mounted.
+- **Space.** When the limit is reached, only that server's new backups are refused. A notification is sent at 90%. Without a limit, one server can fill the whole disk.
+- **Retention.** This server deletes old backups once a day. The rules are those of the Restic Server app under [Undeletable repository](#undeletable-repository). If no new backup comes, the old ones stay.
+- **Notifications.** You are told when the service stops, when a server has sent no backup for the number of days you chose, and when its space is nearly used up.
+- **The code is like a password.** Anyone who has it can read that server's backups. Keep a copy outside the servers too: if both servers are lost, only the code opens the backups.
+- **Removing.** When you remove a server or the service, you choose whether the backups are deleted. A folder that stays is never given to a server added later under the same name.
+- Restic Server apps installed from the store go on working as they are.
+
+The limits of the protection:
+
+- Backups are encrypted before they are sent. To delete the old ones, this server also holds the repository passwords, so its administrator can open the backups.
+- The `atc-depot` stack is not part of this server's own backup. Add another repository for the backups of this server itself.
+- If this server is lost, the backups on it are lost too. Use a second repository for important servers.
+- The limits under [Undeletable repository](#undeletable-repository) apply here too.
 
 ## Command-line restore (`atc restore`)
 

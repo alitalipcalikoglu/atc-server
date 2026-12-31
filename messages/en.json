@@ -8542,7 +8542,7 @@
 	"depot_error_client_gone": "This server is no longer in the list",
 	"depot_error_domain": "Enter a valid domain name. For example backup.example.com",
 	"depot_error_max": "Enter at least 1 GB or leave it empty",
-	"backup_where_code": "Connection code (another ATC Server panel)",
+	"backup_where_code": "Connection code (from another panel)",
 	"backup_where_code_help": "Get the code from the Backups › Backup service tab of the other panel. Someone who takes over this server cannot delete the backups there.",
 	"backup_code_error": "The code could not be read. Make sure you copied all of it; if the other panel is newer, update this one.",
 	"notif_event_depot_down": "The backup service stopped",
