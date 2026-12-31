@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Takes a server into the list: one whose panel is there already with its key, or a new one, on
 	// which the panel is installed first.
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import { routeAction } from '#lib/action-url.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
@@ -24,9 +25,10 @@
 	let form = $state(start());
 	let jobId = $state<string | null>(null);
 
-	$effect(() => {
-		if (open) form = start();
-	});
+	whenOpened(
+		() => open,
+		() => (form = start())
+	);
 	const submitLabel = $derived(
 		form.mode === 'there'
 			? m.servers_add_title()

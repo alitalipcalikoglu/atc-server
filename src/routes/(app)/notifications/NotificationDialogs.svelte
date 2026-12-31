@@ -1,6 +1,6 @@
 <script lang="ts">
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import ChannelFormDialog from '#lib/components/notify/ChannelFormDialog.svelte';
-	import { untrack } from 'svelte';
 	import { toast } from '#lib/toast.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
@@ -29,15 +29,13 @@
 	let testSeverity = $state<Severity>('info');
 	let testText = $state('');
 	// every opening of the test dialog starts empty
-	$effect(() => {
-		const kind = active?.kind;
-		untrack(() => {
-			if (kind === 'testEvent') {
-				testSeverity = 'info';
-				testText = '';
-			}
-		});
-	});
+	whenOpened(
+		() => active?.kind === 'testEvent',
+		() => {
+			testSeverity = 'info';
+			testText = '';
+		}
+	);
 </script>
 
 {#if active?.kind === 'add' || active?.kind === 'edit'}

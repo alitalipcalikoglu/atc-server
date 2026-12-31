@@ -1,6 +1,6 @@
 <script lang="ts">
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import { siteDeleteDesc } from '#lib/sites-labels.js';
-	import { untrack } from 'svelte';
 	import { toast } from '#lib/toast.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
@@ -45,14 +45,13 @@
 	let values = $state<SiteValues>(emptySiteValues());
 
 	// every opening starts from the site's current values
-	$effect(() => {
-		const a = active;
-		if (!a) return;
-		untrack(() => {
+	whenOpened(
+		() => active,
+		(a) => {
 			if (a.kind === 'https') chosen = a.site?.id ?? plain[0]?.id ?? '';
 			else if (a.kind !== 'create') values = valuesOf(a.site);
-		});
-	});
+		}
+	);
 
 	const dialogs = dialogsOf(
 		() => active,

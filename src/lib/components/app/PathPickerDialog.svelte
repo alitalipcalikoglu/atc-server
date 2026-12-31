@@ -1,10 +1,10 @@
 <script lang="ts">
 	// Picks a path on any disk: first the disk (skipped while the server has only its own), then a
 	// folder on it, names only.
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import type { PickerEntry, Replies } from '#lib/api-replies.js';
 	import { getJson } from '#lib/get-json.js';
 	import FileIcon from '@lucide/svelte/icons/file';
-	import { untrack } from 'svelte';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import PathCrumbs from '#lib/components/app/PathCrumbs.svelte';
@@ -91,9 +91,10 @@
 	const crumbs = $derived(place ? breadcrumbsFrom(place.path, dir) : []);
 
 	// every opening starts over; begin() writes state the effect must not depend on
-	$effect(() => {
-		if (open) untrack(() => void begin());
-	});
+	whenOpened(
+		() => open,
+		() => void begin()
+	);
 
 	function pick(path: string): void {
 		onpick(path);

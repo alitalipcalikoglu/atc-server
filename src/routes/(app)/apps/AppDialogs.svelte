@@ -1,6 +1,6 @@
 <script lang="ts">
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import type { QuotaStatus } from '#lib/server/host/disk-quota.js';
-	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { toast } from '#lib/toast.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -36,17 +36,17 @@
 	let values = $state<AppValues>(emptyAppValues());
 
 	// every opening starts from empty values
-	$effect(() => {
-		if (active?.kind !== 'create') return;
-		untrack(() => {
+	whenOpened(
+		() => active?.kind === 'create',
+		() => {
 			values = emptyAppValues();
 			// with an account on file the repository picker is the first choice
 			if (accounts.length) {
 				values.sourceKind = 'account';
 				values.accountId = accounts[0].id;
 			}
-		});
-	});
+		}
+	);
 
 	const dialogs = dialogsOf(
 		() => active,

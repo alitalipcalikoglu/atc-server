@@ -1,6 +1,6 @@
 <script lang="ts">
 	// How an installed app stands, each thing by itself: "runs" does not say that a visitor reaches it.
-	import { untrack } from 'svelte';
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import type { Replies } from '#lib/api-replies.js';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -26,10 +26,10 @@
 			failed = of === stack;
 		}
 	}
-	$effect(() => {
-		const of = stack;
-		if (open) untrack(() => void load(of));
-	});
+	whenOpened(
+		() => open && stack,
+		(of) => void load(of)
+	);
 
 	type Fact = { label: string; tone: Tone; text: string; at?: string };
 	const answer = (label: string, a: StoreFacts['page'], none = ''): Fact =>

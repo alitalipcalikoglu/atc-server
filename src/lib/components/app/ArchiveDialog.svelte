@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
@@ -28,16 +28,16 @@
 	let error = $state<string | null>(null);
 
 	// every opening starts clean
-	$effect(() => {
-		if (!open) return;
-		untrack(() => {
+	whenOpened(
+		() => open,
+		() => {
 			error = null;
 			loaded = 0;
 			name = '';
-		});
+		},
 		// closed while it uploads: the upload is given up, not deployed behind the user's back
-		return () => sending?.abort();
-	});
+		() => sending?.abort()
+	);
 	let sending: AbortController | null = null;
 
 	async function upload(file: File | undefined): Promise<void> {

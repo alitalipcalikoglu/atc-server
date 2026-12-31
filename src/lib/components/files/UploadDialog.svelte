@@ -1,6 +1,6 @@
 <script lang="ts">
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import { invalidateAll } from '$app/navigation';
-	import { untrack } from 'svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -101,13 +101,11 @@
 	const percent = (i: Item): number =>
 		i.file.size ? Math.round((100 * i.loaded) / i.file.size) : 100;
 
-	$effect(() => {
-		if (!open) return;
-		// finished rows of an earlier opening are cleared
-		untrack(() => {
-			items = items.filter((i) => i.state === 'queued' || i.state === 'uploading');
-		});
-	});
+	// finished rows of an earlier opening are cleared
+	whenOpened(
+		() => open,
+		() => (items = items.filter((i) => i.state === 'queued' || i.state === 'uploading'))
+	);
 </script>
 
 <Dialog.Root bind:open>

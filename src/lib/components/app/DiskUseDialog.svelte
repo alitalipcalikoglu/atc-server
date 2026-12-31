@@ -1,8 +1,8 @@
 <script lang="ts">
 	// What takes the main disk, biggest first, each with the page that cleans it. Measured on opening.
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import type { Replies } from '#lib/api-replies.js';
 	import { getJson } from '#lib/get-json.js';
-	import { untrack } from 'svelte';
 	import DiskUsage from '#lib/components/app/DiskUsage.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
@@ -48,9 +48,10 @@
 			: incomplete
 				? m.disk_use_at_least({ size: formatBytes(bytes) })
 				: formatBytes(bytes);
-	$effect(() => {
-		if (open) untrack(() => void load());
-	});
+	whenOpened(
+		() => open,
+		() => void load()
+	);
 </script>
 
 {#snippet name(r: Row)}

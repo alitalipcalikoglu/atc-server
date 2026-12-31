@@ -1,7 +1,7 @@
 <script lang="ts">
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import CheckboxField from '#lib/components/app/CheckboxField.svelte';
 	import { archiveBase } from '#lib/shared/archive.js';
-	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { toast } from '#lib/toast.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -92,10 +92,9 @@
 	let incomplete = $state(false);
 
 	// every opening starts from the entry's current values
-	$effect(() => {
-		const a = active;
-		if (!a) return;
-		untrack(() => {
+	whenOpened(
+		() => active,
+		(a) => {
 			const e = a.entry;
 			results = null;
 			truncated = false;
@@ -121,8 +120,8 @@
 					? archiveBase(stripExtension(selection[0].name))
 					: baseName(dir) || 'archive';
 			vals.format = 'zip';
-		});
-	});
+		}
+	);
 
 	const dialogs = dialogsOf(
 		() => active,

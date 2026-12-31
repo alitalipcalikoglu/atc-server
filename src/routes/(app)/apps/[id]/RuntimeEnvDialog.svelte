@@ -1,10 +1,10 @@
 <script lang="ts">
 	// What the running app actually sees: the environment each of its processes was started with,
 	// read from the system, not the panel's settings (a change there shows here after a restart).
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import type { RuntimeEnv } from '#lib/server/apps/app-runtime.js';
 	import type { Replies } from '#lib/api-replies.js';
 	import { getJson } from '#lib/get-json.js';
-	import { untrack } from 'svelte';
 	import EnvTable from '#lib/components/app/EnvTable.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
@@ -27,9 +27,10 @@
 	let pm2Own = $state(false);
 
 	// read again every time the window opens: it changes with each restart
-	$effect(() => {
-		if (open) untrack(() => void load());
-	});
+	whenOpened(
+		() => open,
+		() => void load()
+	);
 	async function load(): Promise<void> {
 		processes = null;
 		failed = false;

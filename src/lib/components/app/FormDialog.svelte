@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import type { Snippet } from 'svelte';
 	import { enhance } from '$app/forms';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -81,9 +82,10 @@
 	});
 
 	// every opening starts without the previous attempt's errors
-	$effect(() => {
-		if (open) send.clear();
-	});
+	whenOpened(
+		() => open,
+		() => send.clear()
+	);
 </script>
 
 {#snippet formBody()}

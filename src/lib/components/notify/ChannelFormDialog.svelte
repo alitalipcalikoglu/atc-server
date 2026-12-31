@@ -1,8 +1,8 @@
 <script lang="ts">
 	// Adds or edits a notification channel: the dialog of Notifications › Channels, also opened from
 	// the panel home's setup card. It posts to the notifications page's `channelSave` action.
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import { page } from '$app/state';
-	import { untrack } from 'svelte';
 	import { toast } from '#lib/toast.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -67,9 +67,10 @@
 	});
 	let form = $state(start(null));
 	// the whole form anew at every opening: a field added to `start` cannot be forgotten here
-	$effect(() => {
-		if (open) untrack(() => (form = start(editing)));
-	});
+	whenOpened(
+		() => open,
+		() => (form = start(editing))
+	);
 
 	const isSet = (field: string): boolean => editing?.secretsSet[field] === true;
 	const kindOptions = eventKindOptions();

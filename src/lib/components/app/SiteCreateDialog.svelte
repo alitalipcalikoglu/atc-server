@@ -1,6 +1,6 @@
 <script lang="ts">
 	// "New site" wherever it is opened from. Given a container, only what a container site needs is asked.
-	import { untrack } from 'svelte';
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import { toast } from '#lib/toast.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import SiteFields from '#lib/components/app/SiteFields.svelte';
@@ -44,9 +44,10 @@
 	});
 	let form = $state(start());
 	// the whole form anew at every opening: a field added to `start` cannot be forgotten here
-	$effect(() => {
-		if (open) untrack(() => (form = start(containerOnly ? targets[0] : undefined)));
-	});
+	whenOpened(
+		() => open,
+		() => (form = start(containerOnly ? targets[0] : undefined))
+	);
 </script>
 
 <FormDialog

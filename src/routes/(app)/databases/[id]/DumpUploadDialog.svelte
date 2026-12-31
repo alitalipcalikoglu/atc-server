@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { whenOpened } from '#lib/when-opened.svelte.js';
 	import { invalidateAll } from '$app/navigation';
 	import { toast } from '#lib/toast.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -28,15 +29,16 @@
 	);
 	const percent = $derived(file && file.size ? Math.round((100 * loaded) / file.size) : 0);
 
-	$effect(() => {
-		if (open) {
+	whenOpened(
+		() => open,
+		() => {
 			file = null;
 			loaded = 0;
 			error = null;
-		}
+		},
 		// closed while it uploads: the upload is given up, not finished behind the user's back
-		return () => sending?.abort();
-	});
+		() => sending?.abort()
+	);
 	let sending: AbortController | null = null;
 
 	async function upload(event: SubmitEvent): Promise<void> {

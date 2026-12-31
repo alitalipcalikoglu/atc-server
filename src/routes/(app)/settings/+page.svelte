@@ -10,7 +10,9 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import DependenciesTab from './DependenciesTab.svelte';
-	import MaintenanceTab from './MaintenanceTab.svelte';
+	import MaintenanceLimits from './MaintenanceLimits.svelte';
+	import MaintenanceLogs from './MaintenanceLogs.svelte';
+	import MaintenanceRecords from './MaintenanceRecords.svelte';
 	import PanelUpdates from '#lib/components/update/PanelUpdates.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -64,14 +66,14 @@
 			{/if}
 		{:else if t === 'maintenance'}
 			{#if data.maintenance}
-				<MaintenanceTab
-					values={data.maintenance.values}
-					times={data.maintenance.times}
-					status={data.maintenance.status}
-					logs={data.maintenance.logs}
-					restores={data.maintenance.restores}
-					cacheBytes={data.maintenance.cacheBytes}
-					form={maintenanceForm}
+				{@const kept = data.maintenance}
+				<MaintenanceLimits values={kept.values} times={kept.times} form={maintenanceForm} />
+				<MaintenanceRecords status={kept.status} />
+				<MaintenanceLogs
+					values={kept.values}
+					logs={kept.logs}
+					restores={kept.restores}
+					cacheBytes={kept.cacheBytes}
 				/>
 			{/if}
 		{:else if t === 'dependencies'}
