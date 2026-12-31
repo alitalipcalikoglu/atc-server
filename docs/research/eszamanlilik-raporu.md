@@ -450,3 +450,19 @@ Yukarıdaki bölümler yazıldıkları günü anlatır. Sonraki sürümlerde de�
 | 1.62.5 | Uzun paket işleri | Paket güncellemesi ajandan bağımsız bir systemd biriminde sürer; ajan yeniden başlarsa panel işe yeniden bağlanır. Sınırı aşan bir yanıt yalnız kendi isteğini düşürür. |
 | 1.62.17 | Boştaki yük | Boşta ölçüm 15 saniyede birdir ve dakikada bir yazılır. Docker olayları ve günlükler ayrı süreç açılmadan izlenir. |
 | 1.62.18 | Servis işlemleri | Başlatma ve durdurma systemd'ye bırakılıp izlenir; 75 saniyeyi aşan iş "sürüyor" diye bildirilir, başarısız sayılmaz. |
+
+## 15. Yüzlerce mağaza uygulaması (2026-12-31)
+
+Gerçek Docker ve Caddy ile, küçük bir uygulama mağazadan 200 kez kuruldu (arm64, 32 GB bellek). Her satır beş denemenin ortancasıdır; kurulumlar beşer beşer yapıldı.
+
+| İş | 10 uygulama | 50 | 100 | 200 |
+|---|---|---|---|---|
+| Kurulu uygulamalar listesi | 8 ms | 43 ms | 57 ms | 103 ms |
+| Sitelerin kapsayıcı adreslerini bulma | 24 ms | 109 ms | 194 ms | 369 ms |
+| Uygulamanın adresini değiştirme | 11,2 sn | 11,4 sn | 11,7 sn | 16,9 sn |
+| Uygulamayı güncelleme (yedeksiz) | 14,7 sn | 15,4 sn | 15,2 sn | 17,9 sn |
+
+- Listeler uygulama sayısıyla doğru orantılı büyür. İlk okuma daha uzundur: 200 uygulamada yarım saniye.
+- Adres değişikliği ve güncellemede sürenin 10 saniyesi kapsayıcının ayakta kalıp kalmadığını izlemektir.
+- Güncelleme öncesi yedek yalnız o uygulamayı ve panelin kayıtlarını kapsar. 43 kapsayıcılı bir sunucudaki son sekiz güncellemede 4 ile 7 saniye sürdü; süre uygulama sayısına değil, o uygulamanın verisine bağlıdır.
+- **Bulunan hata:** Docker kendi ayarıyla yaklaşık 30 ağa yer verir, sonraki uygulama kurulamaz. Panelin kurduğu Docker'a daha çok adres aralığı yazıldı; denemede 200'den çok ağ açıldı.

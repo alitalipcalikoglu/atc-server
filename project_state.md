@@ -246,10 +246,10 @@
 | 234 | Dosya bölme | bitti (2026-12-31, 1.93.10) |
 | 235 | Kurulum ve güncellemenin geri dönüşü | bitti (2026-12-31, 1.93.10) |
 | 236 | Temizlik | bitti (2026-12-31, 1.93.10) |
-| 237 | Kullanılmayan kod ve eski belgeler | bitti (2026-12-31, sonraki sürümde yayımlanır) |
-| 238 | Ertelenen küçük hatalar | bitti (2026-12-31, sonraki sürümde yayımlanır) |
-| 239 | İzleme hesabı ve grafik | bitti (2026-12-31, sonraki sürümde yayımlanır) |
-| 240 | Arayüz dosyaları | bitti (2026-12-31, sonraki sürümde yayımlanır) |
-| 241 | Test araçları | bitti (2026-12-31, sonraki sürümde yayımlanır) |
-| 242 | Ölçümler | sırada |
-| 243 | İkonlar | bitti (2026-12-31, sonraki sürümde yayımlanır) |
+| 237 | Kullanılmayan kod ve eski belgeler | bitti (2026-12-31, 1.93.11) |
+| 238 | Ertelenen küçük hatalar | bitti (2026-12-31, 1.93.11) |
+| 239 | İzleme hesabı ve grafik | bitti (2026-12-31, 1.93.11) |
+| 240 | Arayüz dosyaları | bitti (2026-12-31, 1.93.11) |
+| 241 | Test araçları | bitti (2026-12-31, 1.93.11) |
+| 242 | Ölçümler | yüzlerce uygulama ölçüldü (2026-12-31, 1.93.11); 24 saatlik yük denemesi sürümden sonra |
+| 243 | İkonlar | bitti (2026-12-31, 1.93.11) |
