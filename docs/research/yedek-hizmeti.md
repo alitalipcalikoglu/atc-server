@@ -18,3 +18,10 @@ Kaynak: restic `rest-server` 0.15.0 (2026-11-23) deposundaki README, `handlers.g
 - Bağlantı kodu: sürüm, adres, hesap, hesap parolası ve depo parolası. Bir kez gösterilir. Öteki panelde **Depo ekle** formunu doldurur; kayıt var olan `rest` türüdür.
 - Temizleyici eski yedekleri silebilmek için depo parolasını bilir: hizmeti veren sunucunun yöneticisi yedekleri açabilir. Belgede açıkça yazılır.
 - Mağazadan kurulmuş Restic Server uygulamaları olduğu gibi çalışır.
+
+## Denenenler (2026-12-31, gerçek Docker, arm64)
+
+- Bir sunucunun hesabı ötekinin klasörünü ve servisini açamadı (401). Anlık görüntü silme isteği 403 ile reddedildi, yedek yerinde kaldı.
+- 3 MB sınırlı depoya 6 MB'lık yedek 507 ile durdu.
+- Temizlikten sonra yalnız o sunucunun servisi bir dakika içinde kendini yeniden başlattı; depo açılmaya devam etti.
+- Sunucu başına bellek yaklaşık 3 MB'tır.

@@ -20,7 +20,7 @@ You can mount SMB (Windows, NAS), NFS, SFTP, S3 compatible storage and WebDAV. T
 
 1. In the **Add remote disk** window, choose the type and write the address and the sign-in details. The packages that are needed are installed on first use.
 2. The panel tests the connection before it saves. If it cannot connect, nothing changes.
-3. After the disk is mounted, restart the containers that use this folder.
+3. Stacks, store apps and containers made in the panel cannot use this folder. If a container that you started in the terminal uses it, restart that container after the disk is mounted.
 
 What you need to know:
 
