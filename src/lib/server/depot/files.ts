@@ -15,6 +15,8 @@ export type DepotClient = {
 
 /** The service the site of the address leads to. */
 export const GATEWAY = 'gateway';
+/** Its health is about old backups and the disk, not about whether it runs. */
+export const isKeeper = (service: string): boolean => service.endsWith('-keeper');
 export const GATEWAY_PORT = 8000;
 /** Pinned: a new release of the panel brings a new one after it was tried. */
 const GATEWAY_IMAGE = 'caddy:2.11.9-alpine';
@@ -32,14 +34,17 @@ const passwordName = (user: string): string => `PASSWORD_${nameOf(user)}`;
 
 /**
  * rest-server counts what it holds once, when it starts: files the keeper removed stay in its count,
- * and a repository within its limit would in time refuse every backup. It is started anew after each
- * cleaning; restic tries again when its connection is cut.
+ * and a repository within its limit would in time refuse every backup. It is started anew after a
+ * cleaning; restic tries again when its connection is cut. Not on the first day: nothing is past its
+ * time then, and the first backup, the longest one, is on its way.
  */
 const COUNT_ANEW = `(
   was=$$(stat -c %Y /cache/cleaned 2>/dev/null)
   while sleep 60; do
     now=$$(stat -c %Y /cache/cleaned 2>/dev/null)
-    [ "$$now" = "$$was" ] || kill -TERM 1
+    [ "$$now" != "$$was" ] || continue
+    was=$$now
+    [ -z "$$(find "/data/$$DEPOT_USER/config" -mmin +1440 2>/dev/null)" ] || kill -TERM 1
   done
 ) &
 `;
@@ -67,8 +72,10 @@ function pair(c: DepotClient, timezone: string): Record<string, Service> {
 				[`${c.user}-data:/data`, `${c.user}-cache:/cache:ro`]
 			),
 			// without `init`: the program itself is the first process, and the one that is told to stop
-			init: false,
-			entrypoint: [...server.entrypoint.slice(0, -1), COUNT_ANEW + server.entrypoint.at(-1)!]
+			...(limit && {
+				init: false,
+				entrypoint: [...server.entrypoint.slice(0, -1), COUNT_ANEW + server.entrypoint.at(-1)!]
+			})
 		},
 		[`${c.user}-keeper`]: own(
 			keeper,
@@ -82,26 +89,28 @@ function pair(c: DepotClient, timezone: string): Record<string, Service> {
 	};
 }
 
-/** Every server has its folder in the one address: `https://<name>/<account>/`. */
-const routes = (clients: readonly DepotClient[]): string =>
-	[
-		'{',
-		'	admin off',
-		'	auto_https off',
-		'}',
-		`:${GATEWAY_PORT} {`,
-		'	respond /healthz 200',
-		...clients.flatMap((c) => [
-			`	handle /${c.user}/* {`,
-			`		reverse_proxy ${c.user}-server:8000`,
-			'	}'
-		]),
-		'	handle {',
-		'		respond 404',
-		'	}',
-		'}',
-		''
-	].join('\n');
+/**
+ * Every server has its folder in the one address: `https://<name>/<account>/`. The rules name no
+ * account: with one more server the gateway stays as it is, and the backups that run go on. The name
+ * asked for is one of the stack's own network, dot and all, so that Docker looks nowhere else.
+ */
+const ROUTES = `{
+	admin off
+	auto_https off
+}
+:${GATEWAY_PORT} {
+	handle /healthz {
+		respond 200
+	}
+	@account path_regexp account ^/([a-z0-9-]+)/
+	handle @account {
+		reverse_proxy {re.account.1}-server.${DEPOT_STACK}_default.:8000
+	}
+	handle {
+		respond 404
+	}
+}
+`;
 
 export function depotCompose(clients: readonly DepotClient[], timezone: string): string {
 	return (
@@ -117,7 +126,7 @@ export function depotCompose(clients: readonly DepotClient[], timezone: string):
 						'-c',
 						`printf '%s' "$$ROUTES" > /tmp/Caddyfile && exec caddy run --config /tmp/Caddyfile`
 					],
-					environment: { ROUTES: routes(clients) },
+					environment: { ROUTES },
 					expose: [String(GATEWAY_PORT)],
 					healthcheck: {
 						test: [

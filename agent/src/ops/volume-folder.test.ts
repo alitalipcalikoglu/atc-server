@@ -6,16 +6,17 @@ import { depotFolder } from '../../../src/lib/shared/depot-stack.ts';
 import { volumeFolder } from './docker-images.ts';
 
 /** The tests need not run as root: who runs them stands for it. */
-const make = (folder: string) => volumeFolder(folder, process.getuid!());
+const make = (folder: string) =>
+	volumeFolder(folder, undefined, process.getuid!(), () => Promise.resolve(['/', disk]));
 let disk: string;
 beforeEach(() => (disk = realpathSync(tempDir('atc-volume-'))));
 
 describe('the folder of a volume', () => {
 	it('is made on the disk, and is the same one the next time', async () => {
 		const folder = depotFolder(disk, 'ofis');
-		expect(await make(folder)).toBe(folder);
+		expect(await make(folder)).toBe(disk);
 		expect(existsSync(folder)).toBe(true);
-		expect(await make(folder)).toBe(folder);
+		expect(await make(folder)).toBe(disk);
 	});
 
 	it('is not made where the disk is missing, nor behind a link', async () => {
@@ -44,5 +45,14 @@ describe('the folder of a volume', () => {
 		chmodSync(theirs, 0o777);
 		await expect(make(depotFolder(disk, 'ofis'))).rejects.toMatchObject({ code: 'forbidden' });
 		expect(existsSync(join(theirs, 'ofis'))).toBe(false);
+	});
+
+	// regression: a disk that was not mounted after a boot leaves the empty folder it is mounted at
+	it('is not made while the disk it was chosen on is not mounted', async () => {
+		const without = volumeFolder(depotFolder(disk, 'ofis'), disk, process.getuid!(), () =>
+			Promise.resolve(['/'])
+		);
+		await expect(without).rejects.toMatchObject({ code: 'conflict' });
+		expect(existsSync(join(disk, 'atc-depot'))).toBe(false);
 	});
 });

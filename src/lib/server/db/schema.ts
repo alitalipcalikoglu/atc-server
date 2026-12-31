@@ -730,6 +730,11 @@ export const depotClient = sqliteTable('depot_client', {
 	usedBytes: integer('used_bytes'),
 	lastBackupAt: text('last_backup_at'),
 	lookedAt: text('looked_at'),
+	/**
+	 * What is being done to it, so that a panel that stopped half way finishes it: `start` (its services
+	 * are brought in line), `remove`, `erase` (its backups go too). Null: nothing.
+	 */
+	work: text('work', { enum: ['start', 'remove', 'erase'] }),
 	createdAt: text('created_at').notNull()
 });
 

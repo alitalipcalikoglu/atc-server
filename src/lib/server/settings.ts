@@ -467,6 +467,8 @@ export const settingSchemas = {
 	depot: z.object({
 		/** The folder the backups lie in, on the disk the owner chose. */
 		folder: z.string().startsWith('/').max(500),
+		/** Where that disk is mounted; null: the system's own. Without it nothing is made there. */
+		mount: z.string().startsWith('/').max(500).nullable(),
 		enabled: z.boolean()
 	}),
 	/** Stand-ins that keep the visitors of an app: neither release answers on its own port (standby.ts). */

@@ -35,13 +35,14 @@ import {
 	depotState,
 	depotWorkRunning,
 	editClient,
+	finishDepot,
 	FolderRefused,
 	installDepot,
 	removeClient,
 	removeDepot,
 	switchDepot
 } from './service.js';
-import { changeClient, getClient, getDepot, listClients } from './store.js';
+import { changeClient, depotExcludes, getClient, getDepot, listClients } from './store.js';
 import { evaluateClients, evaluateDepot, lookAtClients } from './watch.js';
 
 /** Answers like an agent; `fail`: what it refuses. */
@@ -52,6 +53,8 @@ function agentOf(fail: (op: string, p: Record<string, unknown>) => boolean = () 
 		if (fail(op, p)) return Promise.reject(new Error(`${op} refused`));
 		if (op === 'docker.containers') return Promise.resolve({ containers: [] });
 		if (op === 'fs.list') return Promise.resolve({ entries: [] });
+		if (op === 'docker.volume.create')
+			return Promise.resolve({ ok: true, name: p.name, mount: '/mnt/yedek' });
 		return Promise.resolve({ ok: true });
 	};
 	const written = (name: string) =>
@@ -82,7 +85,11 @@ describe('the backup service', () => {
 		const job = await installDepot(setup, state.db!, a.via);
 		await expect(installDepot(setup, state.db!, a.via)).rejects.toThrow();
 		await ended(job);
-		expect(getDepot(state.db!)).toEqual({ folder: '/mnt/yedek', enabled: true });
+		expect(getDepot(state.db!)).toEqual({
+			folder: '/mnt/yedek',
+			mount: '/mnt/yedek',
+			enabled: true
+		});
 		const [site] = listSites(state.db!);
 		expect(site).toMatchObject({ container: 'atc-depot/gateway', containerPort: 8000 });
 		expect(readSiteRules(site)?.log).toBe(false);
@@ -109,7 +116,8 @@ describe('the backup service', () => {
 		expect(a.calls[made].p).toEqual({
 			name: 'atc-depot_ofis-data',
 			stack: 'atc-depot',
-			folder: '/mnt/yedek/atc-depot/ofis'
+			folder: '/mnt/yedek/atc-depot/ofis',
+			mount: '/mnt/yedek'
 		});
 		expect(a.calls.findLastIndex((c) => c.p.verb === 'up')).toBeGreaterThan(made);
 		const code = readConnectionCode(codeOf(getClient('ofis', state.db!)!, state.db!))!;
@@ -150,12 +158,50 @@ describe('the backup service', () => {
 		expect(getDepot(state.db!)).toBeUndefined();
 	});
 
-	it('keeps the server in the list when it cannot be taken out', async () => {
+	// regression: the record went first; a removal cut half way left backups that were to be deleted,
+	// and nothing in the list to try again with
+	it('keeps the server in the list until it is gone, and finishes what was cut short', async () => {
+		const db = state.db!;
 		await withOffice();
-		const a = agentOf((op, p) => op === 'docker.compose' && p.verb === 'config');
-		await ended(removeClient('ofis', true, state.db!, a.via));
-		expect(getClient('ofis', state.db!)).toBeDefined();
-		expect(a.calls.some((c) => c.op === 'fs.delete' && c.p.recursive)).toBe(false);
+		const a = agentOf((op, p) => op === 'fs.delete' && p.recursive === true);
+		await ended(removeClient('ofis', true, db, a.via));
+		expect(getClient('ofis', db)?.work).toBe('erase');
+		expect(a.written('compose.yaml')).not.toContain('ofis');
+		const b = agentOf();
+		await ended(finishDepot(db, b.via)!);
+		expect(b.calls.filter((c) => c.op === 'fs.delete').map((c) => c.p.paths)).toContainEqual([
+			'/mnt/yedek/atc-depot/ofis'
+		]);
+		expect(listClients(db)).toEqual([]);
+		expect(finishDepot(db, b.via)).toBeNull();
+	});
+
+	it('starts a server whose addition was cut short', async () => {
+		const db = state.db!;
+		await withOffice();
+		expect(getClient('ofis', db)?.work).toBeNull();
+		changeClient('ofis', { work: 'start' }, db);
+		const a = agentOf();
+		await ended(finishDepot(db, a.via)!);
+		expect(a.calls.some((c) => c.p.verb === 'up')).toBe(true);
+		expect(getClient('ofis', db)?.work).toBeNull();
+	});
+
+	// regression: the services had the new time while the page said the old one
+	it('starts the services with the old limits again when an edit does not go through', async () => {
+		await withOffice();
+		let ups = 0;
+		const a = agentOf((op, p) => op === 'docker.compose' && p.verb === 'up' && ++ups === 1);
+		await ended(editClient('ofis', { ...limits, keepDays: 30 }, state.db!, a.via)!);
+		expect(getClient('ofis', state.db!)?.keepDays).toBe(90);
+		expect(ups).toBe(2);
+		expect(a.written('compose.yaml')).toContain('KEEP_DAYS: "90"');
+	});
+
+	it('keeps the backups of the others out of those of this server', async () => {
+		expect(depotExcludes(state.db!)).toEqual([]);
+		await withOffice();
+		expect(depotExcludes(state.db!)).toEqual(['/mnt/yedek/atc-depot']);
 	});
 
 	// regression: a server of the same name got the folder of the one before it, with its backups
@@ -215,6 +261,11 @@ describe('the watch over it', () => {
 		evaluateDepot('starting', { db });
 		expect(kinds()).toEqual(['depot.down']);
 		evaluateDepot('running', { db });
+		expect(kinds()).toEqual([]);
+		evaluateDepot('stopped', { db });
+		evaluateDepot('stopped', { db });
+		// regression: switching it off was told of as "running again"
+		evaluateDepot('off', { db });
 		expect(kinds()).toEqual([]);
 	});
 

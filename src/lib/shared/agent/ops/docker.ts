@@ -230,10 +230,17 @@ export const dockerOps = {
 				 * The folder its content lies in (`<folder>/atc-depot/<account>`), made when it is not
 				 * there. The volume is that folder; without it Docker keeps the content itself.
 				 */
-				folder: absPath.regex(DEPOT_FOLDER).optional()
+				folder: absPath.regex(DEPOT_FOLDER).optional(),
+				/** The disk the folder lies on: refused (`conflict`) while nothing is mounted there. */
+				mount: absPath.optional()
 			})
 			.strict(),
-		result: z.object({ ok: z.literal(true), name: z.string() })
+		result: z.object({
+			ok: z.literal(true),
+			name: z.string(),
+			/** With `folder`: where the disk it lies on is mounted; null: the system's own. */
+			mount: z.string().nullable().optional()
+		})
 	},
 	'docker.networks': {
 		/** `containers: false` skips the per-network inspect; `containers` of each network is then empty. */

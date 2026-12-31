@@ -72,7 +72,13 @@ export function evaluateMailServer(state: MailState | null, deps: Deps = {}): vo
 			deps
 		);
 	// over only when it works: a container that is there again and answers nobody is no good news
-	if (up) resolveMissing('mail.down', [], (k) => say('mail_up', { host: k }), deps);
+	if (up)
+		resolveMissing(
+			'mail.down',
+			[],
+			(k) => say(s?.enabled ? 'mail_up' : 'mail_off', { host: k }),
+			deps
+		);
 
 	const now = (deps.now ?? (() => new Date()))().getTime();
 	const days = s?.cert ? Math.floor((Date.parse(s.cert.notAfter) - now) / 86_400_000) : Infinity;

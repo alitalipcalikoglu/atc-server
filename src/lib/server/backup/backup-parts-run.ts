@@ -1,5 +1,6 @@
 // What one backup takes, and in which order: files, databases, what has to stand still for it, and
 // what should be in it and is not.
+import { depotExcludes } from '#lib/server/depot/store.js';
 import { LISTED_TAG, PARTIAL_TAG, scopeTag } from '#lib/backups.js';
 import { listApps } from '#lib/server/apps/apps.js';
 import { appDatabases } from '#lib/server/apps/deploy-db.js';
@@ -50,14 +51,14 @@ export function chooseSources(run: Run) {
 	const folders = run.docker.flatMap((s) => s.databases.flatMap((d) => d.folders ?? []));
 	const selection = only
 		? scopeSelection(only.folders, listRepos(db), live)
-		: filesSelection(plan, listRepos(db), live);
+		: filesSelection(plan, listRepos(db), live, depotExcludes(db));
 	const sqlite = only
 		? {
 				roots: [...only.folders],
 				exclude: [...new Set(live.map((dir) => dirname(dir)))],
 				keep: [...live]
 			}
-		: sqliteRoots(plan, live);
+		: sqliteRoots({ ...plan, exclude: [...plan.exclude, ...depotExcludes(db)] }, live);
 	const listed = only ? only.databases : plan.includeDatabases ? listDatabases(db) : [];
 	// one whose image never came has no container and no data: it made every backup incomplete
 	for (const d of listed) if (!d.made) run.emit(`db ${d.name}: not set up yet, nothing to back up`);

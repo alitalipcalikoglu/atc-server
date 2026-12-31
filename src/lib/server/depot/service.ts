@@ -28,7 +28,7 @@ import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import { DEPOT_STACK, depotFolder } from '#lib/shared/depot-stack.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { siteUrl } from '#lib/sites.js';
-import { dataVolume, depotCompose, depotEnv, GATEWAY, GATEWAY_PORT } from './files.js';
+import { dataVolume, depotCompose, depotEnv, GATEWAY, GATEWAY_PORT, isKeeper } from './files.js';
 import {
 	changeClient,
 	deleteClient,
@@ -37,8 +37,9 @@ import {
 	getDepot,
 	insertClient,
 	listClients,
-	restoreClient,
+	leaves,
 	saveDepot,
+	servedClients,
 	secretsOfClient,
 	type ClientLimits,
 	type DepotClientRow
@@ -94,31 +95,37 @@ export function codeOf(c: DepotClientRow, db: Db = getDb()): string {
 }
 
 const composeNow = (db: Db): string =>
-	depotCompose(listClients(db), Intl.DateTimeFormat().resolvedOptions().timeZone);
-const envNow = (db: Db): string => depotEnv(listClients(db).map(secretsOfClient));
+	depotCompose(servedClients(db), Intl.DateTimeFormat().resolvedOptions().timeZone);
+const envNow = (db: Db): string => depotEnv(servedClients(db).map(secretsOfClient));
 
 /**
  * Makes the volume of a server. The agent refuses a folder that is not there (the disk is not
  * mounted) and one another user could swap for a link: said in words the owner can act on.
  */
-const makeVolume = (folder: string, user: string, via: AgentLike) =>
+const makeVolume = (folder: string, mount: string | null, user: string, via: AgentLike) =>
 	via
 		.call(
 			'docker.volume.create',
-			{ name: dataVolume(user), stack: DEPOT_STACK, folder: depotFolder(folder, user) },
+			{
+				name: dataVolume(user),
+				stack: DEPOT_STACK,
+				folder: depotFolder(folder, user),
+				...(mount ? { mount } : {})
+			},
 			{ timeoutMs: 60_000 }
 		)
 		.catch((e: unknown) => {
 			const { code } = e as { code?: string };
-			if (code === 'not_found') throw new FolderRefused(m.depot_error_folder_gone({ folder }));
+			if (code === 'not_found' || code === 'conflict')
+				throw new FolderRefused(m.depot_error_folder_gone({ folder }));
 			if (code === 'forbidden') throw new FolderRefused(m.depot_error_folder_open({ folder }));
 			throw e;
 		});
 export class FolderRefused extends Error {}
 
-/** Whether the service can keep backups there, before anything is made. */
-async function tryFolder(folder: string, via: AgentLike): Promise<void> {
-	await makeVolume(folder, TRIAL, via);
+/** Whether the service can keep backups there, before anything is made; answers the disk it is on. */
+async function tryFolder(folder: string, via: AgentLike): Promise<string | null> {
+	const { mount = null } = await makeVolume(folder, null, TRIAL, via);
 	await via.call('docker.volume.remove', { name: dataVolume(TRIAL) }, { timeoutMs: 60_000 });
 	// not recursive: what is in it, if anything, is not this look's
 	await via
@@ -128,6 +135,7 @@ async function tryFolder(folder: string, via: AgentLike): Promise<void> {
 			{ timeoutMs: 20_000 }
 		)
 		.catch(() => undefined);
+	return mount;
 }
 
 /** Folders of servers that were taken out while their backups stayed, beside those of the others. */
@@ -144,10 +152,14 @@ const foldersThere = (folder: string, via: AgentLike): Promise<string[]> =>
 
 /** The file for the servers there are now, their folders, and a start that brings all in line. */
 async function bringUp(row: StackRow, emit: (l: string) => void, db: Db, via: AgentLike) {
-	const folder = getDepot(db)?.folder ?? '';
-	for (const { user } of listClients(db)) await makeVolume(folder, user, via);
+	const s = getDepot(db);
+	const served = servedClients(db);
+	for (const { user } of served) await makeVolume(s?.folder ?? '', s?.mount ?? null, user, via);
 	await updateStack(row, composeNow(db), envNow(db), via);
-	await follow(stackJob(row, 'up', { via }), emit);
+	// a full disk or a repository the keeper cannot clean says nothing about this start: no server
+	// could be taken out to make room, nor any other one changed
+	await follow(stackJob(row, 'up', { via, notItsHealth: isKeeper }), emit);
+	for (const c of served) if (c.work) changeClient(c.user, { work: null }, db);
 	await resolveContainerSites();
 	await applyCaddy(db).catch((err: unknown) => caddyLater(err, () => applyCaddy(db)));
 }
@@ -185,7 +197,7 @@ export async function installDepot(
 	let row: StackRow | undefined;
 	let made: SiteRow | undefined;
 	try {
-		await tryFolder(folder, via);
+		const mount = await tryFolder(folder, via);
 		row = await createStack(DEPOT_STACK, composeNow(db), envNow(db), via);
 		made = createSite(
 			{
@@ -201,7 +213,7 @@ export async function installDepot(
 		);
 		// one backup is thousands of requests
 		saveSiteRules(made.id, { ...EMPTY_RULES, log: false }, db);
-		saveDepot({ folder, enabled: true }, db);
+		saveDepot({ folder, mount, enabled: true }, db);
 		const stackMade = row;
 		return work(async (emit) => {
 			await bringUp(stackMade, emit, db, via);
@@ -241,22 +253,25 @@ export async function addClient(
 		limits,
 		db
 	);
-	const takeOut = () => deleteClient(user, db);
 	try {
 		const job = work(async (emit) => {
 			try {
 				await bringUp(row, emit, db, via);
 			} catch (e) {
-				takeOut();
-				await bringUp(row, emit, db, via).catch((err: unknown) =>
-					log.warn({ err }, 'the backup service did not start again without the new server')
-				);
+				changeClient(user, { work: 'remove' }, db);
+				await takeOut(row, user, emit, db, via)
+					.then(() => dropUnused(s.folder, user, via))
+					.catch((err: unknown) => {
+						log.warn({ err, user }, 'a server that did not start was not taken out whole');
+						// nobody was given its code; what is left of it goes with the next start
+						deleteClient(user, db);
+					});
 				throw e;
 			}
 		});
 		return { job, user };
 	} catch (e) {
-		takeOut();
+		deleteClient(user, db);
 		throw e;
 	}
 }
@@ -280,9 +295,14 @@ export function editClient(
 	changeClient(user, limits, db);
 	const same = before.keepDays === limits.keepDays && before.maxBytes === limits.maxBytes;
 	if (same || !getDepot(db)?.enabled) return null;
+	changeClient(user, { work: 'start' }, db);
 	return work((emit) =>
-		bringUp(row, emit, db, via).catch((e: unknown) => {
+		bringUp(row, emit, db, via).catch(async (e: unknown) => {
 			changeClient(user, { keepDays: before.keepDays, maxBytes: before.maxBytes }, db);
+			// the keeper may run with the new time already: it would remove what is to stay
+			await bringUp(row, emit, db, via).catch((err: unknown) =>
+				log.warn({ err, user }, 'the limits of a server were not put back')
+			);
 			throw e;
 		})
 	);
@@ -305,6 +325,32 @@ async function dropData(user: string, folder: string, data: boolean, via: AgentL
 		.catch(gone);
 }
 
+/** The folder of a server that never started: only when no repository was made in it. */
+async function dropUnused(folder: string, user: string, via: AgentLike): Promise<void> {
+	const dir = depotFolder(folder, user);
+	const { entries } = await via.call('fs.list', { path: dir, hidden: true }, { timeoutMs: 20_000 });
+	if (entries.some((e) => e.name === user)) return;
+	await via.call('fs.delete', { paths: [dir], recursive: true }, { timeoutMs: 60_000 });
+}
+
+/**
+ * Ends what `work` says of a server on its way out: its services stop, its volumes go and with
+ * `erase` its backups, and last its record. What fails can be done again from the page.
+ */
+async function takeOut(
+	row: StackRow,
+	user: string,
+	emit: (l: string) => void,
+	db: Db,
+	via: AgentLike
+): Promise<void> {
+	const s = getDepot(db);
+	if (s?.enabled) await bringUp(row, emit, db, via);
+	else await updateStack(row, composeNow(db), envNow(db), via);
+	await dropData(user, s?.folder ?? '', getClient(user, db)?.work === 'erase', via);
+	deleteClient(user, db);
+}
+
 /** Takes a server out; its backups go only with `data`. */
 export function removeClient(
 	user: string,
@@ -314,19 +360,22 @@ export function removeClient(
 ): Job {
 	needRest();
 	const row = needStack(db);
-	const c = needClient(user, db);
+	needClient(user, db);
+	return work((emit) => {
+		changeClient(user, { work: data ? 'erase' : 'remove' }, db);
+		return takeOut(row, user, emit, db, via);
+	});
+}
+
+/** What a panel that stopped half way left: null when nothing is. Asked once after its start. */
+export function finishDepot(db: Db = getDb(), via: AgentLike = agent): Job | null {
+	const row = stackRow(db);
+	const left = listClients(db).filter((c) => c.work);
+	const on = getDepot(db)?.enabled;
+	if (!row || depotWorkRunning() || !left.some((c) => on || leaves(c))) return null;
 	return work(async (emit) => {
-		const s = getDepot(db);
-		// out of the record first: the file is made from it, and its containers go with the start
-		deleteClient(user, db);
-		try {
-			if (s?.enabled) await bringUp(row, emit, db, via);
-			else await updateStack(row, composeNow(db), envNow(db), via);
-		} catch (e) {
-			restoreClient(c, db);
-			throw e;
-		}
-		await dropData(user, s?.folder ?? '', data, via);
+		if (on) await bringUp(row, emit, db, via);
+		for (const c of left.filter(leaves)) await takeOut(row, c.user, emit, db, via);
 	});
 }
 

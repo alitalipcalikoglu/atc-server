@@ -83,6 +83,7 @@
 {#snippet nameCell(c: Client)}
 	<div class="font-medium break-words">{c.name}</div>
 	<code class="text-sm text-muted-foreground">{c.user}</code>
+	{#if c.leaving}<div class="pt-1 text-sm text-destructive">{m.depot_leaving()}</div>{/if}
 	<div class="pt-1 sm:hidden"><Muted as="span">{usedText(c)}, {lastText(c)}</Muted></div>
 {/snippet}
 
@@ -205,16 +206,18 @@
 		>
 			{#snippet actions(c: Client)}
 				<RowMenu label={m.backup_repo_menu({ name: c.name })}>
-					<RowMenuItem
-						icon={KeyRoundIcon}
-						label={m.depot_code_open()}
-						onselect={() => ask({ kind: 'code', user: c.user, name: c.name })}
-					/>
-					<RowMenuItem
-						icon={PencilIcon}
-						label={m.depot_edit()}
-						onselect={() => ask({ kind: 'client', client: c })}
-					/>
+					{#if !c.leaving}
+						<RowMenuItem
+							icon={KeyRoundIcon}
+							label={m.depot_code_open()}
+							onselect={() => ask({ kind: 'code', user: c.user, name: c.name })}
+						/>
+						<RowMenuItem
+							icon={PencilIcon}
+							label={m.depot_edit()}
+							onselect={() => ask({ kind: 'client', client: c })}
+						/>
+					{/if}
 					<RowMenuItem
 						icon={TrashIcon}
 						label={m.depot_remove_client()}

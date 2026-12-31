@@ -9,5 +9,6 @@ CREATE TABLE `depot_client` (
 	`used_bytes` integer,
 	`last_backup_at` text,
 	`looked_at` text,
+	`work` text,
 	`created_at` text NOT NULL
 );

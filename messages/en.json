@@ -8561,5 +8561,8 @@
 	"event_depot_full_body": "When it is full, new backups are refused. Raise the limit or shorten the time backups are kept on the Backups › Backup service tab.",
 	"event_depot_full_ok": "{name}: the backup space is no longer filling up",
 	"depot_error_folder_gone": "{folder} was not found. If its disk is not mounted, mount it first.",
-	"depot_error_folder_open": "{folder} is not safe for backups: a user other than root can change this path too. Choose a folder that belongs to root."
+	"depot_error_folder_open": "{folder} is not safe for backups: a user other than root can change this path too. Choose a folder that belongs to root.",
+	"event_depot_off": "The backup service was turned off",
+	"event_mail_off": "The mail server was turned off: {host}",
+	"depot_leaving": "The removal was cut short; remove it again"
 }

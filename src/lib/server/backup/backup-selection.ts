@@ -34,7 +34,9 @@ export function filesSelection(
 	plan: BackupPlan,
 	repos: readonly BackupRepo[] = [],
 	/** Directories of the releases that are live. */
-	live: readonly string[] = []
+	live: readonly string[] = [],
+	/** Patterns of what is no part of this server: the backups it keeps for others (`depotExcludes`). */
+	others: readonly string[] = []
 ): { paths: string[]; exclude: string[] } {
 	const paths = ['/etc/atc-server', '/etc/caddy'];
 	// Nothing is restored without the panel's records of it, nor a stack without its files: they come
@@ -68,6 +70,7 @@ export function filesSelection(
 		'**/.cache',
 		'**/.npm',
 		...repoExcludes(repos),
+		...others,
 		...plan.exclude,
 		// the last match counts: a pattern like `*.db` does not take the panel's records out
 		`!${PANEL_COPY()}`

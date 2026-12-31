@@ -8,8 +8,8 @@ import { log } from '#lib/server/log.js';
 import { fire, resolveMissing } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { depotFolder } from '#lib/shared/depot-stack.js';
-import { containersOf, depotState, depotWorkRunning } from './service.js';
-import { changeClient, getClient, getDepot, listClients, type DepotClientRow } from './store.js';
+import { containersOf, depotState, depotWorkRunning, finishDepot } from './service.js';
+import { changeClient, getClient, getDepot, servedClients, type DepotClientRow } from './store.js';
 
 const DEPOT_FULL_PERCENT = 90;
 const DAY_MS = 86_400_000;
@@ -41,7 +41,7 @@ async function look(user: string, folder: string, via: AgentLike) {
 export async function lookAtClients(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
 	const s = getDepot(db);
 	if (!s) return;
-	for (const { user } of listClients(db))
+	for (const { user } of servedClients(db))
 		try {
 			const found = await look(user, s.folder, via);
 			if (getClient(user, db))
@@ -72,7 +72,7 @@ export function evaluateDepot(state: DepotState, deps: Deps = {}): void {
 			deps
 		);
 	if (state === 'running' || state === 'off')
-		resolveMissing('depot.down', [], () => say('depot_up'), deps);
+		resolveMissing('depot.down', [], () => say(state === 'off' ? 'depot_off' : 'depot_up'), deps);
 }
 
 const lastSign = (c: DepotClientRow): number => Date.parse(c.lastBackupAt ?? c.createdAt);
@@ -120,6 +120,8 @@ export function evaluateClients(clients: readonly DepotClientRow[], deps: Deps =
 
 const LOOK_EVERY_MS = 55 * 60_000;
 let lookedAt = -Infinity;
+/** What the panel left half done when it stopped was looked for. */
+let finished = false;
 /** Every ten minutes; the folders, whose size takes a walk through all their files, once an hour. */
 export async function depotTurn(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
 	const s = getDepot(db);
@@ -130,12 +132,16 @@ export async function depotTurn(db: Db = getDb(), via: AgentLike = agent): Promi
 		return evaluateClients([], deps);
 	}
 	if (depotWorkRunning()) return;
-	const clients = listClients(db).length;
+	if (!finished) {
+		finished = true;
+		if (finishDepot(db, via)) return;
+	}
+	const clients = servedClients(db).length;
 	const containers = await listContainers(true, false).catch(() => null);
 	evaluateDepot(depotState(true, containers, containersOf(clients)), deps);
 	if (performance.now() - lookedAt >= LOOK_EVERY_MS) {
 		lookedAt = performance.now();
 		await lookAtClients(db, via);
 	}
-	evaluateClients(listClients(db), deps);
+	evaluateClients(servedClients(db), deps);
 }

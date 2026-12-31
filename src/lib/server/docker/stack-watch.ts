@@ -84,7 +84,9 @@ export async function planOf(
 export async function watchServices(
 	stack: ComposeStack,
 	emit: (line: string) => void,
-	via: AgentLike
+	via: AgentLike,
+	/** Services whose health is not about this start: it neither fails nor holds it. */
+	notItsHealth: (service: string) => boolean = () => false
 ): Promise<Map<string, number> | null> {
 	let read = await planOf(stack, via);
 	const restarts = new Map<string, number>();
@@ -110,6 +112,7 @@ export async function watchServices(
 			continue;
 		}
 		blind = null;
+		for (const s of services) if (notItsHealth(s.service)) s.health = null;
 		// `up` said that it started them: a list without any is not "they run", but for a file that asks
 		// for none (each service at zero copies, or run by a program of its own)
 		if (services.length === 0) {

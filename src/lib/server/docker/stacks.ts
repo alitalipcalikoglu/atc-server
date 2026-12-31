@@ -292,6 +292,10 @@ async function withNewFiles(
 		);
 	const paths = [file, ...(envFile ? [envFile] : [])].map((f) => `${row.dir}/${f}`);
 	try {
+		// a panel restored on a new server knows stacks whose folder is not there
+		await via
+			.call('fs.mkdir', { path: row.dir, mode: 0o750 }, { timeoutMs: 20_000 })
+			.catch(() => undefined);
 		await write(file, yaml, 0o640);
 		if (envFile && env !== undefined) await write(envFile, env, 0o600);
 		await validateCompose(row, yaml, { via, file, envFile });
@@ -387,6 +391,8 @@ type StackJobOptions = {
 	/** With `down`: the data in its volumes goes too. */
 	removeVolumes?: boolean;
 	via?: AgentLike;
+	/** Services whose health does not say whether the start went well (`watchServices`). */
+	notItsHealth?: (service: string) => boolean;
 	/** The signal of the job this one is a step of; stopping that one stops this one. */
 	within?: AbortSignal;
 };
@@ -450,10 +456,11 @@ export const isBuilt = (name: string, db: Db = getDb()): boolean =>
 async function watchStack(
 	row: StackRow,
 	emit: (line: string) => void,
-	via: AgentLike
+	via: AgentLike,
+	notItsHealth?: StackJobOptions['notItsHealth']
 ): Promise<void> {
 	const file = { project: row.name, dir: row.dir, file: STACK_FILE };
-	const copies = await watchServices(file, emit, via);
+	const copies = await watchServices(file, emit, via, notItsHealth);
 	if (copies) keepCopies(row.name, copies);
 }
 
@@ -475,6 +482,7 @@ async function runStack(
 		removeVolumes = false,
 		via = agent,
 		within,
+		notItsHealth,
 		emit,
 		signal
 	}: StackJobOptions & { emit: (line: string) => void; signal: AbortSignal }
@@ -511,7 +519,7 @@ async function runStack(
 	noStop();
 	// new images only take effect once the containers are recreated; `up` touches just the changed ones
 	await compose('up');
-	await watchStack(row, emit, via);
+	await watchStack(row, emit, via, notItsHealth);
 	return { ok: true };
 }
 
@@ -544,7 +552,13 @@ async function removeFolder(
 	const own = names.filter((name) => OURS.test(name) || ours.includes(name));
 	const kept = names.filter((name) => !own.includes(name));
 	const paths = kept.length ? own.map((name) => `${row.dir}/${name}`) : [row.dir];
-	if (paths.length) await via.call('fs.delete', { paths, recursive: true }, { timeoutMs: 60_000 });
+	if (paths.length)
+		await via
+			.call('fs.delete', { paths, recursive: true }, { timeoutMs: 60_000 })
+			.catch((e: unknown) => {
+				// gone is what it was to be
+				if ((e as { code?: string }).code !== 'not_found') throw e;
+			});
 	if (kept.length) emit(`Kept in ${row.dir}: ${kept.join(', ')}`);
 }
 

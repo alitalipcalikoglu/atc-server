@@ -38,6 +38,8 @@ export type DepotView = {
 		quietDays: number;
 		usedBytes: number | null;
 		lastBackupAt: string | null;
+		/** Its removal was cut short: only that can be done to it. */
+		leaving: boolean;
 	}[];
 };
 

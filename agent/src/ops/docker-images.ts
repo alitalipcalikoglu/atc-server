@@ -1,4 +1,5 @@
 // Images and volumes; what registries say about an image. Part of docker.ts, which everything imports.
+import { mountOf, mountPoints } from '../mounts.ts';
 import { fetchOut } from '../fetch-out.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
@@ -205,12 +206,20 @@ const onlyRootChanges = (s: { uid: number; mode: number }, root: number): boolea
 	s.uid === root && ((s.mode & 0o022) === 0 || (s.mode & 0o1000) !== 0);
 
 /**
- * The folder of a volume, made where it is to be. The place it is made in has to be there: a disk
- * that is not mounted leaves an empty folder of its name, and the backups of other servers would
- * fill the system's own disk. Docker opens the path as root at every start, long after this look:
+ * The folder of a volume, made where it is to be. The place it is made in has to be there, with the
+ * disk it was chosen on (`mount`): one that is not mounted leaves an empty folder of its name, and
+ * the backups of other servers would fill the system's own disk. Docker opens the path as root at every start, long after this look:
  * nobody but root may be able to put something else in the place of a folder on the way.
  */
-export async function volumeFolder(folder: string, root = 0): Promise<string> {
+export async function volumeFolder(
+	folder: string,
+	mount?: string,
+	root = 0,
+	mounted: () => Promise<string[]> = mountPoints
+): Promise<string | null> {
+	const points = await mounted();
+	if (mount && !points.includes(mount))
+		throw new AgentError('conflict', `${mount}: the disk is not connected`);
 	if (isProtected(folder) || (await realPathOf(folder)) !== folder)
 		throw new AgentError('forbidden', `${folder}: a link or a protected folder`);
 	const depot = dirname(folder);
@@ -234,15 +243,12 @@ export async function volumeFolder(folder: string, root = 0): Promise<string> {
 		if (!s.isDirectory() || !onlyRootChanges(s, root))
 			throw new AgentError('forbidden', `${dir}: another user may change this folder`);
 	}
-	return folder;
+	return mountOf(points, folder);
 }
 
-defineOp('docker.volume.create', async ({ name, stack, folder }) => {
-	const DriverOpts = folder && {
-		type: 'none',
-		o: 'bind',
-		device: await volumeFolder(folder)
-	};
+defineOp('docker.volume.create', async ({ name, stack, folder, mount }) => {
+	const on = folder ? { mount: await volumeFolder(folder, mount) } : {};
+	const DriverOpts = folder && { type: 'none', o: 'bind', device: folder };
 	const Labels = stack && {
 		[COMPOSE_LABEL]: stack,
 		'com.docker.compose.volume': name.startsWith(`${stack}_`) ? name.slice(stack.length + 1) : name
@@ -260,7 +266,7 @@ defineOp('docker.volume.create', async ({ name, stack, folder }) => {
 			60_000
 		)
 	);
-	return { ok: true as const, name: r.Name };
+	return { ok: true as const, name: r.Name, ...on };
 });
 
 type HubTagRow = { name: string; last_updated?: string | null };

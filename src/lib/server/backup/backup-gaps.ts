@@ -24,8 +24,10 @@ import { listDatabases } from '#lib/server/databases/rows.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { listContainers, listVolumes } from '#lib/server/docker/docker.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
+import { depotExcludes } from '#lib/server/depot/store.js';
 import { log } from '#lib/server/log.js';
 import { listSites } from '#lib/server/sites/site-rows.js';
+import { DEPOT_STACK } from '#lib/shared/depot-stack.js';
 import { isNetwork, mountAt, parseMounts, type Mount } from '#lib/shared/node/disk-ask.js';
 
 const inside = (path: string, folder: string): boolean =>
@@ -247,6 +249,8 @@ export const disksInside = (folders: readonly string[], mounts: readonly Mount[]
 		)
 		.map((x) => x.point);
 
+/** On a disk that holds only these there is nothing of this server to save. */
+const NOTHING_OWN = new Set([DEPOT_STACK, 'lost+found']);
 /** Folders people keep things in: those of `parents` and `/root`, when they are not empty. */
 async function filledFolders(mounts: readonly Mount[]): Promise<string[]> {
 	const list = (path: string, limit: number) =>
@@ -268,7 +272,7 @@ async function filledFolders(mounts: readonly Mount[]): Promise<string[]> {
 	);
 	const filled: string[] = [];
 	for (const path of candidates.slice(0, 200))
-		if ((await list(path, 1)).total > 0) filled.push(path);
+		if ((await list(path, 3)).entries.some((e) => !NOTHING_OWN.has(e.name))) filled.push(path);
 	return filled;
 }
 
@@ -355,7 +359,7 @@ export async function readGaps(
 		plan,
 		selection: folders
 			? scopeSelection(folders, listRepos(db), liveReleases(db))
-			: filesSelection(plan, listRepos(db), liveReleases(db)),
+			: filesSelection(plan, listRepos(db), liveReleases(db), depotExcludes(db)),
 		mounts,
 		sources: d.sources.map((s) => ({
 			...s,
@@ -373,7 +377,10 @@ export async function readGaps(
 				destination: x.destination
 			}))
 		})),
-		volumes: d.volumes.map((v) => ({ name: v.name, path: v.mountpoint })),
+		// what the backup service keeps for other servers is no part of this one
+		volumes: d.volumes
+			.filter((v) => !v.name.startsWith(`${DEPOT_STACK}_`))
+			.map((v) => ({ name: v.name, path: v.mountpoint })),
 		nameless,
 		folders: await filledFolders(mounts),
 		off: switchedOff(plan, db)

@@ -28,7 +28,7 @@ import {
 	removeDepot,
 	switchDepot
 } from './service.js';
-import { getClient, getDepot, listClients } from './store.js';
+import { getClient, getDepot, leaves, listClients } from './store.js';
 import { lookAtClients } from './watch.js';
 
 const AREA = 'depot';
@@ -52,7 +52,11 @@ export async function depotView(event: Pick<RequestEvent, 'cookies'>): Promise<D
 		dns: dnsSettings() !== null,
 		service: s
 			? {
-					state: depotState(s.enabled, containers, containersOf(rows.length)),
+					state: depotState(
+						s.enabled,
+						containers,
+						containersOf(rows.filter((c) => !leaves(c)).length)
+					),
 					enabled: s.enabled,
 					folder: s.folder,
 					address: depotAddress(),
@@ -66,7 +70,8 @@ export async function depotView(event: Pick<RequestEvent, 'cookies'>): Promise<D
 			maxBytes: c.maxBytes,
 			quietDays: c.quietDays,
 			usedBytes: c.usedBytes,
-			lastBackupAt: c.lastBackupAt
+			lastBackupAt: c.lastBackupAt,
+			leaving: leaves(c) && !depotWorkRunning()
 		}))
 	};
 }

@@ -50,10 +50,18 @@ describe('the file of the backup service', () => {
 		);
 	});
 
-	it('leads each folder of the address to its own server and everything else nowhere', () => {
-		const routes = services.gateway.environment.ROUTES;
-		expect(routes).toContain('handle /ofis-1/* {\n\t\treverse_proxy ofis-1-server:8000');
-		expect(routes).toContain('handle {\n\t\trespond 404');
+	// regression: a server more made the gateway anew, and cut the backups of all the others
+	it('leaves the services of the others and the gateway as they are when one is added', () => {
+		const one = parse(
+			depotCompose([{ user: 'web', keepDays: 30, maxBytes: null }], 'Europe/Istanbul')
+		) as { services: Record<string, Service> };
+		for (const name of ['gateway', 'web-server', 'web-keeper'])
+			expect(one.services[name]).toEqual(services[name]);
+	});
+
+	it('counts anew only where there is a limit', () => {
+		expect(services['ofis-1-server'].entrypoint.at(-1)).toContain('kill -TERM 1');
+		expect(services['web-server'].entrypoint.at(-1)).not.toContain('kill');
 	});
 
 	it('writes the passwords beside it, under the names the file has', () => {

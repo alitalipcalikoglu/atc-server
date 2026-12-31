@@ -644,7 +644,7 @@ const handlers: Handlers = {
 	}),
 	'docker.volumeData': ({ names }) => ({ volumes: names.map((name) => ({ name, holds: null })) }),
 	'docker.volumes': () => ({ volumes: [...fakeState.volumes] }),
-	'docker.volume.create': ({ name, stack }) => {
+	'docker.volume.create': ({ name, stack, folder }) => {
 		// the engine takes a name that is there for the same volume and says so with a yes
 		if (!fakeState.volumes.some((v) => v.name === name))
 			fakeState.volumes.push({
@@ -655,7 +655,7 @@ const handlers: Handlers = {
 				labels: stack ? { [COMPOSE_LABEL]: stack } : {},
 				inUse: false
 			});
-		return { ...OK, name };
+		return { ...OK, name, ...(folder ? { mount: null } : {}) };
 	},
 	'docker.volume.remove': ({ name }) => {
 		const v = fakeState.volumes.find((x) => x.name === name);

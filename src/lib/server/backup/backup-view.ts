@@ -1,5 +1,6 @@
 // Read side of the Backups page: one loader per tab that turns the backup service into the plain
 // view models the components render, plus the attention check the panel home shows.
+import { depotExcludes } from '#lib/server/depot/store.js';
 import { isBusy } from '#lib/server/platform/busy.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import {
@@ -523,7 +524,7 @@ export async function loadBackups(
 		...planPart(tab, plan),
 		...overviewPart(tab, names),
 		pause: pauseView(plan.pause, tab),
-		selection: filesSelection(plan, repos),
+		selection: filesSelection(plan, repos, [], depotExcludes()),
 		snapshotFilter: filter,
 		snapshotPages: { page, pages, total, own: ownCount(listed) },
 		otherHosts: all?.value ? otherServers(all.value) : [],

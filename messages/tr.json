@@ -6960,5 +6960,8 @@
 	"event_depot_full_body": "Dolunca yeni yedekler reddedilir. Yedekler › Yedek hizmeti sekmesinden sınırı yükseltin veya saklama süresini kısaltın.",
 	"event_depot_full_ok": "{name}: yedek yeri uyarısı kapandı",
 	"depot_error_folder_gone": "{folder} bulunamadı. Disk bağlı değilse önce onu bağlayın.",
-	"depot_error_folder_open": "{folder} yedekler için güvenli değil: bu yolu root dışında bir kullanıcı da değiştirebiliyor. Sahibi root olan bir klasör seçin."
+	"depot_error_folder_open": "{folder} yedekler için güvenli değil: bu yolu root dışında bir kullanıcı da değiştirebiliyor. Sahibi root olan bir klasör seçin.",
+	"event_depot_off": "Yedek hizmeti kapatıldı",
+	"event_mail_off": "Posta sunucusu kapatıldı: {host}",
+	"depot_leaving": "Kaldırma yarıda kaldı; yeniden kaldırın"
 }
