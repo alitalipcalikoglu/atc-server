@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { type AppSource, sourceSchema } from '#lib/server/apps/apps.js';
+import { type AppSource, sourceSchema } from '#lib/server/apps/source.js';
 import { sharedPath } from '#lib/server/apps/release-path.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';

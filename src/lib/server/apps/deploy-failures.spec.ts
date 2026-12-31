@@ -4,12 +4,12 @@ import { fakeAgent, okFetch } from './deploy-testing.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { describe, expect, it } from 'vitest';
 import {
-	appInput,
 	createApp,
 	getApp,
 	setBackupBeforeDeploy,
 	setCurrentRelease
 } from '#lib/server/apps/apps.js';
+import { appInput } from '#lib/server/apps/app-input.js';
 import { listDeploys } from '#lib/server/apps/deploy-records.js';
 import { buildRetry } from '#lib/server/apps/deploy-steps.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';

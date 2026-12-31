@@ -8,7 +8,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { agent as realAgent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy, site } from '#lib/server/db/schema.js';
-import { sourceSchema, type AppSource } from '#lib/server/apps/apps.js';
+import { sourceSchema, type AppSource } from '#lib/server/apps/source.js';
 import { makeStepRunner, pruneStep, switchSteps } from '#lib/server/apps/deploy-steps.js';
 import {
 	extractArchive,

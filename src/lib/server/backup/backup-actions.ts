@@ -54,7 +54,8 @@ import {
 	pulledDumps
 } from '#lib/server/backup/backup-snapshots.js';
 import { getPlan, removeRepo, scheduleRepo, setPlan } from '#lib/server/backup/backup-selection.js';
-import { installRestic, runBackup, runCheck } from '#lib/server/backup/backups.js';
+import { installRestic, runBackup } from '#lib/server/backup/backups.js';
+import { runCheck } from '#lib/server/backup/backup-check.js';
 import { isValidCron } from '#lib/server/platform/cron.js';
 import { getDatabase } from '#lib/server/databases/rows.js';
 import { resticRepo } from '#lib/shared/agent/ops.js';

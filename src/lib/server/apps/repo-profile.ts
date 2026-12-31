@@ -3,7 +3,7 @@
 // it gets the file list and the contents of the few files `PROFILE_FILES` names, so every rule is
 // a unit test. Rules are general; none knows a particular project.
 import { languageOf } from '#lib/server/apps/dockerfile-made.js';
-import { RESERVED_ENV } from '#lib/server/apps/apps.js';
+import { RESERVED_ENV } from '#lib/server/apps/app-input.js';
 import { isLoaderName, parseEnv } from '#lib/env-text.js';
 
 /** Read from the repository root when present (the probe sends at most these). */

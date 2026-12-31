@@ -5,10 +5,7 @@ export const LONG_LIMIT = 500;
 
 /** @type {Record<string, string>} */
 export const LONG_FILES = {
-	'agent/src/ops/pm2.ts': 'one interface, that of pm2: what it answers beside the ops that read it',
 	'agent/src/ops/restic.ts': 'the ops on a repository; running and installing restic are apart',
-	'agent/src/ops/services.ts': 'the units of systemd: what it answers beside the ops that read it',
-	'agent/src/ops/system.ts': 'the settings of the system: each parser beside the op that uses it',
 	'agent/src/ops/tasks.ts': 'one unit and timer per task: written, read and run',
 	'agent/src/os/ufw.ts': 'one interface, that of ufw: what it says beside what is asked of it',
 	'install.sh': 'runs as one file from `curl | bash`',
@@ -17,11 +14,10 @@ export const LONG_FILES = {
 	'scripts/os-test/features.mjs': 'one scenario, played in order',
 	'scripts/os-test/memory.mjs': 'one scenario, played in order',
 	'scripts/soak.mjs': 'one run: the load and what is measured under it',
-	'src/lib/server/apps/apps.ts': 'the applications: what one is, and making, changing, removing it',
 	'src/lib/server/backup/backup-actions.ts': 'the actions of one page, apart from each other',
 	'src/lib/server/backup/backup-view.ts': 'what one page shows, a short part for each card',
-	'src/lib/server/backup/backups.ts': 'one flow: a backup from its start to its end',
-	'src/lib/server/backup/restore-docker.ts': 'one flow: a restore of Docker and the way back',
+	'src/lib/server/backup/restore-docker.ts':
+		'one flow: a restore of Docker, from the repository to the new container',
 	'src/lib/server/caddy/config.ts': 'one document: the configuration of Caddy, part by part',
 	'src/lib/server/caddy/load.ts': 'one state: what Caddy runs with, and what it refused',
 	'src/lib/server/databases/containers.ts': 'the engines as containers, one topic',
@@ -33,8 +29,6 @@ export const LONG_FILES = {
 	'src/lib/server/security/security-actions.ts': 'the actions of one page, short and apart',
 	'src/lib/server/settings.ts': 'one list: the settings, their shape and their defaults',
 	'src/lib/server/panel/updates.ts': 'one flow: from the list of releases to the end of an update',
-	'src/lib/server/sites/site-actions.ts': 'the actions of one page, short and apart',
 	'src/lib/server/store/actions.ts': 'the actions of one page, short and apart',
-	'src/lib/server/store/compose-import.ts': 'one topic: a compose file of somebody else, read',
 	'src/lib/shared/agent/ops/system.ts': 'one list: the ops of the system'
 };

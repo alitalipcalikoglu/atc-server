@@ -6,7 +6,7 @@ import { parseLsRemote } from '#lib/server/apps/deploy-steps.js';
 import { parseProbe } from '#lib/server/apps/repo-probe.js';
 import { cleanFolder, folderField } from '#lib/server/apps/source-input.js';
 import { parsePackageScripts, parsePackageStart } from '#lib/server/apps/start-plan.js';
-import { parseSharedPaths } from '#lib/server/apps/apps.js';
+import { parseSharedPaths } from '#lib/server/apps/app-input.js';
 import { parseAllow } from '#lib/server/api/keys.js';
 import { domainSchema, isUpstream } from '#lib/server/caddy/site-schema.js';
 import { readCsv, readXml } from '#lib/server/databases/data/answers.js';
@@ -17,11 +17,10 @@ import {
 	composeFields,
 	containerPort,
 	importCompose,
-	listsPort,
-	resolvedImages,
-	serviceCopies,
-	serviceImages
+	listsPort
 } from '#lib/server/store/compose-import.js';
+import { resolvedImages, serviceCopies } from '#lib/server/docker/compose-config.js';
+import { serviceImages } from '#lib/server/docker/compose-pins.js';
 import { reviewText } from '#lib/server/store/compose-review.js';
 import { parseRefs, parseSource } from '#lib/server/store/source.js';
 import { confinePath, normalizePath } from '#lib/files.js';

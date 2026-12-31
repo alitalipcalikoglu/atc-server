@@ -8,7 +8,7 @@ import { getSetStatus } from './backup-sets.js';
 import { connectRepo, repairRepo, REPAIRS } from '#lib/server/backup/backup-connect.js';
 import { getPlan, setPlan } from '#lib/server/backup/backup-selection.js';
 import { lastRun, listRuns, partsOf } from '#lib/server/backup/backup-runs.js';
-import { runCheck, checkHints } from '#lib/server/backup/backups.js';
+import { runCheck, checkHints } from '#lib/server/backup/backup-check.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { Db } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';

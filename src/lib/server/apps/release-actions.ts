@@ -6,6 +6,7 @@ import { cacheInUse, clearCaches } from '#lib/server/apps/app-caches.js';
 import { listPackageScripts, startScript } from '#lib/server/apps/app-scripts.js';
 import {
 	ALL_DEPLOYS,
+	deployedRelease,
 	deleteDeployRows,
 	listDeploySummaries,
 	liveCommit
@@ -113,16 +114,9 @@ export async function rollbackAction(event: RequestEvent): Promise<AppOutcome> {
 		z.object({ releaseDir: z.string().max(500) }).strict()
 	);
 	// only a release this app deployed successfully can be switched back to
-	const known = parsed.data
-		? listDeploySummaries(row.id, 50, undefined, 'app').find(
-				(d) =>
-					d.status === 'ok' &&
-					d.releaseDir === parsed.data.releaseDir &&
-					d.releaseDir.startsWith(`${row.dir}/releases/`)
-			)
-		: undefined;
+	const known = parsed.data && deployedRelease('app', row.id, row.dir, parsed.data.releaseDir);
 	if (!known) return invalid('rollback');
-	return startAppDeploy(event, row, 'rollback', known.releaseDir!);
+	return startAppDeploy(event, row, 'rollback', known);
 }
 
 const releaseDirSchema = z.object({ releaseDir: z.string().max(500) }).strict();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encryptSecret } from '#lib/server/crypto.js';
-import { appEnv, appInput, createApp, getApp } from '#lib/server/apps/apps.js';
+import { appEnv, createApp, getApp } from '#lib/server/apps/apps.js';
+import { appInput } from '#lib/server/apps/app-input.js';
 import { fakeAgent, okFetch } from '#lib/server/apps/deploy-testing.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';
 import { settingsOfRelease } from '#lib/server/apps/release-settings.js';

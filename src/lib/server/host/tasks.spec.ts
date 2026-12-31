@@ -87,7 +87,8 @@ import {
 	taskProblem
 } from '#lib/server/host/tasks.js';
 import { entryCommand } from '#lib/server/host/crontab.js';
-import { appInput, createApp, updateApp } from '#lib/server/apps/apps.js';
+import { createApp, updateApp } from '#lib/server/apps/apps.js';
+import { appInput } from '#lib/server/apps/app-input.js';
 import { nextRuns } from './task-actions.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 

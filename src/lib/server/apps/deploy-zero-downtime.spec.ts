@@ -15,13 +15,8 @@ import {
 } from '#lib/server/host/host-ports.js';
 import { getSetting } from '#lib/server/settings.js';
 import { app, deployRecovery } from '#lib/server/db/schema.js';
-import {
-	appInput,
-	createApp,
-	getApp,
-	setCurrentRelease,
-	setZeroDowntime
-} from '#lib/server/apps/apps.js';
+import { createApp, getApp, setCurrentRelease, setZeroDowntime } from '#lib/server/apps/apps.js';
+import { appInput } from '#lib/server/apps/app-input.js';
 import { restartCurrent } from '#lib/server/apps/restart.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';
 import { testDb } from '#lib/server/db/db-testing.js';

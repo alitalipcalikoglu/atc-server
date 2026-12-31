@@ -29,14 +29,9 @@ vi.mock('#lib/server/agent/client.js', async (importActual) => {
 });
 
 import { agent } from '#lib/server/agent/client.js';
-import {
-	appInput,
-	createApp,
-	destroyApp,
-	getApp,
-	PHP_RECIPE,
-	provisionApp
-} from '#lib/server/apps/apps.js';
+import { createApp, getApp } from '#lib/server/apps/apps.js';
+import { destroyApp, provisionApp } from '#lib/server/apps/app-account.js';
+import { appInput, PHP_RECIPE } from '#lib/server/apps/app-input.js';
 import { frontHeader, phpFront } from '#lib/server/apps/php-front.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';
 import type { DeployOptions, DeployOutcome } from '#lib/server/apps/deploy-context.js';

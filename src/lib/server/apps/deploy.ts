@@ -15,9 +15,9 @@ import {
 	inRoot,
 	releaseRoot,
 	releaseRoots,
-	removeProcesses,
 	setCurrentRelease
 } from '#lib/server/apps/apps.js';
+import { removeProcesses } from '#lib/server/apps/app-account.js';
 import { releaseChecks } from '#lib/server/apps/deploy-checks.js';
 import {
 	appPath,

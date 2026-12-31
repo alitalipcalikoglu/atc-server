@@ -5,7 +5,7 @@ import { sampleApps } from '#lib/server/apps/app-usage.js';
 import { listApps } from '#lib/server/apps/apps.js';
 import { deployHooks } from '#lib/server/apps/deploy-jobs.js';
 import { backupHooks } from '#lib/server/backup/backup-selection.js';
-import { scheduledRepos } from '#lib/server/backup/backups.js';
+import { scheduledRepos } from '#lib/server/backup/backup-schedule.js';
 import { applyCaddy, caddyLater, lookForProxies } from '#lib/server/caddy/load.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';

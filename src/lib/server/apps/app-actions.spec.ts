@@ -19,7 +19,8 @@ vi.mock('#lib/server/host/tasks.js', async (actual) => ({
 import { testDb } from '#lib/server/db/db-testing.js';
 import { appRevisions } from '#lib/server/apps/action-outcome.js';
 import { envAction } from '#lib/server/apps/app-actions.js';
-import { appEnv, appInput, createApp, getApp } from '#lib/server/apps/apps.js';
+import { appEnv, createApp, getApp } from '#lib/server/apps/apps.js';
+import { appInput } from '#lib/server/apps/app-input.js';
 
 // regression: two administrators had the same form open; the later save undid the first in silence
 describe('a form that was changed by somebody else while it was open', () => {

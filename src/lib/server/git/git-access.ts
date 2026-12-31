@@ -5,7 +5,8 @@
 // configuration but its own, and the app clones and pulls from that mirror.
 import { keyedTurns } from '#lib/server/platform/turns.js';
 import { removeGone } from '#lib/server/host/remove-files.js';
-import { appSource, setAppSource, type AppRow, type AppSource } from '#lib/server/apps/apps.js';
+import { appSource, setAppSource, type AppRow } from '#lib/server/apps/apps.js';
+import { type AppSource } from '#lib/server/apps/source.js';
 import type { Db } from '#lib/server/db/index.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { StepRunner } from '#lib/server/apps/deploy-steps.js';

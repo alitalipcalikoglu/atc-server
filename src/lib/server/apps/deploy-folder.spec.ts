@@ -1,7 +1,8 @@
 // An app in a folder of its repository, and a release that is gone from the disk.
 import { fakeAgent, okFetch } from './deploy-testing.js';
 import { describe, expect, it } from 'vitest';
-import { appInput, createApp, currentRoot, getApp, updateApp } from '#lib/server/apps/apps.js';
+import { createApp, currentRoot, getApp, updateApp } from '#lib/server/apps/apps.js';
+import { appInput } from '#lib/server/apps/app-input.js';
 import { listDeploys } from '#lib/server/apps/deploy-records.js';
 import { refusedDeploy } from '#lib/server/apps/deploy-release.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';

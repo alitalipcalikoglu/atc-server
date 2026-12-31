@@ -137,10 +137,20 @@ function checkApp(input: SiteInput, db: Db): void {
 	if (!found) throw new SiteError('appId', 'not found');
 }
 
-/** The address itself is filled in by `syncContainerSites`. */
-const containerColumns = (input: SiteInput) => ({
+/** What is asked of a site, as its record keeps it: a new setting is added here alone. */
+const columnsOf = (id: string, input: SiteInput, root: string | null = null) => ({
+	name: input.name,
+	domains: JSON.stringify(input.domains),
+	kind: input.kind,
+	root: input.kind === 'static' ? (root ?? `${SITES_DIR}/${id}/current`) : null,
+	upstream: input.kind === 'proxy' ? (input.upstream ?? null) : null,
+	appId: input.kind === 'app' ? (input.appId ?? null) : null,
+	// the address itself is filled in by `syncContainerSites`
 	container: input.kind === 'container' ? (input.container ?? null) : null,
-	containerPort: input.kind === 'container' ? (input.containerPort ?? null) : null
+	containerPort: input.kind === 'container' ? (input.containerPort ?? null) : null,
+	tls: input.tls,
+	spa: input.spa,
+	upstreamVerify: upstreamVerifyOf(input)
 });
 
 function uniqueId(base: string, rows: SiteRow[]): string {
@@ -163,16 +173,7 @@ export function createSite(input: SiteInput, db: Db = getDb()): SiteRow {
 	const now = new Date().toISOString();
 	const row: typeof site.$inferInsert = {
 		id,
-		name: input.name,
-		domains: JSON.stringify(input.domains),
-		kind: input.kind,
-		root: input.kind === 'static' ? `${SITES_DIR}/${id}/current` : null,
-		upstream: input.kind === 'proxy' ? (input.upstream ?? null) : null,
-		appId: input.kind === 'app' ? (input.appId ?? null) : null,
-		...containerColumns(input),
-		tls: input.tls,
-		spa: input.spa,
-		upstreamVerify: upstreamVerifyOf(input),
+		...columnsOf(id, input),
 		enabled: true,
 		createdAt: now,
 		updatedAt: now
@@ -197,16 +198,7 @@ export function updateSite(id: string, input: SiteInput, db: Db = getDb()): Site
 	checkApp(input, db);
 	db.update(site)
 		.set({
-			name: input.name,
-			domains: JSON.stringify(input.domains),
-			kind: input.kind,
-			root: input.kind === 'static' ? (existing.root ?? `${SITES_DIR}/${id}/current`) : null,
-			upstream: input.kind === 'proxy' ? (input.upstream ?? null) : null,
-			appId: input.kind === 'app' ? (input.appId ?? null) : null,
-			...containerColumns(input),
-			tls: input.tls,
-			spa: input.spa,
-			upstreamVerify: upstreamVerifyOf(input),
+			...columnsOf(id, input, existing.root),
 			updatedAt: new Date().toISOString()
 		})
 		.where(eq(site.id, id))

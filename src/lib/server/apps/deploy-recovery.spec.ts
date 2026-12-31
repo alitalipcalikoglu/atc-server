@@ -4,13 +4,8 @@ import { type Db } from '#lib/server/db/index.js';
 import { deploy, notificationEvent } from '#lib/server/db/schema.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import {
-	appInput,
-	createApp,
-	getApp,
-	setCurrentRelease,
-	type AppRow
-} from '#lib/server/apps/apps.js';
+import { createApp, getApp, setCurrentRelease, type AppRow } from '#lib/server/apps/apps.js';
+import { appInput } from '#lib/server/apps/app-input.js';
 import { HeavyQueueFullError } from '#lib/server/platform/heavy-jobs.js';
 import { JobConflictError, resetJobs, startAnyJob as startJob } from '#lib/server/platform/jobs.js';
 import { routeApp } from './standby.js';

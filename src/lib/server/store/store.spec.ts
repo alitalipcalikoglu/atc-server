@@ -59,7 +59,7 @@ import {
 	startAnyJob as startJob,
 	type Job
 } from '#lib/server/platform/jobs.js';
-import { pinImages } from './compose-import.js';
+import { pinImages } from '#lib/server/docker/compose-pins.js';
 import { removeOwnTemplate, saveOwnTemplate, SourceError, templateProblem } from './sources.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 

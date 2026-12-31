@@ -4,7 +4,8 @@
 import { storedList } from '#lib/server/platform/stored-list.js';
 import { dirname, posix } from 'node:path';
 import { z } from 'zod';
-import { RESERVED_ENV, type AppRow } from '#lib/server/apps/apps.js';
+import { type AppRow } from '#lib/server/apps/apps.js';
+import { RESERVED_ENV } from '#lib/server/apps/app-input.js';
 import { planFromPhp } from '#lib/server/apps/start-php.js';
 import { nodeWords } from '#lib/server/apps/node-words.js';
 import { needsShell, splitArgs } from '#lib/server/platform/argv.js';

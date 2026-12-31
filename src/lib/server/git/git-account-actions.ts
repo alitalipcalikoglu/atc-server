@@ -4,7 +4,7 @@ import { signedIn } from '#lib/server/auth/signed-in.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
-import type { AppSource } from '#lib/server/apps/apps.js';
+import type { AppSource } from '#lib/server/apps/source.js';
 import { guarded as runGuarded, type Outcome } from '#lib/server/platform/action-kit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/platform/forms.js';

@@ -7,11 +7,10 @@ import {
 	endOf,
 	mergeServices,
 	numOrNull,
-	parseJournalLines,
-	parsePs,
-	startedAt,
-	startOf
+	startedAt
 } from './services.ts';
+import { parseJournalLines } from './journal.ts';
+import { parsePs, startOf } from './processes.ts';
 import { spawn } from 'node:child_process';
 import { callOp } from './op-call.ts';
 import { parseAptList } from '../os/apt.ts';

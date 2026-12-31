@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { app } from '#lib/server/db/schema.js';
 import { inAppTurn } from './app-turn.js';
-import { destroyApp, getApp } from '#lib/server/apps/apps.js';
+import { getApp } from '#lib/server/apps/apps.js';
+import { destroyApp } from '#lib/server/apps/app-account.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 function withApp() {

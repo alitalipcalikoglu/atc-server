@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { repoOf } from '#lib/shared/image-ref.js';
 import { pinDoubts, pinnedRef, pinsOf } from './image-pins.js';
-import {
-	notPinned,
-	pinImages,
-	pullsAnew,
-	resolvedImages,
-	serviceImages,
-	unpinned
-} from '#lib/server/store/compose-import.js';
+import { notPinned, pullsAnew, resolvedImages } from '#lib/server/docker/compose-config.js';
+import { pinImages, serviceImages, unpinned } from '#lib/server/docker/compose-pins.js';
 import { sameImage } from '#lib/server/backup/restore-images.js';
 
 const D = (c: string) => `sha256:${c.repeat(64)}`;

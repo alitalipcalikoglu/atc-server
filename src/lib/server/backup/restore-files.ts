@@ -6,14 +6,12 @@ import { installRuntime, listRuntimes } from '#lib/server/apps/app-runtime.js';
 import {
 	allocatePort,
 	appSource,
-	destroyApp,
 	getApp,
 	listApps,
-	provisionApp,
-	removeProcesses,
 	type AppRow,
 	releaseRoot
 } from '#lib/server/apps/apps.js';
+import { destroyApp, provisionApp, removeProcesses } from '#lib/server/apps/app-account.js';
 import { liveCommit, setReleaseCommit } from '#lib/server/apps/deploy-records.js';
 import { havePhp } from '#lib/server/apps/release-settings.js';
 import { setAsidePorts } from '#lib/server/host/host-ports.js';

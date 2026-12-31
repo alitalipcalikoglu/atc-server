@@ -2,7 +2,7 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, type Outcome } from '#lib/server/platform/action-kit.js';
-import type { AppSource } from '#lib/server/apps/apps.js';
+import type { AppSource } from '#lib/server/apps/source.js';
 import type { DeployTarget } from '#lib/server/apps/deploy-jobs.js';
 import {
 	canInstallOnGitHub,

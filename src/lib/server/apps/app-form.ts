@@ -1,7 +1,7 @@
 // The form of an application (AppFields.svelte) as `appInput` data.
 import { diskLimitMb } from '#lib/apps.js';
 import { parseEnv } from '#lib/env-text.js';
-import { type AppInput, parseSharedPaths, RESERVED_ENV } from '#lib/server/apps/apps.js';
+import { type AppInput, parseSharedPaths, RESERVED_ENV } from '#lib/server/apps/app-input.js';
 import { cleanFolder, SOURCE_FIELDS } from '#lib/server/apps/source-input.js';
 import { splitArgs } from '#lib/server/platform/argv.js';
 import { parseForm } from '#lib/server/platform/forms.js';

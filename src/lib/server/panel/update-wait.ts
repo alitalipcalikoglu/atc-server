@@ -22,7 +22,8 @@ export function runningWork({ asking = false } = {}): string[] {
 		.filter((j) => j.status === 'running' && j.kind !== PANEL_WAIT_KIND)
 		.map((j) => jobLabel(j.kind));
 	// a job on a database holds it: only what is no job is named on its own
-	if (!names.length && (changesUnderWay(asking ? 1 : 0) || databasesHeld())) names.push(m.selfupdate_changes());
+	if (!names.length && (changesUnderWay(asking ? 1 : 0) || databasesHeld()))
+		names.push(m.selfupdate_changes());
 	return [...new Set(names)];
 }
 

@@ -1,23 +1,23 @@
 // The record of backup, check and restore runs, the line each repository keeps, and what a finished
 // run says about itself.
-import { errMessage } from '#lib/shared/error-message.js';
-import type { BackupPolicy, BackupScope } from '#lib/server/backup/backup-purpose.js';
-import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
-import type { DockerSource } from '#lib/server/backup/backup-docker.js';
-import { type AgentLike } from '#lib/server/agent/client.js';
-import { backupHooks, PANEL_COPY, agentOf } from '#lib/server/backup/backup-selection.js';
-import { backupRun } from '#lib/server/db/schema.js';
-import { type SQL, count, desc, notInArray, and, ne, eq, or, isNull, not } from 'drizzle-orm';
-import { dirname } from 'node:path';
+import { type BackupGap, PARTIAL_TAG, type RunError } from '#lib/backups.js';
 import { formatBytes } from '#lib/format.js';
-import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
-import { log } from '#lib/server/log.js';
-import { mkdirSync, rmSync, chmodSync } from 'node:fs';
-import { partsOfSet, filesOfSetParts } from '#lib/server/backup/backup-sets.js';
-import { type BackupRepo, listRepos } from '#lib/server/backup/backup-repos.js';
-import { type Db, getDb } from '#lib/server/db/index.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
+import type { DockerSource } from '#lib/server/backup/backup-docker.js';
+import type { BackupPolicy, BackupScope } from '#lib/server/backup/backup-purpose.js';
+import { type BackupRepo, describeRepo, listRepos } from '#lib/server/backup/backup-repos.js';
+import { agentOf, backupHooks, PANEL_COPY } from '#lib/server/backup/backup-selection.js';
+import { filesOfSetParts, partsOfSet } from '#lib/server/backup/backup-sets.js';
+import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import { copyAside } from '#lib/server/db/care.js';
-import { type BackupGap, type RunError, PARTIAL_TAG } from '#lib/backups.js';
+import { type Db, getDb } from '#lib/server/db/index.js';
+import { backupRun } from '#lib/server/db/schema.js';
+import { log } from '#lib/server/log.js';
+import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
+import { errMessage } from '#lib/shared/error-message.js';
+import { and, count, desc, eq, isNull, ne, not, notInArray, or, type SQL } from 'drizzle-orm';
+import { chmodSync, mkdirSync, rmSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 // ---- runs --------------------------------------------------------------------------------------
 /**
@@ -384,3 +384,30 @@ export function partsLog(
 		retention
 	].join('\n');
 }
+
+/** Runs `work` for every repository in turn; one that fails does not stop the others. */
+export async function eachRepo(
+	repos: readonly BackupRepo[],
+	run: Pick<Run, 'emit' | 'signal'>,
+	what: string,
+	work: (repo: BackupRepo) => Promise<string[]>
+): Promise<void> {
+	const failed: string[] = [];
+	for (const repo of repos) {
+		run.emit(`== ${repo.name} (${describeRepo(repo.spec).target})`);
+		try {
+			const parts = await inTurn(repo, run.emit, run.signal, () => work(repo));
+			if (parts.length) failed.push(`${repo.name} (${parts.join(', ')})`);
+		} catch (e) {
+			if (run.signal.aborted) throw new Error(STOPPED, { cause: e });
+			run.emit(`${repo.name} failed: ${message(e)}`);
+			failed.push(`${repo.name} (${message(e)})`);
+		}
+	}
+	if (failed.length) throw new Error(`${what} failed: ${failed.join('; ')}`);
+}
+
+export type Targets = {
+	/** Which repositories; without it the scheduled ones. */
+	repoIds?: readonly string[];
+};

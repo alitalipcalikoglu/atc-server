@@ -8,7 +8,7 @@ import {
 	runnerInstances,
 	withInstances
 } from './cluster.ts';
-import { toProcess } from './ops/pm2.ts';
+import { toProcess } from './pm2-client.ts';
 
 const app = {
 	script: '/srv/apps/shop/current/server.js',

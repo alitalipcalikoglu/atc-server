@@ -1,7 +1,7 @@
 // regression: the hourly rule asked the package manager for its list although neither the
 // lists of the repositories nor what is installed had changed
 import { expect, it, vi } from 'vitest';
-import { updatesOf } from './services.ts';
+import { updatesOf } from './packages.ts';
 
 const list = [{ name: 'openssl', current: '3.0.1', candidate: '3.0.2', security: true }];
 

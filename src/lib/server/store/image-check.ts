@@ -6,7 +6,7 @@ import { digestOf, runningDigests } from '#lib/server/docker/image-pins.js';
 import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
-import { serviceImages } from '#lib/server/store/compose-import.js';
+import { serviceImages } from '#lib/server/docker/compose-pins.js';
 import { checkTemplateSources } from '#lib/server/store/source-updates.js';
 import { type InstallRow, listInstalls, recordPins, savedPins } from '#lib/server/store/store.js';
 import { findTemplate, templateRef } from '#lib/server/store/templates.js';

@@ -196,3 +196,16 @@ export function listDeploys(
 		.limit(limit)
 		.all();
 }
+
+/** The release at `releaseDir` when it was deployed here and went well: what can be gone back to. */
+export function deployedRelease(
+	target: 'app' | 'site',
+	id: string,
+	dir: string,
+	releaseDir: string
+): string | null {
+	const known = listDeploySummaries(id, 50, undefined, target).some(
+		(d) => d.status === 'ok' && d.releaseDir === releaseDir
+	);
+	return known && releaseDir.startsWith(`${dir}/releases/`) ? releaseDir : null;
+}

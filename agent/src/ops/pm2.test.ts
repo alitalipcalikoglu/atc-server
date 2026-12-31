@@ -2,7 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, test } from 'vitest';
-import { eachHeld, limited, notBack, parseEnviron, tailLines } from './pm2.ts';
+import { eachHeld, limited, notBack, parseEnviron } from './pm2.ts';
+import { tailLines } from './pm2-logs.ts';
 
 test('the log of a start leaves out what was there before it', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'atc-pm2-'));

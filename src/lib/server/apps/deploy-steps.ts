@@ -4,7 +4,7 @@ import { basename } from 'node:path';
 import { failsAgain } from '#lib/deploy-diagnosis.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import type { RecipeStep } from '#lib/server/apps/apps.js';
+import type { RecipeStep } from '#lib/server/apps/app-input.js';
 import { rescueScript } from '#lib/server/apps/shared-paths.js';
 import { INSPECT_STEP } from '#lib/server/apps/start-plan.js';
 import type { GitAccess } from '#lib/server/git/git-access.js';

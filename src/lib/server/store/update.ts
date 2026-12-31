@@ -14,12 +14,8 @@ import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { cancelJob, follow, type Job, startJob } from '#lib/server/platform/jobs.js';
 import { openAnswers, resolveAnswers } from '#lib/server/store/answers.js';
-import {
-	notPinned,
-	pinImages,
-	type PinnedLine,
-	unpinned
-} from '#lib/server/store/compose-import.js';
+import { notPinned } from '#lib/server/docker/compose-config.js';
+import { pinImages, type PinnedLine, unpinned } from '#lib/server/docker/compose-pins.js';
 import { type Answer, pageBack } from '#lib/server/store/page-answers.js';
 import {
 	editedByHand,

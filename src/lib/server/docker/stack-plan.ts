@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { stack } from '#lib/server/db/schema.js';
-import { serviceCopies } from '#lib/server/store/compose-import.js';
+import { serviceCopies } from '#lib/server/docker/compose-config.js';
 
 export type StackPlan = {
 	/** How many containers each service has. */

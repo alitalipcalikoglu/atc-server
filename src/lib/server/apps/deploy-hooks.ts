@@ -8,7 +8,8 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { AUTO_DEPLOY_ACTOR } from '#lib/apps.js';
-import { appSource, getApp, type AppSource } from '#lib/server/apps/apps.js';
+import { appSource, getApp } from '#lib/server/apps/apps.js';
+import { type AppSource } from '#lib/server/apps/source.js';
 import { liveCommit } from '#lib/server/apps/deploy-records.js';
 import { audit } from '#lib/server/platform/audit.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';

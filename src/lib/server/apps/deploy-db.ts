@@ -4,7 +4,8 @@
 import { z } from 'zod';
 import type { DbChange } from '#lib/apps.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { appEnv, type AppRow, type RecipeStep } from '#lib/server/apps/apps.js';
+import { appEnv, type AppRow } from '#lib/server/apps/apps.js';
+import { type RecipeStep } from '#lib/server/apps/app-input.js';
 import { dumpDatabase } from '#lib/server/databases/dumps.js';
 import { listDatabases } from '#lib/server/databases/rows.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';

@@ -4,7 +4,7 @@ import { state, world, put, read, call, db, NOW } from './restore-item-testing.j
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { endInterruptedRestore } from './restore-journal.js';
-import { journalDefinition } from '#lib/server/backup/restore-docker.js';
+import { journalDefinition } from '#lib/server/backup/restore-docker-back.js';
 import { localImage } from '#lib/server/backup/restore-images.js';
 import { oldImagesFile } from '#lib/server/backup/restore-docker-steps.js';
 import { setSetting } from '#lib/server/settings.js';

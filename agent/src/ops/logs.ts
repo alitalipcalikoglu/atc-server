@@ -24,7 +24,6 @@ import { containerLogFiles, inspectLogPath } from './docker.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 
 const JOURNALD_DROPIN = '/etc/systemd/journald.conf.d/atc-server.conf';
-const SYSTEMCTL_ENV = { SYSTEMD_COLORS: '0', SYSTEMD_PAGER: '' };
 const LOG_FILE = /\.log(\.\d+)?$/;
 /** How long the look at one app's log folder may take. */
 const LOGS_HELD_MS = 10_000;
@@ -100,7 +99,6 @@ export function parseSize(text: string): number {
 /** Bytes of the journal; null when journalctl did not say: unknown is not "0 B". */
 async function journalUsage(): Promise<number | null> {
 	const r = await exec('journalctl', ['--disk-usage'], {
-		env: SYSTEMCTL_ENV,
 		timeoutMs: 15_000
 	}).catch(() => null);
 	return r && /[\d.]+\s*[KMGT]?i?B?/i.test(r.stdout) ? parseSize(r.stdout) : null;
@@ -134,12 +132,10 @@ defineOp('logs.configure', async ({ journalDays, journalMaxMb }) => {
 	);
 	await forgetStarts('systemd-journald');
 	await exec('systemctl', ['restart', 'systemd-journald'], {
-		env: SYSTEMCTL_ENV,
 		timeoutMs: 30_000
 	});
 	// only 0: a clean-up that failed was passed over and the settings answered "saved"
 	await exec('journalctl', [`--vacuum-time=${journalDays}d`, `--vacuum-size=${journalMaxMb}M`], {
-		env: SYSTEMCTL_ENV,
 		timeoutMs: 60_000
 	});
 	return { ok: true as const };
@@ -267,8 +263,8 @@ defineOp('logs.clear', async ({ target, id }) => {
 	if (target === 'journal') {
 		const before = await journalUsage();
 		// only 0, with what journalctl said: a clean-up that failed answered "cleared, 0 B freed"
-		await exec('journalctl', ['--rotate'], { env: SYSTEMCTL_ENV, timeoutMs: 30_000 });
-		await exec('journalctl', ['--vacuum-time=1s'], { env: SYSTEMCTL_ENV, timeoutMs: 60_000 });
+		await exec('journalctl', ['--rotate'], { timeoutMs: 30_000 });
+		await exec('journalctl', ['--vacuum-time=1s'], { timeoutMs: 60_000 });
 		return { ok: true as const, freedBytes: freed(before, await journalUsage()) };
 	}
 	if (target === 'docker') {

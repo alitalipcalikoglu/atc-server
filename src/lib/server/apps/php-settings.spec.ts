@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-	appInput,
-	createApp,
-	DEFAULT_RECIPE,
-	getApp,
-	PHP_RECIPE,
-	recipeFor,
-	updateApp
-} from '#lib/server/apps/apps.js';
+import { createApp, getApp, updateApp } from '#lib/server/apps/apps.js';
+import { appInput, DEFAULT_RECIPE, PHP_RECIPE, recipeFor } from '#lib/server/apps/app-input.js';
 import { inputOf, issueErrors } from '#lib/server/apps/action-outcome.js';
 import { appTaskEnv } from '#lib/server/apps/app-scripts.js';
 import { overlay } from '#lib/server/apps/app-form.js';

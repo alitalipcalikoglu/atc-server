@@ -1,31 +1,31 @@
-import { parseShow } from '../os/units.ts';
-import { setTimeout as sleep } from 'node:timers/promises';
+import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
+import { AgentError, PROTOCOL_VERSION } from '../../../src/lib/shared/agent/protocol.ts';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
-import { rewriteSystemFile } from '../os/system-file.ts';
-import { cleanup } from '../cancel.ts';
-import { workerState } from '../worker.ts';
+import { askDisk } from '../../../src/lib/shared/node/disk-ask.ts';
+import { selfUsage } from '../../../src/lib/shared/node/self-usage.ts';
 import { unsecuredApps } from '../app-dir.ts';
-import { undoneNow } from '../undo.ts';
-import os from 'node:os';
-import { readFile, statfs } from 'node:fs/promises';
-import { defineOp } from './registry.ts';
-import { hostSettings } from './host-settings.ts';
+import { appLimitsMissing } from '../app-groups.ts';
+import { cleanup } from '../cancel.ts';
+import { exec, spawnCount } from '../exec.ts';
+import { memoryEnds } from '../memory-watch.ts';
 import { autoUpdates, platform } from '../os/index.ts';
+import { serverMemory } from '../os/memory.ts';
 import { osRelease } from '../os/release.ts';
+import { rewriteSystemFile } from '../os/system-file.ts';
+import { parseShow } from '../os/units.ts';
+import { undoneNow } from '../undo.ts';
+import { AGENT_VERSION } from '../version.ts';
+import { LIMITS_LOOP, loopArmed } from '../watch-loop.ts';
+import { workerState } from '../worker.ts';
+import { DEFAULT_DOCKER_ROOT, dockerRoot } from './docker.ts';
+import { hostSettings } from './host-settings.ts';
+import { defineOp } from './registry.ts';
 import { mountPath } from './remote-disk-config.ts';
 import { remoteDiskNames } from './remote-disk-units.ts';
-import { DEFAULT_DOCKER_ROOT, dockerRoot } from './docker.ts';
-import { LIMITS_LOOP, loopArmed } from '../watch-loop.ts';
-import { exec, spawnCount } from '../exec.ts';
-import { askDisk } from '../../../src/lib/shared/node/disk-ask.ts';
-import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
-import { PROTOCOL_VERSION } from '../../../src/lib/shared/agent/protocol.ts';
-import { AGENT_VERSION } from '../version.ts';
-import { selfUsage } from '../../../src/lib/shared/node/self-usage.ts';
-import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
-import { serverMemory } from '../os/memory.ts';
-import { memoryEnds } from '../memory-watch.ts';
-import { appLimitsMissing } from '../app-groups.ts';
+import { parseProcSwaps, swapOfServer } from './swap.ts';
+import { readFile } from 'node:fs/promises';
+import os from 'node:os';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const startedAt = Date.now();
 
@@ -56,6 +56,7 @@ const ARM_IMPLEMENTERS: Record<string, string> = {
 	'48': 'HiSilicon',
 	c0: 'Ampere'
 };
+
 const ARM_PARTS: Record<string, string> = {
 	d03: 'Cortex-A53',
 	d07: 'Cortex-A57',
@@ -230,22 +231,6 @@ export function parseIpAddr(jsonText: string): OpResult<'system.settings'>['netw
 		}));
 }
 
-/** /proc/swaps → totals in bytes and the first swap file (not partition), if any. */
-export function parseProcSwaps(text: string): OpResult<'system.settings'>['swap'] {
-	let totalBytes = 0;
-	let usedBytes = 0;
-	let file: string | null = null;
-	for (const line of text.split('\n').slice(1)) {
-		const parts = line.trim().split(/\s+/);
-		if (parts.length < 4) continue;
-		const [name, type, size, used] = parts;
-		totalBytes += Number(size) * 1024;
-		usedBytes += Number(used) * 1024;
-		if (type === 'file' && !file && name) file = name;
-	}
-	return { totalBytes, usedBytes, file };
-}
-
 /** Firmware fields that board makers leave at their template value say nothing. */
 export function dmiValue(text: string): string | null {
 	const v = text.trim();
@@ -315,104 +300,6 @@ defineOp('system.settings', async () => {
 	};
 });
 
-/** Inside a container /proc/swaps lists the swap of the machine below, of which this server may
- * have none. */
-export function swapOfServer(
-	listed: OpResult<'system.settings'>['swap'],
-	own: { swapTotalBytes: number; swapFreeBytes: number }
-): OpResult<'system.settings'>['swap'] {
-	if (own.swapTotalBytes >= listed.totalBytes) return listed;
-	return {
-		totalBytes: own.swapTotalBytes,
-		usedBytes: own.swapTotalBytes - own.swapFreeBytes,
-		file: own.swapTotalBytes > 0 ? listed.file : null
-	};
-}
-
-/** Where the next swap file goes: never the name in use, so the old one can stay on meanwhile. */
-export const nextSwapFile = (current: string | null): string =>
-	current === '/swapfile' ? '/swapfile2' : '/swapfile';
-
-/** fstab without the swap lines of `drop`, plus one for `add`. */
-export function fstabWithSwap(fstab: string, drop: (string | null)[], add: string | null): string {
-	const kept = fstab
-		.split('\n')
-		.filter((l) => !drop.includes(l.trim().split(/\s+/)[0] ?? ''))
-		.join('\n')
-		.replace(/\n+$/, '');
-	return `${kept}\n${add ? `${add} none swap sw 0 0\n` : ''}`;
-}
-
-/** Left free on the disk and in memory by a swap change. */
-const SWAP_MARGIN = 512 * 1024 ** 2;
-const mb = (bytes: number): string => `${Math.round(bytes / 1024 ** 2)} MB`;
-const swapOff = (file: string) => exec('swapoff', [file], { timeoutMs: 25 * 60_000 });
-const removeFile = (file: string) => exec('rm', ['-f', file], { timeoutMs: 60_000 });
-
-// Any swap file can be replaced, whatever the installer called it; a swap partition is left alone.
-// The new file is in use before the old one is turned off: its pages need somewhere to go, and a
-// failure leaves the server with the swap it had.
-defineOp('system.setSwap', async ({ sizeBytes }) => {
-	const current = parseProcSwaps(await readFile('/proc/swaps', 'utf8').catch(() => ''));
-	const old = current.file;
-	const next = sizeBytes > 0 ? nextSwapFile(old) : null;
-	if (next) {
-		const disk = await statfs('/');
-		const free = disk.bavail * disk.bsize;
-		if (free < sizeBytes + SWAP_MARGIN)
-			throw new AgentError(
-				'conflict',
-				`not enough disk space: ${mb(sizeBytes + SWAP_MARGIN)} needed, ${mb(free)} free`
-			);
-		await removeFile(next);
-		try {
-			await exec('fallocate', ['-l', String(sizeBytes), next], { timeoutMs: 600_000 });
-			await exec('chmod', ['600', next], { timeoutMs: 10_000 });
-			await exec('mkswap', [next], { timeoutMs: 120_000 });
-			await exec('swapon', [next], { timeoutMs: 120_000 });
-		} catch (e) {
-			// in use already when the failure came after `swapon` (a cancel right behind it)
-			await cleanup(async () => {
-				await swapOff(next).catch(() => undefined);
-				await removeFile(next);
-			});
-			throw e;
-		}
-	} else if (old) {
-		const free = (await serverMemory()).availableBytes;
-		if (free < current.usedBytes + SWAP_MARGIN)
-			throw new AgentError(
-				'conflict',
-				`not enough free memory to turn swap off: ${mb(current.usedBytes)} of swap is in use, ${mb(free)} of memory is free`
-			);
-	}
-	if (old) {
-		try {
-			await swapOff(old);
-		} catch (e) {
-			if (next)
-				await cleanup(async () => {
-					await swapOff(next);
-					await removeFile(next);
-				});
-			throw e;
-		}
-	}
-	// whole or not at all, and never from a file that could not be read
-	await rewriteSystemFile(
-		'/etc/fstab',
-		(fstab) => fstabWithSwap(fstab, [old, next], next),
-		(path) =>
-			readFile(path, 'utf8').catch((e: unknown) => {
-				// a server without the file has no line to lose
-				if ((e as NodeJS.ErrnoException).code === 'ENOENT') return '';
-				throw e;
-			})
-	);
-	if (old) await removeFile(old);
-	return { ok: true as const, totalBytes: sizeBytes };
-});
-
 defineOp('system.setAutoUpdates', async ({ enabled }) => {
 	await autoUpdates().setEnabled(enabled);
 	return { ok: true as const };
@@ -428,7 +315,9 @@ defineOp('system.patchRuns', async () => ({
 }));
 
 const CGROUP = '/sys/fs/cgroup/system.slice';
+
 const cpuSamples = new Map<string, { at: number; usec: number }>();
+
 /** One unit's cgroup accounting; a missing cgroup means the unit is not running. */
 async function unitUsage(unit: string) {
 	const dir = `${CGROUP}/${unit}`;
@@ -474,11 +363,6 @@ defineOp('system.selfUsage', async ({ units, paths }) => {
 		)
 	]);
 	return { units: u, paths: p };
-});
-
-defineOp('system.poweroff', async () => {
-	await exec('systemctl', ['poweroff'], { timeoutMs: 10_000 });
-	return { ok: true as const };
 });
 
 defineOp('system.setTimezone', async ({ timezone }) => {

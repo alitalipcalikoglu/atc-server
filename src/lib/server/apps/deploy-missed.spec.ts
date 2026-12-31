@@ -16,7 +16,8 @@ vi.mock('#lib/server/apps/deploy-jobs.js', () => ({
 	}
 }));
 
-import { appInput, createApp } from '#lib/server/apps/apps.js';
+import { createApp } from '#lib/server/apps/apps.js';
+import { appInput } from '#lib/server/apps/app-input.js';
 import { disableHook, enableHook, getHookFor } from '#lib/server/apps/deploy-hooks.js';
 import { findMissedPushes } from '#lib/server/apps/deploy-missed.js';
 import { testDb } from '#lib/server/db/db-testing.js';

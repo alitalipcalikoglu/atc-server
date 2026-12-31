@@ -3,7 +3,7 @@
 // owns its tables and is one more line here; the compiler asks for it (restore-panel.ts runs them).
 import type { PanelPart } from '#lib/restore.js';
 import type { Archive } from '#lib/server/backup/archive.js';
-import { registerSchedules } from '#lib/server/backup/backups.js';
+import { registerSchedules } from '#lib/server/backup/backup-schedule.js';
 import type { PanelPartOf } from '#lib/server/backup/panel-part.js';
 import type { DbOrTx } from '#lib/server/db/index.js';
 import { dnsPart } from '#lib/server/dns/dns-restore.js';

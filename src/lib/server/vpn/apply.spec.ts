@@ -19,7 +19,8 @@ import {
 	vpnOnlyPorts
 } from './apply.js';
 import { app, auditLog, site } from '#lib/server/db/schema.js';
-import { appInput, createApp } from '#lib/server/apps/apps.js';
+import { createApp } from '#lib/server/apps/apps.js';
+import { appInput } from '#lib/server/apps/app-input.js';
 import { releasePort, setAsideFor } from '#lib/server/host/host-ports.js';
 import { listSites } from '#lib/server/sites/site-rows.js';
 import {

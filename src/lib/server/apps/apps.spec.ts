@@ -6,24 +6,20 @@ import { retryPause } from '#lib/server/platform/retry.js';
 import {
 	allocatePort,
 	appEnv,
-	appInput,
 	appRecipe,
 	appSharedPaths,
-	branchName,
 	createApp,
-	DEFAULT_RECIPE,
 	deleteAppRow,
-	destroyApp,
 	getApp,
-	removeProcesses,
-	gitUrl,
 	listApps,
-	outerPaths,
 	releaseRoots,
 	updateApp,
 	appUser,
 	uniqueId
 } from '#lib/server/apps/apps.js';
+import { destroyApp, removeProcesses } from '#lib/server/apps/app-account.js';
+import { appInput, DEFAULT_RECIPE, outerPaths } from '#lib/server/apps/app-input.js';
+import { branchName, gitUrl } from '#lib/server/apps/source.js';
 import {
 	deployLog,
 	liveCommit,

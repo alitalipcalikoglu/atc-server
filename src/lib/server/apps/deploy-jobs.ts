@@ -4,7 +4,8 @@
 import type { JobKind } from '#lib/job-kinds.js';
 import { fake } from '#lib/server/fake.js';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
-import { getApp, type AppRow, type AppSource } from '#lib/server/apps/apps.js';
+import { getApp, type AppRow } from '#lib/server/apps/apps.js';
+import { type AppSource } from '#lib/server/apps/source.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';
 import type { DeployKind, DeployOutcome } from '#lib/server/apps/deploy-context.js';
 import { uploadFromBody } from '#lib/server/host/files.js';

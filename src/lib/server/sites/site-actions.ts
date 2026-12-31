@@ -1,67 +1,53 @@
 // Form-action bodies shared by /sites and /sites/[id]: parse, mutate the `site` row, push the whole
 // Caddy config, audit. A Caddy rejection (or a failed provisioning) restores the previous row, so the
 // database never describes a config the proxy refused.
-import { changedSince } from '#lib/server/platform/revision.js';
-import { goneTo } from '#lib/server/platform/gone.js';
-import { needNameHere, PanelNameError } from '#lib/server/panel/panel-dns.js';
-import { signedIn } from '#lib/server/auth/signed-in.js';
-import { clearLeftover, freeSiteName, noteLeftover } from '#lib/server/sites/site-leftovers.js';
-import { dropDeploys } from '#lib/server/apps/deploy-records.js';
-import { errText } from '#lib/server/platform/error-text.js';
-import { errMessage } from '#lib/shared/error-message.js';
+import { type DnsDrop, removeSite } from '#lib/server/sites/site-remove.js';
+import * as m from '#lib/paraglide/messages.js';
 import { deleteJobKind, deployRunning, startDeploy } from '#lib/server/apps/deploy-jobs.js';
-import { pointAtServer, removeServerRecords } from '#lib/server/dns/records.js';
-import type { RequestEvent } from '@sveltejs/kit';
-import { z } from 'zod';
-import { agent } from '#lib/server/agent/client.js';
-import { handOver, runningJob, startJob } from '#lib/server/platform/jobs.js';
-import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { parseForm } from '#lib/server/platform/forms.js';
-import { firstCerts, removeUnusedCerts, renewCert, tlsDomains } from '#lib/server/sites/certs.js';
+import { signedIn } from '#lib/server/auth/signed-in.js';
+import { caddyOrUndo, loadOrUndo } from '#lib/server/caddy/load-or-undo.js';
+import { applyCaddy } from '#lib/server/caddy/load.js';
+import { domainSchema } from '#lib/server/caddy/site-schema.js';
 import {
-	auditBy,
-	guarded as runGuarded,
+	type Outcome,
 	invalid as refused,
 	refusedAs,
-	startAudited,
-	type Outcome
+	guarded as runGuarded,
+	startAudited
 } from '#lib/server/platform/action-kit.js';
-import { domainSchema } from '#lib/server/caddy/site-schema.js';
-import { panelDomainInput, setPanelDomain } from '#lib/server/panel/panel-domain.js';
-import { panelRouting } from '#lib/server/panel/panel-routing.js';
-import { CANONICAL_CHOICES } from '#lib/site-rules.js';
-import { provisionSite, siteDir, siteSource } from '#lib/server/sites/site-deploy.js';
-import { mirrorDir, removeMirror, siteMirrorId } from '#lib/server/git/git-access.js';
-import { buildHome, removeBuilder } from '#lib/server/sites/site-build.js';
-import { removeGone } from '#lib/server/host/remove-files.js';
-import { dropHook } from '#lib/server/apps/deploy-hooks.js';
-import { applyCaddy } from '#lib/server/caddy/load.js';
-import { caddyOrUndo, loadOrUndo } from '#lib/server/caddy/load-or-undo.js';
-import {
-	createSite,
-	siteIdFor,
-	deleteSite,
-	putSiteBack,
-	getSite,
-	PANEL_TARGET,
-	setSiteEnabled,
-	setSiteTls,
-	siteInput,
-	SiteError,
-	slugSchema,
-	siteRevision,
-	updateSite
-} from '#lib/server/sites/sites.js';
-import { parseDomains } from '#lib/server/sites/site-rows.js';
+import { errText } from '#lib/server/platform/error-text.js';
+import { parseForm } from '#lib/server/platform/forms.js';
+import { goneTo } from '#lib/server/platform/gone.js';
+import { handOver, runningJob } from '#lib/server/platform/jobs.js';
+import { changedSince } from '#lib/server/platform/revision.js';
+import { firstCerts, removeUnusedCerts, renewCert, tlsDomains } from '#lib/server/sites/certs.js';
 import {
 	checkContainer,
 	probeSite,
 	resolveContainerSites
 } from '#lib/server/sites/container-sites.js';
-import { clearVisits } from '#lib/server/sites/visits.js';
+import { provisionSite, siteDir, siteSource } from '#lib/server/sites/site-deploy.js';
+import { pointDomains } from '#lib/server/sites/site-dns.js';
+import { clearLeftover, freeSiteName, noteLeftover } from '#lib/server/sites/site-leftovers.js';
+import { parseDomains } from '#lib/server/sites/site-rows.js';
+import {
+	createSite,
+	getSite,
+	PANEL_TARGET,
+	putSiteBack,
+	setSiteEnabled,
+	setSiteTls,
+	SiteError,
+	siteIdFor,
+	siteInput,
+	siteRevision,
+	slugSchema,
+	updateSite
+} from '#lib/server/sites/sites.js';
 import { watchSite } from '#lib/server/uptime/checks.js';
-import * as m from '#lib/paraglide/messages.js';
+import type { RequestEvent } from '@sveltejs/kit';
+import { z } from 'zod';
 
 export type SiteOutcome = Outcome;
 
@@ -208,40 +194,6 @@ export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome
 	});
 }
 
-/** Deletes the records of each domain that point here; one that fails comes back with its reason. */
-async function dropRecords(
-	domains: readonly string[],
-	emit: (line: string) => void
-): Promise<{ removed: string[]; failed: { domain: string; error: string }[] }> {
-	const removed: string[] = [];
-	const failed: { domain: string; error: string }[] = [];
-	for (const domain of domains)
-		try {
-			if ((await removeServerRecords(domain)) > 0) removed.push(domain);
-		} catch (err) {
-			failed.push({ domain, error: errMessage(err) });
-			emit(m.sites_delete_dns_failed({ domain, error: errMessage(err) }));
-		}
-	if (removed.length) emit(m.sites_delete_dns_done({ domains: removed.join(', ') }));
-	return { removed, failed };
-}
-
-/** Points every domain at this server; the ones that fail come back with the provider's reason. */
-export async function pointDomains(
-	domains: readonly string[]
-): Promise<{ pointed: string[]; failed: { domain: string; error: string }[] }> {
-	const pointed: string[] = [];
-	const failed: { domain: string; error: string }[] = [];
-	for (const domain of domains)
-		try {
-			await pointAtServer(domain);
-			pointed.push(domain);
-		} catch (err) {
-			failed.push({ domain, error: errMessage(err) });
-		}
-	return { pointed, failed };
-}
-
 export async function updateSiteAction(event: RequestEvent): Promise<SiteOutcome> {
 	requireSudo(event);
 	const read = await readSiteForm(event, 'update');
@@ -329,7 +281,7 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 	);
 	if (!parsed.data) return invalid('delete');
 	const dropDns = parsed.data.dns === '1';
-	let dnsDrop: Awaited<ReturnType<typeof dropRecords>> | null = null;
+	let dnsDrop: DnsDrop | null = null;
 	const previous = getSite(parsed.data.id);
 	if (!previous) return invalid('delete');
 	// a deploy still writes the site's next release: deleting under it leaves a half
@@ -338,130 +290,10 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 	if (runningJob(deleteJobKind('site', previous.id)))
 		return { kind: 'delete', ok: false, error: m.sites_delete_running() };
 	return guarded(event, 'delete', previous.id, async () => ({
-		...(await handOver(
-			startJob(
-				deleteJobKind('site', previous.id),
-				async (emit, signal) => {
-					emit(`removing ${previous.id} from Caddy`);
-					// written down before the record goes: a stop or a restart from here on leaves
-					// files that the next start of the panel removes
-					noteLeftover(previous.id);
-					const putBack = deleteSite(previous.id);
-					await caddyOrUndo(() => {
-						// put back unless a site of that name was made meanwhile
-						putBack();
-						clearLeftover(previous.id);
-					});
-					// the site is gone for good now: its deploy records and their logs go with it, or a
-					// site made under the same name later would show them as its own history
-					dropDeploys('site', previous.id);
-					await dropHook('site', previous.id, siteSource(previous));
-					// asked for in the confirm: the records pointing here go; a failure is only reported
-					if (dropDns) dnsDrop = await dropRecords(parseDomains(previous), emit);
-					// The files go last: a refused config keeps the site and its releases. A proxy or app site
-					// may have been static before, so this does not depend on the kind; most have no directory.
-					// The record is gone by now, so what cannot be deleted is said by name: the job ends
-					// as failed, and the folder can be deleted from the Files page.
-					const left = async (path: string, work: Promise<void>) =>
-						work.catch((err: unknown) => {
-							if (signal.aborted) throw err;
-							throw new Error(
-								`the site is removed, but ${path} could not be deleted and is still on the disk: ${errMessage(err)}`
-							);
-						});
-					await left(`/var/log/caddy/site-${previous.id}.log`, clearVisits(previous.id, true));
-					await left(
-						mirrorDir(siteMirrorId(previous.id)),
-						removeMirror(siteMirrorId(previous.id), agent)
-					);
-					await left(buildHome(previous.id), removeBuilder(previous.id, agent));
-					emit(`deleting ${siteDir(previous.id)}`);
-					await left(
-						siteDir(previous.id),
-						removeGone(agent, siteDir(previous.id), {
-							recursive: true,
-							timeoutMs: UNLIMITED_MS,
-							signal
-						})
-					);
-					clearLeftover(previous.id);
-				},
-				{ exclusive: true, cancellable: true }
-			)
-		)),
+		...(await handOver(removeSite(previous, dropDns, (r) => (dnsDrop = r)))),
 		// finished in time: the page says what happened to the records; otherwise the job log does
 		dnsDrop
 	}));
-}
-
-export type PanelOutcome =
-	| { kind: 'panel'; ok: true; origin: string; changed: boolean; saved: boolean }
-	| {
-			kind: 'panel';
-			ok: false;
-			error: string;
-			fieldErrors?: Record<string, string>;
-			/** The name does not lead here: the form offers to change the address all the same. */
-			nameElsewhere?: boolean;
-	  };
-
-/** Changes the panel's own address; the restart follows ~1.5 s later, so the page shows a countdown. */
-export async function panelDomainAction(event: RequestEvent): Promise<PanelOutcome> {
-	requireSudo(event);
-	const parsed = await parseForm(
-		event.request,
-		z
-			.object({
-				domain: z.string().trim().max(253),
-				tls: z.enum(['0', '1']),
-				// shown with HTTPS only: without it the saved choice stays
-				https: z.enum(['0', '1']).optional(),
-				// shown with a domain only: without it the saved choice stays
-				canonical: z.enum(CANONICAL_CHOICES).optional(),
-				anyway: z.enum(['0', '1']).optional()
-			})
-			.strict()
-	);
-	if (!parsed.data) return { kind: 'panel', ok: false, error: m.sites_error_invalid() };
-	const input = panelDomainInput.safeParse({
-		domain: parsed.data.domain.toLowerCase(),
-		tls: parsed.data.tls === '1',
-		https: parsed.data.https ? parsed.data.https === '1' : panelRouting().https,
-		canonical: parsed.data.canonical ?? panelRouting().canonical
-	});
-	if (!input.success) {
-		const message = m.sites_panel_error_domain();
-		return { kind: 'panel', ok: false, error: message, fieldErrors: { domain: message } };
-	}
-	try {
-		const r = await setPanelDomain(input.data, {
-			host: event.request.headers.get('host'),
-			...(parsed.data.anyway === '1' ? {} : { leadsHere: needNameHere })
-		});
-		auditBy(event, 'sites.panel_domain', input.data.domain || '-', {
-			tls: input.data.tls,
-			https: input.data.https,
-			canonical: input.data.canonical
-		});
-		return { kind: 'panel', ok: true, ...r };
-	} catch (err) {
-		if (err instanceof PanelNameError)
-			return {
-				kind: 'panel',
-				ok: false,
-				error: err.message,
-				fieldErrors: { domain: m.panel_domain_check() },
-				nameElsewhere: true
-			};
-		auditBy(event, 'sites.panel_domain.failed', input.data.domain || '-', {
-			error: errMessage(err)
-		});
-		if (err instanceof SiteError) {
-			const message = m.sites_panel_error_conflict();
-			return { kind: 'panel', ok: false, error: message, fieldErrors: { domain: message } };
-		}
-		return { kind: 'panel', ok: false, error: m.sites_error_caddy({ error: errText(err) }) };
-	}
 }
 
 /** Replaces the certificate of a served domain as a job (Caddy waits for the issuer). */

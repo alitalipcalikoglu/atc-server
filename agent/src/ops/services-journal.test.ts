@@ -12,7 +12,7 @@ vi.mock('node:child_process', async (actual) => {
 				: real.spawn(cmd, args, o)
 	};
 });
-await import('./services.ts');
+await import('./journal.ts');
 const { callOp } = await import('./op-call.ts');
 
 const follow = (script: string, signal = new AbortController().signal) => {

@@ -43,7 +43,7 @@ import {
 	countClearableRuns,
 	filesOfParts
 } from '#lib/server/backup/backup-runs.js';
-import { lastGoodAt, planStaleHours } from '#lib/server/backup/backups.js';
+import { lastGoodAt, planStaleHours } from '#lib/server/backup/backup-schedule.js';
 import { pulledDumps, listForPage, repoStats } from '#lib/server/backup/backup-snapshots.js';
 import { restoredSnapshots } from '#lib/server/backup/restore-folders.js';
 import { resticStatus } from '#lib/server/backup/backup-connect.js';

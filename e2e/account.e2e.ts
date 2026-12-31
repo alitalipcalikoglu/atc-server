@@ -214,6 +214,13 @@ ownTest(
 		};
 		await page.goto('/settings?tab=security');
 		await expect(page.getByLabel('Oturum süresi')).toContainText('30 gün');
+		// what is chosen and not saved is still there after a look at another tab
+		await page.getByLabel('Oturum süresi').click();
+		await page.getByRole('option', { name: '4 ay', exact: true }).click();
+		await page.getByRole('tab', { name: 'Hesap', exact: true }).click();
+		await expect(page.getByLabel('Oturum süresi')).toHaveCount(0);
+		await page.getByRole('tab', { name: 'Giriş güvenliği', exact: true }).click();
+		await expect(page.getByLabel('Oturum süresi')).toContainText('4 ay');
 		await choose('4 ay');
 		await expect.poll(daysLeft).toBeGreaterThan(119);
 		await choose('Süresiz');

@@ -30,6 +30,12 @@ export const parseShows = (text: string): Record<string, string>[] =>
 		.map(parseShow)
 		.filter((p) => Object.keys(p).length > 0);
 
+/** For a systemd command that is not run by `exec`, whose environment has this already. */
+export const SYSTEMCTL_ENV = { SYSTEMD_COLORS: '0', SYSTEMD_PAGER: '' };
+
+/** The full name of a unit: one without a suffix is a service. */
+export const unitSuffix = (n: string): string => (n.includes('.') ? n : `${n}.service`);
+
 /**
  * What systemd says of units, asked in one go: the properties of each, by name. A systemd that does
  * not answer is an error, never "none of them".

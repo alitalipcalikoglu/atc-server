@@ -243,6 +243,6 @@
 | 231 | Ortak kurallar tek yerde | bitti (2026-12-31) |
 | 232 | Yedek ve mağaza akışı | bitti (2026-12-31) |
 | 233 | Hız | bitti (2026-12-31) |
-| 234 | Dosya bölme | sırada |
+| 234 | Dosya bölme | bitti (2026-12-31) |
 | 235 | Kurulum ve güncellemenin geri dönüşü | sırada |
 | 236 | Temizlik | sırada |

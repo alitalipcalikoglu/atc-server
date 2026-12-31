@@ -1,24 +1,13 @@
 // Databases, stacks and single containers out of an opened backup. Data is prepared first, then the
 // old container goes and its volumes are set aside; they are deleted only once the new one answers.
-import { STACK_FILE } from '#lib/server/docker/compose-run.js';
-import { insertStack } from '#lib/server/docker/stack-restore.js';
 import { CONTENT_TAG_PREFIX, IMAGE_TAG, markedWith } from '#lib/backups.js';
-import { archivedBuild, putBuild } from '#lib/server/images/build-restore.js';
-import { loadSaved, SAVED_IMAGE } from '#lib/server/images/image-saved.js';
-import { putStoreLink } from '#lib/server/store/install-restore.js';
-import { dirname } from 'node:path';
 import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
-import { MAIL_STACK } from '#lib/shared/mail-stack.js';
 import * as m from '#lib/paraglide/messages.js';
-import { keepCopies } from '#lib/server/docker/stack-plan.js';
-import { planOf, watchServices } from '#lib/server/docker/stack-watch.js';
-import type { Archive } from '#lib/server/backup/archive.js';
 import {
 	type DockerDatabase,
 	type DockerSource,
 	dumpName,
 	LOAD_SCRIPT,
-	parseDockerSources,
 	READY_SCRIPT,
 	serviceTag,
 	sourceTag,
@@ -35,17 +24,26 @@ import {
 	setAside,
 	wholeSqlite
 } from '#lib/server/backup/restore-context.js';
+import { journalDefinition } from '#lib/server/backup/restore-docker-back.js';
 import {
-	create,
+	archivedSources,
+	dockerBlocked,
+	outsideVolumes,
+	overCrowded
+} from '#lib/server/backup/restore-docker-check.js';
+import {
+	containersOf,
 	type Definition,
 	type DockerCtx,
 	down,
-	errorText,
-	fileOf,
 	filesOf,
+	fillVolume,
+	makeVolume,
 	start,
 	until,
 	up,
+	volumesOf,
+	watchRestored,
 	withTags
 } from '#lib/server/backup/restore-docker-steps.js';
 import { restoreLinkedSites } from '#lib/server/backup/restore-files.js';
@@ -53,25 +51,15 @@ import {
 	bringImages,
 	checkPins,
 	createPinned,
-	imagesOf,
-	localImage,
-	writeOldImages
+	imagesOf
 } from '#lib/server/backup/restore-images.js';
 import { putMailRecords } from '#lib/server/backup/restore-panel.js';
-import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { pullWithProgress } from '#lib/server/databases/containers.js';
-import { type Db, getDb } from '#lib/server/db/index.js';
 import { stack } from '#lib/server/db/schema.js';
-import {
-	type ContainerCreateInput,
-	type DockerVolume,
-	inspectContainer,
-	listContainers,
-	listImages,
-	listVolumes,
-	placeContainer
-} from '#lib/server/docker/docker.js';
+import { STACK_FILE } from '#lib/server/docker/compose-run.js';
+import { inspectContainer, listContainers, listVolumes } from '#lib/server/docker/docker.js';
 import { pinnedRef } from '#lib/server/docker/image-pins.js';
+import { insertStack } from '#lib/server/docker/stack-restore.js';
+import { planOf } from '#lib/server/docker/stack-watch.js';
 import {
 	MAX_COMPOSE_BYTES,
 	stackHooks,
@@ -80,224 +68,19 @@ import {
 	STACKS_DIR
 } from '#lib/server/docker/stacks.js';
 import { fake } from '#lib/server/fake.js';
+import { archivedBuild, putBuild } from '#lib/server/images/build-restore.js';
+import { loadSaved, SAVED_IMAGE } from '#lib/server/images/image-saved.js';
 import { log } from '#lib/server/log.js';
 import { mailRuns, switchMail } from '#lib/server/mail/service.js';
 import { getMail } from '#lib/server/mail/store.js';
 import { follow } from '#lib/server/platform/jobs.js';
-import type { JournalStep } from '#lib/server/platform/undo-steps.js';
 import { getSetting } from '#lib/server/settings.js';
-import type { DockerContainer, ResticSnapshot } from '#lib/shared/agent/ops.js';
+import { putStoreLink } from '#lib/server/store/install-restore.js';
+import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { MAIL_STACK } from '#lib/shared/mail-stack.js';
 import { eq } from 'drizzle-orm';
-import { z } from 'zod';
-
-/** What the backup knew about Docker; empty for backups made before it was part of them. */
-export function archivedSources(archive: Pick<Archive, 'db' | 'reveal'>): DockerSource[] {
-	const value = getSetting('docker_sources_enc', archive.db);
-	return value ? parseDockerSources(archive.reveal(value)) : [];
-}
-
-/** The volumes of a source whose data is mounted from elsewhere, in the backup or on this server. */
-export function outsideVolumes(
-	source: DockerSource,
-	now: readonly Pick<DockerVolume, 'name' | 'options'>[]
-): string[] {
-	const here = new Set(
-		now.filter((v) => Object.keys(v.options ?? {}).length > 0).map((v) => v.name)
-	);
-	return source.volumes.filter((v) => v.outside === true || here.has(v.name)).map((v) => v.name);
-}
-
-/**
- * Volumes and databases of a source the backup has nothing of. A database counts when its dump or
- * its own files are there. One lacking both used to be hidden by any other part of the stack: the
- * restore went on and put an empty database in the place of the present one.
- */
-export function missingData(source: DockerSource, snapshots: readonly ResticSnapshot[]): string[] {
-	const tag = sourceTag(source);
-	const copied = new Set(filesOf(snapshots, source)?.paths ?? []);
-	const dumped = source.databases.filter((d) =>
-		withTags(snapshots, tag, serviceTag(dumpName(source, d)))
-	);
-	const covered = new Set(dumped.flatMap((d) => d.volumes));
-	const known = new Set(source.volumes.map((v) => v.name));
-	const lost = new Set(
-		source.volumes.filter((v) => !covered.has(v.name) && !copied.has(v.path)).map((v) => v.name)
-	);
-	return [
-		...lost,
-		...source.databases
-			.filter((d) => !dumped.includes(d))
-			.filter((d) => {
-				const folders = d.folders ?? [];
-				// where its data lies is not known: only the files of the source could hold it
-				if (d.volumes.length + folders.length === 0) return source.volumes.length === 0;
-				// a volume without a name is in no copy of the files: only the dump would have it
-				return (
-					d.volumes.some((v) => lost.has(v) || !known.has(v)) || folders.some((f) => !copied.has(f))
-				);
-			})
-			.map((d) => dumpName(source, d))
-	];
-}
-
-/**
- * The service whose file asks for fewer containers than there are dumps (one scaled by hand); null:
- * none, or not known. Asked before anything is stopped: a dump without its container has no place.
- */
-export function overCrowded(
-	source: Pick<DockerSource, 'databases'>,
-	/** Containers per service, as the saved file asks for them. */
-	copies: ReadonlyMap<string, number> | undefined
-): string | null {
-	const over = source.databases.find(
-		(d) =>
-			source.databases.filter((x) => x.service === d.service).length >
-			(copies?.get(d.service) ?? Infinity)
-	);
-	return over?.service ?? null;
-}
-
-export function dockerBlocked(
-	source: DockerSource,
-	snapshots: readonly ResticSnapshot[],
-	containers: readonly DockerContainer[],
-	db: Db = getDb()
-): string | null {
-	const missing = missingData(source, snapshots);
-	if (missing.length) {
-		// before 1.93.9 the dumps of several containers of one service had one name
-		const alike = source.databases.filter(
-			(d) =>
-				missing.includes(dumpName(source, d)) &&
-				dumpName(source, d) !== d.service &&
-				withTags(snapshots, sourceTag(source), serviceTag(d.service))
-		);
-		const names = alike.map((d) => dumpName(source, d));
-		const rest = missing.filter((name) => !names.includes(name));
-		return [
-			...(alike.length ? [m.restore_error_dumps_alike({ service: alike[0].service })] : []),
-			...(rest.length ? [m.restore_error_no_data_of({ names: rest.join(', ') })] : [])
-		].join(' ');
-	}
-	if (source.kind === 'container') {
-		if (!source.spec) return m.restore_error_no_data();
-		const there = containers.find((c) => c.name === source.name);
-		const own = there?.labels['atc.kind'] === 'container' && !there.composeProject;
-		return there && !own ? m.restore_error_container({ name: source.name }) : null;
-	}
-	const known = db.select().from(stack).where(eq(stack.name, source.name)).get();
-	const stranger = !known && containers.some((c) => c.composeProject === source.name);
-	return stranger ? m.restore_error_container({ name: source.name }) : null;
-}
-
-/**
- * The old container as the journal keeps it. Its variables (passwords, keys) are not
- * written into the journal as they are: encrypted with the panel's key.
- */
-export function journalDefinition(d: Extract<Definition, { kind: 'container' }>) {
-	return { ...d, spec: { ...d.spec, env: {} }, envEnc: encryptSecret(JSON.stringify(d.spec.env)) };
-}
-/** The old container or stack, read back from the journal. */
-function definitionOf(
-	old: NonNullable<Extract<JournalStep, { op: 'docker-back' }>['old']>
-): Definition {
-	if (old.kind === 'stack') return old;
-	const { envEnc, ...rest } = old;
-	const env = envEnc
-		? z.record(z.string(), z.string()).parse(JSON.parse(decryptSecret(envEnc)))
-		: (old.spec.env as Record<string, string>);
-	return { ...rest, spec: { ...(rest.spec as ContainerCreateInput), env } };
-}
-/**
- * Makes the old container or stack again with the very images it ran. By the tag, a tag
- * that moved on since would start another version on the old data. The image by id when it is
- * still here, else by digest from the registry; without either the step ends, and the old data
- * waits where it is (another version is never started on it unasked).
- */
-async function createOld(ctx: DockerCtx, d: Definition): Promise<void> {
-	if (d.kind === 'stack') {
-		if (fileOf(d) === STACK_FILE) return create(ctx, d);
-		const images = await listImages();
-		for (const [service, image] of Object.entries(d.images ?? {}))
-			if (!localImage(images, image)) {
-				if (!image.includes('@sha256:'))
-					throw new Error(m.restore_error_old_image({ name: service, image }));
-				await pullWithProgress(ctx.a, image, ctx.emit).catch((e: unknown) => {
-					throw new Error(m.restore_error_old_image({ name: service, image }), { cause: e });
-				});
-			}
-		ctx.emit(`-- images of the old containers: ${Object.values(d.images ?? {}).join(', ')}`);
-		await writeOldImages(ctx, d);
-		return create(ctx, d);
-	}
-	if (!d.imageId && !d.imageRef) return create(ctx, d);
-	for (const name of new Set(['atc', ...d.spec.networks]))
-		await ctx.a.call('docker.network.ensure', { name }, { timeoutMs: 60_000 });
-	if (d.imageId)
-		try {
-			return void (await placeContainer({ ...d.spec, image: d.imageId }, false, ctx.a));
-		} catch (e) {
-			if (!/no such image|not found/i.test(errorText(e))) throw e;
-		}
-	const gone = d.imageRef ?? d.imageId ?? d.spec.image;
-	if (!d.imageRef) throw new Error(m.restore_error_old_image({ name: d.name, image: gone }));
-	ctx.emit(`-- image ${(d.imageId ?? '').slice(0, 19)} is gone here: ${d.imageRef}`);
-	try {
-		await pullWithProgress(ctx.a, d.imageRef, ctx.emit);
-	} catch (e) {
-		throw new Error(m.restore_error_old_image({ name: d.name, image: gone }), { cause: e });
-	}
-	await placeContainer({ ...d.spec, image: d.imageRef }, false, ctx.a);
-}
-
-/**
- * Starts what ran before the restore, and only that. Before: a stack stopped on purpose, or a
- * container stopped by hand, was started by a restore that was taken back. A journal written
- * before the state was kept starts everything, as it did then.
- */
-async function startOld(ctx: DockerCtx, d: Definition): Promise<void> {
-	if (d.kind === 'container') {
-		if (d.running === false) return ctx.emit(`-- ${d.name} was stopped: left stopped`);
-		return void (await start(ctx, d.name));
-	}
-	/** What came back is told when it does not stay up; there is nothing further to go back to. */
-	const upAgain = async (): Promise<void> => {
-		await up(ctx, d);
-		await watchRestored(ctx, d).catch((e: unknown) => ctx.emit(`!! ${errorText(e)}`));
-	};
-	if (!d.running && !d.runningContainers) return upAgain();
-	const made = await containersOf(d);
-	if (made.length === 0) return;
-	// by container (before: replicas of one service, some stopped by hand); 1.51.0 kept services
-	const key = (c: DockerContainer) =>
-		d.runningContainers ? c.name : (c.labels[SERVICE_LABEL] ?? c.name);
-	const ran = new Set(d.runningContainers ?? d.running);
-	// all of them ran: as `up` starts them, in the order of their dependencies
-	if (made.every((c) => ran.has(key(c)))) return upAgain();
-	for (const c of made)
-		if (ran.has(key(c))) await start(ctx, c.name);
-		else ctx.emit(`-- ${c.name} was stopped: left stopped`);
-}
-
-const containersOf = async (d: Pick<Definition, 'kind' | 'name'>) =>
-	(await listContainers(true)).filter((c) =>
-		d.kind === 'stack' ? c.composeProject === d.name : c.name === d.name
-	);
-/** Makes a volume; one of a stack with its label, by which backups and clean-ups know it. */
-const makeVolume = (ctx: DockerCtx, name: string, stack?: string) =>
-	ctx.a.call('docker.volume.create', { name, ...(stack ? { stack } : {}) }, { timeoutMs: 60_000 });
-/** Volumes that belong to the definition on this server, by name. */
-async function volumesOf(
-	source: Pick<DockerSource, 'name'> & { volumes: readonly { name: string }[] }
-): Promise<Map<string, string>> {
-	const names = new Set(source.volumes.map((v) => v.name));
-	return new Map(
-		(await listVolumes())
-			.filter((v) => names.has(v.name) || v.labels[COMPOSE_LABEL] === source.name)
-			.map((v) => [v.name, v.mountpoint])
-	);
-}
+import { dirname } from 'node:path';
 
 /** A volume another container works with cannot be exchanged underneath it. */
 async function assertNotShared(
@@ -311,17 +94,6 @@ async function assertNotShared(
 		);
 		if (shared) throw new Error(m.restore_error_shared({ volume: shared.source, name: c.name }));
 	}
-}
-
-/** Puts a folder in place of what a volume holds. */
-async function fillVolume(ctx: DockerCtx, mountpoint: string, from: string): Promise<void> {
-	if (await exists(ctx.a, mountpoint)) await remove(ctx.a, mountpoint);
-	await ctx.a.call(
-		'fs.transfer',
-		{ from, to: mountpoint, move: true },
-		{ timeoutMs: UNLIMITED_MS }
-	);
-	await ctx.a.call('fs.sync', { paths: [mountpoint] }, { timeoutMs: 600_000 });
 }
 
 /**
@@ -444,6 +216,66 @@ async function assertRoom(ctx: DockerCtx, source: DockerSource, dir: string): Pr
 	if (crowd) throw new Error(m.restore_error_copies({ service: crowd }));
 }
 
+/**
+ * The image the panel built for a stack: the saved one is loaded, or it is built again, and the file
+ * that came out of the backup (in `at`) names it.
+ */
+async function bringBuilt(
+	ctx: RestoreContext,
+	source: DockerSource,
+	at: string,
+	work: string
+): Promise<void> {
+	const { a, emit } = ctx;
+	const { name } = source;
+	const tag = sourceTag(source);
+	const built = archivedBuild(ctx, name);
+	if (!built) return;
+	const path = `${at}/${STACK_FILE}`;
+	const file = await a.call(
+		'fs.read',
+		{ path, maxBytes: MAX_COMPOSE_BYTES },
+		{ timeoutMs: 20_000 }
+	);
+	const saved = withTags(ctx.snapshots, tag, IMAGE_TAG);
+	const content = saved ? markedWith(saved.tags, CONTENT_TAG_PREFIX) : (source.built ?? null);
+	const loaded =
+		saved &&
+		(await loadSaved(name, file.content, {
+			content,
+			agent: a,
+			emit,
+			file: `${work}/image.tar`,
+			dump: () =>
+				ctx.restic.call(
+					'restic.dump',
+					{
+						repo: ctx.repo!.spec,
+						snapshot: saved.id,
+						path: `/${SAVED_IMAGE}`,
+						outFile: `${work}/image.tar`
+					},
+					{ timeoutMs: UNLIMITED_MS }
+				)
+		}));
+	const compose = loaded ?? file.content;
+	const other =
+		(await stackHooks.beforeRestore(built, compose, emit, a, {
+			newer: ctx.newerImages,
+			content
+		})) ??
+		loaded ??
+		null;
+	if (other !== null)
+		await a.call('fs.write', {
+			path,
+			content: other,
+			encoding: 'utf8',
+			mode: 0o640,
+			createOnly: false
+		});
+}
+
 /** First: everything out of the repository, on the disk the volumes are on, and looked at. */
 async function bringOut(ctx: RestoreContext, source: DockerSource, dir: string): Promise<Brought> {
 	const { a, undo, emit, stamp } = ctx;
@@ -526,52 +358,7 @@ async function bringOut(ctx: RestoreContext, source: DockerSource, dir: string):
 	if (lacking.length)
 		throw new Error(m.restore_error_no_data_of({ names: [...new Set(lacking)].join(', ') }));
 
-	const built = folder && archivedBuild(ctx, name);
-	if (built) {
-		const path = `${folder.at}/${STACK_FILE}`;
-		const file = await a.call(
-			'fs.read',
-			{ path, maxBytes: MAX_COMPOSE_BYTES },
-			{ timeoutMs: 20_000 }
-		);
-		const saved = withTags(ctx.snapshots, tag, IMAGE_TAG);
-		const content = saved ? markedWith(saved.tags, CONTENT_TAG_PREFIX) : (source.built ?? null);
-		const loaded =
-			saved &&
-			(await loadSaved(name, file.content, {
-				content,
-				agent: a,
-				emit,
-				file: `${work}/image.tar`,
-				dump: () =>
-					ctx.restic.call(
-						'restic.dump',
-						{
-							repo: ctx.repo!.spec,
-							snapshot: saved.id,
-							path: `/${SAVED_IMAGE}`,
-							outFile: `${work}/image.tar`
-						},
-						{ timeoutMs: UNLIMITED_MS }
-					)
-			}));
-		const compose = loaded ?? file.content;
-		const other =
-			(await stackHooks.beforeRestore(built, compose, emit, a, {
-				newer: ctx.newerImages,
-				content
-			})) ??
-			loaded ??
-			null;
-		if (other !== null)
-			await a.call('fs.write', {
-				path,
-				content: other,
-				encoding: 'utf8',
-				mode: 0o640,
-				createOnly: false
-			});
-	}
+	if (folder) await bringBuilt(ctx, source, folder.at, work);
 	const pins = await bringImages(ctx, source.images ?? {});
 	if (folder) {
 		await checkPins(ctx, { name, dir: folder.at }, pins);
@@ -699,21 +486,6 @@ async function putNew(
 	if (!watched) await until(name, async () => settledDown(await containersOf(next)));
 }
 
-/**
- * Holds a stack that was started to what its file asks for; false: the answer said nothing of it.
- * A list of the containers that are there never showed the ones that are not, and a file that asks
- * for none at all was taken for a failure.
- */
-async function watchRestored(
-	ctx: DockerCtx,
-	d: Extract<Definition, { kind: 'stack' }>
-): Promise<boolean> {
-	const file = { project: d.name, dir: d.dir, file: fileOf(d) };
-	const copies = await watchServices(file, ctx.emit, ctx.a);
-	if (copies) keepCopies(d.name, copies);
-	return copies !== null;
-}
-
 export async function restoreDockerItem(ctx: RestoreContext, id: string): Promise<void> {
 	const { archive, db, undo, emit, stamp } = ctx;
 	const source = archivedSources(archive).find((s) => sourceTag(s) === id);
@@ -785,53 +557,4 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 			s.kind === 'container' &&
 			(source.kind === 'stack' ? (s.container ?? '').startsWith(`${name}/`) : s.container === name)
 	);
-}
-
-/**
- * The journal's step for the containers a Docker restore replaced: the new volumes go, each old one
- * still waiting where it was set aside comes back, and the old containers are made and started
- * again. Safe to run again: a volume already back waits nowhere, a container already made is not
- * made twice.
- */
-export async function putDockerBack(
-	step: Extract<JournalStep, { op: 'docker-back' }>,
-	ctx: DockerCtx
-): Promise<void> {
-	const source = { name: step.name, volumes: step.volumes.map((name) => ({ name })) };
-	const before = new Map(Object.entries(step.before));
-	const waiting = new Map<string, string>();
-	for (const [v, path] of Object.entries(step.aside))
-		if (await exists(ctx.a, path)) waiting.set(v, path);
-	// only the volumes the restore added go. One still waiting for its old data is filled in
-	// place, not removed: after a cut in the middle, the old containers made by then use it, and
-	// the engine would refuse to remove it
-	for (const v of (await volumesOf(source)).keys())
-		if (!before.has(v))
-			await ctx.a.call('docker.volume.remove', { name: v }, { timeoutMs: 60_000 });
-	const old = step.old ? definitionOf(step.old) : null;
-	try {
-		// a stack is always made to the end: after a cut in the middle some of its containers are
-		// there and some not, and `compose create` adds only what is missing
-		if (old && (old.kind === 'stack' || (await containersOf(old)).length === 0))
-			await createOld(ctx, old);
-		const now = await volumesOf(source);
-		for (const [v, path] of waiting) {
-			if (!now.has(v)) await makeVolume(ctx, v, step.labelled?.includes(v) ? step.name : undefined);
-			await fillVolume(ctx, before.get(v)!, path);
-		}
-		if (old) await startOld(ctx, old);
-		// made and started from the pinned file: it has done its work
-		if (old?.kind === 'stack' && fileOf(old) !== STACK_FILE)
-			await ctx.a
-				.call('fs.delete', { paths: [`${old.dir}/${fileOf(old)}`], recursive: false })
-				.catch(() => undefined);
-	} catch (e) {
-		// the admin hears where the old data waits: it is there and nowhere else
-		const left = [];
-		for (const path of waiting.values()) if (await exists(ctx.a, path)) left.push(path);
-		if (!left.length) throw e;
-		throw new Error(`${errorText(e)}. ${m.restore_error_kept({ path: dirname(left[0]) })}`, {
-			cause: e
-		});
-	}
 }

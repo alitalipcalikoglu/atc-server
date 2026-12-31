@@ -67,7 +67,8 @@ vi.mock('../exec.ts', () => ({
 }));
 
 const { callOp } = await import('./op-call.ts');
-const { resetConnection } = await import('./pm2.ts');
+const { resetConnection } = await import('../pm2-client.ts');
+await import('./pm2.ts');
 
 const proc = (name: string, status = 'online', id = 0): Proc => ({
 	name,

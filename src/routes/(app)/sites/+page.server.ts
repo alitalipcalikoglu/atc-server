@@ -12,12 +12,12 @@ import {
 	createSiteAction,
 	deleteSiteAction,
 	httpsAction,
-	panelDomainAction,
 	removeCertsAction,
 	renewCertAction,
 	toggleSiteAction,
 	updateSiteAction
 } from '#lib/server/sites/site-actions.js';
+import { panelDomainAction } from '#lib/server/panel/panel-domain-actions.js';
 import {
 	caddyEmailAction,
 	caddyHeadersAction,

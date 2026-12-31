@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { appInput, createApp } from '#lib/server/apps/apps.js';
+import { createApp } from '#lib/server/apps/apps.js';
+import { appInput } from '#lib/server/apps/app-input.js';
 import { cacheUsage, clearCaches, PM_CACHES, sweepAppCaches } from './app-caches.js';
 import { deployJobKind } from './deploy-jobs.js';
 import type { AgentLike } from '#lib/server/agent/client.js';

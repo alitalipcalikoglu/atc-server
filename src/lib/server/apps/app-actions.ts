@@ -32,19 +32,10 @@ import { appWorkRunning } from '#lib/server/apps/app-scripts.js';
 import { envProblems, overlay, readRaw } from '#lib/server/apps/app-form.js';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
 import {
-	appInput,
 	appSharedPaths,
 	appSource,
 	createApp,
 	deleteAppRow,
-	destroyApp,
-	ensureDeployKey,
-	envSchema,
-	keptPath,
-	nodeEnvValue,
-	provisionApp,
-	recipeFor,
-	recipeStep,
 	setAppSource,
 	setBackupBeforeDeploy,
 	setProcessExpected,
@@ -52,6 +43,15 @@ import {
 	setZeroDowntime,
 	updateApp
 } from '#lib/server/apps/apps.js';
+import { destroyApp, ensureDeployKey, provisionApp } from '#lib/server/apps/app-account.js';
+import {
+	appInput,
+	envSchema,
+	keptPath,
+	nodeEnvValue,
+	recipeFor,
+	recipeStep
+} from '#lib/server/apps/app-input.js';
 import { dropHook, leaveRepository } from '#lib/server/apps/deploy-hooks.js';
 import { deleteJobKind, deployRunning } from '#lib/server/apps/deploy-jobs.js';
 import { applyDiskLimit, diskLimitProblem } from '#lib/server/apps/disk-limit.js';

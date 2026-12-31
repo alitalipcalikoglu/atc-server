@@ -5,14 +5,9 @@ import { randomBytes } from 'node:crypto';
 import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { follow, startJob, type Job } from '#lib/server/platform/jobs.js';
-import {
-	appInput,
-	createApp,
-	deleteAppRow,
-	destroyApp,
-	provisionApp,
-	type AppRow
-} from '#lib/server/apps/apps.js';
+import { createApp, deleteAppRow, type AppRow } from '#lib/server/apps/apps.js';
+import { destroyApp, provisionApp } from '#lib/server/apps/app-account.js';
+import { appInput } from '#lib/server/apps/app-input.js';
 import { uploadAndDeploy } from '#lib/server/apps/deploy-jobs.js';
 import { WORDPRESS_DIR, wordpressArchive } from '#lib/server/apps/wordpress-files.js';
 import { destroyDatabase, provisionDatabase } from '#lib/server/databases/containers.js';

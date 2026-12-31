@@ -1,73 +1,40 @@
-import { guarded, type Outcome, auditBy } from '#lib/server/platform/action-kit.js';
 import { goneTo } from '#lib/server/platform/gone.js';
 import { vpnAccess } from '#lib/server/vpn/view.js';
-import { z } from 'zod';
 import { gateOf, pastGate } from '#lib/server/sites/gate.js';
 import { mayChange } from '#lib/server/auth/access.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { listApps } from '#lib/server/apps/apps.js';
 import { listDeploySummaries } from '#lib/server/apps/deploy-records.js';
-import { parseForm } from '#lib/server/platform/forms.js';
-import {
-	currentSiteRelease,
-	ensureSiteDeployKey,
-	setSiteSource,
-	siteDir,
-	siteSource
-} from '#lib/server/sites/site-deploy.js';
+import { currentSiteRelease, siteSource } from '#lib/server/sites/site-deploy.js';
 import {
 	deleteSiteAction,
 	deploySiteAction,
 	ownStaticSite as ownSite,
-	startSiteDeploy,
 	updateSiteAction
 } from '#lib/server/sites/site-actions.js';
+import {
+	siteBuildAction,
+	siteRollbackAction,
+	siteSourceAction
+} from '#lib/server/sites/site-source-actions.js';
 import { containerTargets } from '#lib/server/sites/container-sites.js';
 import { getSite, siteView } from '#lib/server/sites/sites.js';
 import type { SiteRow } from '#lib/server/sites/site-rows.js';
 import { listRuntimes } from '#lib/server/apps/app-runtime.js';
-import {
-	setSiteBuild,
-	siteBuild,
-	siteBuildSchema,
-	type SiteBuild
-} from '#lib/server/sites/site-build.js';
+import { siteBuild } from '#lib/server/sites/site-build.js';
 import { DEFAULT_BUILD, type SiteBuildView } from '#lib/site-build.js';
-import { envToText, parseEnv } from '#lib/env-text.js';
+import { envToText } from '#lib/env-text.js';
 import { dnsPointAction } from '#lib/server/dns/site-actions.js';
 import { cachePurgeAction } from '#lib/server/dns/purge.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
-import * as m from '#lib/paraglide/messages.js';
 import { deployHookActions, hookView } from '#lib/server/apps/deploy-hook-actions.js';
 import { rulesView } from '#lib/server/sites/site-rules.js';
 import { filterActions, filterView } from '#lib/server/sites/filter-actions.js';
 import { visitsView } from '#lib/server/sites/visits.js';
 import { siteRulesActions } from '#lib/server/sites/site-rules-actions.js';
-import { agent } from '#lib/server/agent/client.js';
-import { leaveRepository } from '#lib/server/apps/deploy-hooks.js';
-import { removeMirror, siteMirrorId } from '#lib/server/git/git-access.js';
-import {
-	accountOptions,
-	cleanFolder,
-	folderField,
-	readSource,
-	replaceSource,
-	sourceForm,
-	sourceView
-} from '#lib/server/apps/source-input.js';
+import { accountOptions, sourceView } from '#lib/server/apps/source-input.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
-
-const buildForm = z
-	.object({
-		on: z.enum(['0', '1']),
-		commands: z.string().max(4000).default(''),
-		output: z.string().max(200).default(''),
-		rootDir: z.string().max(200).default(''),
-		nodeVersion: z.string().max(20).default(''),
-		env: z.string().max(100_000).default('')
-	})
-	.strict();
 
 function buildView(row: SiteRow): SiteBuildView {
 	const b = siteBuild(row);
@@ -160,105 +127,8 @@ export const actions: Actions = {
 		return { id: row.id, source: siteSource(row) };
 	}),
 
-	source: async (event) => {
-		requireSudo(event);
-		const row = ownSite(event.params.id);
-		const parsed = await parseForm(event.request, sourceForm.extend({ folder: folderField }));
-		const read = parsed.data ? readSource(parsed.data) : null;
-		if (!read?.ok) {
-			return {
-				kind: 'source',
-				ok: false,
-				error: m.sites_error_invalid(),
-				fieldErrors: read?.fieldErrors ?? { folder: m.apps_error_folder() }
-			} satisfies Outcome;
-		}
-		const { source } = read;
-		let next = source;
-		const work = async () => {
-			const before = siteSource(row);
-			next = replaceSource(before, source, parsed.data?.sourceKind);
-			// a webhook the panel added to the old repository and the old mirror go with it
-			let warning: string | null = null;
-			if (before?.kind === 'git' && before.url !== next.url) {
-				warning = await leaveRepository('site', row.id, before);
-				if (before.accountId) await removeMirror(siteMirrorId(row.id), agent);
-			}
-			const folder = parsed.data?.folder;
-			setSiteSource(row.id, { ...next, folder: folder || undefined });
-			if (!next.accountId) await ensureSiteDeployKey(getSite(row.id)!);
-			return warning ? { warning } : {};
-		};
-		const detail = () => ({ url: next.url, branch: next.branch });
-		return guarded(event, 'site', 'source', row.id, work, detail);
-	},
-
-	build: async (event) => {
-		requireSudo(event);
-		const row = ownSite(event.params.id);
-		const parsed = await parseForm(event.request, buildForm);
-		const fail = (fieldErrors: Record<string, string>): Outcome => ({
-			kind: 'build',
-			ok: false,
-			error: m.sites_error_invalid(),
-			fieldErrors
-		});
-		if (!parsed.data) return fail({});
-		const { on, env, nodeVersion, ...rest } = parsed.data;
-		let build: SiteBuild | null = null;
-		if (on === '1') {
-			const read = parseEnv(env);
-			if (read.badLines.length)
-				return fail({ env: m.sites_error_build_env({ lines: read.badLines.join(', ') }) });
-			const checked = siteBuildSchema.safeParse({
-				...rest,
-				rootDir: cleanFolder(rest.rootDir),
-				output: cleanFolder(rest.output),
-				nodeVersion: nodeVersion || null,
-				env: read.env
-			});
-			if (!checked.success)
-				return fail(
-					Object.fromEntries(
-						checked.error.issues.map((i) => [
-							String(i.path[0]),
-							i.path[0] === 'commands' ? m.sites_error_build_commands() : m.apps_error_folder()
-						])
-					)
-				);
-			build = checked.data;
-		}
-		setSiteBuild(row.id, build);
-		// the variables stay out of the log: they can hold a key
-		auditBy(
-			event,
-			'site.build',
-			row.id,
-			build ? { output: build.output, commands: build.commands } : { on: false }
-		);
-		return { kind: 'build', ok: true } satisfies Outcome;
-	},
-
+	source: siteSourceAction,
+	build: siteBuildAction,
 	deploy: deploySiteAction,
-
-	rollback: async (event) => {
-		requireSudo(event);
-		const row = ownSite(event.params.id);
-		const parsed = await parseForm(
-			event.request,
-			z.object({ releaseDir: z.string().max(500) }).strict()
-		);
-		// only a release this site deployed successfully can be switched back to
-		const known = parsed.data
-			? listDeploySummaries(row.id, 50, undefined, 'site').find(
-					(d) =>
-						d.status === 'ok' &&
-						d.releaseDir === parsed.data.releaseDir &&
-						d.releaseDir.startsWith(`${siteDir(row.id)}/releases/`)
-				)
-			: undefined;
-		if (!known)
-			return { kind: 'rollback', ok: false, error: m.sites_error_invalid() } satisfies Outcome;
-		return startSiteDeploy(event, 'rollback', known.releaseDir!);
-	}
+	rollback: siteRollbackAction
 };

@@ -1,6 +1,6 @@
 // The stand-in: the new release beside the live one on a port of its own, so that a deploy has no gap.
 import { setTimeout as sleep } from 'node:timers/promises';
-import { deleteProcess } from '#lib/server/apps/apps.js';
+import { deleteProcess } from '#lib/server/apps/app-account.js';
 import { releaseChecks } from '#lib/server/apps/deploy-checks.js';
 import type { DeployDeps, StepContext } from '#lib/server/apps/deploy-context.js';
 import { makeStarter } from '#lib/server/apps/deploy-start.js';

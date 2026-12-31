@@ -3,11 +3,11 @@
 // engine's event stream, read from its socket) and pm2's apps (its log, as the file grows). Nothing
 // is polled but the VPN's handshakes; the op runs only while the panel follows it, which it does
 // only while a browser listens. One program is started for it: `journalctl`.
-import { showUnit } from '../os/units.ts';
+import { showUnit, SYSTEMCTL_ENV } from '../os/units.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
 import { exec } from '../exec.ts';
-import { PM2_HOME } from './pm2.ts';
+import { PM2_HOME } from '../pm2-client.ts';
 import { existsSync } from 'node:fs';
 import { VPN_CONNECTED_SECONDS, VPN_INTERFACE } from '../../../src/lib/shared/vpn.ts';
 import { LINE_PARSED, Lines } from '../lines.ts';
@@ -16,7 +16,6 @@ import { DOCKER_SOCKET } from './docker-engine.ts';
 
 export { containerChange };
 
-const SYSTEMCTL_ENV = { SYSTEMD_COLORS: '0', SYSTEMD_PAGER: '' };
 /** A unit's lines come in bursts (stopping, stopped, starting…): its state is read once after. */
 const SETTLE_MS = 300;
 const BACKOFF_START_MS = 1000;

@@ -2,301 +2,66 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
+import { gapWarns } from '#lib/backups.js';
+import { ensureDefaultRepo } from '#lib/server/backup/backup-connect.js';
+import { type DockerSource, sourceTag } from '#lib/server/backup/backup-docker.js';
+import { readGaps } from '#lib/server/backup/backup-gaps.js';
+import { besideNoBackup } from '#lib/server/backup/backup-gate.js';
+import {
+	chooseSources,
+	noteMissing,
+	takeDatabase,
+	takeFiles,
+	takeStopped
+} from '#lib/server/backup/backup-parts-run.js';
+import { endInterruptedStarts, lastSources } from '#lib/server/backup/backup-pause.js';
 import {
 	type BackupPurpose,
 	type BackupScope,
 	POLICIES
 } from '#lib/server/backup/backup-purpose.js';
-import { partLabel } from '#lib/server/backup/part-labels.js';
-import type { BackupPlan, BackupRunRow } from '#lib/server/backup/backup-types.js';
-import { readGaps } from '#lib/server/backup/backup-gaps.js';
-import { besideNoBackup } from '#lib/server/backup/backup-gate.js';
-import { config } from '#lib/server/config.js';
-import { needRoom } from '#lib/server/platform/room.js';
-import { errMessage } from '#lib/shared/error-message.js';
-import type { AgentLike } from '#lib/server/agent/client.js';
+import { type BackupRepo, describeRepo } from '#lib/server/backup/backup-repos.js';
 import {
-	gapWarns,
-	PARTIAL_TAG,
-	LISTED_TAG,
-	scopeTag,
-	staleHours,
-	STALE_HOURS
-} from '#lib/backups.js';
-import { type DockerSource, sourceTag } from '#lib/server/backup/backup-docker.js';
-import { STACKS_DIR } from '#lib/server/docker/stacks.js';
-import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
-import * as m from '#lib/paraglide/messages.js';
-import { appDatabases } from '#lib/server/apps/deploy-db.js';
-import { backupRun, setting } from '#lib/server/db/schema.js';
-import { copyServerSettings } from '#lib/server/backup/server-copy.js';
-import { dirname } from 'node:path';
-import { encryptSecret } from '#lib/server/crypto.js';
-import { eq, and, inArray, desc, isNull, or } from 'drizzle-orm';
-import { fire } from '#lib/server/notify/events.js';
-import {
-	getPlan,
-	liveReleases,
-	filesSelection,
-	scopeSelection,
-	sqliteRoots,
-	databaseStdin,
-	dbTag,
-	pruneDue,
-	markPruned,
-	listDockerSources,
-	agentOf,
-	backupHooks
-} from '#lib/server/backup/backup-selection.js';
-import { isValidCron, hoursBetween, parseCron } from '#lib/server/platform/cron.js';
-import { keepWholeBackups } from '#lib/server/backup/retention-run.js';
-import { listSnapshots } from '#lib/server/backup/backup-snapshots.js';
-import { releaseList } from '#lib/server/backup/snapshot-list.js';
-import { listApps } from '#lib/server/apps/apps.js';
-import { ensureDefaultRepo } from '#lib/server/backup/backup-connect.js';
-import { remoteDiskOf, uploadsLeft } from '#lib/server/backup/backup-uploads.js';
-import { rehearse, type Rehearsal } from '#lib/server/backup/backup-rehearsal.js';
-import {
-	endInterruptedStarts,
-	lastSources,
-	pauseTargets,
-	pause
-} from '#lib/server/backup/backup-pause.js';
-import { setStatus } from '#lib/server/backup/backup-sets.js';
-import { say } from '#lib/server/notify/text.js';
-import { schedule } from '#lib/server/platform/scheduler.js';
-import { type BackupRepo, listRepos, describeRepo } from '#lib/server/backup/backup-repos.js';
-import { signInTo } from '#lib/server/databases/connection.js';
-import { DatabaseBusyError, shareDatabase } from '#lib/server/databases/holds.js';
-import type { DatabaseRow } from '#lib/server/databases/types.js';
-import { listDatabases } from '#lib/server/databases/rows.js';
-import { assertAnswers, DUMP_STALL_MS } from '#lib/server/databases/standstill.js';
-import { type Db, getDb } from '#lib/server/db/index.js';
-import { type Job, startJob, untilDone } from '#lib/server/platform/jobs.js';
-import {
-	type Run,
-	openRun,
 	backupKind,
 	backupOutcome,
-	message,
-	recorded,
-	progressLines,
+	chosen,
 	closeRun,
-	STOPPED,
-	partsLog,
-	inTurn,
 	type Deps,
 	depsOf,
-	chosen,
+	eachRepo,
+	message,
+	openRun,
+	partsLog,
+	pruneRuns,
+	recorded,
+	type Run,
 	snapshotPanelDb,
-	pruneRuns
+	STOPPED,
+	type Targets
 } from '#lib/server/backup/backup-runs.js';
 import {
-	takeImages,
-	takeSource,
-	forgetWarm,
-	warmCopy,
-	whileRunning,
-	withSqlite
-} from '#lib/server/backup/backup-sources.js';
+	agentOf,
+	getPlan,
+	listDockerSources,
+	markPruned,
+	pruneDue
+} from '#lib/server/backup/backup-selection.js';
+import { setStatus } from '#lib/server/backup/backup-sets.js';
+import { takeImages, takeSource } from '#lib/server/backup/backup-sources.js';
+import type { BackupPlan, BackupRunRow } from '#lib/server/backup/backup-types.js';
+import { remoteDiskOf, uploadsLeft } from '#lib/server/backup/backup-uploads.js';
 import { backupWriter, type BackupWriter, Unreachable } from '#lib/server/backup/backup-writer.js';
+import { partLabel } from '#lib/server/backup/part-labels.js';
+import { keepWholeBackups } from '#lib/server/backup/retention-run.js';
+import { copyServerSettings } from '#lib/server/backup/server-copy.js';
+import { config } from '#lib/server/config.js';
+import { encryptSecret } from '#lib/server/crypto.js';
+import type { Db } from '#lib/server/db/index.js';
+import { STACKS_DIR } from '#lib/server/docker/stacks.js';
+import { type Job, startJob } from '#lib/server/platform/jobs.js';
+import { needRoom } from '#lib/server/platform/room.js';
 import { setSetting } from '#lib/server/settings.js';
-
-/** What one backup takes, chosen before anything is touched. */
-function chooseSources(run: Run) {
-	const { db, only } = run;
-	const plan = getPlan(db);
-	const live = liveReleases(db);
-	const held = pauseTargets(
-		[
-			...plan.pause,
-			// what must be whole stands still for the copy where no dump can be taken of it
-			...(run.policy.pausesLiveData ? run.docker.filter((s) => s.live?.length).map(sourceTag) : [])
-		],
-		only || !plan.includeApps ? [] : listApps(db),
-		run.docker
-	);
-	// folders with a database that is dumped: a copy of the live files would only mislead
-	const folders = run.docker.flatMap((s) => s.databases.flatMap((d) => d.folders ?? []));
-	const selection = only
-		? scopeSelection(only.folders, listRepos(db), live)
-		: filesSelection(plan, listRepos(db), live);
-	const sqlite = only
-		? {
-				roots: [...only.folders],
-				exclude: [...new Set(live.map((dir) => dirname(dir)))],
-				keep: [...live]
-			}
-		: sqliteRoots(plan, live);
-	const listed = only ? only.databases : plan.includeDatabases ? listDatabases(db) : [];
-	// one whose image never came has no container and no data: it made every backup incomplete
-	for (const d of listed) if (!d.made) run.emit(`db ${d.name}: not set up yet, nothing to back up`);
-	return {
-		plan,
-		held,
-		holds: held.apps.length + held.docker.length > 0,
-		paths: selection.paths,
-		exclude: [...selection.exclude, ...folders.map((f) => `${f}/*`)],
-		sqlite: { ...sqlite, exclude: [...sqlite.exclude, ...folders] },
-		databases: listed.filter((d) => d.made),
-		/** The databases of the apps that stop: saved while they stand still. */
-		own: new Set(held.apps.flatMap((row) => appDatabases(row, db).map((d) => d.id)))
-	};
-}
-type Sources = ReturnType<typeof chooseSources>;
-
-const takeFiles = (
-	run: Run,
-	{ attempt }: BackupWriter,
-	from: Sources,
-	parent: string | null = null
-) =>
-	withSqlite(run, from.sqlite, (copies, notes) =>
-		attempt(
-			'files',
-			'files',
-			{
-				paths: [...new Set([...from.paths, ...copies])],
-				exclude: from.exclude,
-				// what it is of, or the backups of two stacks made one series in retention
-				tags: ['files', LISTED_TAG, ...(run.only ? [PARTIAL_TAG, scopeTag(run.only.name)] : [])]
-			},
-			{ files: true, notes, parent }
-		)
-	);
-
-/** `waitMs`: how long work on the database is waited for; not long while its app stands still. */
-function takeDatabase(
-	run: Run,
-	{ attempt, mark }: BackupWriter,
-	row: DatabaseRow,
-	waitMs?: number
-) {
-	const s = databaseStdin(row);
-	const dump = async () => {
-		await whileRunning(
-			run,
-			row,
-			() =>
-				attempt(
-					dbTag(row.id),
-					`db ${row.name}`,
-					{
-						paths: [],
-						exclude: [],
-						tags: ['db', dbTag(row.id)],
-						stdinCommand: s.command,
-						stdinEnv: s.env,
-						stdinFilename: s.filename,
-						stallMs: DUMP_STALL_MS
-					},
-					{ ready: () => assertAnswers(run.a, signInTo(row), run.signal) }
-				),
-			() => {
-				mark(partLabel.notStopped(row.name), 'warning', true);
-			}
-		);
-	};
-	return shareDatabase(row.id, run.signal, dump, { waitMs }).catch((e: unknown) => {
-		if (!(e instanceof DatabaseBusyError)) throw e;
-		run.emit(`db ${row.name}: ${e.message}`);
-		mark(partLabel.databaseBusy(row.name), 'failed');
-	});
-}
-
-/** What is saved while the chosen apps stand still. */
-async function takeStopped(
-	repo: BackupRepo,
-	run: Run,
-	writer: BackupWriter,
-	from: Sources,
-	/** Told also when the copy broke off: how long they stood is in the record either way. */
-	stoodStill: (downtime: string) => void
-): Promise<void> {
-	const { held } = from;
-	// everything is read once while the apps run; what is left for the stop is what changed since
-	const warm = await warmCopy(repo, run, {
-		paths: [
-			...from.paths,
-			...held.docker.flatMap((s) => {
-				const dumped = new Set(s.databases.flatMap((d) => d.volumes));
-				return s.volumes.filter((v) => !dumped.has(v.name)).map((v) => v.path);
-			})
-		],
-		exclude: from.exclude
-	});
-	const stop = await pause(held, { db: run.db, agent: run.host, emit: run.emit, now: run.now });
-	try {
-		await takeFiles(run, writer, from, warm);
-		for (const row of from.databases.filter((d) => from.own.has(d.id)))
-			await takeDatabase(run, writer, row, 30_000);
-		// after the time limit the services run again: their copies are taken live
-		for (const source of held.docker)
-			await takeSource(run, writer, source, {
-				...{ stopped: true, ranAgain: stop.cut(), parent: warm }
-			});
-	} finally {
-		const { seconds, cut, failed } = await stop.end();
-		// the admin has to hear of it: the backup does not count as a good one
-		for (const name of failed) writer.mark(partLabel.notStarted(name), 'failed');
-		stoodStill(
-			`chosen apps stopped for ${seconds} s${cut ? ' (time limit: started before the copy was done)' : ''}`
-		);
-		// the apps ran again while they were copied: not a whole backup, retention keeps the last one
-		if (cut) writer.mark(partLabel.stopTooLong(), 'failed');
-	}
-	if (warm) await forgetWarm(repo, run, warm);
-}
-
-/**
- * A restore replaces the volumes of a stack, and this backup would have to bring them back: a
- * database copied as files is none. Only of the volumes (a folder outside stays as it is), of what no
- * dump holds, and only where the administrator is offered to accept it (backup-gaps.ts).
- */
-function noteUnseen(run: Run, mark: BackupWriter['mark']): void {
-	const plan = getPlan(run.db);
-	for (const s of run.docker) {
-		const dumped = new Set(s.databases.flatMap((d) => d.volumes));
-		for (const { name, path } of s.volumes) {
-			if (dumped.has(name) || !s.unseen?.includes(path)) continue;
-			run.emit(`!! docker ${s.name}: ${path} was not looked through for databases`);
-			if (plan.includeDocker && !plan.accepted.includes(`unseen:${path}`))
-				mark(partLabel.unseen(s.name, path), 'warning');
-		}
-	}
-}
-
-/** What should be in the backup and is not, or not as it is now. */
-function noteMissing(run: Run, { mark }: BackupWriter): void {
-	// the server's own settings: a part that was not read is in this backup as it was before
-	const { policy, unread } = run;
-	if (unread.settings.length)
-		mark(
-			partLabel.settings(unread.settings.length),
-			run.only?.settings === 'needed' ? 'failed' : 'warning',
-			// (the update of an app changes none of them: no reason to refuse it)
-			policy.forgivesOthers
-		);
-	// a disk or a folder of what is saved that is not: a backup without it is no clean one
-	// (before the update of an app it is told and not refused: it may be a library of films)
-	for (const path of run.missed) {
-		if (policy.forgivesOthers) run.emit(`!! not in this backup, or not surely whole: ${path}`);
-		mark(partLabel.notCovered(path), 'warning', policy.forgivesOthers);
-	}
-	if (policy.tellsUnseen) noteUnseen(run, mark);
-	// nobody knows then what else should be in it
-	if (unread.gaps) mark(partLabel.gapsUnread(), 'warning', true);
-	// what lies in the folders was not looked at: a database among them may be there as files only
-	if (unread.kinds !== undefined) {
-		run.emit(`the data in the volumes could not be told apart: ${unread.kinds}`);
-		mark(partLabel.kindsUnread(), 'failed');
-	}
-	// Docker could not be read: that part is missing, not skipped
-	if (unread.docker !== undefined) {
-		run.emit(`docker failed: ${unread.docker}`);
-		mark(partLabel.docker(), 'failed');
-	}
-}
+import { errMessage } from '#lib/shared/error-message.js';
 
 /**
  * On a remote disk the backup is there only when the disk has taken all of it: until then it lies in
@@ -385,6 +150,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	// a restore or a new version follows and changes what was saved: a warning is no detail then
 	return run.policy.warningsFail ? unsoundLabels() : failedLabels();
 }
+
 /**
  * Retention runs after every backup that got this far. One with warnings or with a part missing
  * counts as such: the policy keeps the whole ones among themselves as well (keptBackups), so a
@@ -424,33 +190,6 @@ async function applyRetention(
 		}
 	);
 }
-
-/** Runs `work` for every repository in turn; one that fails does not stop the others. */
-async function eachRepo(
-	repos: readonly BackupRepo[],
-	run: Pick<Run, 'emit' | 'signal'>,
-	what: string,
-	work: (repo: BackupRepo) => Promise<string[]>
-): Promise<void> {
-	const failed: string[] = [];
-	for (const repo of repos) {
-		run.emit(`== ${repo.name} (${describeRepo(repo.spec).target})`);
-		try {
-			const parts = await inTurn(repo, run.emit, run.signal, () => work(repo));
-			if (parts.length) failed.push(`${repo.name} (${parts.join(', ')})`);
-		} catch (e) {
-			if (run.signal.aborted) throw new Error(STOPPED, { cause: e });
-			run.emit(`${repo.name} failed: ${message(e)}`);
-			failed.push(`${repo.name} (${message(e)})`);
-		}
-	}
-	if (failed.length) throw new Error(`${what} failed: ${failed.join('; ')}`);
-}
-
-type Targets = {
-	/** Which repositories; without it the scheduled ones. */
-	repoIds?: readonly string[];
-};
 
 /** What the backup is limited to; undefined: everything the plan says. */
 function scopeOfPurpose(purpose: BackupPurpose, includeData: boolean): BackupScope | undefined {
@@ -592,113 +331,6 @@ export function runBackup(
 	);
 }
 
-/** Takes the newest backup of the repository as a restore would: see backup-rehearsal.ts. */
-async function rehearsal(
-	repo: BackupRepo,
-	run: { db: Db; a: AgentLike; signal: AbortSignal; emit: (line: string) => void },
-	practise = rehearse
-): Promise<Rehearsal> {
-	const list = await listSnapshots(repo, [], { db: run.db, agent: run.a }, run.signal);
-	try {
-		return await practise(repo, list, run);
-	} finally {
-		releaseList(list);
-	}
-}
-
-/** What to do about what a check found, in the words of the panel and with where to do it. */
-export const checkHints = (r: {
-	errors: number;
-	suggestPrune: boolean;
-	suggestRepairIndex: boolean;
-}): string[] => [
-	...(r.errors ? [m.backup_check_hint_errors({ count: r.errors })] : []),
-	...(r.suggestRepairIndex ? [m.backup_check_hint_index()] : []),
-	...(r.suggestPrune ? [m.backup_check_hint_prune()] : [])
-];
-
-/** Weekly structure check with a rotating read-data subset so every pack is read once in 12 weeks. */
-export function runCheck(
-	trigger: BackupRunRow['trigger'],
-	deps: Deps & Targets & { practise?: typeof rehearse } = {}
-): Job {
-	const { db, a, now } = depsOf(deps);
-	return startJob(
-		'backup.check',
-		async (emit, signal) => {
-			const repos = chosen(db, deps.repoIds);
-			const week = Math.floor(now().getTime() / (7 * 86_400_000));
-			const subset = `${(week % 12) + 1}/12`;
-			await eachRepo(repos, { emit, signal }, 'check', async (repo) => {
-				const { result } = await recorded(
-					{ db, now, signal },
-					repo.id,
-					'check',
-					trigger,
-					async () => {
-						emit(`restic check --read-data-subset=${subset}`);
-						const r = await a.call(
-							'restic.check',
-							{ repo: repo.spec, readDataSubset: subset },
-							{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
-						);
-						// the check says the packs are whole; the rehearsal, that the newest backup can be
-						// put back. A repository that cannot be listed is told by the check itself.
-						let undone: string | null = null;
-						const practice = r.errors
-							? null
-							: await rehearsal(repo, { db, a, signal, emit }, deps.practise).catch(
-									(e: unknown) => {
-										signal.throwIfAborted();
-										undone = `rehearsal not done: ${message(e)}`;
-										emit(undone);
-										return null;
-									}
-								);
-						const bad = practice?.problems ?? [];
-						const untried = practice?.untried ?? [];
-						return {
-							result: { ...r, rehearsal: bad },
-							record: {
-								status:
-									r.errors || bad.length
-										? 'failed'
-										: r.suggestPrune || r.suggestRepairIndex || undone !== null
-											? 'warning'
-											: untried.length
-												? 'partial'
-												: 'ok',
-								log: [
-									`errors ${r.errors}${r.suggestPrune ? ', prune suggested' : ''}${r.suggestRepairIndex ? ', repair-index suggested' : ''}`,
-									...checkHints(r),
-									// before: the record of the check said nothing of it
-									...(undone !== null ? [undone] : []),
-									...untried.map((p) => `rehearsal: ${p}`),
-									...(practice?.left ?? []).map((p) => `rehearsal: ${p}`),
-									...(practice
-										? bad.length
-											? bad.map((p) => `rehearsal: ${p}`)
-											: [`rehearsal: ${practice.checked.join(', ') || 'nothing to rehearse'}`]
-										: [])
-								].join('\n'),
-								error: r.errors
-									? `${r.errors} errors`
-									: bad.length
-										? `rehearsal: ${bad.join('; ')}`
-										: untried.length
-											? `rehearsal: ${untried.join('; ')}`
-											: null
-							}
-						};
-					}
-				);
-				return result.errors ? [`${result.errors} errors`] : result.rehearsal;
-			});
-		},
-		{ exclusive: true, cancellable: true }
-	);
-}
-
 export function installRestic(deps: Deps = {}): Job {
 	const a = agentOf(deps);
 	return startJob(
@@ -725,138 +357,3 @@ export function installRestic(deps: Deps = {}): Job {
 		{ exclusive: true }
 	);
 }
-
-/** How long the plan may go without a good backup before it is late. */
-export function planStaleHours(db: Db = getDb()): number {
-	const { cron } = getPlan(db);
-	return staleHours(isValidCron(cron) ? hoursBetween(parseCron(cron)) : null);
-}
-
-/**
- * The repositories the plan backs up to, with their last good backup (a warning counts: the copy is
- * there). `since`: a new repository, or a plan just turned on, gets its time first.
- */
-export function scheduledRepos(db: Db = getDb()): {
-	staleHours: number;
-	repos: {
-		id: string;
-		name: string;
-		lastGoodAt: string | null;
-		since: string;
-		/** A later backup saved a part of the plan only. */
-		partialAt?: string | null;
-	}[];
-} {
-	if (!getPlan(db).enabled) return { staleHours: STALE_HOURS, repos: [] };
-	const planAt =
-		db.select({ at: setting.updatedAt }).from(setting).where(eq(setting.key, 'backup_plan')).get()
-			?.at ?? '';
-	return {
-		staleHours: planStaleHours(db),
-		repos: listRepos(db)
-			.filter((r) => r.scheduled)
-			.map((r) => {
-				const good = lastGoodAt(r.id, db);
-				return {
-					id: r.id,
-					name: r.name,
-					since: r.createdAt > planAt ? r.createdAt : planAt,
-					lastGoodAt: good,
-					partialAt: lastPartialAt(r.id, good, db)
-				};
-			})
-	};
-}
-
-/**
- * When the last good backup to a repository began (a warning counts: the copy is there). A whole
- * backup by its own outcome; a file part only where the history has no whole backup for it (from
- * before they were written down). Audit 2026-12-23: every good file part counted, so the backup of
- * one stack before a store update, or a backup stopped after its files, kept the plan "on time".
- */
-export const lastGoodAt = (repoId: string, db: Db = getDb()): string | null =>
-	db
-		.select({ at: backupRun.startedAt })
-		.from(backupRun)
-		.where(
-			and(
-				eq(backupRun.repoId, repoId),
-				or(
-					eq(backupRun.kind, 'backup'),
-					and(eq(backupRun.kind, 'files'), isNull(backupRun.parentId))
-				),
-				inArray(backupRun.status, ['ok', 'warning'])
-			)
-		)
-		.orderBy(desc(backupRun.id))
-		.limit(1)
-		.get()?.at ?? null;
-
-/** When the newest backup to a repository that saved only a part of the plan began, if after `since`. */
-export const lastPartialAt = (
-	repoId: string,
-	since: string | null,
-	db: Db = getDb()
-): string | null => {
-	const at =
-		db
-			.select({ at: backupRun.startedAt })
-			.from(backupRun)
-			.where(
-				and(
-					eq(backupRun.repoId, repoId),
-					eq(backupRun.kind, 'backup'),
-					eq(backupRun.status, 'partial')
-				)
-			)
-			.orderBy(desc(backupRun.id))
-			.limit(1)
-			.get()?.at ?? null;
-	return at !== null && (since === null || at > since) ? at : null;
-};
-
-/**
- * A scheduled backup that ends before its run was written down (another one running, the line full,
- * the repository gone) leaves nothing in the list: it is told here. One that got further tells its
- * own end.
- */
-async function tellingWhenNotStarted(run: () => Promise<unknown>, db: Db): Promise<unknown> {
-	const newest = () =>
-		db.select({ id: backupRun.id }).from(backupRun).orderBy(desc(backupRun.id)).limit(1).get()?.id;
-	const before = newest();
-	try {
-		return await run();
-	} catch (e) {
-		if (newest() === before)
-			fire(
-				'schedule.failed',
-				'backup',
-				{
-					severity: 'critical',
-					title: say('backup_not_started'),
-					body: errMessage(e)
-				},
-				{ db }
-			);
-		throw e;
-	}
-}
-
-// ---- schedule ----------------------------------------------------------------------------------
-export function registerSchedules(db: Db = getDb()): void {
-	const plan = getPlan(db);
-	const configured = listRepos(db).some((r) => r.scheduled);
-	// the run is written down as done when the job ends, as failed when it fails or cannot start
-	// (another backup running, the heavy line full): not when it was handed to the job line
-	// a backup cut short is not started again on its own: the admin is told and decides
-	schedule(
-		'backup',
-		plan.enabled && configured ? plan.cron : '',
-		() => tellingWhenNotStarted(() => untilDone(() => runBackup('schedule', { db })), db),
-		{ rerun: false }
-	);
-	schedule('backup.check', plan.enabled && configured && plan.checkCron ? plan.checkCron : '', () =>
-		untilDone(() => runCheck('schedule', { db }))
-	);
-}
-backupHooks.planned.push(registerSchedules);

@@ -5,11 +5,11 @@ import { ownsProcess } from '#lib/server/apps/app-names.js';
 import {
 	appRecipe,
 	type AppRow,
-	type AppSource,
 	appSharedPaths,
 	appSource,
 	startsWithNpm
 } from '#lib/server/apps/apps.js';
+import { type AppSource } from '#lib/server/apps/source.js';
 import { releaseOf } from '#lib/server/apps/deploy-records.js';
 import {
 	appPath,

@@ -5,12 +5,12 @@ import * as m from '#lib/paraglide/messages.js';
 import {
 	appEnv,
 	AppError,
-	type AppInput,
 	appRecipe,
 	type AppRow,
 	appSharedPaths,
 	getApp
 } from '#lib/server/apps/apps.js';
+import { type AppInput } from '#lib/server/apps/app-input.js';
 import { phpOf } from '#lib/server/apps/php-settings.js';
 import { TaskError } from '#lib/server/host/tasks.js';
 import {

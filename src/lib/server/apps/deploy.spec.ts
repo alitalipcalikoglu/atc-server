@@ -5,13 +5,13 @@ import { ENV_KEYS_VAR } from './env-file.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { gitAccount } from '#lib/server/db/schema.js';
 import {
-	appInput,
 	createApp,
 	getApp,
 	setCurrentRelease,
 	setStartAfterDeploy,
 	updateApp
 } from '#lib/server/apps/apps.js';
+import { appInput } from '#lib/server/apps/app-input.js';
 import { lastStartedWith, listDeploys } from '#lib/server/apps/deploy-records.js';
 import { buildRetry } from '#lib/server/apps/deploy-steps.js';
 import { restartCurrent } from '#lib/server/apps/restart.js';

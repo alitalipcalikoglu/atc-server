@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../exec.ts', () => ({ exec: vi.fn(() => Promise.resolve({ stdout: '', stderr: '' })) }));
-const { restIfEmpty, wake } = await import('./pm2.ts');
+const { restIfEmpty, wake } = await import('../pm2-rest.ts');
 type Deps = Parameters<typeof restIfEmpty>[0];
 
 function server(state: { active: boolean; marked: boolean; count: number; stopFails?: boolean }) {

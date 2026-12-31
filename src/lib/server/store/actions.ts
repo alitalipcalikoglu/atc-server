@@ -19,7 +19,7 @@ import { listRepos } from '#lib/server/backup/backup-repos.js';
 import { StackError } from '#lib/server/docker/stacks.js';
 import { statusFor } from '#lib/server/docker/docker-actions.js';
 import { needsDocker } from '#lib/server/docker/needs-docker.js';
-import { pointDomains } from '#lib/server/sites/site-actions.js';
+import { pointDomains } from '#lib/server/sites/site-dns.js';
 import { STACK_NAME } from '#lib/docker.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';

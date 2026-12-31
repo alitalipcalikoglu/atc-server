@@ -4,12 +4,12 @@ import { dumpName, dumpStdin, type DockerSource } from './backup-docker.js';
 import { assertNoMounts } from './restore-context.js';
 import * as m from '#lib/paraglide/messages.js';
 import { testDb } from '#lib/server/db/db-testing.js';
+import { ownContainer } from '#lib/server/backup/restore-docker.js';
 import {
 	dockerBlocked,
 	missingData,
-	overCrowded,
-	ownContainer
-} from '#lib/server/backup/restore-docker.js';
+	overCrowded
+} from '#lib/server/backup/restore-docker-check.js';
 
 const snapshot = (tags: string[], paths: string[] = []): ResticSnapshot => ({
 	id: tags.join(),

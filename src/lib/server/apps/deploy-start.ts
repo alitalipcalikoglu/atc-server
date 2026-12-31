@@ -12,13 +12,8 @@ import { dirname } from 'node:path';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { pm2Name } from '#lib/server/apps/app-names.js';
 import { changeProcess } from '#lib/server/apps/app-turn.js';
-import {
-	appEnv,
-	deleteProcess,
-	inRoot,
-	ownProcessNames,
-	setProcessExpected
-} from '#lib/server/apps/apps.js';
+import { appEnv, inRoot, setProcessExpected } from '#lib/server/apps/apps.js';
+import { deleteProcess, ownProcessNames } from '#lib/server/apps/app-account.js';
 import { standbyName, standbyPort } from '#lib/server/apps/standby.js';
 import type { Db } from '#lib/server/db/index.js';
 import { INSTALL_DIR } from '#lib/shared/paths.js';

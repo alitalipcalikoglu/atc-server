@@ -16,12 +16,8 @@ import { inspectContainer, listImages, placeContainer } from '#lib/server/docker
 import { type ImagePins, madeHere, pinnedRef } from '#lib/server/docker/image-pins.js';
 import { MAX_COMPOSE_BYTES } from '#lib/server/docker/stacks.js';
 import { log } from '#lib/server/log.js';
-import {
-	notPinned,
-	pinImages,
-	pullsAnew,
-	resolvedImages
-} from '#lib/server/store/compose-import.js';
+import { notPinned, pullsAnew, resolvedImages } from '#lib/server/docker/compose-config.js';
+import { pinImages } from '#lib/server/docker/compose-pins.js';
 
 /**
  * The images it ran at the backup, by digest, brought here before anything is stopped: a tag that

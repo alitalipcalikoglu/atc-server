@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { baseEnv, commandLine } from './jobs.ts';
 import { parsePasswd } from '../passwd.ts';
 import { satisfies } from './runtime.ts';
-import { toProcess } from './pm2.ts';
+import { toProcess } from '../pm2-client.ts';
 
 describe('jobs/users/runtime helpers', () => {
 	it('builds a clean env with the runtime first in PATH', () => {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import { appInput, createApp, destroyApp, getApp } from '#lib/server/apps/apps.js';
+import { createApp, getApp } from '#lib/server/apps/apps.js';
+import { destroyApp } from '#lib/server/apps/app-account.js';
+import { appInput } from '#lib/server/apps/app-input.js';
 import { createDatabase, databaseInput } from '#lib/server/databases/rows.js';
 import { deleteDump, listDumps } from '#lib/server/databases/dumps.js';
 import { dbDump } from '#lib/server/db/schema.js';

@@ -1,16 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import {
-	cpuModel,
-	fstabWithSwap,
-	nextSwapFile,
-	parseIpAddr,
-	parseMounts,
-	parseProcSwaps,
-	swapOfServer,
-	dmiValue,
-	hostsWithName
-} from './system.ts';
+import { cpuModel, parseIpAddr, parseMounts, dmiValue, hostsWithName } from './system.ts';
+import { fstabWithSwap, nextSwapFile, parseProcSwaps, swapOfServer } from './swap.ts';
 import {
 	listsOff,
 	parseAutoReboot,

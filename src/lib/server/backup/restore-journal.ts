@@ -24,9 +24,10 @@ import {
 } from '#lib/server/db/schema.js';
 import { databaseBack } from '#lib/server/databases/containers.js';
 import { getDatabase } from '#lib/server/databases/rows.js';
-import { getApp, removeProcesses } from '#lib/server/apps/apps.js';
+import { getApp } from '#lib/server/apps/apps.js';
+import { removeProcesses } from '#lib/server/apps/app-account.js';
 import { defaultRunners, type Runners } from '#lib/server/apps/deploy-jobs.js';
-import { putDockerBack } from '#lib/server/backup/restore-docker.js';
+import { putDockerBack } from '#lib/server/backup/restore-docker-back.js';
 import { deploysBack } from '#lib/server/apps/deploy-restore.js';
 import { changedSince, mergeBack } from '#lib/server/backup/undo-merge.js';
 import { putPartBack, putRowsBack } from '#lib/server/backup/restore-panel.js';

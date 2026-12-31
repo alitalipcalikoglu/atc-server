@@ -14,10 +14,10 @@ import {
 	appSharedPaths,
 	currentRoot,
 	getApp,
-	outerPaths,
 	releaseFinished,
 	type AppRow
 } from '#lib/server/apps/apps.js';
+import { outerPaths } from '#lib/server/apps/app-input.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
 import { makeStepRunner, type JobStep } from '#lib/server/apps/deploy-steps.js';

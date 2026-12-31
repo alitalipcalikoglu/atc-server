@@ -18,7 +18,7 @@ import { listContainers } from '#lib/server/docker/docker.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
 import { listSites, parseDomains } from '#lib/server/sites/site-rows.js';
 import { defaultAgent } from '#lib/server/backup/restore-context.js';
-import { archivedSources, dockerBlocked } from '#lib/server/backup/restore-docker.js';
+import { archivedSources, dockerBlocked } from '#lib/server/backup/restore-docker-check.js';
 import { databaseBlocked } from '#lib/server/backup/restore-database.js';
 import { appBlocked, siteBlocked } from '#lib/server/backup/restore-files.js';
 import { usableParts } from '#lib/server/backup/restore-item.js';

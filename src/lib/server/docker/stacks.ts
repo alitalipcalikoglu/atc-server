@@ -18,7 +18,7 @@ import { keepCopies, stackPlan } from './stack-plan.js';
 import { needNoDeploy, STACK_JOB } from './stack-turn.js';
 import { watchServices } from './stack-watch.js';
 import { followContainers } from '#lib/server/sites/container-sites.js';
-import { resolvedImages } from '#lib/server/store/compose-import.js';
+import { resolvedImages } from '#lib/server/docker/compose-config.js';
 import { cancelJob, noStopFromHere, startJob, type Job } from '#lib/server/platform/jobs.js';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
