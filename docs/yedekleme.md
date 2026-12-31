@@ -113,7 +113,7 @@ Yeni sunucu eskisinden farklı bir işlemci mimarisinde (arm64 yerine amd64 ya d
 | Docker birimleri: durdurulmuşken olduğu gibi kopyalanan veritabanları, "Tutarsız olabilir" etiketli kopyalar | Aynı mimaride gelir. Farklı mimaride açılacağına güvenmeyin: PostgreSQL veri klasörü mimariler arasında taşınmaz. Taşımadan önce veritabanı çalışırken yedek alın. |
 | Docker birimlerindeki öteki dosyalar | Gelir. |
 | İmajlar | Yedek imajı özetiyle (`imaj@sha256:…`) kurar. Çok mimarili imajın özeti her mimaride çalışır. Yalnızca tek mimari için yayımlanmış imaj öteki mimaride çalışmaz: kapsayıcısı başlamaz. O yığını, compose dosyasına imajın yeni mimarideki karşılığını yazarak yeniden kurun; birimleri yedekten ayrıca geri yüklenebilir. |
-| Panel kayıtları, sertifikalar, sunucu ayarları | Gelir. |
+| Panel verileri, sertifikalar, sunucu ayarları | Gelir. |
 
 Mimari ya da sürüm değiştiren geri yükleme otomatik testlerde denenmiyor; yukarıdaki tablo yedeğin alınma biçiminden çıkar. Taşıma gününden önce yeni sunucuda bir kez deneyin, eski sunucuyu her şey çalışana kadar kapatmayın.
 
@@ -125,7 +125,7 @@ Mimari ya da sürüm değiştiren geri yükleme otomatik testlerde denenmiyor; y
 | Güvenlik duvarı kuralları, SSH ayarları, fail2ban ayarları | **Sunucu ayarları**, ayrı onayla |
 | Linux kullanıcıları: ad, sudo yetkisi, açık SSH anahtarları, disk kotası | **Sunucu ayarları**, ayrı onayla; kullanıcılar parolasız oluşturulur |
 | Saat dilimi, takas alanının boyutu, otomatik güvenlik güncellemesi | **Sunucu ayarları**, ayrı onayla; takas yalnızca hiç yoksa oluşturulur |
-| Yüklediğiniz ve DNS ile alınan sertifikalar | Panel kayıtlarıyla birlikte |
+| Yüklediğiniz ve DNS ile alınan sertifikalar | Panel verileriyle birlikte |
 
 | Yedekte yok | Ne yapmalı |
 | --- | --- |
@@ -135,7 +135,7 @@ Mimari ya da sürüm değiştiren geri yükleme otomatik testlerde denenmiyor; y
 | Uzak disklerin ve imaj depolarının sunucudaki açık parola dosyaları | Panel bunları kendi veritabanında şifreli tutar; uzak diski yeniden bağladığınızda dosyalar yeniden yazılır |
 | Panel kullanıcıları ve API anahtarları | Yeniden açın ve oluşturun |
 
-### Panel kayıtlarını geri yükleme
+### Panel verilerini geri yükleme
 
 İzlemeler, zamanlanmış görevler, bildirim kanalları, VPN ve DNS sağlayıcısı geri yüklenirken:
 
@@ -198,6 +198,7 @@ SFTP, S3 ya da WebDAV ile bağlanan bir uzak diske yazılan dosya önce bu sunuc
 
 - Yükleme sürdükçe yedek bekler ve günlüğüne kaç dosyanın kaldığını yazar.
 - On dakika boyunca hiçbir dosya karşıya geçmezse (kota dolmuş, uzak sunucu yazmayı reddediyor, bağlantı kopmuş) yedek **Uyarıyla bitti** durumuyla kapanır ve kaç dosyanın yalnızca bu sunucuda durduğunu yazar. Saklama kuralı o gece çalışmaz: yeni yedek karşıya ulaşmadan eskiler silinmez.
+- Dosyalar geçmeye devam etse de yedek en çok altı saat bekler, sonra aynı uyarıyla kapanır.
 - Bir saat boyunca hiçbir dosyası yüklenmeyen uzak disk için **Uzak diske yükleme bekliyor** bildirimi açılır; yükleme bitince kapanır.
 
 Uzak disk formundaki **En çok yükleme hızı** alanı yüklemeyi sınırlar (saniyede megabayt; 0 sınırsız). Sınır yoksa büyük bir yedek sunucunun bütün çıkış hattını kullanabilir. İndirme sınırlanmaz.
@@ -261,7 +262,7 @@ restic, uzak depoların dizin bilgisinin bir kopyasını sunucunun diskinde tuta
 
 ### Sunucunun adı değişirse
 
-Panel her anlık görüntüye sunucunun adıyla birlikte ona özgü bir kimlik yazar; saklama kuralı yalnızca bu sunucunun yedeklerini seyreltir. Böylece aynı adı taşıyan iki sunucu tek bir depoya yedek alsa bile birbirinin yedeklerini silmez. Kimlik makineye aittir: panel kayıtları başka bir makineye geri yüklenirse orada yeni bir kimlik oluşur. Sanal makineyi kopyaladıysanız (klon, disk görüntüsü) kopya aynı kimliği taşır ve ikisi birbirinin yedeklerini seyreltir: kopyada paneli kullanmadan önce `sudo rm -f /etc/machine-id /var/lib/dbus/machine-id && sudo systemd-machine-id-setup` çalıştırıp makineyi yeniden başlatın. Kimliksiz eski yedeklerin (1.69.0 öncesi) hangi sunucuda alındığı yalnız ada bakılarak bilinemez; siz söyleyene kadar hiçbiri silinmez. Anlık görüntüler sekmesi kimliksiz yedekleri ve başka sunucularda alınmış olanları sayar; bunlar bu sunucunun ya da taşındığınız eski sunucunuzunsa **Bu sunucunun say…** ile kuralın içine alın. Hâlâ yedek alan başka bir sunucunun yedeklerini bu sunucunun saymayın: o sunucunun yedekleri de seyreltilir.
+Panel her anlık görüntüye sunucunun adıyla birlikte ona özgü bir kimlik yazar; saklama kuralı yalnızca bu sunucunun yedeklerini seyreltir. Böylece aynı adı taşıyan iki sunucu tek bir depoya yedek alsa bile birbirinin yedeklerini silmez. Kimlik makineye aittir: panel verileri başka bir makineye geri yüklenirse orada yeni bir kimlik oluşur. Sanal makineyi kopyaladıysanız (klon, disk görüntüsü) kopya aynı kimliği taşır ve ikisi birbirinin yedeklerini seyreltir: kopyada paneli kullanmadan önce `sudo rm -f /etc/machine-id /var/lib/dbus/machine-id && sudo systemd-machine-id-setup` çalıştırıp makineyi yeniden başlatın. Kimliksiz eski yedeklerin (1.69.0 öncesi) hangi sunucuda alındığı yalnız ada bakılarak bilinemez; siz söyleyene kadar hiçbiri silinmez. Anlık görüntüler sekmesi kimliksiz yedekleri ve başka sunucularda alınmış olanları sayar; bunlar bu sunucunun ya da taşındığınız eski sunucunuzunsa **Bu sunucunun say…** ile kuralın içine alın. Hâlâ yedek alan başka bir sunucunun yedeklerini bu sunucunun saymayın: o sunucunun yedekleri de seyreltilir.
 
 ### Depoda kalan kilitler
 

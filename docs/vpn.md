@@ -26,7 +26,7 @@ Sunucuda panelin kurmadığı bir `wg0` bağlantısı varsa panel ona dokunmaz v
 
 Telefon ya da bilgisayar bir cihazdır.
 
-- **Cihaz ekle…**: bir ad verin (en çok 40 karakter; harf, rakam, boşluk, nokta, tire). Cihaza VPN ağında bir adres ve bir anahtar çifti verilir.
+- **Cihaz ekle…**: bir ad verin (en çok 40 karakter; harf, rakam, boşluk, nokta, tire, alt çizgi). En çok 250 cihaz eklenir. Cihaza VPN ağında bir adres ve bir anahtar çifti verilir.
 - Cihazın özel anahtarı sunucuda **saklanmaz**. Yapılandırma dosyası ve QR kodu yalnız cihaz eklenirken ya da yeni anahtar verilirken, **bir kez** gösterilir. Telefonda WireGuard uygulamasında Tünel ekle › QR kodu tara; bilgisayarda dosyayı indirip uygulamaya tünel olarak ekleyin. Pencereyi kapatınca dosyayı bir daha göremezsiniz.
 - **Yeni anahtar ver…**: eski dosya hemen geçersiz olur, yenisi bir kez gösterilir. Kayıp cihaz ya da sızan dosya için kullanın.
 - **Devre dışı bırak…** / **Etkinleştir…**: cihaz silinmeden bağlantısı kesilir ya da geri gelir; aynı dosya geçerli kalır.
@@ -86,7 +86,7 @@ Bir cihaz hiç bağlanmadıysa panel, VPN portuna ait güvenlik duvarı kuralın
 
 ## Yedek ve geri yükleme
 
-VPN, yedeğin **Panel kayıtları** parçalarından biridir (izleme, görevler, DNS ve kendi şablonlarınızla birlikte). Yedek VPN ayarlarını, cihazları ve erişim kurallarını taşır; cihazların özel anahtarları sunucuda olmadığı için yedekte de yoktur.
+VPN, yedeğin **Panel verileri** parçalarından biridir (izleme, görevler, DNS ve kendi şablonlarınızla birlikte). Yedek VPN ayarlarını, cihazları ve erişim kurallarını taşır; cihazların özel anahtarları sunucuda olmadığı için yedekte de yoktur.
 
 Geri yüklerken:
 

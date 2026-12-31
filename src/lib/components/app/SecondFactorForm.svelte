@@ -8,25 +8,17 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { Snippet } from 'svelte';
 
 	let {
 		error,
 		fieldError,
-		action,
 		recovery = false,
-		submitLabel,
-		hidden,
-		allowRecovery = true
+		submitLabel
 	}: {
 		error?: string;
 		fieldError?: string;
-		action?: string;
 		recovery?: boolean;
 		submitLabel: string;
-		/** Extra hidden inputs (e.g. the `next` target). */
-		hidden?: Snippet;
-		allowRecovery?: boolean;
 	} = $props();
 
 	let busy = $state(false);
@@ -49,7 +41,6 @@
 
 <form
 	method="POST"
-	{action}
 	class="flex flex-col gap-4"
 	use:enhance={() => {
 		busy = true;
@@ -69,7 +60,6 @@
 	}}
 >
 	<FormError message={error} />
-	{@render hidden?.()}
 	{#if recovery}
 		<TextField
 			id="code"
@@ -98,10 +88,8 @@
 	{/if}
 	<div class="flex flex-wrap items-center gap-2">
 		<LoadingButton type="submit" loading={busy}>{submitLabel}</LoadingButton>
-		{#if allowRecovery}
-			<Button href={switchHref} variant="ghost" data-sveltekit-replacestate>
-				{recovery ? m.auth_use_totp() : m.auth_use_recovery()}
-			</Button>
-		{/if}
+		<Button href={switchHref} variant="ghost" data-sveltekit-replacestate>
+			{recovery ? m.auth_use_totp() : m.auth_use_recovery()}
+		</Button>
 	</div>
 </form>

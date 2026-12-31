@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db } from '#lib/server/db/index.js';
 import { STORE_PAGE_SIZE, templateSchema, type StoreTemplate } from '#lib/store.js';
-import { builtinCount, findTemplate, searchStore } from '#lib/server/store/templates.js';
+import { builtinTemplates, findTemplate, searchStore } from '#lib/server/store/templates.js';
 import { removeOwnTemplate, saveOwnTemplate } from './sources.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
@@ -30,7 +30,7 @@ describe('store listing', () => {
 	it('searches, filters and pages on the server, sending one page only', () => {
 		for (let i = 0; i < 40; i++)
 			saveOwnTemplate(tpl({ id: `own-${i}`, name: `Own ${i}`, category: 'other' }), null, db);
-		const all = builtinCount() + 40;
+		const all = builtinTemplates().length + 40;
 		const first = searchStore('tr', { q: '', category: null, page: 1 }, db);
 		expect(first).toMatchObject({ all, total: all, page: 1 });
 		expect(first.items).toHaveLength(STORE_PAGE_SIZE);

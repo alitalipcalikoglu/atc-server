@@ -8,7 +8,7 @@ import {
 	aggregateProcesses,
 	appAction,
 	appLogs,
-	appProcess,
+	appProcesses,
 	entryName,
 	installRuntime,
 	listRuntimes,
@@ -21,6 +21,8 @@ import { agent } from '#lib/server/agent/client.js';
 import { startFakeApp } from '#lib/server/agent/stand-ins-testing.js';
 import { getJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { parseLsRemote } from '#lib/server/apps/deploy-steps.js';
+
+const processOf = async (id: string) => (await appProcesses([id])).get(id);
 
 describe('app runtime', () => {
 	afterEach(() => {
@@ -55,14 +57,14 @@ describe('app runtime', () => {
 	});
 
 	it('tracks process state through actions', async () => {
-		expect(await appProcess({ id: 'shop' })).toBeNull();
+		expect(await processOf('shop')).toBeNull();
 		await startFakeApp('app-shop');
-		expect((await appProcess({ id: 'shop' }))?.status).toBe('online');
+		expect((await processOf('shop'))?.status).toBe('online');
 		await appAction({ id: 'shop' }, 'stop');
-		expect((await appProcess({ id: 'shop' }))?.status).toBe('stopped');
+		expect((await processOf('shop'))?.status).toBe('stopped');
 		expect((await appLogs({ id: 'shop' })).out[0]).toContain('app-shop');
 		await appAction({ id: 'shop' }, 'delete');
-		expect(await appProcess({ id: 'shop' })).toBeNull();
+		expect(await processOf('shop')).toBeNull();
 	});
 
 	it('installs a runtime as a job', async () => {

@@ -4,7 +4,7 @@
 
 ## Genel bakış
 
-**Bulgular** kartı sunucunun şu an açık bıraktığı riskleri önem derecesiyle (Yüksek, Orta, Düşük) listeler; her biri ilgili sekmede düzeltilir:
+**Bulgular** kartı sunucunun şu an açık bıraktığı riskleri önem derecesiyle (Yüksek ya da Orta) listeler; her biri ilgili sekmede düzeltilir:
 
 - Panel düz http ile çalışıyor ([Düz http ile çalışan panel](panel-guvenligi.md#düz-http-ile-çalışan-panel)); **Siteler › Panel adresi** sekmesinde düzeltilir.
 - Güvenlik duvarı kapalı ya da kurulu değil.

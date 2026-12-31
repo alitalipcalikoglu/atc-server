@@ -10,7 +10,7 @@ import {
 import { setSetting, settingSchemas } from '#lib/server/settings.js';
 import { dbLedger } from '#lib/server/platform/schedule-ledger.js';
 import { tellDowntime } from './downtime.js';
-import { enqueue, fire, openEvents, recentEvents, repeatOpen, resolve, sendAt } from './events.js';
+import { enqueue, fire, openEvents, repeatOpen, resolve, sendAt } from './events.js';
 import {
 	evaluateAgent,
 	evaluateBackups,
@@ -19,7 +19,7 @@ import {
 	evaluateServices
 } from '#lib/server/notify/rules.js';
 import { getRules } from './events.js';
-import { testDb } from '#lib/server/db/db-testing.js';
+import { recentEvents, testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
 const at = (iso: string) => () => new Date(iso);

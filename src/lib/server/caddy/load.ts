@@ -312,7 +312,6 @@ export async function handOver(
  * as if the site being saved were at fault.
  */
 const refusedSites = new Map<string, { hash: string; error: string }>();
-export const refusedSiteIds = (): string[] => [...refusedSites.keys()];
 export const resetRefusedSites = (): void => refusedSites.clear();
 const siteHash = (s: CaddySite): string =>
 	createHash('sha256').update(JSON.stringify(s)).digest('hex').slice(0, 24);

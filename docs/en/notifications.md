@@ -36,7 +36,7 @@ Two events about the accounts have no switch. They are always recorded: **Sign-i
 - If **Quiet hours** (Notifications > Rules) are on, notifications that are not critical are held during those hours and go when the time ends. Critical notifications do not wait.
 - An unresolved alert is sent again at intervals. It stops when it is resolved or when you silence it.
 - While the **Crashes** switch is on, apps and containers that stop by themselves or keep restarting are notified. Those that were stopped from the panel or by hand are not notified, whatever code they close with.
-- Mail that has waited in the mail server for more than four hours opens an alert that is not critical. The alert closes when no such mail is left. The reasons are in the queue on the **Mail › Sending** tab.
+- If at least three mails have waited in the mail server for more than four hours, an alert that is not critical opens. The alert closes when there are fewer than three. The reasons are in the queue on the **Mail › Sending** tab.
 
 ### Outside watch
 

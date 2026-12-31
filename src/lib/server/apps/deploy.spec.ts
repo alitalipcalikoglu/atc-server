@@ -12,12 +12,12 @@ import {
 	updateApp
 } from '#lib/server/apps/apps.js';
 import { appInput } from '#lib/server/apps/app-input.js';
-import { lastStartedWith, listDeploys } from '#lib/server/apps/deploy-records.js';
+import { lastStartedWith } from '#lib/server/apps/deploy-records.js';
 import { buildRetry } from '#lib/server/apps/deploy-steps.js';
 import { restartCurrent } from '#lib/server/apps/restart.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { testDb } from '#lib/server/db/db-testing.js';
+import { listDeploys, testDb } from '#lib/server/db/db-testing.js';
 
 describe('runDeploy', () => {
 	// a failed build is tried again after a pause; here without waiting

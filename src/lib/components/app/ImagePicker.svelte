@@ -19,18 +19,14 @@
 		name,
 		label,
 		help,
-		error,
-		value = $bindable(''),
-		required
+		value = $bindable('')
 	}: {
 		id: string;
 		name: string;
 		label: string;
 		help?: string;
-		error?: string;
 		/** The image reference the form submits. */
 		value?: string;
-		required?: boolean;
 	} = $props();
 
 	let text = $state(untrack(() => value));
@@ -75,9 +71,7 @@
 		<Input
 			{id}
 			bind:value={text}
-			aria-invalid={error ? true : undefined}
-			aria-describedby={error ? `${id}-error` : help ? `${id}-help` : undefined}
-			{required}
+			aria-describedby={help ? `${id}-help` : undefined}
 			onkeydown={(e: KeyboardEvent) => {
 				if (e.key !== 'Enter') return;
 				e.preventDefault();
@@ -90,9 +84,7 @@
 		</Button>
 	</div>
 	<input type="hidden" {name} {value} />
-	{#if error}
-		<p id="{id}-error" class="text-sm text-destructive">{error}</p>
-	{:else if help}
+	{#if help}
 		<Muted id="{id}-help">{help}</Muted>
 	{/if}
 	<ImageSearchList {term} selected={text} onpick={(n: string) => void pick(n)} />

@@ -354,14 +354,14 @@ Kullanıcının 15 maddelik incelemesinden. Her biri regresyon testli.
 | VPN | Bazı değişikliklerde geri alma yoktu; geri alma yalnızca veritabanını düzeltiyordu | Her değişiklik kendi satırını geri koyuyor, ardından önceki durum sunucuya yeniden uygulanıyor |
 | Komut satırı kurulum | Sağlık denetimi kurulumu durdurmuyordu | Ön deneme (veritabanı kopyası, ayrı port), sonra sağlık denetimi ve otomatik geri dönüş |
 | Komut satırı geri yükleme | Mevcut veritabanı siliniyordu | Kenara kopya, atomik değiştirme, hata ve kesintide geri alma (`--undo`) |
-| Sürüm paketi | İmza yoktu; SHA-256 yoksa kurulum sürüyordu | GitHub Actions imzalıyor, kurulum imza ve SHA-256 olmadan durur |
+| Sürüm paketi | İmza yoktu; SHA-256 yoksa kurulum sürüyordu | Kurulum SHA-256 olmadan durur (imza denetimi 1.91.0'da, imzalama 1.91.1'de kaldırıldı) |
 
 ## 10. Faz 48: ikinci inceleme (2026-12-20)
 
 | Konu | Sorun | Çözüm |
 |---|---|---|
-| İmza anahtarı | Tek anahtar; değişince sunucular yeni sürümleri reddederdi | Etkin + yedek anahtar listesi, `--rotate` ile zincir kopmadan geçiş |
-| Yayın iş akışı | CI'dan bağımsız imzalıyordu | `main` üzerinde ve CI'ı başarılı commit şartı |
+| İmza anahtarı | Tek anahtar; değişince sunucular yeni sürümleri reddederdi | Etkin + yedek anahtar listesi, `--rotate` ile zincir kopmadan geçiş (1.91.0'da imzayla kalktı) |
+| Yayın iş akışı | CI'dan bağımsız imzalıyordu | `main` üzerinde ve CI'ı başarılı commit şartı (imzalama 1.91.1'de kalktı) |
 | Kurulum ara adımları | Geçişten sonra birim, ayar, servis ya da Caddy hatası geri dönmeden durduruyordu | EXIT tuzağı: her hatada önceki sürüm, ayarlar, birimler ve gerekirse veritabanı |
 | Sağlık denetimi | Yalnızca panel ve SQLite | Ajan sürümü, `system.info`, Caddy (`?deep=1`, yalnızca loopback) |
 | Geri yükleme kaydı | Yazılamazsa panel kapalı kalıyordu; sağlıksız geri almada siliniyordu | Panel yeniden açılır; kayıt yalnızca sağlıklı geri almada silinir |

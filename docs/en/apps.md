@@ -29,7 +29,7 @@ A step is a single command and it runs directly. A step that contains `&&`, `|`,
 
 | Option | What it does |
 | --- | --- |
-| Found by itself | Finds the ecosystem file, the `start` script or the server that the framework produced |
+| Found by itself | Looks in this order: the ecosystem file, the `start` script, the server that the framework produced, folders such as `dist`, `build` and `out` |
 | A file | Starts the JavaScript file you write with Node |
 | A command | Runs the command in the shell with the app's account (for example `python3 app.py`). The app must listen on the port in the `PORT` variable |
 | Publish a folder as a static site | Publishes the build output with a small file server |
@@ -139,7 +139,7 @@ A deploy prepares a new release folder, switches the app to that release and che
 
 ### Health check
 
-After the process starts, the panel sends a request to the app's own port (`127.0.0.1`) at the health check path. It tries once a second until the time is up.
+After the process starts, the panel sends a request to the app's own port (`127.0.0.1`) at the health check path. It tries five times a second for the first 5 seconds, and then once a second until the time is up.
 
 - The app is healthy only if it answers with one of the **healthy response codes**.
   - Setting: Apps › Settings › Health check › "Healthy response codes".

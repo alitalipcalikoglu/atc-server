@@ -111,10 +111,7 @@ export function schedule(
 	});
 }
 
-export function unschedule(name: string): void {
-	tasks.delete(name);
-}
-
+/** What is registered. Exported for tests. */
 export function scheduledTasks(): { name: string; expr: string; valid: boolean }[] {
 	return [...tasks.values()].map((t) => ({ name: t.name, expr: t.expr, valid: t.cron !== null }));
 }

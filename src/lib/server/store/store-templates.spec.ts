@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db } from '#lib/server/db/index.js';
 import {
@@ -7,7 +7,7 @@ import {
 	templateSchema,
 	type StoreTemplate
 } from '#lib/store.js';
-import { allTemplates, builtinCount, builtinTemplates } from '#lib/server/store/templates.js';
+import { allTemplates, builtinTemplates } from '#lib/server/store/templates.js';
 import { stillWanted } from '#lib/server/store/store.js';
 import { saveOwnTemplate, SourceError, templateProblem } from './sources.js';
 import { testDb } from '#lib/server/db/db-testing.js';
@@ -36,9 +36,14 @@ const tpl = (over: Partial<StoreTemplate> = {}): StoreTemplate =>
 describe('built-in templates', () => {
 	it('all ship valid, with their web service among the compose services', () => {
 		// the README and the store page name the number
-		expect(readFileSync('README.md', 'utf8')).toContain(`| ${builtinCount()} hazır uygulama (`);
-		expect(readFileSync('docs/magaza.md', 'utf8')).toContain(`${builtinCount()} şablon gelir`);
-		expect(builtinTemplates()).toHaveLength(builtinCount());
+		expect(readFileSync('README.md', 'utf8')).toContain(
+			`| ${builtinTemplates().length} hazır uygulama (`
+		);
+		expect(readFileSync('docs/magaza.md', 'utf8')).toContain(
+			`${builtinTemplates().length} şablon gelir`
+		);
+		const folders = readdirSync('src/lib/server/store/builtin', { withFileTypes: true });
+		expect(builtinTemplates()).toHaveLength(folders.filter((f) => f.isDirectory()).length);
 		for (const t of builtinTemplates()) {
 			expect(templateProblem(t), t.id).toBeNull();
 			// no host bind mounts and no host ports: data in named volumes, web through a site

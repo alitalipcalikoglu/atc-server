@@ -423,8 +423,6 @@ export const openEvents = (db: Db = getDb(), severity?: Severity): EventRow[] =>
 		)
 		.orderBy(desc(notificationEvent.firedAt))
 		.all();
-export const recentEvents = (limit = 100, db: Db = getDb()): EventRow[] =>
-	db.select().from(notificationEvent).orderBy(desc(notificationEvent.firedAt)).limit(limit).all();
 const dataOf = (stored: string): Record<string, unknown> =>
 	storedJson(z.record(z.string(), z.unknown()), stored, () => ({}));
 

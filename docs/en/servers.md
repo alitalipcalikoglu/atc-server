@@ -40,7 +40,7 @@ The connection is tested before it is saved. If no answer comes, or if the key's
 
 ## Monitoring and notifications
 
-Every server is asked once a minute. If no answer comes three times in a row, or if the key is not accepted, a **Watched server not responding** notification is sent. When an answer comes, the notification closes. If this panel's own DNS is not working, the other servers are not blamed.
+Every server is asked once a minute. If no answer comes three times in a row, a notification is sent. If the server does not accept the key, or another server is at the address, the notification comes at the first look and its title says why. When the server answers correctly again, the notification closes. If this panel's own DNS is not working, the other servers are not blamed.
 
 The other server's own alerts (disk, service, backup) are only visible here. That server's panel sends the notifications to its own channels.
 

@@ -155,9 +155,6 @@ export function queuedState(
 /** Nobody waits for it any more. */
 export const dropQueued = (key: string, db: Db = getDb()): void => void drop(key, db);
 
-export const isQueued = (key: string, db: Db = getDb()): boolean =>
-	db.select({ key: jobQueue.key }).from(jobQueue).where(eq(jobQueue.key, key)).get() !== undefined;
-
 /**
  * Entries whose work was started and could not be marked so: the database refused the write. Their
  * row says `starting`, where nothing found it again before the next start of the panel.

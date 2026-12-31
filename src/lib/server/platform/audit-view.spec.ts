@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { audit } from './audit.js';
-import { auditActors, auditCsv, csvField, listAudit, parseAuditFilter } from './audit-view.js';
+import { auditActors, auditCsvPages, csvField, listAudit, parseAuditFilter } from './audit-view.js';
 import { setDateTimePrefs } from '#lib/datetime-prefs.svelte.js';
 import { DEFAULT_DATETIME_PREFS } from '#lib/datetime.js';
 import { auditArea } from '#lib/audit.js';
@@ -98,7 +98,7 @@ describe('audit log', () => {
 		expect(csvField('-1')).toBe("'-1");
 		expect(csvField('a,b')).toBe('"a,b"');
 		expect(csvField(null)).toBe('');
-		const csv = auditCsv(filter('actor=ayse'), seeded());
+		const csv = [...auditCsvPages(filter('actor=ayse'), seeded())].join('');
 		expect(csv.split('\r\n')[0]).toBe('time,actor,action,target,ip,detail');
 		expect(csv).toContain('ayse,security.firewall.add,rule 22/tcp,10.0.0.3,');
 		expect(csv.trim().split('\r\n')).toHaveLength(2);
@@ -106,7 +106,7 @@ describe('audit log', () => {
 
 	// review (whole-project analysis): the export read and joined the whole log in one go
 	it('exports page by page without losing or repeating a row, same instant included', async () => {
-		const { auditCsvPages, auditCsvStream } = await import('./audit-view.js');
+		const { auditCsvStream } = await import('./audit-view.js');
 		const db = seeded();
 		const { auditLog } = await import('#lib/server/db/schema.js');
 		db.delete(auditLog).run();

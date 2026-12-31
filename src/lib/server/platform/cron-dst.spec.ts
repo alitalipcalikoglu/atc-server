@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cronMatches, nextRun, parseCron, skippedMatch } from './cron.js';
 import { followTimezone } from '#lib/server/host/system-settings.js';
-import { schedule, tick, unschedule } from './scheduler.js';
+import { schedule, stopScheduler, tick } from './scheduler.js';
 
 const zone = process.env.TZ;
 afterEach(() => {
 	if (zone === undefined) delete process.env.TZ;
 	else process.env.TZ = zone;
-	unschedule('dst-test');
+	stopScheduler();
 });
 
 /** Ticks every minute from `from` to `to` (UTC) and returns when the task was started. */

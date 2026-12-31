@@ -2,7 +2,6 @@
 export const UPDATE_POLL_MS = 2000;
 export const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 export const SOURCE_FLAGS = ['settled', 'includePrerelease', 'autoCheck'] as const;
-export type SourceFlag = (typeof SOURCE_FLAGS)[number];
 
 export const RUN_STATUSES = ['running', 'done', 'failed', 'rolled_back', 'unknown'] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];

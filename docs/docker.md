@@ -47,7 +47,7 @@ Dockerfile'ı olmayan bir Python ya da Go projesi için panel bir tane yazar. Ya
 
 | | Nasıl tanınır | Nasıl kurulur ve başlatılır |
 | --- | --- | --- |
-| Python | `requirements.txt`, `pyproject.toml`, `Pipfile` ya da `manage.py` | Paketler projenin aracıyla kurulur (pip, uv, Poetry, Pipenv). `Procfile` içindeki `web:` satırı varsa o çalışır; yoksa Django, FastAPI, Starlette, Litestar, Quart, Flask ve Streamlit tanınır, hiçbiri değilse kökteki `main.py` ya da `app.py` çalıştırılır. Django'da her başlangıçta önce `migrate` çalışır. |
+| Python | `requirements.txt`, `pyproject.toml`, `Pipfile` ya da `manage.py` | Paketler projenin aracıyla kurulur (pip, uv, Poetry, Pipenv). `Procfile` içindeki `web:` satırı varsa o çalışır; yoksa Django, FastAPI, Starlette, Litestar, Quart, Flask ve Streamlit tanınır, hiçbiri değilse kökteki `main.py`, `app.py`, `server.py`, `application.py`, `run.py` ya da `api.py` dosyalarından ilk bulunan çalıştırılır. Django'da her başlangıçta önce `migrate` çalışır. |
 | Go | `go.mod` | Kökteki program, yoksa `cmd/` içindeki derlenir. |
 
 - Uygulama `PORT` değişkenindeki portu ve `0.0.0.0` adresini dinlemelidir. Tanınan çatılar için panel bunu kendisi ayarlar.
@@ -58,12 +58,12 @@ Dockerfile'ı olmayan bir Python ya da Go projesi için panel bir tane yazar. Ya
 Uygulama yığınlar listesinde görünür; adına basınca kendi sayfası açılır.
 
 - **Dağıtım**: depo ve dal, **Git'ten dağıt…** düğmesi, push ile [otomatik dağıtım](uygulamalar.md#otomatik-dağıtımı-kurmak) ve uygulamaya giden siteler. Bağlı hesabı olmayan özel bir depo için panel anahtar üretir; anahtarı depoya salt okunur dağıtım anahtarı olarak ekleyip dağıtımı başlatın.
-- **Sürümler**: her dağıtım bir imajdır. **Geri al…** eski imajı yeniden derlemeden, o sürümün çalıştığı ayarlarla başlatır. Kayıtlı ayarlar değişmez, sonraki dağıtımda geçerli olur. Kaç imajın tutulacağını Ayarlar › Bakım'daki sürüm sayısı belirler; çalışan imaj hiç silinmez.
+- **Sürümler**: her dağıtım bir imajdır. **Geri al…** eski imajı yeniden derlemeden, o sürümün çalıştığı ayarlarla başlatır. Kayıtlı ayarlar değişmez, sonraki dağıtımda geçerli olur. Kaç imajın tutulacağını Ayarlar › Bakım'daki **Saklanan sürüm** değeri belirler; çalışan imaj hiç silinmez.
 - **Ayarlar**: klasör, Dockerfile yolu, port, bellek sınırı, sağlık denetimi yolu, ortam değişkenleri, kalıcı klasörler ve ağlar. Değişiklik sonraki dağıtımda geçerli olur. **İmajı da yedeğe koy** seçeneği sonraki yedekten başlayarak geçerlidir.
 
 Bilmeniz gerekenler:
 
-- **Derleme sırasında** eski kapsayıcı çalışmayı sürdürür. Derleme biterse kapsayıcı yenisiyle değişir ve uygulama birkaç saniye yanıt vermez. Yeni kapsayıcı kapanırsa ya da sağlık denetimi yolu 60 saniye içinde 200–399 koduyla yanıt vermezse önceki imaj, kendi ayarlarıyla geri gelir ve aynı denetimden geçer. Dağıtım sırasında panel ya da sunucu kapanırsa panel açılınca yarım kalan dağıtımı temizler, gerekiyorsa önceki sürümü geri getirir ve bildirir. Olağan bir dağıtımda önceki sürüm geri getirilemezse de aynı sıraya girer. Docker yanıt vermezse artan aralıklarla dört kez daha dener; hiçbiri olmazsa panelin sonraki açılışında yeniden başlar.
+- **Derleme sırasında** eski kapsayıcı çalışmayı sürdürür. Derleme biterse kapsayıcı yenisiyle değişir ve uygulama birkaç saniye yanıt vermez. Yeni kapsayıcı kapanırsa ya da sağlık denetimi yolu 60 saniye içinde 200–399 koduyla yanıt vermezse önceki imaj, kendi ayarlarıyla geri gelir ve aynı denetimden geçer. Dağıtım sırasında panel ya da sunucu kapanırsa panel açılınca yarım kalan dağıtımı temizler, gerekiyorsa önceki sürümü geri getirir ve bildirir. Olağan bir dağıtımda önceki sürüm geri getirilemezse de aynı sıraya girer. Geri getirme başarısız olursa 1, 2, 4 ve 8 dakika arayla dört kez daha denenir; hiçbiri olmazsa bir saat sonra baştan başlar. Uygulama düzelince, yeni bir dağıtım başarılı olunca ya da yığını siz değiştirince denemeler biter.
 - **Veriler:** kapsayıcının içine yazılan her şey dağıtımda silinir. Uygulamanın veri yazdığı klasörleri **Kalıcı klasörler** alanına yazın; her biri bir birim olur ve yedeğe girer.
 - **Port:** uygulama `0.0.0.0` adresini dinlemelidir. Panel seçtiğiniz portu `PORT` değişkeniyle de verir. Port sunucunun dışına açılmaz; alan adını **Site ekle…** ile bağlayın.
 - **Veritabanı:** uygulama `atc` ağındaysa paneldeki veritabanlarına adlarıyla ulaşır; ağ varsayılan olarak seçilidir.

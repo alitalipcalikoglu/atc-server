@@ -137,7 +137,7 @@ watchLimits();
 void watchApps(() => holdAppMemory()).catch((err: unknown) =>
 	log.warn({ err }, 'the apps share the processor without groups of their own')
 );
-// a server that hosts no app under pm2 does not keep its daemon (pm2.ts); looked at once the
+// a server that hosts no app under pm2 does not keep its daemon (pm2-rest.ts); looked at once the
 // unit has had the time to bring its apps back
 setTimeout(() => void restPm2(), 90_000).unref();
 const server = await startServer({ socketPath, gid });

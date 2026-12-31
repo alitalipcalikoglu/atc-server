@@ -39,7 +39,7 @@ MemoryMax=75%
 /**
  * In the environment of a worker outside the slice, and of all it starts: the agent's service leaves
  * its children running when it stops, and the next agent finds them by this. The value
- * is this server's since its last start (worker-process.ts).
+ * is this server's since its last start (worker-leftovers.ts).
  */
 export const WORKER_MARK = 'ATC_BACKGROUND_WORKER';
 let mark = '';

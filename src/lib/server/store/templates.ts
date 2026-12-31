@@ -38,7 +38,6 @@ export function builtinTemplates(): StoreTemplate[] {
 	});
 	return builtin;
 }
-export const builtinCount = (): number => Object.keys(builtinJson).length;
 
 /** The built-in templates go by the app name set in the general settings. */
 const brandName = (db: Db): string => appName(getSetting('app_name', db));

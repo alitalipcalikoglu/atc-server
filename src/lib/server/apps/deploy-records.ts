@@ -178,25 +178,6 @@ export function deployLog(
 		.get();
 }
 
-export function listDeploys(
-	targetId: string,
-	limit = 20,
-	db: Db = getDb(),
-	targetKind?: DeployRow['targetKind']
-): DeployRow[] {
-	return db
-		.select()
-		.from(deploy)
-		.where(
-			targetKind
-				? and(eq(deploy.targetId, targetId), eq(deploy.targetKind, targetKind))
-				: eq(deploy.targetId, targetId)
-		)
-		.orderBy(desc(deploy.id))
-		.limit(limit)
-		.all();
-}
-
 /** The release at `releaseDir` when it was deployed here and went well: what can be gone back to. */
 export function deployedRelease(
 	target: 'app' | 'site',

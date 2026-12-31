@@ -4,7 +4,7 @@
 
 - Sürüm: `package.json` içindeki numara; ne değiştiği [CHANGELOG.md](CHANGELOG.md) içindedir.
 - Yapılacaklar: aşağıdaki tablonun "bitti" ya da "tamam" yazmayan satırları.
-- Bekletilenler (sahibinin kararı, 2026-12-24): öbür dağıtımların testi (`os-matrix.yml`), gece çalışan uzun denemeler (`nightly.yml`) ve gerçek amd64 sunucu denemesi.
+- Bekletilenler (sahibinin kararı, 2026-12-24): öbür dağıtımların testi (`os-matrix.yml`), gece çalışan uzun denemeler (`nightly.yml`), sürümden önce ekran görüntüsü çekimi ve gerçek amd64 sunucu denemesi.
 - Kararlar: [docs/decisions/](docs/decisions/), ay başına bir dosya.
 
 ## Fazlar
@@ -52,10 +52,10 @@
 | 37 | Zamanlanmış görevler | tamam (2026-12-19) |
 | 38 | DNS sağlayıcı + joker sertifika | tamam (2026-12-19), 1.20.0 |
 | 39 | Docker kaynak geçmişi | tamam (2026-12-19), 1.20.0 |
-| 43 | Performans | yapıldı 2026-12-19 (43a–43o; 43m: günlükte `content-visibility`, tablolar zaten sayfalı) |
-| 40 | WireGuard VPN + site/uygulama bazında VPN erişimi | yapıldı 2026-12-19 (40a–40e; VM'de gerçek el sıkışma, özel DNS ve yalnız-VPN port denendi) |
-| 41 | REST API ve API anahtarları | yapıldı 2026-12-19 (Ayarlar › API; `/api/v1`, 18 uç nokta, OpenAPI 3.1) |
-| 42 | Uygulama mağazası | yapıldı 2026-12-19 (`/store`: 6 yerleşik şablon, kurulu/güncelle/kaldır, şablonlarım, kataloglar) |
+| 43 | Performans | bitti (2026-12-19): 43a–43o; 43m: günlükte `content-visibility`, tablolar zaten sayfalı |
+| 40 | WireGuard VPN + site/uygulama bazında VPN erişimi | bitti (2026-12-19): 40a–40e; VM'de gerçek el sıkışma, özel DNS ve yalnız-VPN port denendi |
+| 41 | REST API ve API anahtarları | bitti (2026-12-19): Ayarlar › API; `/api/v1`, 18 uç nokta, OpenAPI 3.1 |
+| 42 | Uygulama mağazası | bitti (2026-12-19): `/store`: 6 yerleşik şablon, kurulu/güncelle/kaldır, şablonlarım, kataloglar |
 | 44 | Canlı durum etiketleri | bitti (2026-12-19) |
 | 45 | Dayanıklılık ve kaynak verimliliği | bitti (2026-12-20, 1.28.0 ve 1.29.0): 45a–n, p 1.28.0 ile yayınlandı (yarış durumu düzeltmeleri ve `docs/research/eszamanlilik-raporu.md` dahil); 45o: 46k'ye taşındı (24 saatlik koşu 12. dakikada durduruldu, faz 46 kodu üzerinde yeniden başlayacak); AMD64 uzun test yapılmadı (sunucu yok) |
 | 46 | Dayanıklılık 2 | 46a–j bitti (2026-12-20, 1.29.0 ile yayınlanıyor; 30 dk yük testi geçti, ajan RSS artışı ısınma: heap düz, `docs/research/eszamanlilik-raporu.md` 8.2); 46k: 24 ve 72 saatlik VM koşuları 1.29.0 üzerinde kullanıcı onayını bekliyor; AMD64 uzun test yapılmadı (sunucu yok) |
@@ -246,3 +246,4 @@
 | 234 | Dosya bölme | bitti (2026-12-31, 1.93.10) |
 | 235 | Kurulum ve güncellemenin geri dönüşü | bitti (2026-12-31, 1.93.10) |
 | 236 | Temizlik | bitti (2026-12-31, 1.93.10) |
+| 237 | Kullanılmayan kod ve eski belgeler | bitti (2026-12-31, sonraki sürümde yayımlanır) |

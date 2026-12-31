@@ -25,7 +25,7 @@ type SweepOptions = {
 
 /**
  * Removes the work folders of an agent that is gone. Called once no worker of that agent is left
- * (worker-process.ts): a backup that still runs reads its password from there. A trial of a disk
+ * (worker-leftovers.ts): a backup that still runs reads its password from there. A trial of a disk
  * may have left the disk mounted inside its folder; it is taken off first, and a folder that still
  * holds a mount is left alone: removing it would remove what is on the disk.
  */

@@ -3,10 +3,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createDb } from '../db/index.js';
 import { getSetting, setSetting } from '../settings.js';
 import type { AgentLike } from '../agent/client.js';
-import { recentEvents } from './events.js';
 import { renderText, type StoredText } from './text.js';
 import { tellLastUpdate } from './panel-update.js';
-import { testDb } from '#lib/server/db/db-testing.js';
+import { recentEvents, testDb } from '#lib/server/db/db-testing.js';
 
 const started = new Date('2026-12-24T10:00:00Z');
 const later = (minutes: number) => new Date(started.getTime() + minutes * 60_000);

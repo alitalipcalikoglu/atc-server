@@ -6782,7 +6782,7 @@
 	"store_facts_desc": "Her satır ayrı ayrı şimdi sorulur. Bir adresin dışarıdan açıldığı buradan denenemez: güvenlik duvarı ya da yönlendirici engelliyorsa bu pencere göstermez.",
 	"store_facts_asking": "Soruluyor…",
 	"store_facts_failed": "Durum okunamadı. Pencereyi kapatıp yeniden açın.",
-	"store_facts_containers": "Konteynerler",
+	"store_facts_containers": "Kapsayıcılar",
 	"store_facts_running": "{up}/{all} çalışıyor",
 	"store_facts_health": "Sağlık denetimi",
 	"store_facts_healthy": "Sağlıklı",

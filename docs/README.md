@@ -4,6 +4,8 @@
 
 Belgeler panelin menüsüyle aynı sıradadır: her sayfanın bir belgesi, belgede her sekmenin bir bölümü vardır. Sayfaların başlığındaki kitap düğmesi, bulunduğunuz sekmenin bölümünü açar.
 
+Panelin her sayfasında **Ctrl+K** (Mac'te **⌘K**) aramayı açar: sayfalar, siteler, uygulamalar, kapsayıcılar, yığınlar ve veritabanları tek yerden bulunur. Bir pencere açıkken ve terminalin içinde bu kısayol çalışmaz. Salt okunur hesaplarda arama yoktur.
+
 ## Başlarken
 
 - [Kurulum](KURULUM.md): sıfır sunucuya kurulum, güvenlik duvarı, güncelleme, sorun giderme, panele yeniden girme, kaldırma.

@@ -122,13 +122,14 @@ Panel on dakikada bir bakar ve şunları bildirir:
 - Şifreleme politikası (MTA-STS) değişti. Politika sertifikayla birlikte değişir; alan adı bağlı DNS hesabındaysa panel DNS'teki numarayı da yeniler. Yenileyemezse bildirim kritiktir ve kayda yazacağınız değeri söyler: gönderen sunucular numara değişmeden yeni politikayı okumaz.
 - Boyut sınırı olan bir kutu %90 doldu.
 - Bir kutu son bir saatte 200 ya da daha çok alıcıya posta gönderdi. Bunu siz yapmadıysanız parolası çalınmış olabilir: parolayı değiştirin, **Gönderim** sekmesinden bekleyen postaları silin.
+- En az üç posta dört saatten uzun süredir gönderilemiyor. Nedenleri **Gönderim** sekmesindeki kuyrukta yazar.
 
 ## Yedek ve geri yükleme
 
 Gece yedeği kutuları, postaları ve ayarları kapsar. Bunun için planda Docker verilerinin yedeklenmesi açık olmalıdır (kurulumda açıktır). Geri yüklemek için **Yedekler › Anlık görüntüler** sekmesinde bir dosya yedeğini açın:
 
 - **Docker › atc-mail**: posta sunucusunun tamamını (postalar, kutular, parolalar, imza anahtarları) o günkü hâline döndürür. Yedekten sonra gelen postalar ve yedekten sonra açılan kutu, takma ad ve alan adları gider.
-- **Panel › Posta kutuları**: yedekteki alan adlarını, kutuları, takma adları ve gönderim hizmetini bugünkülere ekler; aynı adrestekinin yerine yedekteki geçer. Yedekte olmayan kayıtlara ve bugünkü postalara dokunulmaz: yedekte gönderim hizmeti yoksa bugünkü kalır. Yanlışlıkla sildiğiniz bir kutunun adresi ve parolası böyle döner, içindeki postalar dönmez.
+- **Panel verileri › Posta kutuları**: yedekteki alan adlarını, kutuları, takma adları ve gönderim hizmetini bugünkülere ekler; aynı adrestekinin yerine yedekteki geçer. Yedekte olmayan kayıtlara ve bugünkü postalara dokunulmaz: yedekte gönderim hizmeti yoksa bugünkü kalır. Yanlışlıkla sildiğiniz bir kutunun adresi ve parolası böyle döner, içindeki postalar dönmez.
 
 Bu sunucuda aynı alan adı duruyorsa bugünkü imza anahtarı korunur, çünkü DNS kaydınız onu gösterir. Başka bir sunucuya geri yüklüyorsanız sunucu adresi (A) kaydını yeni IP adresine çevirin.
 

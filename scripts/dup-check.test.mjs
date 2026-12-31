@@ -978,12 +978,12 @@ describe('checkSource() unit cases', () => {
 			'| Terim | Anlamı | Kullanılmayan |',
 			'| --- | --- | --- |',
 			'| birim | Docker depolaması. | volume, hacim |',
-			'| dosya düğümü | Dosya kaydı. | inode (kendi başına) |',
+			'| dosya düğümü | Dosya kaydı. | inode (kendi başına), uptime |',
 			'| mağaza uygulaması | Mağazadan kurulan. | eklenti, paket |'
 		].join('\n');
 		assert.deepEqual(
 			foreignTerms(glossary).map((t) => t.word),
-			['volume', 'hacim', 'inode']
+			['volume', 'hacim', 'inode', 'uptime']
 		);
 		const found = (messages) =>
 			checkGlossary(glossary, JSON.stringify(messages, null, '\t')).map(
@@ -992,6 +992,8 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(found({ ok: 'Birim silindi', bad: "Veriler {volume} volume'ünde duruyor" }), [
 			'3:"volume" in bad: the glossary\'s term is "birim"'
 		]);
+		// regression: a window said "Konteynerler": neither the plural nor a capital was seen
+		assert.equal(found({ bad: 'Volumeler', worse: 'Eski hacimleri sil' }).length, 2);
 		// a placeholder, a path, a gloss in brackets, a quoted command and another concept's word
 		assert.deepEqual(
 			found({
@@ -999,7 +1001,8 @@ describe('checkSource() unit cases', () => {
 				b: 'Örnek: /volume1/yedek',
 				c: 'Dosya düğümü (inode) kalmadı',
 				d: '“docker volume ls” komutunu çalıştırın',
-				e: '3 paket güncellendi'
+				e: '3 paket güncellendi',
+				f: 'Uptime Kuma'
 			}),
 			[]
 		);

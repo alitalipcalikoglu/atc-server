@@ -46,6 +46,10 @@
 
 ![Sunucu › Servisler](servisler.webp)
 
+## Sunucu › Servisler › Servis
+
+![Sunucu › Servisler › Servis](servis.webp)
+
 ## Sunucu › Günlük
 
 ![Sunucu › Günlük](sunucu-gunluk.webp)
@@ -221,6 +225,10 @@
 ## Uygulama mağazası › Kurulu
 
 ![Uygulama mağazası › Kurulu](magaza-kurulu.webp)
+
+## Uygulama mağazası › Uygulamanın durumu
+
+![Uygulama mağazası › Uygulamanın durumu](magaza-uygulama-durumu.webp)
 
 ## Uygulama mağazası › Şablonlarım
 

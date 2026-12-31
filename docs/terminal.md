@@ -7,7 +7,8 @@ Menünün üstündeki **Terminal** düğmesi, bulunduğunuz sayfadan ayrılmadan
 - **Açık oturumlar** listesi bütün oturumları gösterir: bu sekmedekileri, başka yerde açık olanları ve beklemede olanları. Bir oturum aynı anda tek pencerede kullanılır; başka bir sekmede sürdürürseniz buradaki pencere bunu yazar.
 - **Başka bir yöneticinin oturumu** listede açanın adıyla görünür. **Devral…** deyip onaylarsanız onun ekranındakileri görür ve kabuğunu kullanırsınız; o anda açıksa onun penceresi kapanır. Devralma denetim günlüğüne yazılır.
 - **Oturumu kapat…** kabuğu içindeki komutlarla birlikte hemen sonlandırır.
-- **Dosyalar** penceresindeki "Bu dizinde terminal aç" düğmesi kabuğu o klasörde başlatır.
+- Aynı anda en çok 20 oturum açık olabilir.
+- **Dosyalar** penceresindeki "Bu dizinde terminal aç" düğmesi kabuğu o klasörde başlatır. Pencereyi bir klasörde açan adres de vardır: `/?open=terminal&cwd=/srv`.
 
 Uzun süren bir işi (büyük bir kopya, bir yükseltme) terminalde doğrudan çalıştırmak yerine **Sunucu › Zamanlanmış görevler** sekmesinde bir görev yapın ya da kuruluysa `tmux` içinde başlatın: panel güncellenirken ya da ajan yeniden başlarken terminal oturumları kopar.
 

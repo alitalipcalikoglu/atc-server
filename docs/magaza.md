@@ -21,7 +21,7 @@ Panelle birlikte 51 şablon gelir: Actual Budget, Audiobookshelf, Beszel, BookSt
 
 ### Cevaplar nerede durur
 
-Cevaplar yığının `.env` dosyasında tek tırnak içinde durur (Compose `$` işaretini yorumlamasın diye); bu yüzden cevapta tek tırnak (`'`) kullanılamaz. Dosyayı yalnız sunucuda root okuyabilir. Panelin veritabanında cevaplar `APP_KEY` ile şifreli saklanır.
+Bir cevap en çok 500 karakterdir ve tek satırdır; tırnak ve `$` işareti kullanılabilir (yukarıda anlatılan, bağlantı adresine giren parolalar dışında). Cevaplar yığının `.env` dosyasında, Compose'un yorumlamayacağı biçimde durur. Dosyayı yalnız sunucuda root okuyabilir. Panelin veritabanında cevaplar `APP_KEY` ile şifreli saklanır.
 
 ### Web erişimi
 
@@ -58,7 +58,7 @@ Telefon uygulaması ya da başka bir program siteye ancak herkese açıldıktan 
 - Güncellemeden önce açılan her adres, sonra da aynı biçimde açılmalıdır; biri açılmazsa ya da "bulunamadı" derse eski sürüme dönülür.
 - Çalışan imajlar okunamıyorsa güncelleme başlamaz: tam olarak bugünkü sürüme dönülebileceği bilinmeden hiçbir şey değiştirilmez.
 - Bir güncelleme ya da adres değişikliği bitmez ve geri de alınamazsa satırda **Yarım kaldı** yazar. Panel her açılışında yeniden dener; beklemeden denemek için menüden **Yarım kalanı geri al…** seçin.
-- **Durumunu gör…** konteynerleri, sağlık denetimini, uygulamanın kendi sayfasını ve yayındaki her adresi ayrı ayrı sorar; her adresin sertifikasını ve DNS kaydını da yazar. Adres bir vekil (örneğin Cloudflare) arkasındaysa DNS kaydı "başka bir adrese gidiyor" görünür; bu olağandır. Panel adresleri sunucunun içinden dener; dışarıdaki bir güvenlik duvarını göremez. Konteynerleri çalıştığı halde açılmayan bir uygulamada sorunun nerede olduğunu buradan görürsünüz.
+- **Durumunu gör…** kapsayıcıları, sağlık denetimini, uygulamanın kendi sayfasını ve yayındaki her adresi ayrı ayrı sorar; her adresin sertifikasını ve DNS kaydını da yazar. Adres bir vekil (örneğin Cloudflare) arkasındaysa DNS kaydı "başka bir adrese gidiyor" görünür; bu olağandır. Panel adresleri sunucunun içinden dener; dışarıdaki bir güvenlik duvarını göremez. Kapsayıcıları çalıştığı halde açılmayan bir uygulamada sorunun nerede olduğunu buradan görürsünüz.
 - Şablonu kaynağında ya da panelde silinmiş bir uygulama çalışmaya devam eder ama güncelleme almaz ("Şablon kaynağında yok").
 
 ### Uygulamayı kaldırma

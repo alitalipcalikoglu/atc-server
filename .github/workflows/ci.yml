@@ -1,9 +1,9 @@
 # Checks every push on amd64 (the demo server is arm64): the code checks and the full E2E run, then
 # a real install on a clean runner, the update from the latest release, a backup and its restore
-# check, and a short load test with the resource budget. Long runs (24 h, 72 h) are done on a server.
+# check. Long runs (24 h, 72 h) are done on a server.
 # Every job runs on its own runner at the same time, and the long ones are split in parts of about the
 # same length by what each test file took (scripts/lib/deal.mjs); a release waits for all of them.
-# With webkit.yml that is twenty jobs, as many as GitHub runs at once: one more waits for a free
+# With webkit.yml that is nineteen jobs; GitHub runs twenty at once, and more wait for a free
 # place. The load test and the ten minutes in 1 GB are in nightly.yml, the hour in 1 GB and every
 # operating system in os-matrix.yml: both are switched off on GitHub since 2026-12-24.
 name: ci

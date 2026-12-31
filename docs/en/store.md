@@ -21,7 +21,7 @@ The generated passwords are shown **once** after installation. Copy them before 
 
 ### Where the answers are kept
 
-The answers are in the stack's `.env` file, inside single quotes (so that Compose does not interpret the `$` sign). For this reason a single quote (`'`) cannot be used in an answer. Only root on the server can read the file. In the panel's database, the answers are stored encrypted with `APP_KEY`.
+An answer is one line of at most 500 characters. Quotes and the `$` sign can be used, except in the passwords that go into a connection address (described above). The answers are in the stack's `.env` file, written so that Compose does not interpret them. Only root on the server can read the file. In the panel's database, the answers are stored encrypted with `APP_KEY`.
 
 ### Web access
 

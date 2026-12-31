@@ -94,10 +94,6 @@ export async function appProcessList(row: Pick<AppRow, 'id'>): Promise<AppProces
 		.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function appProcess(row: Pick<AppRow, 'id'>): Promise<AppProcess | null> {
-	return aggregateProcesses(await appProcessList(row));
-}
-
 /** Aggregated process per app id. */
 export async function appProcesses(
 	ids: readonly string[]

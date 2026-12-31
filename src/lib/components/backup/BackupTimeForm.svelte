@@ -16,22 +16,17 @@
 		cron: savedCron,
 		checkCron: savedCheckCron,
 		nextRuns,
-		nextCheck,
-		onsaved
+		nextCheck
 	}: {
 		cron: string;
 		checkCron: string;
 		/** The saved schedule's next runs (server time), shown until the field is edited. */
 		nextRuns: readonly string[];
 		nextCheck: string | null;
-		onsaved?: () => void;
 	} = $props();
 
 	const send = new FormSubmit({
-		onok: () => {
-			toast.success(m.backup_time_saved());
-			onsaved?.();
-		}
+		onok: () => void toast.success(m.backup_time_saved())
 	});
 </script>
 

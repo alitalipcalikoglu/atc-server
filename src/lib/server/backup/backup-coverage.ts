@@ -4,7 +4,7 @@
 // what can be brought back on its own, without replacing the whole panel.
 
 export type Coverage =
-	/** A part of "Panel records" on the restore page (`PANEL_PARTS`). */
+	/** A part of "Panel data" on the restore page (`PANEL_PARTS`). */
 	| { kind: 'part'; part: string }
 	/** Comes back with its item (an app, a site, a database, a stack). */
 	| { kind: 'item'; with: string }

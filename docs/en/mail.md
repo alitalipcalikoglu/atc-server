@@ -122,13 +122,14 @@ The panel looks every ten minutes and notifies you about the following:
 - The encryption policy (MTA-STS) changed. The policy changes together with the certificate. If the domain name is in the connected DNS account, the panel also renews the number in DNS. If it cannot, the notification is critical and tells you the value to write in the record: sending servers do not read the new policy until the number changes.
 - A mailbox that has a size limit is 90% full.
 - A mailbox sent mail to 200 or more recipients in the last hour. If you did not do this, its password may have been stolen: change the password, and delete the waiting mail in the **Sending** tab.
+- At least three mails could not be sent for more than four hours. The reasons are in the queue on the **Sending** tab.
 
 ## Backup and restore
 
 The nightly backup covers the mailboxes, the mail and the settings. For this, backing up the Docker data must be on in the plan (it is on at installation). To restore, open a file backup in the **Backups › Snapshots** tab:
 
 - **Docker › atc-mail**: returns the whole mail server (the mail, mailboxes, passwords, signing keys) to its state on that day. The mail that came after the backup, and the mailboxes, aliases and domains opened after the backup, are gone.
-- **Panel › Mailboxes**: adds the domains, mailboxes, aliases and the sending service in the backup to today's. For the same address, the one in the backup takes the place. Records that are not in the backup and today's mail are not touched: if there is no sending service in the backup, today's stays. The address and password of a mailbox you deleted by mistake come back this way. The mail inside it does not.
+- **Panel data › Mailboxes**: adds the domains, mailboxes, aliases and the sending service in the backup to today's. For the same address, the one in the backup takes the place. Records that are not in the backup and today's mail are not touched: if there is no sending service in the backup, today's stays. The address and password of a mailbox you deleted by mistake come back this way. The mail inside it does not.
 
 If the same domain stands on this server, today's signing key is kept, because your DNS record points to it. If you are restoring to another server, change the server address (A) record to the new IP address.
 

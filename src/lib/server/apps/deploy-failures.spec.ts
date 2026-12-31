@@ -10,11 +10,10 @@ import {
 	setCurrentRelease
 } from '#lib/server/apps/apps.js';
 import { appInput } from '#lib/server/apps/app-input.js';
-import { listDeploys } from '#lib/server/apps/deploy-records.js';
 import { buildRetry } from '#lib/server/apps/deploy-steps.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { testDb } from '#lib/server/db/db-testing.js';
+import { listDeploys, testDb } from '#lib/server/db/db-testing.js';
 
 describe('a deploy that fails', () => {
 	// a failed build is tried again after a pause; here without waiting

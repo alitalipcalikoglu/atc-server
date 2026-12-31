@@ -20,6 +20,7 @@ export const SHOTS = [
 	],
 	['sunucu-ayarlar-guc', 'Sunucu › Ayarlar › Bellek ve güç', '/server?tab=settings&view=power'],
 	['servisler', 'Sunucu › Servisler', '/server?tab=services'],
+	['servis', 'Sunucu › Servisler › Servis', '/server/services/atc-agent.service'],
 	['sunucu-gunluk', 'Sunucu › Günlük', '/server?tab=journal'],
 	['terminal', 'Terminal', '/?open=terminal'],
 	['dosyalar', 'Dosyalar', '/?open=files&path=%2Fsrv%2Fapps'],
@@ -92,7 +93,7 @@ export const SHOTS = [
 		'magaza-uygulama-durumu',
 		'Uygulama mağazası › Uygulamanın durumu',
 		'/store?tab=installed',
-		['uptime-kuma için işlemler', 'menuitem:Durumunu gör…']
+		['grafana için işlemler', 'menuitem:Durumunu gör…']
 	],
 	['magaza-sablonlar', 'Uygulama mağazası › Şablonlarım', '/store?tab=templates'],
 	['magaza-sablon-duzenle', 'Uygulama mağazası › Şablon', '/store?tab=templates', 'Şablon ekle…'],

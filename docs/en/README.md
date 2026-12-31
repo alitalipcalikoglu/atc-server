@@ -4,6 +4,8 @@
 
 The documents follow the same order as the panel's menu: each page has one document, and each tab has one section in that document. The book button in a page's header opens the section for the tab you are on.
 
+On every page of the panel, **Ctrl+K** (**⌘K** on a Mac) opens the search: pages, sites, apps, containers, stacks and databases are found from one place. The shortcut does not work while a window is open or inside the terminal. Read-only accounts do not have the search.
+
 ## Getting started
 
 - [Installation](installation.md): installing on a new server, the firewall, updating, troubleshooting, signing in to the panel again, removal.

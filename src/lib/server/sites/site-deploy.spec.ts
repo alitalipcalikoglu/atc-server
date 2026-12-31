@@ -1,6 +1,5 @@
 import * as m from '#lib/paraglide/messages.js';
 import { describe, expect, it } from 'vitest';
-import { listDeploys } from '#lib/server/apps/deploy-records.js';
 import { createSite, getSite, siteInput } from '#lib/server/sites/sites.js';
 import { gitAccount } from '#lib/server/db/schema.js';
 import { encryptSecret } from '#lib/server/crypto.js';
@@ -14,7 +13,7 @@ import {
 import { interruptOnBoot } from '#lib/server/platform/job-store.js';
 import { deploy } from '#lib/server/db/schema.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { testDb } from '#lib/server/db/db-testing.js';
+import { listDeploys, testDb } from '#lib/server/db/db-testing.js';
 
 function fakeAgent(
 	failStep?: string,

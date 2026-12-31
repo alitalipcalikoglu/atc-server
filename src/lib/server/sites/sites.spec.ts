@@ -13,7 +13,6 @@ import {
 	CADDY_PIECE,
 	handOver,
 	loadSites,
-	refusedSiteIds,
 	resetRefusedSites,
 	caddyAfterUndo,
 	caddyLater,
@@ -48,6 +47,10 @@ import { testDb } from '#lib/server/db/db-testing.js';
 vi.mock('node:timers/promises', () => ({
 	setTimeout: (ms: number) => new Promise((r) => setTimeout(r, ms))
 }));
+
+/** How many sites a config answers for with 503: those Caddy did not take. */
+const closedIn = (cfg: unknown): number =>
+	JSON.stringify(cfg).split('"status_code":503').length - 1;
 
 describe('sites', () => {
 	it('slugifies turkish names', () => {
@@ -459,12 +462,12 @@ describe('sites', () => {
 			}) as never
 		};
 		// everything is taken: remembered as accepted
-		await loadSites(db, panel, [], a);
-		expect(refusedSiteIds()).toEqual([]);
+		const taken = await loadSites(db, panel, [], a);
+		expect(closedIn(taken.cfg)).toBe(0);
 		// Caddy was updated and no longer takes the site "old" as it is
 		refuses = 'old';
 		const r = await loadSites(db, panel, [], a);
-		expect(refusedSiteIds()).toEqual(['old']);
+		expect(closedIn(r.cfg)).toBe(1);
 		const routes = (
 			r.cfg as { apps: { http: { servers: { atc: { routes: Record<string, unknown>[] } } } } }
 		).apps.http.servers.atc.routes;
@@ -483,7 +486,8 @@ describe('sites', () => {
 		refuses = 'fresh';
 		resetRefusedSites();
 		await expect(loadSites(db, panel, [], a)).rejects.toThrow('site "fresh": unknown field');
-		expect(refusedSiteIds()).toEqual([]);
+		refuses = null;
+		expect(closedIn((await loadSites(db, panel, [], a)).cfg)).toBe(0);
 	});
 
 	// regression: a reason all sites share (the certificate files, the panel's own part) made
@@ -513,7 +517,6 @@ describe('sites', () => {
 		for (alone of [false, true]) {
 			bad = true;
 			await expect(loadSites(db, panel, [], a)).rejects.toThrow('tls');
-			expect(refusedSiteIds()).toEqual([]);
 			bad = false;
 			const { cfg } = await loadSites(db, panel, [], a);
 			expect(JSON.stringify(cfg)).not.toContain('"status_code":503');

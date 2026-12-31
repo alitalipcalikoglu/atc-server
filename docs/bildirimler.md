@@ -36,7 +36,7 @@ Hesaplarla ilgili iki olayın anahtarı yoktur, her zaman kaydedilir: **Yeni bir
 - **Sessiz saatler** (Bildirimler > Kurallar) açıksa kritik olmayan bildirimler o saatlerde bekletilir ve süre bitince gider. Kritik bildirimler beklemez.
 - Çözülmemiş bir uyarı aralıklarla yeniden gönderilir; çözülünce ya da siz susturunca durur.
 - **Çökmeler** anahtarı açıkken, kendiliğinden duran ya da sürekli yeniden başlayan uygulama ve kapsayıcılar bildirilir. Panelden ya da elle durdurulanlar, hangi kodla kapanırlarsa kapansınlar, bildirilmez.
-- Posta sunucusunda dört saatten uzun süredir bekleyen postalar kritik olmayan bir uyarı açar; bekleyen kalmayınca kapanır. Nedenleri **Posta › Gönderim** sekmesindeki kuyrukta yazar.
+- Posta sunucusunda en az üç posta dört saatten uzun süredir bekliyorsa kritik olmayan bir uyarı açılır; sayı üçün altına inince kapanır. Nedenleri **Posta › Gönderim** sekmesindeki kuyrukta yazar.
 
 ### Dış gözetim
 

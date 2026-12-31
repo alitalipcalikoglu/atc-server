@@ -22,7 +22,6 @@
 		open = $bindable(false),
 		title,
 		description,
-		start = '/',
 		dirsOnly = false,
 		writable = false,
 		onpick
@@ -30,8 +29,6 @@
 		open?: boolean;
 		title: string;
 		description?: string;
-		/** Directory shown first. */
-		start?: string;
 		/** Files are hidden and only a directory can be picked. */
 		dirsOnly?: boolean;
 		/** Something will be written there: read-only disks cannot be chosen. */
@@ -77,7 +74,7 @@
 		loading = true;
 		try {
 			places = (await getJson<Replies['files/places']>('/api/files/places')).places;
-			if (places.length === 1) choose(places[0], start);
+			if (places.length === 1) choose(places[0], '/');
 		} catch {
 			error = m.path_picker_error();
 		} finally {

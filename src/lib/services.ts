@@ -1,5 +1,4 @@
 // Client-safe helpers for the services pages: protected units, action list and status tones.
-import type { ActionResult } from '$app/forms';
 import type { Tone } from '#lib/components/app/tone.js';
 
 /** Units the panel never offers stop/disable for (the agent refuses them too). */
@@ -42,9 +41,3 @@ export type LogRow = {
 	/** Bold word before the text, e.g. the translated priority name. */
 	prefix?: string;
 };
-
-/** Result of a form action as seen by `use:enhance` callbacks. */
-export type ActionOutcome = ActionResult<
-	Record<string, unknown> | undefined,
-	Record<string, unknown> | undefined
->;

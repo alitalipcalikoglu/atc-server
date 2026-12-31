@@ -4,7 +4,7 @@ The **Security** page manages the server's doors: the firewall, SSH, Linux users
 
 ## Overview
 
-The **Findings** card lists the risks that the server leaves open at the moment, with their severity (High, Medium, Low). Each one is fixed in the related tab:
+The **Findings** card lists the risks that the server leaves open at the moment, with their severity (High or Medium). Each one is fixed in the related tab:
 
 - The panel runs over plain http ([Panel running on plain http](panel-security.md#panel-running-on-plain-http)). It is fixed in the **Sites › Panel address** tab.
 - The firewall is off or is not installed.

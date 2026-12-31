@@ -1,7 +1,7 @@
-// The versions this project pins (the Node the panel is built and run with, restic, rclone) against
-// what their makers publish: a pin stays until somebody moves it, and nothing said when a newer one,
-// often a security fix, was out. Run daily by .github/workflows/pins.yml, which fails when one is
-// behind; moving a pin stays a change somebody makes and tests.
+// The versions this project pins (the Node the panel is built and run with, restic, rclone, Caddy and
+// its WAF rules) against what their makers publish: a pin stays until somebody moves it, and nothing
+// said when a newer one, often a security fix, was out. Run daily by .github/workflows/pins.yml,
+// which fails when one is behind; moving a pin stays a change somebody makes and tests.
 //   node scripts/pins-check.mjs
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

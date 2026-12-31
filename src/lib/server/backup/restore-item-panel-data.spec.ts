@@ -31,7 +31,7 @@ import {
 	vpnDevice,
 	vpnRule
 } from '#lib/server/db/schema.js';
-import { scheduledTasks, unschedule } from '#lib/server/platform/scheduler.js';
+import { scheduledTasks, stopScheduler } from '#lib/server/platform/scheduler.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { eq } from 'drizzle-orm';
 
@@ -56,8 +56,7 @@ describe('panel data', () => {
 		await place('panel', 'settings');
 		const job = scheduledTasks().find((t) => t.name === 'maintenance.prune');
 		expect(job?.expr).toBe('30 1 * * *');
-		unschedule('maintenance.prune');
-		unschedule('updates.check');
+		stopScheduler();
 	});
 
 	it('brings uptime checks back with a fresh state', async () => {

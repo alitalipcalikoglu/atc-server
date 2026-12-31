@@ -116,7 +116,7 @@ The report is written into the `tour-report` folder, in a folder opened with its
 | If the action… | Where to write it (in `agent/src`) |
 | --- | --- |
 | changes a container, image, volume, stack, app or service | `resource-lock.ts`, `resourcesOf`: which resource it holds |
-| is a long read | `limiter.ts`, `HEAVY_OPS`: they run one after another |
+| is a long read | `limiter.ts`, `HEAVY_OPS`: at most four run at once, the others wait |
 | may clash with a job that an old agent left behind | `limiter.ts`, `LEFTOVER_CONFLICTS`: it is refused until that job ends |
 | uses a lot of memory or CPU | `worker-process.ts`, `WORKER_OPS`: it runs in a separate, limited process. `memory-guard.ts`, `HUNGRY`: it does not start if there is no free memory |
 | fills the disk | `disk-guard.ts`, `GROWING`: it is stopped before the room runs out |
@@ -152,7 +152,7 @@ Most of the bugs in the last releases came from two jobs done at the same time o
 | --- | --- | --- | --- |
 | Build, backup, restore, big file jobs | the heavy job places (`platform/heavy-jobs.ts`), two jobs at the same time | waits | it is part of the first job |
 | Taking a backup and restoring from a backup | `besideNoBackup` (`backup/backup-gate.ts`) | waits | it is part of the first job |
-| Backup repository | `inTurn` (`backup/backup-runs.ts`) | waits | **not called**, it waits for itself |
+| Backup repository | `inTurn` (`backup/repo-turn.ts`) | waits | **not called**, it waits for itself |
 | A job that wants the mail server alone | `holdMail` (`mail/turn.ts`) | is refused | it is part of the first job |
 | A change on the mail server | `inMailTurn` (`mail/turn.ts`) | waits | **not called**, it waits for itself |
 | The app's processes and where its visitors go | `inAppTurn`, `appTurnLater`, `changeProcess` (`apps/app-turn.ts`) | waits | it is part of the first job |

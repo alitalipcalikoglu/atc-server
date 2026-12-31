@@ -14,7 +14,6 @@ import { deploy, job as jobTable, jobQueue, notificationEvent } from '#lib/serve
 import {
 	enqueue,
 	finishQueued,
-	isQueued,
 	postponeQueued,
 	queuedState,
 	QUEUE_MAX_ATTEMPTS,
@@ -28,6 +27,10 @@ import { dbJobStore, interruptOnBoot, KEEP_JOBS } from './job-store.js';
 import { getJob, listJobs, resetJobs, setJobStore, startAnyJob as startJob } from './jobs.js';
 import { z } from 'zod';
 import { testDb } from '#lib/server/db/db-testing.js';
+
+/** Whether the key waits in the line. */
+const isQueued = (key: string): boolean =>
+	state.db!.select().from(jobQueue).where(eq(jobQueue.key, key)).get() !== undefined;
 
 const ended = (id: string) =>
 	vi.waitFor(() => expect(getJob(id)?.status).not.toBe('running'), { timeout: 2000 });

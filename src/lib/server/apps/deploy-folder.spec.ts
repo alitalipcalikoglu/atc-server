@@ -3,12 +3,11 @@ import { fakeAgent, okFetch } from './deploy-testing.js';
 import { describe, expect, it } from 'vitest';
 import { createApp, currentRoot, getApp, updateApp } from '#lib/server/apps/apps.js';
 import { appInput } from '#lib/server/apps/app-input.js';
-import { listDeploys } from '#lib/server/apps/deploy-records.js';
 import { refusedDeploy } from '#lib/server/apps/deploy-release.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { Db } from '#lib/server/db/index.js';
-import { testDb } from '#lib/server/db/db-testing.js';
+import { listDeploys, testDb } from '#lib/server/db/db-testing.js';
 
 describe('an app in a folder of its repository', () => {
 	const deps = (db: Db, agent: AgentLike, at: string) => ({

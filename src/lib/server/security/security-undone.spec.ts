@@ -29,11 +29,11 @@ vi.mock('#lib/server/db/durable.js', () => ({
 		disk.fails ? Promise.reject(new Error('EIO')) : Promise.resolve(void disk.synced++)
 }));
 
-import { isOpen, recentEvents } from '#lib/server/notify/events.js';
+import { isOpen } from '#lib/server/notify/events.js';
 import { getSetting } from '#lib/server/settings.js';
 import { reapplyVpn, tellUndone } from './security-undone.js';
 import { sampleSelf } from '#lib/server/panel/self.js';
-import { testDb } from '#lib/server/db/db-testing.js';
+import { recentEvents, testDb } from '#lib/server/db/db-testing.js';
 
 const at = '2026-12-23T20:10:00.000Z';
 function fresh() {

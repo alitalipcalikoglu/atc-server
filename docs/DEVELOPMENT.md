@@ -116,7 +116,7 @@ Rapor `tour-report` klasöründe, tarihiyle açılan klasöre yazılır: anormal
 | İşlem… | Yazılacağı yer (`agent/src` içinde) |
 | --- | --- |
 | bir kapsayıcıyı, imajı, birimi, yığını, uygulamayı ya da hizmeti değiştiriyor | `resource-lock.ts`, `resourcesOf`: hangi kaynağı tuttuğu |
-| uzun süren bir okuma | `limiter.ts`, `HEAVY_OPS`: sırayla koşar |
+| uzun süren bir okuma | `limiter.ts`, `HEAVY_OPS`: aynı anda en çok dördü koşar, ötekiler bekler |
 | eski bir ajanın bıraktığı işle çakışabilir | `limiter.ts`, `LEFTOVER_CONFLICTS`: o iş bitene kadar reddedilir |
 | çok bellek ya da işlemci harcıyor | `worker-process.ts`, `WORKER_OPS`: ayrı, sınırlı süreçte koşar; `memory-guard.ts`, `HUNGRY`: boş bellek yoksa başlamaz |
 | diski dolduruyor | `disk-guard.ts`, `GROWING`: yer bitmeden durdurulur |
@@ -152,7 +152,7 @@ Son sürümlerdeki hataların çoğu, aynı şey üzerinde aynı anda yapılan i
 | --- | --- | --- | --- |
 | Derleme, yedek, geri yükleme, büyük dosya işleri | ağır iş yerleri (`platform/heavy-jobs.ts`), aynı anda iki iş | bekler | ilk işin parçasıdır |
 | Yedek alma ve yedekten geri yükleme | `besideNoBackup` (`backup/backup-gate.ts`) | bekler | ilk işin parçasıdır |
-| Yedek deposu | `inTurn` (`backup/backup-runs.ts`) | bekler | **çağrılmaz**, kendini bekler |
+| Yedek deposu | `inTurn` (`backup/repo-turn.ts`) | bekler | **çağrılmaz**, kendini bekler |
 | Posta sunucusunu tek başına isteyen iş | `holdMail` (`mail/turn.ts`) | reddedilir | ilk işin parçasıdır |
 | Posta sunucusunda değişiklik | `inMailTurn` (`mail/turn.ts`) | bekler | **çağrılmaz**, kendini bekler |
 | Uygulamanın süreçleri ve ziyaretçilerinin gittiği yer | `inAppTurn`, `appTurnLater`, `changeProcess` (`apps/app-turn.ts`) | bekler | ilk işin parçasıdır |

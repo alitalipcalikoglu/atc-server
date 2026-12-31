@@ -168,9 +168,6 @@ export function* auditCsvPages(
 	}
 }
 
-export const auditCsv = (f: AuditFilter, db: Db = getDb()): string =>
-	[...auditCsvPages(f, db)].join('');
-
 /** The export as a download: a page is read when the browser has taken the one before. */
 export function auditCsvStream(f: AuditFilter, db: Db = getDb()): ReadableStream<Uint8Array> {
 	const pages = auditCsvPages(f, db);

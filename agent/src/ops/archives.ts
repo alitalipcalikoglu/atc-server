@@ -240,7 +240,7 @@ const opening = new Set<string>();
 
 /** Removes what an earlier agent left of archives it was opening. */
 export async function sweepExtracts(): Promise<number> {
-	// its programs may still write there: they are ended first (worker-process.ts)
+	// its programs may still write there: they are ended first (worker-leftovers.ts)
 	if (workerState() === 'waiting') return 0;
 	let swept = 0;
 	for (const name of await readdir(extractNotes()).catch(() => [] as string[])) {

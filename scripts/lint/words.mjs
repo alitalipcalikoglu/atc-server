@@ -65,7 +65,15 @@ const GLOSSARY_PHRASES = ['iki aşamalı', 'İki aşamalı'].map((word) => ({
 	term: 'iki adımlı doğrulama'
 }));
 
-const wordAlone = (word) => new RegExp(`(?<![\\p{L}\\d/.:_-])${word}(?![\\p{L}\\d/.:_-])`, 'u');
+/** Products whose names hold such a word. */
+const PRODUCTS = /Better Stack|Uptime Kuma/g;
+
+/** The word by itself, in the plural too, and at the start of a sentence (`Konteynerler`). */
+const wordAlone = (word) =>
+	new RegExp(
+		`(?<![\\p{L}\\d/.:_-])[${word[0]}${word[0].toUpperCase()}]${word.slice(1)}(?:l[ae]r\\p{L}*)?(?![\\p{L}\\d/.:_-])`,
+		'u'
+	);
 
 /** The user documents (README and docs/*.md) hold to the same terms; code, links and quotes do not count. */
 export function checkGlossaryDoc(glossary, path, text) {
@@ -82,6 +90,7 @@ export function checkGlossaryDoc(glossary, path, text) {
 			.replace(/`[^`]*`/g, ' ')
 			.replace(/\]\([^)]*\)/g, ' ')
 			.replace(/https?:\S+/g, ' ')
+			.replace(PRODUCTS, ' ')
 			.replace(/[“"][^”"]*[”"]/g, ' ')
 			.replace(/\([a-z ]+\)/g, ' ');
 		for (const { word, term } of terms)
@@ -103,6 +112,7 @@ const proseOf = (value) =>
 	).map((text) =>
 		String(text)
 			.replace(/\{[^}]*\}/g, ' ')
+			.replace(PRODUCTS, ' ')
 			.replace(/[“"'‘`][^”"'’`]*[”"'’`]/g, ' ')
 			.replace(/\([a-z ]+\)/g, ' ')
 	);
@@ -115,8 +125,7 @@ export function checkGlossary(glossary, messages) {
 	for (const [key, value] of Object.entries(JSON.parse(messages))) {
 		if (key in GLOSSARY_NAMED) continue;
 		for (const { word, term } of terms) {
-			const alone = new RegExp(`(?<![\\p{L}\\d/.:_-])${word}(?![\\p{L}\\d/.:_-])`, 'u');
-			if (proseOf(value).some((text) => alone.test(text)))
+			if (proseOf(value).some((text) => wordAlone(word).test(text)))
 				out.push({
 					path: 'messages/tr.json',
 					line: lineOf(key),

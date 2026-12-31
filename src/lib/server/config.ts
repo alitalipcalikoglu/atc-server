@@ -42,7 +42,6 @@ export interface Config {
 	readonly ACME_DIRECTORY: string;
 	readonly BACKUP_CRON: string | undefined;
 	readonly LOG_LEVEL: string;
-	readonly PRODUCTION: boolean;
 }
 
 /** Fixed development key; never accepted in production. */
@@ -98,8 +97,7 @@ export function parseConfig(
 		PANEL_SOCKET: p.PANEL_SOCKET,
 		ACME_DIRECTORY: p.ACME_DIRECTORY,
 		BACKUP_CRON: p.BACKUP_CRON,
-		LOG_LEVEL: p.LOG_LEVEL,
-		PRODUCTION: production
+		LOG_LEVEL: p.LOG_LEVEL
 	});
 }
 

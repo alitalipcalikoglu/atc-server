@@ -113,7 +113,7 @@ The new server may have a different CPU architecture from the old one (amd64 ins
 | Docker volumes: databases copied as they are while stopped, copies with the "May be inconsistent" label | Comes on the same architecture. Do not count on it opening on a different architecture: a PostgreSQL data folder does not move between architectures. Before the move, take a backup while the database is running. |
 | Other files in Docker volumes | Comes. |
 | Images | The backup installs with the image's digest (`image@sha256:…`). The digest of a multi-architecture image works on every architecture. An image published for only a single architecture does not work on the other one: its container does not start. Install that stack again by writing the image's equivalent on the new architecture in the compose file. The volumes can be restored from the backup separately. |
-| Panel records, certificates, server settings | Comes. |
+| Panel data, certificates, server settings | Comes. |
 
 A restore that changes architecture or version is not tried in the automatic tests. The table above follows from how the backup is taken. Try it once on the new server before the day of the move, and do not turn off the old server until everything works.
 
@@ -125,7 +125,7 @@ A restore that changes architecture or version is not tried in the automatic tes
 | Firewall rules, SSH settings, fail2ban settings | **Server settings**, with a separate confirmation |
 | Linux users: name, sudo rights, SSH public keys, disk quota | **Server settings**, with a separate confirmation. Users are created without a password |
 | Time zone, size of the swap space, automatic security updates | **Server settings**, with a separate confirmation. Swap is created only if there is none at all |
-| Certificates that you uploaded and that were obtained with DNS | Together with the panel records |
+| Certificates that you uploaded and that were obtained with DNS | Together with the panel data |
 
 | Not in the backup | What to do |
 | --- | --- |
@@ -135,7 +135,7 @@ A restore that changes architecture or version is not tried in the automatic tes
 | The plain password files of remote disks and image registries on the server | The panel keeps them encrypted in its own database. When you mount the remote disk again, the files are written again |
 | Panel users and API keys | Open and create them again |
 
-### Restoring panel records
+### Restoring panel data
 
 When monitors, scheduled tasks, notification channels, the VPN and the DNS provider are restored:
 
@@ -198,6 +198,7 @@ A file written to a remote disk that is connected with SFTP, S3 or WebDAV first 
 
 - While the upload continues, the backup waits, and it writes in its log how many files are left.
 - If no file crosses to the other side for ten minutes (the quota is full, the remote server refuses to write, the connection is cut), the backup closes with the **With warnings** state and writes how many files stand only on this server. The retention rule does not run that night: the old ones are not deleted until the new backup reaches the other side.
+- Even if files keep crossing, the backup waits for at most six hours, and then closes with the same warning.
 - For a remote disk none of whose files has been uploaded for an hour, a **Remote disk upload waiting** notification opens. It closes when the upload ends.
 
 The **Maximum upload speed** field in the remote disk form limits the upload (megabytes per second, 0 is no limit). If there is no limit, a big backup can use all of the server's outgoing line. Download is not limited.
@@ -261,7 +262,7 @@ restic keeps a copy of the index information of remote repositories on the serve
 
 ### If the server's name changes
 
-The panel writes into every snapshot an ID that is particular to the server, together with the server's name. The retention rule thins out only this server's backups. This way, even if two servers with the same name back up to a single repository, they do not delete each other's backups. The ID belongs to the machine: if the panel records are restored to another machine, a new ID is created there. If you copied a virtual machine (a clone, a disk image), the copy has the same ID, and the two thin out each other's backups. Before you use the panel on the copy, run `sudo rm -f /etc/machine-id /var/lib/dbus/machine-id && sudo systemd-machine-id-setup` there and restart the machine. For old backups without an ID (before 1.69.0), which server took them cannot be known by the name alone. None of them is deleted until you say. The Snapshots tab counts the backups without an ID and those taken on other servers. If they are this server's or your old server that you moved from, include them in the rule with **Count as this server's…**. Do not count as this server's the backups of another server that is still taking backups: that server's backups are thinned out too.
+The panel writes into every snapshot an ID that is particular to the server, together with the server's name. The retention rule thins out only this server's backups. This way, even if two servers with the same name back up to a single repository, they do not delete each other's backups. The ID belongs to the machine: if the panel data is restored to another machine, a new ID is created there. If you copied a virtual machine (a clone, a disk image), the copy has the same ID, and the two thin out each other's backups. Before you use the panel on the copy, run `sudo rm -f /etc/machine-id /var/lib/dbus/machine-id && sudo systemd-machine-id-setup` there and restart the machine. For old backups without an ID (before 1.69.0), which server took them cannot be known by the name alone. None of them is deleted until you say. The Snapshots tab counts the backups without an ID and those taken on other servers. If they are this server's or your old server that you moved from, include them in the rule with **Count as this server's…**. Do not count as this server's the backups of another server that is still taking backups: that server's backups are thinned out too.
 
 ### Locks left in the repository
 

@@ -26,7 +26,7 @@ If the server has a `wg0` connection that the panel did not set up, the panel le
 
 A phone or a computer is a device.
 
-- **Add a device…**: give it a name (at most 40 characters; letters, digits, spaces, dots, hyphens). The device gets an address in the VPN network and a key pair.
+- **Add a device…**: give it a name (at most 40 characters; letters, digits, spaces, dots, hyphens, underscores). At most 250 devices can be added. The device gets an address in the VPN network and a key pair.
 - The device's private key is **not stored** on the server. The configuration file and the QR code are shown **once**, only when the device is added or new keys are given. On a phone, in the WireGuard app, choose Add tunnel › Scan QR code. On a computer, download the file and add it to the app as a tunnel. When you close the window, you cannot see the file again.
 - **Give new keys…**: the old file becomes invalid at once, and the new one is shown once. Use it for a lost device or a leaked file.
 - **Disable…** / **Enable…**: the device's connection is cut or restored without deleting it. The same file stays valid.
@@ -86,7 +86,7 @@ If a device has never connected, the panel looks at the packet counter of the fi
 
 ## Backup and restore
 
-The VPN is one of the **Panel records** parts of a backup (together with monitoring, tasks, DNS and your own templates). The backup carries the VPN settings, the devices and the access rules. The devices' private keys are not in the backup either, because they are not on the server.
+The VPN is one of the **Panel data** parts of a backup (together with monitoring, tasks, DNS and your own templates). The backup carries the VPN settings, the devices and the access rules. The devices' private keys are not in the backup either, because they are not on the server.
 
 When you restore:
 

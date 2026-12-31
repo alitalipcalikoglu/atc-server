@@ -62,7 +62,7 @@ Of **the database backups that the panel takes by itself**, the last 5 for each 
 ## Changing the version
 
 - **The current image of the same version**: a backup is taken first, then the database restarts with the same data.
-- **Move to another version…**: a backup is taken and loaded into a new volume with the version you choose. The name, port, password and connection details do not change. Connected apps cannot reach the database during this time. It is safest to try the new version first with **Restore to a new database…**.
+- **Move to another version…**: a backup is taken and loaded into a new volume with the version you choose. The name, port, password and connection details do not change. Connected apps cannot reach the database during this time. The old data is not deleted: it stays in the list as a separate, stopped database with "(old <version>)" after its name. If a step fails, the old version starts again with the same data. It is safest to try the new version first with **Restore to a new database…**.
 
 ## Common cases
 

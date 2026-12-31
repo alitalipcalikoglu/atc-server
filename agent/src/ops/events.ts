@@ -164,7 +164,7 @@ defineOp('events.follow', async (_p, ctx: OpContext) => {
 		},
 		signal
 	);
-	// pm2's own log: an app that crashes or is restarted by pm2 (one PM2_HOME, see pm2.ts)
+	// pm2's own log: an app that crashes or is restarted by pm2 (one PM2_HOME, see pm2-client.ts)
 	followFile(
 		`${PM2_HOME}/pm2.log`,
 		(line) => {

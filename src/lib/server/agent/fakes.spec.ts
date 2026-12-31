@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { appProcess, listRuntimes } from '#lib/server/apps/app-runtime.js';
+import { appProcesses, listRuntimes } from '#lib/server/apps/app-runtime.js';
 import { loadDisks, loadInfo } from '#lib/server/host/monitor.js';
 import { getService, listProcesses, listServices, listUpdates } from '#lib/server/host/system.js';
 import { loadSystemSettings } from '#lib/server/host/system-settings.js';
@@ -36,7 +36,7 @@ it.each([
 		'an app',
 		async () => {
 			await startFakeApp('app-shop');
-			return appProcess({ id: 'shop' });
+			return appProcesses(['shop']);
 		}
 	],
 	['crontab', listCrontab]

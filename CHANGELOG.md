@@ -2,6 +2,14 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [Yayımlanmadı]
+
+### Değişiklikler
+
+- **Belgeler.** Kullanım belgeleri panelin bugünkü davranışıyla karşılaştırıldı ve yanlış kalan yerler düzeltildi: mağaza cevapları, Python uygulamalarının başlangıcı, içinde disk bağlı klasörler, uzak diske yedeğin bekleme süresi, posta ve sunucu bildirimleri. Ctrl+K araması ile terminal ve dosya pencerelerinin adresleri de yazıldı.
+- **Uygulama mağazası.** Kurulu uygulamanın durum penceresi, panelin geri kalanı gibi "kapsayıcı" der.
+- **Temizlik.** Hiçbir yerde kullanılmayan kod ve `mode-watcher` paketi kaldırıldı. Panelin davranışı değişmedi.
+
 ## [1.93.10] - 2026-12-31
 
 ### Düzeltmeler

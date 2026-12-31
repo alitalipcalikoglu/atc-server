@@ -52,7 +52,6 @@ import {
 import {
 	pruneSamples,
 	rollupHours,
-	uptimeHistory,
 	uptimeRange,
 	uptimePercents,
 	unseenIn
@@ -119,7 +118,7 @@ describe('history', () => {
 			'7d': 60,
 			'30d': 60
 		});
-		const points = uptimeHistory(blog, '24h', state.db!, now);
+		const points = uptimeRange(blog, '24h', state.db!, now).points;
 		// the four recent ones share one 5-minute bucket: failures are left out of the average
 		expect(points).toEqual([{ at: '2026-12-19T11:55:00.000Z', ms: 200, up: 75 }]);
 		await pruneSamples(state.db!, now);
@@ -130,7 +129,7 @@ describe('history', () => {
 			'7d': 60,
 			'30d': 60
 		});
-		expect(uptimeHistory(blog, '7d', state.db!, now).map((p) => p.up)).toEqual([0, 75]);
+		expect(uptimeRange(blog, '7d', state.db!, now).points.map((p) => p.up)).toEqual([0, 75]);
 	});
 
 	it('keeps the hours as long as the setting says, with the longer ranges to match', async () => {

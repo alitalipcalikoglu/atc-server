@@ -29,10 +29,10 @@ Bir adım tek komuttur ve doğrudan çalıştırılır. İçinde `&&`, `|`, `>`,
 
 | Seçenek | Ne yapar |
 | --- | --- |
-| Kendiliğinden | Ecosystem dosyasını, `start` betiğini ya da çatının ürettiği sunucuyu bulur |
+| Kendiliğinden bulunsun | Sırayla ecosystem dosyasına, `start` betiğine, çatının ürettiği sunucuya ve `dist`, `build`, `out` gibi klasörlere bakar |
 | Bir dosya | Yazdığınız JavaScript dosyasını Node ile başlatır |
 | Bir komut | Komutu kabukta, uygulamanın hesabıyla çalıştırır (ör. `python3 app.py`); uygulama `PORT` değişkenindeki bağlantı noktasını dinlemelidir |
-| Bir klasörü yayınla | Derleme çıktısını küçük bir dosya sunucusuyla yayınlar |
+| Klasörü statik site olarak yayınla | Derleme çıktısını küçük bir dosya sunucusuyla yayınlar |
 
 ### PHP uygulamaları
 
@@ -139,7 +139,7 @@ Dağıtım yeni bir sürüm klasörü hazırlar, uygulamayı o sürüme geçirir
 
 ### Sağlık denetimi
 
-Süreç başladıktan sonra panel, uygulamanın kendi portuna (`127.0.0.1`) sağlık denetimi yolundan istek atar. Süre dolana kadar saniyede bir dener.
+Süreç başladıktan sonra panel, uygulamanın kendi portuna (`127.0.0.1`) sağlık denetimi yolundan istek atar. İlk 5 saniyede saniyede beş kez, sonra süre dolana kadar saniyede bir dener.
 
 - Uygulama yalnızca **sağlıklı sayılan yanıt kodlarından** biriyle yanıt verirse sağlıklıdır.
   - Ayar: Uygulama › Ayarlar › Sağlık denetimi › "Sağlıklı sayılan yanıt kodları".

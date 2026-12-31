@@ -40,7 +40,7 @@ Bağlantı kaydetmeden önce denenir. Yanıt gelmezse ya da anahtarın izni eksi
 
 ## İzleme ve bildirimler
 
-Her sunucuya dakikada bir sorulur. Üç kez üst üste yanıt gelmezse ya da anahtar kabul edilmezse **İzlenen sunucu yanıt vermiyor** bildirimi gönderilir; yanıt gelince bildirim kapanır. Bu panelin DNS'i çalışmıyorsa öteki sunucular suçlanmaz.
+Her sunucuya dakikada bir sorulur. Üç kez üst üste yanıt gelmezse bildirim gönderilir. Sunucu anahtarı kabul etmezse ya da adreste başka bir sunucu varsa bildirim ilk bakışta gelir ve nedeni başlığında yazar. Sunucu yeniden doğru yanıt verince bildirim kapanır. Bu panelin DNS'i çalışmıyorsa öteki sunucular suçlanmaz.
 
 Öteki sunucunun kendi uyarıları (disk, servis, yedek) burada yalnızca görünür. Bildirimleri o sunucunun paneli kendi kanallarına gönderir.
 

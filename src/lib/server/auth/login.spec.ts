@@ -17,8 +17,7 @@ import {
 	pendingLogin,
 	setPendingLogin
 } from './login.js';
-import { recentEvents } from '#lib/server/notify/events.js';
-import { testDb } from '#lib/server/db/db-testing.js';
+import { recentEvents, testDb } from '#lib/server/db/db-testing.js';
 
 const NOW = new Date().toISOString();
 const PASSWORD = 'correct horse battery';

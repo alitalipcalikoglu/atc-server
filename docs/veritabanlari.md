@@ -62,7 +62,7 @@ Panelin **kendiliğinden aldığı veritabanı yedeklerinden** veritabanı baş�
 ## Sürüm değiştirmek
 
 - **Aynı sürümün güncel imajı**: önce yedek alınır, sonra veritabanı aynı verilerle yeniden başlar.
-- **Başka sürüme geçir…**: yedek alınır ve seçilen sürümle yeni bir birime yüklenir. Ad, port, parola ve bağlantı bilgileri değişmez; bu sırada bağlı uygulamalar veritabanına erişemez. Önce **Yeni veritabanına geri yükle…** ile yeni sürümü denemek en güvenlisidir.
+- **Başka sürüme geçir…**: yedek alınır ve seçilen sürümle yeni bir birime yüklenir. Ad, port, parola ve bağlantı bilgileri değişmez; bu sırada bağlı uygulamalar veritabanına erişemez. Eski veri silinmez: listede "(eski <sürüm>)" ekiyle, durdurulmuş ayrı bir veritabanı olarak kalır. Bir adım başarısız olursa eski sürüm aynı verilerle yeniden başlar. Önce **Yeni veritabanına geri yükle…** ile yeni sürümü denemek en güvenlisidir.
 
 ## Sık karşılaşılanlar
 

@@ -25,7 +25,7 @@ import {
 } from '#lib/server/db/schema.js';
 import { runMaintenance } from '#lib/server/panel/maintenance.js';
 import { pruneRuns } from '#lib/server/host/task-runs.js';
-import { uptimeHistory, uptimePercents } from '#lib/server/uptime/history.js';
+import { uptimePercents, uptimeRange } from '#lib/server/uptime/history.js';
 import { usageHistory } from '#lib/server/host/usage.js';
 
 const DAY = 86_400_000;
@@ -338,7 +338,7 @@ describe('database growth', () => {
 			const bytes = statSync(path).size;
 			const at = new Date(now);
 			const percentsMs = time(() => uptimePercents(db, at));
-			const historyMs = time(() => uptimeHistory('check-0', '30d', db, at));
+			const historyMs = time(() => uptimeRange('check-0', '30d', db, at));
 			const usageMs = time(() => usageHistory('app', 'app-0', '7d', db, at));
 			db.$client.close();
 			console.log(

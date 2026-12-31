@@ -12,7 +12,7 @@ import {
 import { registerMaintenance, runMaintenance, nightlySteps } from './maintenance.js';
 import { capRows, DEPLOY_LOG_CUT, pruneRecords, recordStatus, trimDeployLogs } from './records.js';
 import { DEFAULT_MAINTENANCE, DEFAULT_NIGHTLY } from '#lib/server/platform/maintenance-settings.js';
-import { scheduledTasks, unschedule } from '#lib/server/platform/scheduler.js';
+import { scheduledTasks, stopScheduler } from '#lib/server/platform/scheduler.js';
 import { setSetting } from '#lib/server/settings.js';
 import { sql } from 'drizzle-orm';
 import { createSite, siteInput } from '#lib/server/sites/sites.js';
@@ -277,7 +277,7 @@ describe('maintenance', () => {
 		setSetting('nightly', { ...DEFAULT_NIGHTLY, maintenance: '02:05' }, db);
 		registerMaintenance(db);
 		expect(at()).toBe('5 2 * * *');
-		unschedule('maintenance.prune');
+		stopScheduler();
 	});
 	it('runs every kind at once and honours changed limits', async () => {
 		const db = seeded();

@@ -37,14 +37,14 @@ import {
 } from './notification-actions.js';
 import { getChannel, listChannels, publicConfig } from './index.js';
 import { fakeSent } from '#lib/server/notify/channels/index.js';
-import { fire, getRules, openEvents, recentEvents } from './events.js';
+import { fire, getRules, openEvents } from './events.js';
 import { saveSubscription } from '#lib/server/notify/channels/webpush.js';
 import { loadNotifications, openAlertCount } from './notification-view.js';
 import { settingSchemas } from '#lib/server/settings.js';
 import { RULE_LIMITS } from '#lib/notifications.js';
 import { notificationOutbox } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
-import { testDb } from '#lib/server/db/db-testing.js';
+import { recentEvents, testDb } from '#lib/server/db/db-testing.js';
 
 function event(fields: Record<string, string> = {}) {
 	return {

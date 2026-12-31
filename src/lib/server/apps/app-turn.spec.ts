@@ -2,10 +2,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { ops } from '#lib/shared/agent/ops.js';
-import { appAction, appProcess } from './app-runtime.js';
+import { appAction, appProcesses } from './app-runtime.js';
 import { appBusy, appTurnLater, changeProcess, inAppTurn, PM2_OPS } from './app-turn.js';
 import { startFakeApp } from '#lib/server/agent/stand-ins-testing.js';
 import { gate, holdTurn, settledNow } from '#lib/server/platform/turns-testing.js';
+
+const processOf = async (id: string) => (await appProcesses([id])).get(id);
 
 vi.mock('#lib/server/agent/client.js', async (original) => ({
 	...(await original<Record<string, unknown>>()),
@@ -70,10 +72,10 @@ it('makes a stop wait for the deploy at its last steps', async () => {
 	const deploy = await holdTurn(appTurnLater, 'shop');
 	const stop = appAction({ id: 'shop' }, 'stop');
 	await settledNow();
-	expect((await appProcess({ id: 'shop' }))?.status).toBe('online');
+	expect((await processOf('shop'))?.status).toBe('online');
 	await deploy.free();
 	await stop;
-	expect((await appProcess({ id: 'shop' }))?.status).toBe('stopped');
+	expect((await processOf('shop'))?.status).toBe('stopped');
 });
 
 // regression: four releases in a row found one more place that changed the processes of an app

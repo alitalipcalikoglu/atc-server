@@ -163,24 +163,10 @@ const BUCKET_MS: Record<UptimeHistoryRange, number> = {
 	'365d': 86_400_000
 };
 
-/**
- * Share of the time in each range the target answered, null when there was no check in it. Each look
- * stands for its own time, so a change of the interval gives neither period more weight; the time a
- * silent target was asked less often counts as down. Exact: hours before
- * `summedUntil` from their sums, the rest from the samples. The day starts exactly 24 hours ago (its
- * samples are kept); the week and the month start at the top of the hour that began 7 or 30 days
- * ago (the samples of that time are gone, and a share of an hour's sum would be a guess). The cost
- * follows the number of checks and hours, never how often the checks ran.
- */
-export function uptimePercents(
-	db: Db = getDb(),
-	now = new Date()
-): Map<string, Record<UptimeRange, number | null>> {
-	return percentsOf(db, now);
-}
 /** The page's own percents hold this long: checks run once a minute, and each adds one sample. */
 export const PERCENTS_KEEP_MS = 20_000;
-let percentsKept: { at: number; of: string; value: ReturnType<typeof percentsOf> } | null = null;
+let percentsKept: { at: number; of: string; value: ReturnType<typeof uptimePercents> } | null =
+	null;
 /** Which checks there are and since when their figures count: with another answer nothing kept holds. */
 const figuresOf = (db: Db): string =>
 	JSON.stringify(
@@ -197,9 +183,9 @@ const figuresOf = (db: Db): string =>
  */
 export function uptimePercentsKept(
 	now = Date.now(),
-	read: () => ReturnType<typeof percentsOf> = () => percentsOf(getDb(), new Date(now)),
+	read: () => ReturnType<typeof uptimePercents> = () => uptimePercents(getDb(), new Date(now)),
 	of = figuresOf(getDb())
-): ReturnType<typeof percentsOf> {
+): ReturnType<typeof uptimePercents> {
 	if (
 		!percentsKept ||
 		percentsKept.of !== of ||
@@ -210,7 +196,16 @@ export function uptimePercentsKept(
 	return percentsKept.value;
 }
 export const forgetPercents = (): void => void (percentsKept = null);
-function percentsOf(db: Db, now: Date): Map<string, Record<UptimeRange, number | null>> {
+/**
+ * Share of the time in each range the target answered, null when there was no check in it. Each look
+ * stands for its own time, so a change of the interval gives neither period more weight; the time a
+ * silent target was asked less often counts as down. Exact: hours before
+ * `summedUntil` from their sums, the rest from the samples. The day starts exactly 24 hours ago (its
+ * samples are kept); the week and the month start at the top of the hour that began 7 or 30 days
+ * ago (the samples of that time are gone, and a share of an hour's sum would be a guess). The cost
+ * follows the number of checks and hours, never how often the checks ran.
+ */
+export function uptimePercents(db: Db, now: Date): Map<string, Record<UptimeRange, number | null>> {
 	const out = new Map<string, Record<UptimeRange, number | null>>();
 	const boundary = summedUntil(db);
 	const bound = Date.parse(boundary);
@@ -277,14 +272,6 @@ function percentsOf(db: Db, now: Date): Map<string, Record<UptimeRange, number |
 }
 
 export type UptimePoint = { at: string; ms: number; up: number };
-
-/** Average response time and share of successes per bucket, oldest first. */
-export const uptimeHistory = (
-	id: string,
-	range: UptimeHistoryRange,
-	db: Db = getDb(),
-	now = new Date()
-): UptimePoint[] => uptimeRange(id, range, db, now).points;
 
 /** The points of a range and the share of its checks that succeeded; null when there was none. */
 export function uptimeRange(
