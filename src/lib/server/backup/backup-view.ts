@@ -391,7 +391,7 @@ export async function loadBackups(
 	// the plan tab shows nothing of restic itself
 	const reads = pageReads('backups');
 	const status =
-		tab === 'plan' || tab === 'coverage'
+		tab === 'plan' || tab === 'coverage' || tab === 'service'
 			? null
 			: await reads.or(resticStatus(), null, 'restic.status');
 	const installed = status?.installed === true;

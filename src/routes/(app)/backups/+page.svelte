@@ -11,6 +11,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import BackupDialogs from './BackupDialogs.svelte';
 	import CoverageTab from './CoverageTab.svelte';
+	import DepotTab from './DepotTab.svelte';
 	import OverviewTab from './OverviewTab.svelte';
 	import PlanTab from './PlanTab.svelte';
 	import RepositoryTab from './RepositoryTab.svelte';
@@ -61,6 +62,8 @@
 			<CoverageTab {data} />
 		{:else if t === 'plan'}
 			<PlanTab {data} />
+		{:else if t === 'service'}
+			{#if data.depot}<DepotTab depot={data.depot} />{/if}
 		{:else}
 			<RepositoryTab {data} bind:active />
 		{/if}

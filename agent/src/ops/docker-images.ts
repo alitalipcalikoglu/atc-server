@@ -26,7 +26,10 @@ import {
 } from './docker-engine.ts';
 import { LINE_PARSED, Lines } from '../lines.ts';
 import { PASSING, pullAgain, pullPause } from './pull-retry.ts';
+import { mkdir, stat } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { isProtected, realPathOf } from '../protected-paths.ts';
 
 /** What the engine's pull takes: the repository, and the tag or the digest. */
 export function pullRef(image: string): { fromImage: string; tag: string } {
@@ -197,7 +200,31 @@ defineOp('docker.volume.remove', async ({ name }) => {
 	return { ok: true as const };
 });
 
-defineOp('docker.volume.create', async ({ name, stack }) => {
+/**
+ * The folder of a volume, made where it is to be. The place it is made in has to be there: a disk
+ * that is not mounted leaves an empty folder of its name, and the backups of other servers would
+ * fill the system's own disk. No link on the way: the volume would show a folder nobody chose.
+ */
+export async function volumeFolder(folder: string): Promise<string> {
+	const depot = dirname(folder);
+	const place = dirname(depot);
+	if (isProtected(folder) || (await realPathOf(folder)) !== folder)
+		throw new AgentError('forbidden', `${folder}: a link or a protected folder`);
+	if (!(await stat(place).catch(() => null))?.isDirectory())
+		throw new AgentError('not_found', `${place}: no such folder`);
+	for (const dir of [depot, folder])
+		await mkdir(dir, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => {
+			if (e.code !== 'EEXIST') throw e;
+		});
+	return folder;
+}
+
+defineOp('docker.volume.create', async ({ name, stack, folder }) => {
+	const DriverOpts = folder && {
+		type: 'none',
+		o: 'bind',
+		device: await volumeFolder(folder)
+	};
 	const Labels = stack && {
 		[COMPOSE_LABEL]: stack,
 		'com.docker.compose.volume': name.startsWith(`${stack}_`) ? name.slice(stack.length + 1) : name
@@ -206,7 +233,12 @@ defineOp('docker.volume.create', async ({ name, stack }) => {
 		await api(
 			'POST',
 			'/volumes/create',
-			{ Name: name, Driver: 'local', ...(Labels ? { Labels } : {}) },
+			{
+				Name: name,
+				Driver: 'local',
+				...(Labels ? { Labels } : {}),
+				...(DriverOpts ? { DriverOpts } : {})
+			},
 			60_000
 		)
 	);

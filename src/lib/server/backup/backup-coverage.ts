@@ -39,6 +39,8 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	task: part('tasks'),
 	remote_disk: whole,
 	backup_repo: whole,
+	// their backups lie on a disk of this server and are in no backup of it
+	depot_client: whole,
 	dns_cert: part('dns'),
 	uploaded_cert: part('dns'),
 	vpn_device: part('vpn'),

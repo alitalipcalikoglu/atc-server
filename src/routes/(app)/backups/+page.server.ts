@@ -27,6 +27,17 @@ import {
 	testAction,
 	unlockAction
 } from '#lib/server/backup/backup-actions.js';
+import {
+	depotAddAction,
+	depotCodeAction,
+	depotEditAction,
+	depotInstallAction,
+	depotLookAction,
+	depotRemoveAction,
+	depotRemoveClientAction,
+	depotSwitchAction,
+	depotView
+} from '#lib/server/depot/actions.js';
 import { loadBackups } from '#lib/server/backup/backup-view.js';
 import { BACKUP_TABS, SNAPSHOT_FILTERS } from '#lib/backups.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -51,7 +62,11 @@ export const load: PageServerLoad = async (event) => {
 		.max(1_000_000)
 		.catch(1)
 		.parse(event.url.searchParams.get('page') ?? undefined);
-	return forReader(event, { tab, tag, ...(await loadBackups(tab, tag, repo, page)) });
+	const [backups, depot] = await Promise.all([
+		loadBackups(tab, tag, repo, page),
+		tab === 'service' ? depotView(event) : null
+	]);
+	return forReader(event, { tab, tag, depot, ...backups });
 };
 
 export const actions: Actions = {
@@ -78,5 +93,13 @@ export const actions: Actions = {
 	deleteSnapshot: deleteSnapshotAction,
 	deleteAllSnapshots: deleteAllSnapshotsAction,
 	clearRuns: clearRunsAction,
-	pullDump: pullDumpAction
+	pullDump: pullDumpAction,
+	depotInstall: depotInstallAction,
+	depotSwitch: depotSwitchAction,
+	depotRemove: depotRemoveAction,
+	depotAdd: depotAddAction,
+	depotEdit: depotEditAction,
+	depotRemoveClient: depotRemoveClientAction,
+	depotCode: depotCodeAction,
+	depotLook: depotLookAction
 };

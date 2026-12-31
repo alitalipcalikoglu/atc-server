@@ -67,6 +67,7 @@ import {
 	POLICY_MAX,
 	SNAPSHOT_FILTERS
 } from '#lib/backups.js';
+import { readConnectionCode } from '#lib/depot.js';
 import type { Job } from '#lib/server/platform/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -78,7 +79,8 @@ const snapshotId = z.string().regex(/^[0-9a-f]{8,64}$/);
 const repoId = z.string().regex(/^[a-z0-9]{1,16}$/);
 const repoName = z.string().trim().max(60);
 
-/** A folder on a disk of this server (disks themselves are added elsewhere), or a backup server. */
+/** A folder on a disk of this server (disks themselves are added elsewhere), or a backup server:
+ * by the code another panel gave out, or field by field. */
 const repoForm = z.discriminatedUnion('where', [
 	z
 		.object({
@@ -87,6 +89,13 @@ const repoForm = z.discriminatedUnion('where', [
 			path: z.string().max(500),
 			password: z.string().max(512),
 			confirm: z.string().max(512)
+		})
+		.strict(),
+	z
+		.object({
+			where: z.literal('code'),
+			name: repoName.default(''),
+			code: z.string().max(5000)
 		})
 		.strict(),
 	z
@@ -107,7 +116,8 @@ const ownFolderOf = (url: string, user: string): string => {
 	const u = URL.parse(url);
 	return u?.pathname === '/' && !u.search && !u.hash ? `${url.replace(/\/+$/, '')}/${user}` : url;
 };
-const repoOf = (form: z.output<typeof repoForm>): unknown =>
+type RepoFields = Exclude<z.output<typeof repoForm>, { where: 'code' }>;
+const repoOf = (form: RepoFields): unknown =>
 	form.where === 'folder'
 		? { kind: 'local', path: form.path, password: form.password }
 		: {
@@ -117,6 +127,12 @@ const repoOf = (form: z.output<typeof repoForm>): unknown =>
 				secret: form.secret,
 				password: form.password
 			};
+/** A connection code says what is typed otherwise; null: it cannot be read. */
+function fieldsOf(form: z.output<typeof repoForm>): RepoFields | null {
+	if (form.where !== 'code') return form;
+	const c = readConnectionCode(form.code);
+	return c && { where: 'server', name: form.name, ...c, confirm: c.password };
+}
 const REPO_FIELD_ERRORS: Record<string, () => string> = {
 	path: m.backup_error_folder,
 	url: m.backup_error_depot_url,
@@ -149,20 +165,20 @@ export async function connectAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const parsed = await parseForm(event.request, repoForm);
 	if (!parsed.data) return invalid('connect', m.backup_error_invalid(), parsed.fieldErrors);
-	if (parsed.data.password !== parsed.data.confirm)
+	const form = fieldsOf(parsed.data);
+	if (!form) return invalid('connect', m.backup_error_invalid(), { code: m.backup_code_error() });
+	if (form.password !== form.confirm)
 		return invalid('connect', m.backup_error_invalid(), {
 			confirm: m.account_password_mismatch()
 		});
-	const candidate = resticRepo.safeParse(repoOf(parsed.data));
+	const candidate = resticRepo.safeParse(repoOf(form));
 	if (!candidate.success) {
 		const fieldErrors: Record<string, string> = {};
 		for (const issue of candidate.error.issues) {
 			const key = String(issue.path[0] ?? '_form');
 			fieldErrors[key] ??= (
 				REPO_FIELD_ERRORS[key] ??
-				(parsed.data.where === 'server'
-					? m.backup_error_password_needed
-					: m.backup_error_password_short)
+				(form.where === 'server' ? m.backup_error_password_needed : m.backup_error_password_short)
 			)();
 		}
 		return invalid('connect', m.backup_error_invalid(), fieldErrors);
@@ -176,7 +192,7 @@ export async function connectAction(event: RequestEvent): Promise<Outcome> {
 		'repo.connect',
 		describeRepo(repo).target,
 		async () => {
-			const r = await connectRepo(repo, parsed.data.name).catch((e: unknown) => {
+			const r = await connectRepo(repo, form.name).catch((e: unknown) => {
 				throw e instanceof RepoExistsError ? new Error(m.backup_error_repo_exists()) : e;
 			});
 			invalidateBackupCaches();

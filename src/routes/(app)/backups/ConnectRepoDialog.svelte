@@ -9,6 +9,7 @@
 	import NewPasswordFields from '#lib/components/app/NewPasswordFields.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
+	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -24,6 +25,7 @@
 	} = $props();
 
 	let where = $state('folder');
+	let code = $state('');
 	let url = $state('');
 	let user = $state('');
 	let secret = $state('');
@@ -31,6 +33,10 @@
 	let path = $state('');
 	let password = $state('');
 	let confirm = $state('');
+	const whereHelp: Record<string, () => string> = {
+		code: m.backup_where_code_help,
+		server: m.backup_where_server_help
+	};
 	let diskOpen = $state(false);
 	let diskKey = $state(0);
 	let diskJob = $state<string | null>(null);
@@ -53,9 +59,10 @@
 			id="repo-where"
 			name="where"
 			label={m.backup_where_label()}
-			help={where === 'server' ? m.backup_where_server_help() : undefined}
+			help={whereHelp[where]?.()}
 			options={[
 				{ value: 'folder', label: m.backup_where_folder() },
+				{ value: 'code', label: m.backup_where_code() },
 				{ value: 'server', label: m.backup_where_server() }
 			]}
 			bind:value={where}
@@ -93,6 +100,16 @@
 				onend={(ok: boolean) => {
 					if (ok) diskKey += 1;
 				}}
+			/>
+		{:else if where === 'code'}
+			<TextareaField
+				id="repo-code"
+				name="code"
+				label={m.depot_code()}
+				rows={4}
+				error={errors.code}
+				required
+				bind:value={code}
 			/>
 		{:else}
 			<TextField
@@ -133,34 +150,37 @@
 			error={errors.name}
 			bind:value={repoName}
 		/>
-		<NewPasswordFields
-			idPrefix="repo-"
-			label={m.backup_field_password()}
-			help={where === 'server' ? m.backup_depot_password_help() : m.backup_field_password_help()}
-			required={where === 'server'}
-			{errors}
-			bind:password
-			bind:confirm
-		/>
-		<div class="flex flex-wrap items-center gap-2">
-			<Button
-				type="button"
-				variant="secondary"
-				class="tap"
-				onclick={() => (password = confirm = generatePassword())}
-			>
-				{m.backup_password_generate()}
-			</Button>
+		<!-- the code brings the password of the repository with it -->
+		{#if where !== 'code'}
+			<NewPasswordFields
+				idPrefix="repo-"
+				label={m.backup_field_password()}
+				help={where === 'server' ? m.backup_depot_password_help() : m.backup_field_password_help()}
+				required={where === 'server'}
+				{errors}
+				bind:password
+				bind:confirm
+			/>
+			<div class="flex flex-wrap items-center gap-2">
+				<Button
+					type="button"
+					variant="secondary"
+					class="tap"
+					onclick={() => (password = confirm = generatePassword())}
+				>
+					{m.backup_password_generate()}
+				</Button>
+				{#if password}
+					<CopyButton value={password} label={m.backup_field_password()} />
+				{/if}
+			</div>
 			{#if password}
-				<CopyButton value={password} label={m.backup_field_password()} />
+				<FormError title={m.backup_password_warn_title()} message={m.backup_password_warn()} />
+			{:else if where === 'folder'}
+				<Notice tone="warn" title={m.backup_password_none_title()}>
+					{m.backup_password_none()}
+				</Notice>
 			{/if}
-		</div>
-		{#if password}
-			<FormError title={m.backup_password_warn_title()} message={m.backup_password_warn()} />
-		{:else if where === 'folder'}
-			<Notice tone="warn" title={m.backup_password_none_title()}>
-				{m.backup_password_none()}
-			</Notice>
 		{/if}
 	{/snippet}
 </FormDialog>

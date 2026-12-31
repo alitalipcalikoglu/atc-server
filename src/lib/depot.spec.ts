@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectionCode, readConnectionCode } from './depot.js';
+import { connectionCode, depotUser, readConnectionCode } from './depot.js';
 
 const c = {
 	url: 'https://depo.example.test/ofis/',
@@ -23,5 +23,15 @@ describe('the connection code', () => {
 		expect(readConnectionCode('')).toBeNull();
 		const other = 'atc-depot-1.' + btoa(JSON.stringify({ ...c, secret: 'x', url: 'file:///etc' }));
 		expect(readConnectionCode(other)).toBeNull();
+	});
+});
+
+describe('the account of a server', () => {
+	it('is made from its name, and never one that is there', () => {
+		expect(depotUser('İstanbul Ofis 2', [])).toBe('istanbul-ofis-2');
+		expect(depotUser('Çağrı ığdır', [])).toBe('cagri-igdir');
+		expect(depotUser('2. sunucu', ['sunucu'])).toBe('sunucu-2');
+		expect(depotUser('!!!', [])).toBe('sunucu');
+		expect(depotUser('a'.repeat(23) + ' b', [])).toBe('a'.repeat(23));
 	});
 });

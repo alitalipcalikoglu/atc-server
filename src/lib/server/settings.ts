@@ -463,6 +463,12 @@ export const settingSchemas = {
 		/** What the container was started with, of the things it reads only then. */
 		started: z.string().optional()
 	}),
+	/** The backup service for other servers; absent while there is none. They have a table of their own. */
+	depot: z.object({
+		/** The folder the backups lie in, on the disk the owner chose. */
+		folder: z.string().startsWith('/').max(500),
+		enabled: z.boolean()
+	}),
 	/** Stand-ins that keep the visitors of an app: neither release answers on its own port (standby.ts). */
 	standbys: z.record(z.string().max(64), z.object({ port: z.number().int(), dir: z.string() })),
 	/** Ports set aside for stand-ins, by app: until their process is known to be gone (host-ports.ts). */

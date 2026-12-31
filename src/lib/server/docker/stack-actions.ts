@@ -19,7 +19,7 @@ import {
 	StackError,
 	updateStack
 } from '#lib/server/docker/stacks.js';
-import { MAIL_STACK } from '#lib/shared/mail-stack.js';
+import { ownStack } from '#lib/server/docker/own-stacks.js';
 import { STACK_NAME, STACK_VERBS } from '#lib/docker.js';
 import { getInstall, removeInstall } from '#lib/server/store/store.js';
 import { needHeavyPlace } from '#lib/server/platform/heavy-jobs.js';
@@ -57,8 +57,8 @@ export async function createStackAction(event: RequestEvent): Promise<Outcome> {
 	const { name, compose } = parsed.data;
 	if (!nameField.safeParse(name).success)
 		return invalid('createStack', m.docker_error_invalid(), { name: m.docker_stack_error_name() });
-	if (name === MAIL_STACK)
-		return invalid('createStack', m.docker_error_invalid(), { name: m.docker_stack_error_mail() });
+	const own = ownStack(name);
+	if (own) return invalid('createStack', m.docker_error_invalid(), { name: own });
 	let row;
 	try {
 		// before anything is written: a job that cannot start would leave a stack that never ran
@@ -93,7 +93,8 @@ export async function updateStackAction(event: RequestEvent): Promise<Outcome> {
 			compose: m.docker_stack_error_compose_empty()
 		});
 	const { name, compose } = parsed.data;
-	if (name === MAIL_STACK) return invalid('updateStack', m.docker_stack_error_mail());
+	const own = ownStack(name);
+	if (own) return invalid('updateStack', own);
 	if (stackWork(name)) return invalid('updateStack', m.docker_stack_error_running());
 	if (isBuilt(name)) return invalid('updateStack', m.images_error_own_file());
 	try {
@@ -133,7 +134,8 @@ export async function stackVerbAction(event: RequestEvent): Promise<Outcome> {
 	const removeVolumes = parsed.data.removeVolumes === '1';
 	// an install or update of the store that is at work on this stack: a second hand on it made
 	// the update fail after it had written its file, and its way back with it
-	if (name === MAIL_STACK) return invalid('stackVerb', m.docker_stack_error_mail());
+	const own = ownStack(name);
+	if (own) return invalid('stackVerb', own);
 	if (stackWork(name)) return invalid('stackVerb', m.docker_stack_error_running());
 	try {
 		const row = getStack(name);
@@ -168,7 +170,8 @@ export async function deleteStackAction(event: RequestEvent): Promise<Outcome> {
 	const { name } = parsed.data;
 	const removeVolumes = parsed.data.removeVolumes === '1';
 	const forget = parsed.data.forget === '1';
-	if (name === MAIL_STACK) return invalid('deleteStack', m.docker_stack_error_mail());
+	const own = ownStack(name);
+	if (own) return invalid('deleteStack', own);
 	if (stackWork(name)) return invalid('deleteStack', m.docker_stack_error_running());
 	try {
 		const row = getStack(name);

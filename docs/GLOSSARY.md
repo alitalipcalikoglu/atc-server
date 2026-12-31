@@ -67,3 +67,5 @@ Panelin arayüzünde ve belgelerinde aynı kavram için hep aynı Türkçe terim
 | derleme önbelleği | Docker'ın imaj derlerken ara katmanları tuttuğu yer. | build cache, yapı önbelleği |
 | paket önbelleği | npm, pnpm, yarn ve bun'un indirdiği paketleri uygulama klasöründe tuttuğu yer. | cache klasörü |
 | depo kopyası | Bağlı bir Git hesabındaki deponun sunucudaki kopyası; dağıtımlar ondan klonlar. | ayna, mirror |
+| yedek hizmeti | Bir panelin öteki sunucuların yedeklerini kendi diskinde saklaması (**Yedekler › Yedek hizmeti**). | depo hizmeti, backup server |
+| bağlantı kodu | Yedek hizmetinin bir sunucu için ürettiği tek satır; öteki panele yapıştırılınca depo eklenir. | davet kodu |

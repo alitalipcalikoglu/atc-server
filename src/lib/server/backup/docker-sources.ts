@@ -17,6 +17,7 @@ import { listStacks } from '#lib/server/docker/stacks.js';
 import { contentHere } from '#lib/server/images/image-releases.js';
 import { log } from '#lib/server/log.js';
 import { builtImage } from '#lib/shared/built-image.js';
+import { DEPOT_STACK } from '#lib/shared/depot-stack.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { mapLimit } from '#lib/shared/limit.js';
 
@@ -89,7 +90,10 @@ export async function listDockerSources(
 	/** What the caller has read of Docker a moment ago: asked for once, not twice. */
 	read?: DockerRead
 ): Promise<DockerSource[]> {
-	const stacks = listStacks(db).filter((s) => only === undefined || s.name === only);
+	// the backups of other servers are in no backup of this one: they would fill its repository
+	const stacks = listStacks(db).filter(
+		(s) => s.name !== DEPOT_STACK && (only === undefined || s.name === only)
+	);
 	const every =
 		read?.containers ??
 		(await listContainers(true).catch(async (err: unknown) => {

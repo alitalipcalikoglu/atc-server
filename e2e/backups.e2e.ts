@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
+import { connectionCode } from '../src/lib/depot';
 import { auditActions, withDb } from './auth';
 import {
 	fillTwice,
@@ -195,6 +196,38 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 			'backups.repo.remove'
 		])
 	);
+});
+
+ownTest('connects with the code another panel gave out', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page } = own;
+	const name = `kod-${project(t)}`;
+	await page.goto('/backups?tab=repository');
+	await page.getByRole('button', { name: 'Depo ekle…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('combobox', { name: 'Nerede' }).click();
+	await page.getByRole('option', { name: 'Bağlantı kodu (başka bir ATC Server paneli)' }).click();
+	// the code brings the passwords with it
+	await expect(dialog.getByLabel('Depo parolası')).toHaveCount(0);
+	const code = connectionCode({
+		url: `https://${name}.example.com/ofis/`,
+		user: 'ofis',
+		secret: 'gizli-hesap',
+		password: PASSWORD
+	});
+	await dialog.getByLabel('Bağlantı kodu').fill(code.slice(0, -9));
+	await dialog.getByLabel('Depo adı').fill(name);
+	await dialog.getByRole('button', { name: 'Depoyu ekle' }).click();
+	await expect(dialog).toContainText('Kod okunamadı');
+	await dialog.getByLabel('Bağlantı kodu').fill(code);
+	await dialog.getByRole('button', { name: 'Depoyu ekle' }).click();
+	const row = page.locator(`[data-testid="repo-row"][data-name="${name}"]`);
+	await expect(row).toContainText('Silinemez');
+	await expect(row).toContainText(`https://${name}.example.com/ofis`);
+	await expect(row).not.toContainText('gizli-hesap');
+	await repoMenu(page, name, 'Bağlantıyı kaldır…');
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
+	await expect(row).toHaveCount(0);
 });
 
 ownTest('backs up to a server that refuses to delete', async ({ own }, t) => {

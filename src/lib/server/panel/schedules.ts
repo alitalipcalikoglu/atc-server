@@ -17,6 +17,7 @@ import { listServices, updateHooks } from '#lib/server/host/system.js';
 import { collectRuns, pruneRuns } from '#lib/server/host/task-runs.js';
 import { rollup } from '#lib/server/host/usage.js';
 import { log } from '#lib/server/log.js';
+import { depotTurn } from '#lib/server/depot/watch.js';
 import { mailTurn } from '#lib/server/mail/watch.js';
 import { getRules, repeatOpen, tellDamagedFilters } from '#lib/server/notify/events.js';
 import {
@@ -172,6 +173,7 @@ function startTimedRules(): void {
 		},
 		LIGHT
 	);
+	schedule('rules.depot', '6-59/10 * * * *', () => depotTurn(), LIGHT);
 	schedule('rules.mail', '4-59/10 * * * *', () => mailTurn(), LIGHT);
 	schedule('rules.app-disks', '*/5 * * * *', () => appDisksTurn(), LIGHT);
 	schedule(

@@ -11,6 +11,7 @@ import {
 	dockerNetwork
 } from './schemas.ts';
 import { UNLIMITED_MS } from '../protocol.ts';
+import { DEPOT_FOLDER } from '../../depot-stack.ts';
 
 /** Characters a command in a container gets as text (`docker.exec`). */
 export const EXEC_STDIN_MAX = 256 * 1024;
@@ -224,7 +225,12 @@ export const dockerOps = {
 			.object({
 				name: dockerName,
 				/** The stack it belongs to: labelled as Compose does, or its next backup misses it. */
-				stack: dockerName.optional()
+				stack: dockerName.optional(),
+				/**
+				 * The folder its content lies in (`<folder>/atc-depot/<account>`), made when it is not
+				 * there. The volume is that folder; without it Docker keeps the content itself.
+				 */
+				folder: absPath.regex(DEPOT_FOLDER).optional()
 			})
 			.strict(),
 		result: z.object({ ok: z.literal(true), name: z.string() })

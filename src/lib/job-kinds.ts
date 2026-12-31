@@ -91,6 +91,7 @@ export const JOB_KINDS = {
 	'backup.forget': { label: () => m.jobkind_backup_forget(), area: 'backups', heavy: true },
 	'backup.wipe': { label: () => m.jobkind_backup_wipe(), area: 'backups', heavy: true },
 	'backup.repair': { label: () => m.jobkind_backup_repair(), area: 'backups', heavy: true },
+	'depot.change': { label: () => m.jobkind_depot(), area: 'backups' },
 	'mail.server': { label: () => m.jobkind_mail_server(), area: 'mail' },
 	'mail.test': { label: () => m.jobkind_mail_test(), area: 'mail' },
 	'rclone.install': { label: () => m.jobkind_rclone_install(), area: 'server' },

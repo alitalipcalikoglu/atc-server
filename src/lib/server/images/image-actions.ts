@@ -39,7 +39,7 @@ import { guarded, invalid, type Outcome, startAudited } from '#lib/server/platfo
 import { parseForm } from '#lib/server/platform/forms.js';
 import { goneTo } from '#lib/server/platform/gone.js';
 import { needHeavyPlace } from '#lib/server/platform/heavy-jobs.js';
-import { MAIL_STACK } from '#lib/shared/mail-stack.js';
+import { ownStack } from '#lib/server/docker/own-stacks.js';
 import { PANEL_NETWORK } from '#lib/shared/compose-risk.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -104,12 +104,7 @@ export async function createImageAction(event: RequestEvent): Promise<Outcome> {
 		// the databases of the panel are reached by their names there
 		networks: nets.includes(PANEL_NETWORK) ? [PANEL_NETWORK] : []
 	});
-	const nameError =
-		name === MAIL_STACK
-			? m.docker_stack_error_mail()
-			: freeName(name)
-				? null
-				: m.images_error_name();
+	const nameError = ownStack(name) ?? (freeName(name) ? null : m.images_error_name());
 	if (nameError || !read.ok || !settings.ok)
 		return invalid(kind, m.docker_error_invalid(), {
 			...(nameError ? { name: nameError } : {}),

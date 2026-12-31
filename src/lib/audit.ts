@@ -17,7 +17,7 @@ export const AUDIT_AREAS = {
 	databases: ['databases'],
 	mail: ['mail'],
 	security: ['security'],
-	backups: ['backups'],
+	backups: ['backups', 'depot'],
 	notifications: ['notify', 'push'],
 	settings: ['settings', 'update', 'api']
 } as const satisfies Record<string, readonly string[]>;

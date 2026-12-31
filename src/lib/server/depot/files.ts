@@ -2,16 +2,22 @@
 // read back. Every server that sends its backups has a pair of its own: rest-server, whose size limit
 // is one for all it holds, and the keeper that removes what is past its time (docs/research/yedek-hizmeti.md).
 import { parse, stringify } from 'yaml';
+import { DEPOT_STACK } from '#lib/shared/depot-stack.js';
 import template from '../store/builtin/restic-server/compose.yaml?raw';
 
 export type DepotClient = {
 	/** Its account, its folder in the address and the name of its services. */
 	user: string;
-	port: number;
 	keepDays: number;
 	/** Null: as much as the disk has. */
 	maxBytes: number | null;
 };
+
+/** The service the site of the address leads to. */
+export const GATEWAY = 'gateway';
+export const GATEWAY_PORT = 8000;
+/** Pinned: a new release of the panel brings a new one after it was tried. */
+const GATEWAY_IMAGE = 'caddy:2.11.9-alpine';
 
 type Service = Record<string, unknown> & {
 	entrypoint: string[];
@@ -21,8 +27,8 @@ const shipped = parse(template) as { services: { server: Service; keeper: Servic
 
 /** The names of the two values a client has in the `.env`; everything else is in the file. */
 const nameOf = (user: string): string => user.toUpperCase().replaceAll('-', '_');
-export const secretName = (user: string): string => `SECRET_${nameOf(user)}`;
-export const passwordName = (user: string): string => `PASSWORD_${nameOf(user)}`;
+const secretName = (user: string): string => `SECRET_${nameOf(user)}`;
+const passwordName = (user: string): string => `PASSWORD_${nameOf(user)}`;
 
 /**
  * rest-server counts what it holds once, when it starts: files the keeper removed stay in its count,
@@ -37,6 +43,9 @@ const COUNT_ANEW = `(
   done
 ) &
 `;
+
+/** The volume of a server, made by the agent in the folder the owner chose before the start. */
+export const dataVolume = (user: string): string => `${DEPOT_STACK}_${user}-data`;
 
 function pair(c: DepotClient, timezone: string): Record<string, Service> {
 	const { server, keeper } = structuredClone(shipped.services);
@@ -59,9 +68,7 @@ function pair(c: DepotClient, timezone: string): Record<string, Service> {
 			),
 			// without `init`: the program itself is the first process, and the one that is told to stop
 			init: false,
-			entrypoint: [...server.entrypoint.slice(0, -1), COUNT_ANEW + server.entrypoint.at(-1)!],
-			expose: undefined,
-			ports: [`127.0.0.1:${c.port}:8000`]
+			entrypoint: [...server.entrypoint.slice(0, -1), COUNT_ANEW + server.entrypoint.at(-1)!]
 		},
 		[`${c.user}-keeper`]: own(
 			keeper,
@@ -75,17 +82,74 @@ function pair(c: DepotClient, timezone: string): Record<string, Service> {
 	};
 }
 
+/** Every server has its folder in the one address: `https://<name>/<account>/`. */
+const routes = (clients: readonly DepotClient[]): string =>
+	[
+		'{',
+		'	admin off',
+		'	auto_https off',
+		'}',
+		`:${GATEWAY_PORT} {`,
+		'	respond /healthz 200',
+		...clients.flatMap((c) => [
+			`	handle /${c.user}/* {`,
+			`		reverse_proxy ${c.user}-server:8000`,
+			'	}'
+		]),
+		'	handle {',
+		'		respond 404',
+		'	}',
+		'}',
+		''
+	].join('\n');
+
 export function depotCompose(clients: readonly DepotClient[], timezone: string): string {
 	return (
 		'# Written by the panel (Backups › Backup service); changes made here are lost.\n' +
 		stringify({
-			services: Object.assign({}, ...clients.map((c) => pair(c, timezone))) as object,
+			services: {
+				[GATEWAY]: {
+					image: GATEWAY_IMAGE,
+					init: true,
+					restart: 'unless-stopped',
+					entrypoint: [
+						'sh',
+						'-c',
+						`printf '%s' "$$ROUTES" > /tmp/Caddyfile && exec caddy run --config /tmp/Caddyfile`
+					],
+					environment: { ROUTES: routes(clients) },
+					expose: [String(GATEWAY_PORT)],
+					healthcheck: {
+						test: [
+							'CMD',
+							'wget',
+							'-q',
+							'-O',
+							'/dev/null',
+							`http://127.0.0.1:${GATEWAY_PORT}/healthz`
+						],
+						interval: '30s',
+						timeout: '5s',
+						retries: 3,
+						start_period: '10s'
+					}
+				},
+				...(Object.assign({}, ...clients.map((c) => pair(c, timezone))) as object)
+			},
 			volumes: Object.fromEntries(
 				clients.flatMap((c) => [
-					[`${c.user}-data`, null],
+					[`${c.user}-data`, { external: true, name: dataVolume(c.user) }],
 					[`${c.user}-cache`, null]
 				])
 			)
 		})
 	);
 }
+
+/** The two passwords of each server; the file itself names them. */
+export const depotEnv = (
+	clients: readonly { user: string; secret: string; password: string }[]
+): string =>
+	clients
+		.map((c) => `${secretName(c.user)}=${c.secret}\n${passwordName(c.user)}=${c.password}\n`)
+		.join('');

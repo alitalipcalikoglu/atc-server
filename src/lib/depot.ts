@@ -13,6 +13,51 @@ const connection = z
 	.strict();
 export type DepotConnection = z.infer<typeof connection>;
 
+export const DEPOT_KEEP_DAYS = [30, 90, 180, 365] as const;
+/** After how many days without a backup the owner is told; 0: never. */
+export const DEPOT_QUIET_DAYS = [2, 4, 9, 35, 0] as const;
+export type DepotState = 'off' | 'running' | 'starting' | 'unhealthy' | 'stopped' | 'unknown';
+
+/** What the page shows of the service; `server` is null while there is none. */
+export type DepotView = {
+	dockerReady: boolean | null;
+	/** The DNS provider can point a new name at this server. */
+	dns: boolean;
+	service: {
+		state: DepotState;
+		enabled: boolean;
+		folder: string;
+		address: string | null;
+		siteId: string | null;
+	} | null;
+	clients: {
+		user: string;
+		name: string;
+		keepDays: number;
+		maxBytes: number | null;
+		quietDays: number;
+		usedBytes: number | null;
+		lastBackupAt: string | null;
+	}[];
+};
+
+/** A name of a service and of a folder made from what the owner calls the server; none twice. */
+export function depotUser(name: string, taken: readonly string[]): string {
+	const plain = name
+		.toLocaleLowerCase('tr')
+		.replaceAll('ı', 'i')
+		.normalize('NFKD')
+		.replace(/[^a-z0-9]+/g, (s) => (/^[\u0300-\u036f]+$/.test(s) ? '' : '-'))
+		.replace(/^[^a-z]+|-+$/g, '')
+		.slice(0, 24)
+		.replace(/-+$/, '');
+	const base = plain || 'sunucu';
+	for (let i = 1; ; i++) {
+		const user = i === 1 ? base : `${base}-${i}`;
+		if (!taken.includes(user)) return user;
+	}
+}
+
 /** Says what the line is, and of which form; another form gets another number. */
 const MARK = 'atc-depot-1.';
 

@@ -19,7 +19,8 @@ export const tabLabels: Record<BackupTab, () => string> = {
 	snapshots: m.backup_tab_snapshots,
 	coverage: m.backup_tab_coverage,
 	plan: m.backup_tab_plan,
-	repository: m.backup_tab_repository
+	repository: m.backup_tab_repository,
+	service: m.backup_tab_service
 };
 
 export const filterLabels: Record<SnapshotFilter, () => string> = {

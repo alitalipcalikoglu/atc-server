@@ -4,7 +4,14 @@ import type { Tone } from '#lib/components/app/tone.js';
 import * as m from '#lib/paraglide/messages.js';
 import { matchesQuery } from '#lib/filter.js';
 
-export const BACKUP_TABS = ['overview', 'snapshots', 'coverage', 'plan', 'repository'] as const;
+export const BACKUP_TABS = [
+	'overview',
+	'snapshots',
+	'coverage',
+	'plan',
+	'repository',
+	'service'
+] as const;
 export type BackupTab = (typeof BACKUP_TABS)[number];
 
 export const SNAPSHOT_FILTERS = ['all', 'files', 'db', 'docker'] as const;

@@ -713,6 +713,26 @@ export const backupRepo = sqliteTable('backup_repo', {
 	updatedAt: text('updated_at').notNull()
 });
 
+/** The servers that keep their backups here (the backup service, src/lib/server/depot). */
+export const depotClient = sqliteTable('depot_client', {
+	/** Its account: the name of its services, its folder on the disk and in the address. */
+	user: text('user').primaryKey(),
+	name: text('name').notNull(),
+	/** The password of the account, and the one its backups are encrypted with. */
+	secretEnc: text('secret_enc').notNull(),
+	passwordEnc: text('password_enc').notNull(),
+	keepDays: integer('keep_days').notNull(),
+	/** Null: as much as the disk has. */
+	maxBytes: integer('max_bytes'),
+	/** Told of when no backup came for this many days; 0: never. */
+	quietDays: integer('quiet_days').notNull(),
+	/** What the last look found (depot/watch.ts). */
+	usedBytes: integer('used_bytes'),
+	lastBackupAt: text('last_backup_at'),
+	lookedAt: text('looked_at'),
+	createdAt: text('created_at').notNull()
+});
+
 /** restic runs started by the scheduler or by hand (phase 11). */
 export const backupRun = sqliteTable(
 	'backup_run',
