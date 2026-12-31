@@ -32,6 +32,7 @@ import {
 	portKey,
 	runsAgain
 } from '#lib/server/platform/held-still.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
 import { say } from '#lib/server/notify/text.js';
 import { notThere, AgentError } from '#lib/shared/agent/protocol.js';
 
@@ -282,6 +283,7 @@ export async function pause(
 		if (targets.docker.length > 0) {
 			const all = (await a.call('docker.containers', { all: false, managed: false }, SLOW))
 				.containers;
+			const sites = listSites(db);
 			for (const s of targets.docker) {
 				const dumped = new Set(s.databases.map((d) => d.containerName));
 				for (const c of all) {
@@ -295,11 +297,11 @@ export async function pause(
 						continue;
 					const keys = [
 						containerKey(containerRef(c)),
-						// (on the network of the server itself its own ports are the server's)
-						...(c.ports ?? []).flatMap((p) => {
-							const port = p.host ?? (c.hostNetwork ? p.container : null);
-							return port ? [portKey(port)] : [];
-						})
+						...(c.ports ?? []).flatMap((p) => (p.host ? [portKey(p.host)] : [])),
+						// (on the server's own network Docker lists no ports: those its sites lead to)
+						...(c.hostNetwork ? sites : []).flatMap((s) =>
+							s.container === containerRef(c) && s.containerPort ? [portKey(s.containerPort)] : []
+						)
 					];
 					await stopOne(held.containers, c.name, keys, () =>
 						a

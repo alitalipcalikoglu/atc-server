@@ -9,8 +9,8 @@ vi.mock('#lib/server/config.js', () => ({
 }));
 vi.stubEnv('ATC_E2E_FAKE_STATS', '');
 
-const { listUpdates, updatesSummary, invalidateUpdatesCache } = await import('./system.js');
-const { bustScope } = await import('#lib/server/platform/cache.js');
+const { listUpdates, updatesNow, updatesSummary } = await import('./system.js');
+const { bustScope, resetCaches } = await import('#lib/server/platform/cache.js');
 
 const updates = (n: number) => ({
 	packages: Array.from({ length: n }, (_, i) => ({
@@ -26,7 +26,20 @@ const updates = (n: number) => ({
 describe('apt updates cache', () => {
 	beforeEach(() => {
 		call.mockReset();
-		invalidateUpdatesCache();
+		resetCaches();
+	});
+
+	// regression: the look behind an open alert emptied the home tile until apt had answered
+	it('reads anew for a look while the old list stays', async () => {
+		call.mockResolvedValueOnce(updates(2));
+		await updatesSummary();
+		let answer: (u: unknown) => void = () => {};
+		call.mockReturnValueOnce(new Promise((done) => (answer = done)));
+		const now = updatesNow();
+		expect((await updatesSummary())?.count).toBe(2);
+		answer(updates(0));
+		expect((await now)?.count).toBe(0);
+		expect((await updatesSummary())?.count).toBe(0);
 	});
 
 	it('serves the services tab and the home tile from one agent call', async () => {

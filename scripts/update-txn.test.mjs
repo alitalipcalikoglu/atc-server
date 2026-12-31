@@ -11,6 +11,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	readlinkSync,
+	renameSync,
 	rmSync,
 	symlinkSync,
 	unlinkSync,
@@ -269,6 +270,54 @@ test('a record that is not root-only or names no release folder is refused', () 
 			assert.notEqual(res.status, 0, bad);
 			assert.equal(readlinkSync(join(app, 'current')), join(app, 'releases/1.1.0-b'));
 		}
+	} finally {
+		rmSync(r, { recursive: true, force: true });
+	}
+});
+
+// regression: on a full disk settings_lost leaves a link to the copies it kept. One that led into the
+// panel's own folder let the panel choose what root puts in /etc at the next boot
+test('kept settings are followed out of the data folder of the panel, never into it', () => {
+	for (const [name, where, mode, ok] of [
+		['beside it', 'var/lib/atc-server-settings-kept-x', 0o755, true],
+		['in it', 'var/lib/atc-server/settings-kept-x', 0o770, false]
+	]) {
+		const { r, app } = server();
+		try {
+			fakeSystemctl(r);
+			chmodSync(join(r, 'var/lib'), 0o755);
+			chmodSync(join(r, 'var/lib/atc-server'), mode);
+			assert.equal(begin(r, app).status, 0);
+			switchHalfway(r, app);
+			const conf = join(r, 'var/lib/atc-server/.update/conf');
+			const kept = join(r, where);
+			renameSync(conf, kept);
+			chmodSync(kept, 0o700);
+			symlinkSync(kept, conf);
+			const res = boot(r);
+			assert.equal(res.status === 0, ok, `${name}: ${res.stderr}`);
+			const env = readFileSync(join(r, 'etc/atc-server/panel.env'), 'utf8');
+			assert.equal(env.includes('NEW_KEY'), !ok, name);
+			// (the record goes when it is done, what was kept stays)
+			assert.ok(existsSync(join(kept, 'panel.env')), name);
+		} finally {
+			rmSync(r, { recursive: true, force: true });
+		}
+	}
+});
+
+// regression: the way back ended there, before the database
+test('a record without the settings still puts the release and the database back', () => {
+	const { r, app } = server();
+	try {
+		fakeSystemctl(r);
+		assert.equal(begin(r, app).status, 0);
+		switchHalfway(r, app);
+		rmSync(join(r, 'var/lib/atc-server/.update/conf'), { recursive: true });
+		const res = boot(r);
+		assert.equal(res.status, 0, res.stderr);
+		assert.equal(readlinkSync(join(app, 'current')), join(app, 'releases/1.0.0-a'));
+		assert.equal(readFileSync(join(r, 'var/lib/atc-server/panel.db'), 'utf8'), 'database before');
 	} finally {
 		rmSync(r, { recursive: true, force: true });
 	}

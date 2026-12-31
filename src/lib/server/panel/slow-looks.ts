@@ -8,7 +8,7 @@ import { getDb } from '#lib/server/db/index.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import { isWildcard } from '#lib/server/dns/wildcard.js';
 import { agentReady } from '#lib/server/host/monitor.js';
-import { invalidateUpdatesCache, updatesSummary } from '#lib/server/host/system.js';
+import { updatesNow } from '#lib/server/host/system.js';
 import { getRules, openKeys } from '#lib/server/notify/events.js';
 import {
 	evaluateBackups,
@@ -42,8 +42,7 @@ export const slowLooks = {
 	updates: async (): Promise<void> => {
 		if (!agentReady()) return;
 		// what was installed by hand is in no cache of the panel
-		invalidateUpdatesCache();
-		const updates = readOr(await updatesSummary(), 'the waiting updates');
+		const updates = readOr(await updatesNow(), 'the waiting updates');
 		evaluateUpdates(updates, getRules());
 		evaluateReboot(updates.rebootRequired, getRules());
 	},

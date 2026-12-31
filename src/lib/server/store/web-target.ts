@@ -139,7 +139,8 @@ export async function moveSites(
 /** From before the containers change until the move is made or given up (`over`). */
 export const announceMove = (stack: string, move: WebMove, over: boolean, db: Db): Promise<void> =>
 	pageMoves(
-		move.sites,
+		// (a site somebody pointed elsewhere meanwhile is no part of it, as in `moveSites`)
+		over ? move.sites : move.sites.filter((id) => same(leadsTo(stack, getSite(id, db)), move.from)),
 		over ? null : { ref: `${stack}/${move.to.service}`, port: move.to.port },
 		db
 	);

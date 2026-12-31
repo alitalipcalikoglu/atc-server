@@ -85,15 +85,24 @@ txn_release_ok() { # txn_release_ok <path>
 	[ -n "$name" ] && [ "${name#*/}" = "$name" ] && [ "${name#.}" = "$name" ] && [ -d "$1" ] && [ ! -L "$1" ]
 }
 
+# Nobody but the user who runs this can change it.
+txn_own() { # txn_own <path>
+	[ "$(stat -c %u "$1" 2>/dev/null)" = "$(id -u)" ] && [ $((0$(stat -c %a "$1") & 022)) = 0 ]
+}
+
 # The record must be this user's (root's) and writable by nobody else: the panel's user owns the data
 # folder, and a record it could write would choose what root restores.
 txn_trusted() {
-	local me f
-	me="$(id -u)"
+	local f to
 	for f in "$TXN_DIR" "$TXN_DIR/state"; do
 		[ ! -L "$f" ] || return 1
-		[ "$(stat -c %u "$f" 2>/dev/null)" = "$me" ] || return 1
-		[ $((0$(stat -c %a "$f") & 022)) = 0 ] || return 1
+		txn_own "$f" || return 1
+	done
+	# (settings_lost leaves links to the copies it kept: what they lead to, and the folder that
+	# stands in, are root's alone too, or the panel could put its own there)
+	for f in "$TXN_DIR/conf" "$TXN_DIR/caddy.conf"; do
+		[ -L "$f" ] || continue
+		to="$(readlink -f "$f")" && txn_own "$to" && txn_own "$(dirname "$to")" || return 1
 	done
 }
 
@@ -150,7 +159,7 @@ txn_roll_back() {
 		cp -a "$TXN_DIR/conf/." "$TXN_CONF/" || return 1
 	else
 		# put aside by a way back that found the disk full: the database has to go back all the same
-		txn_log "the record has no copy of the settings; they stay as they are (see $(dirname "$TXN_DIR")/settings-kept-*)"
+		txn_log "the record has no copy of the settings; they stay as they are (see $(dirname "$TXN_DIR")-settings-kept-*)"
 	fi
 	# the new release's migrations may have run before the cut: the snapshot from before it goes back
 	if [ "$restore_db" = 1 ] && [ "$schema" = 1 ] && [ -n "$snapshot" ] && [ -s "$snapshot" ]; then

@@ -61,10 +61,11 @@ settings_lost() { # settings_lost <copies folder>
 	if cp -a "$1/conf" "$kept" || { rm -rf "$kept"; cp -al "$1/conf" "$kept"; }; then
 		[ ! -f "$1/caddy.conf" ] || cp -a "$1/caddy.conf" "$kept.caddy.conf" || cp -al "$1/caddy.conf" "$kept.caddy.conf" || true
 		log "önceki ayarların tümü geri konamadı; kopyaları: $kept, $kept.caddy.conf" "not all of the earlier settings could be put back; copies: $kept, $kept.caddy.conf"
-	elif rm -rf "$kept"; kept="$(dirname "$1")/settings-kept-$(date -u +%Y%m%dT%H%M%SZ)"; mv "$1/conf" "$kept"; then
+	elif rm -rf "$kept"; kept="$(dirname "$1")-settings-kept-$(date -u +%Y%m%dT%H%M%SZ)"; mv "$1/conf" "$kept"; then
 		# not even the names of a copy had room: a new name for the copies themselves takes none, and
 		# keeps them from going with the record. A link stands where they were: the recovery at boot
-		# puts them back from there as long as the record is open
+		# puts them back from there as long as the record is open. Beside the data folder, not in it:
+		# that one is the panel's, which could put a folder of its own under the name root reads from
 		chmod 0700 "$kept"
 		ln -s "$kept" "$1/conf" || true
 		if [ -f "$1/caddy.conf" ] && mv "$1/caddy.conf" "$kept.caddy.conf"; then ln -s "$kept.caddy.conf" "$1/caddy.conf" || true; fi

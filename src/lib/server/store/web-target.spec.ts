@@ -5,15 +5,17 @@ import { testDb } from '#lib/server/db/db-testing.js';
 import { getSite } from '#lib/server/sites/site-rows.js';
 import { createSite, siteInput } from '#lib/server/sites/sites.js';
 import { type InstallRow } from '#lib/server/store/store.js';
-import { moveSites, plannedMove, shapeOf, webNow } from './web-target.js';
+import { announceMove, moveSites, plannedMove, shapeOf, webNow } from './web-target.js';
 
 const state = vi.hoisted(() => ({ applied: 0, resolved: 0 }));
+const told = vi.hoisted((): unknown[] => []);
 vi.mock('#lib/server/caddy/load.js', async (original) => ({
 	...(await original<object>()),
 	applyCaddy: () => (state.applied++, Promise.resolve([]))
 }));
 vi.mock('#lib/server/sites/container-sites.js', async (original) => ({
 	...(await original<object>()),
+	pageMoves: (sites: string[], to: unknown) => (told.push([sites, to]), Promise.resolve()),
 	checkContainer: () => Promise.resolve(),
 	resolveContainerSites: () => (state.resolved++, Promise.resolve())
 }));
@@ -80,6 +82,9 @@ describe('the page of an app that moves', () => {
 		await moveSites('shop', move, false, db);
 		expect([now(a.id), now(b.id)]).toEqual(['shop/app:3000', 'shop/app:3000']);
 		db.$client.prepare('update site set container_port = 9000 where id = ?').run(b.id);
+		// regression: on the way back its visitors were led to the page of the old version
+		await announceMove('shop', { ...move, from: move.to, to: move.from }, false, db);
+		expect(told).toEqual([[[a.id], { ref: 'shop/web', port: 80 }]]);
 		await moveSites('shop', move, true, db);
 		expect([now(a.id), now(b.id)]).toEqual(['shop/web:80', 'shop/app:9000']);
 		expect(state).toEqual({ applied: 2, resolved: 2 });

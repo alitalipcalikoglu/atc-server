@@ -4,7 +4,7 @@
 	import type { TerminalSession } from '#lib/server/host/terminal.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
-	import XIcon from '@lucide/svelte/icons/x';
+	import PowerOffIcon from '@lucide/svelte/icons/power-off';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -118,7 +118,7 @@
 	<RefreshButton onrefresh={refresh} />
 	{#if waiting > 0}
 		<ConfirmButton
-			iconComponent={XIcon}
+			iconComponent={PowerOffIcon}
 			label={m.terminal_close_all()}
 			title={m.terminal_close_all_title()}
 			description={m.terminal_close_all_desc({ count: waiting })}
@@ -195,7 +195,7 @@
 						confirmLabel={m.terminal_close_confirm()}
 						onconfirm={() => closeListed(s.id)}
 					>
-						{#snippet icon()}<XIcon />{/snippet}
+						{#snippet icon()}<PowerOffIcon />{/snippet}
 					</ConfirmButton>
 				{/snippet}
 			</RecordTable>

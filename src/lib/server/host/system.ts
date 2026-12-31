@@ -157,8 +157,14 @@ export async function updatesSummary(): Promise<UpdatesSummary | null> {
 	}
 }
 
-export function invalidateUpdatesCache(): void {
-	updatesCache.invalidate();
+/** What waits now: the cached list is read anew, and shown as it is until the answer is there. */
+export async function updatesNow(): Promise<UpdatesSummary | null> {
+	if (!agentReady()) return null;
+	try {
+		return summarize(await updatesCache.refresh());
+	} catch {
+		return null;
+	}
 }
 
 /** How long a call that was lost waits for the agent to be back, and how often it may be lost. */
@@ -221,7 +227,7 @@ export async function runUpgrade(
 			}
 		}
 	} finally {
-		invalidateUpdatesCache();
+		updatesCache.invalidate();
 		for (const fn of updateHooks.finished)
 			void Promise.resolve()
 				.then(fn)

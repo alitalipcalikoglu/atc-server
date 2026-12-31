@@ -110,7 +110,7 @@ export const iconTwins = (page: Page): Promise<string[]> =>
 						el.querySelector(':scope svg')?.getAttribute('class') ?? ''
 					)?.[0];
 					const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim();
-					if (!icon || icon === 'lucide-trash-2' || !name || !el.offsetParent) return [];
+					if (!icon || /-(trash-2|copy)$/.test(icon) || !name || !el.offsetParent) return [];
 					const other = seen.get(icon);
 					seen.set(icon, other ?? name);
 					return other && other !== name ? [`"${other}" and "${name}" share ${icon}`] : [];

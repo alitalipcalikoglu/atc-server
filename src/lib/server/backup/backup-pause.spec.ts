@@ -23,7 +23,13 @@ import { fire, isOpen } from '#lib/server/notify/events.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
-import { containerKey, START_GRACE_MS, wasHeldStill } from '#lib/server/platform/held-still.js';
+import { createSite, siteInput } from '#lib/server/sites/sites.js';
+import {
+	containerKey,
+	portKey,
+	START_GRACE_MS,
+	wasHeldStill
+} from '#lib/server/platform/held-still.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('stopping apps for a backup', () => {
@@ -75,6 +81,32 @@ describe('stopping apps for a backup', () => {
 		expect(wasHeldStill(web)).toBe(false);
 		expect(ended.cut).toBe(true);
 		expect(calls).toEqual(['stop shop-web', 'start shop-web']);
+	});
+
+	// regression: Docker lists no ports for a container on the server's own network, and an address
+	// on one of them was reported down while the backup held it
+	it('keeps the checks of the ports of a container on the network of the server quiet', async () => {
+		const db = testDb();
+		createSite(
+			siteInput.parse({
+				...{ name: 'Shop', domains: 'shop.test', kind: 'container' },
+				...{ container: 'shop/web', containerPort: 8099 }
+			}),
+			db
+		);
+		const web = {
+			...{ name: 'shop-web', state: 'running', hostNetwork: true, ports: [] },
+			labels: { [COMPOSE_LABEL]: 'shop', [SERVICE_LABEL]: 'web' }
+		};
+		const a = {
+			call: (op: string) => Promise.resolve(op === 'docker.containers' ? { containers: [web] } : {})
+		} as unknown as AgentLike;
+		const { end } = await pause(
+			{ apps: [], docker: [{ kind: 'stack', name: 'shop', volumes: [], databases: [] }] },
+			{ db, agent: a }
+		);
+		expect(wasHeldStill([portKey(8099)])).toBe(true);
+		await end();
 	});
 
 	// security review of 1.68.11: a container whose start the agent refuses must not be stopped for
