@@ -48,7 +48,8 @@ export function needNoUpdate(): void {
 
 /** Changes under way that are no job: a form, a call of the API, an upload that comes in. */
 let changes = 0;
-export const changesUnderWay = (): boolean => changes > 0;
+/** `own`: how many of them are the request that asks, which is under way itself. */
+export const changesUnderWay = (own = 0): boolean => changes > own;
 
 /**
  * What starts an update and shows how it goes. Its request is not waited for, as it would never end,
@@ -88,7 +89,10 @@ export const handleChanges: Handle = async ({ event, resolve }) => {
 	// could send slow ones without end
 	if (!event.locals.user && !(invited && closedToChanges())) return resolve(event);
 	// refused before anything is written, and before an upload is sent
-	if (!HARMLESS.has(event.route.id ?? '') && closedToChanges()) return refuse(event.request);
+	const harmless = HARMLESS.has(event.route.id ?? '');
+	if (!harmless && closedToChanges()) return refuse(event.request);
+	// (what a key of the API asks for does write: it is refused in its own place)
+	if (harmless && event.route.id !== '/api/v1/[...path]') return resolve(event);
 	changes++;
 	try {
 		return await resolve(event);

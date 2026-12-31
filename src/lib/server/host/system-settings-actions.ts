@@ -218,7 +218,7 @@ export const autoUpdatesAction = switchAction('autoUpdates', setAutoUpdates);
 const force = z.enum(['true']).optional();
 /** What a restart or a power-off would cut now; null: nothing, or it is to be cut. */
 function wouldCut(kind: string, forced: boolean): Outcome | null {
-	const running = forced ? '' : runningWork().join(', ');
+	const running = forced ? '' : runningWork({ asking: true }).join(', ');
 	if (!running) return null;
 	const error = m.server_power_cuts({ jobs: running });
 	return { kind, ok: false, error, fieldErrors: { force: error }, running };

@@ -6,6 +6,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Düzeltmeler
 
+- **Kurulum durumu kartı.** Yüklenen güncellemeler için sunucunun yeniden başlatılması gerekiyorsa kart bunu yazar. Daha önce "sistem güncel" diyordu.
+- **Sunucuyu yeniden başlatma ve kapatma.** Hiçbir iş çalışmıyorken "süren işler var" denmez. Panel, yeniden başlatma isteğinin kendisini süren iş sayıyordu.
 - **Docker, işlemci yüzdesi.** Kapsayıcının işlemci kullanımı son ölçümden bu yana harcadığı süreden hesaplanır. Daha önce açılışından bu yana ortalaması gösteriliyordu; tam yükte çalışan bir kapsayıcı yüzde 0,1 görünebiliyordu.
 - **Güncelleme sürerken.** Panel güncellenirken hiçbir değişiklik kabul edilmez ve form nedenini yazar. Daha önce bir iş başlatmayan formlar kabul ediliyor, yeniden başlatma onları yarıda kesebiliyordu. API'den istenen dağıtım bu sırada 400 yerine 503 yanıtı alır.
 - **Mağaza güncellemesini durdurma.** Dosyalar değişmeye başlarken gelen durdurma isteği artık "hiçbir şey değişmedi" sayılmaz; güncelleme başarısız olursa önceki sürüme dönülür.

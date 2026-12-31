@@ -223,18 +223,27 @@
 				{@const updates = data.updates}
 				<div data-testid="home-updates">
 					<SettingRow
-						label={updates.count === 0
-							? m.home_updates_none()
-							: m.home_updates({ count: updates.count, security: updates.security })}
-						description={m.home_updates_desc()}
+						label={updates.count > 0
+							? m.home_updates({ count: updates.count, security: updates.security })
+							: updates.rebootRequired
+								? m.home_updates_reboot()
+								: m.home_updates_none()}
+						description={updates.rebootRequired
+							? m.updates_reboot_description()
+							: m.home_updates_desc()}
 					>
 						{#snippet control()}
-							<StatusBadge
-								tone={updates.count === 0 ? 'ok' : updates.security > 0 ? 'warn' : 'info'}
-								text={updates.count === 0
-									? m.home_updates_badge_ok()
-									: m.home_updates_badge_pending({ count: updates.count })}
-							/>
+							{#if updates.rebootRequired}
+								<StatusBadge tone="warn" text={m.updates_reboot_title()} />
+							{/if}
+							{#if updates.count > 0}
+								<StatusBadge
+									tone={updates.security > 0 ? 'warn' : 'info'}
+									text={m.home_updates_badge_pending({ count: updates.count })}
+								/>
+							{:else if !updates.rebootRequired}
+								<StatusBadge tone="ok" text={m.home_updates_badge_ok()} />
+							{/if}
 							<Button variant="secondary" class="tap" onclick={() => (updatesOpen = true)}>
 								{m.home_updates_link()}
 							</Button>

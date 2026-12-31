@@ -13,13 +13,16 @@ import { databasesHeld } from '#lib/server/databases/holds.js';
 import { updateStatus } from '#lib/server/panel/updates.js';
 import * as m from '#lib/paraglide/messages.js';
 
-/** What an update would cut now, in words. */
-export function runningWork(): string[] {
+/**
+ * What an update or a restart would cut now, in words. `asking`: the question comes from a form,
+ * whose own request is no work to be cut.
+ */
+export function runningWork({ asking = false } = {}): string[] {
 	const names = listJobs()
 		.filter((j) => j.status === 'running' && j.kind !== PANEL_WAIT_KIND)
 		.map((j) => jobLabel(j.kind));
 	// a job on a database holds it: only what is no job is named on its own
-	if (!names.length && (changesUnderWay() || databasesHeld())) names.push(m.selfupdate_changes());
+	if (!names.length && (changesUnderWay(asking ? 1 : 0) || databasesHeld())) names.push(m.selfupdate_changes());
 	return [...new Set(names)];
 }
 

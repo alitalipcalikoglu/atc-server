@@ -2888,7 +2888,7 @@
 	"selfupdate_wait_off_help": "Panel hemen yeniden başlar ve bu işler yarıda kesilir. Yarım kalan yedek ya da yükleme baştan yapılmalıdır.",
 	"selfupdate_waiting": "bitmesi beklenen işler: {jobs}",
 	"selfupdate_no_new_work": "Panel güncelleniyor. Güncelleme bitince yeniden deneyin.",
-	"selfupdate_changes": "süren bir değişiklik ya da yükleme",
+	"selfupdate_changes": "arka plan işlerinde görünmeyen bir değişiklik, yükleme ya da dışa aktarma",
 	"selfupdate_wait_over": "süren işler bitti, güncelleme başladı",
 	"selfupdate_wait_too_long": "Süren işler 12 saatte bitmedi. Güncelleme başlatılmadı.",
 	"restore_save_first": "Önce şimdiki halini yedekle",
@@ -6840,5 +6840,6 @@
 	"backup_problem_kinds_unread": "Birimlerde veritabanı var mı bakılamadı",
 	"backup_problem_kinds_unread_text": "Birimlerin dosyaları kopyalandı, ama içlerinde bir veritabanı varsa dökümü alınmadı. Docker'ın çalıştığını denetleyin ve yeniden yedek alın.",
 	"backup_problem_parts_list": "Yedeğin parça listesi yazılamadı",
-	"backup_problem_parts_list_text": "Parçalar kaydedildi, ama başka bir sunucuda hangilerinin birlikte olduğu bilinemez. Bu yedek tam sayılmaz ve eski yedekler silinmez. Yeniden yedek alın."
+	"backup_problem_parts_list_text": "Parçalar kaydedildi, ama başka bir sunucuda hangilerinin birlikte olduğu bilinemez. Bu yedek tam sayılmaz ve eski yedekler silinmez. Yeniden yedek alın.",
+	"home_updates_reboot": "Güncellemeler: yüklendi, sunucu yeniden başlatılmayı bekliyor"
 }

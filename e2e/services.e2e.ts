@@ -306,6 +306,8 @@ test('home shows the pending updates and opens the updates part in a dialog', as
 	await expect(page.getByTestId('home-updates')).toContainText(
 		'Güncellemeler: 4 paket (1 güvenlik)'
 	);
+	// regression: the card said the system was up to date while the server waited for a restart
+	await expect(page.getByTestId('home-updates')).toContainText('Yeniden başlatma gerekli');
 	await page.getByRole('button', { name: 'Güncellemeleri aç…' }).click();
 	// the Services › Updates part itself: its package list and its upgrade button
 	const dialog = page.getByTestId('updates-dialog');
