@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { addressQuery } from '#lib/address-query.js';
-	import DownloadIcon from '@lucide/svelte/icons/download';
+	import CircleArrowUpIcon from '@lucide/svelte/icons/circle-arrow-up';
 	import GitBranchIcon from '@lucide/svelte/icons/git-branch';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import LayersIcon from '@lucide/svelte/icons/layers';
@@ -146,7 +146,7 @@
 				/>
 				{#if !s.built}
 					<RowMenuItem
-						icon={DownloadIcon}
+						icon={CircleArrowUpIcon}
 						label={m.docker_update()}
 						disabled={s.containers.length === 0}
 						onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'update' })}

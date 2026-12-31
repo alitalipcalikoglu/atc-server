@@ -2,8 +2,9 @@
 	import { addressQuery } from '#lib/address-query.js';
 	// Every certificate Caddy holds, with its dates and what uses it; a domain that still waits for
 	// its first one is listed too. Used ones can be replaced, unused ones removed.
-	import BrushCleaningIcon from '@lucide/svelte/icons/brush-cleaning';
-	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
+	import EraserIcon from '@lucide/svelte/icons/eraser';
+	import CalendarSyncIcon from '@lucide/svelte/icons/calendar-sync';
+	import Redo2Icon from '@lucide/svelte/icons/redo-2';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import UploadIcon from '@lucide/svelte/icons/upload';
 	import { toast } from '#lib/toast.js';
@@ -146,7 +147,7 @@
 		{#if unused.length > 0}
 			<ConfirmButton
 				label={m.certs_clean()}
-				iconComponent={BrushCleaningIcon}
+				iconComponent={EraserIcon}
 				title={m.certs_clean_title()}
 				description={m.certs_clean_desc({
 					count: unused.length,
@@ -181,14 +182,10 @@
 			{#snippet actions(c: CertRow)}
 				<RowMenu label={m.sites_row_menu({ name: c.domain })}>
 					{#if c.used && c.id === null}
-						<RowMenuItem
-							icon={RotateCwIcon}
-							label={m.certs_retry()}
-							onselect={() => void renew(c)}
-						/>
+						<RowMenuItem icon={Redo2Icon} label={m.certs_retry()} onselect={() => void renew(c)} />
 					{:else if c.used && !c.uploaded}
 						<RowMenuItem
-							icon={RotateCwIcon}
+							icon={CalendarSyncIcon}
 							label={wild(c) ? m.certs_renew_now() : m.certs_renew()}
 							onselect={() => {
 								target = c;

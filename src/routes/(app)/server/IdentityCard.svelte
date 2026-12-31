@@ -3,7 +3,7 @@
 	// system with the end of its security updates, and the hardware or host it runs on.
 	import { toastSaved } from '#lib/saved-toast.js';
 	import { toast } from '#lib/toast.js';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import RadarIcon from '@lucide/svelte/icons/radar';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -91,7 +91,7 @@
 				{#if settings.publicIp}
 					<HeaderIconButton
 						label={m.identity_ip_again()}
-						icon={RefreshCwIcon}
+						icon={RadarIcon}
 						loading={verbs.busy()}
 						onclick={() => void askPublicIp()}
 					/>

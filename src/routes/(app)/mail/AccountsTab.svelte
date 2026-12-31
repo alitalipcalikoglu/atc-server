@@ -3,7 +3,7 @@
 	// computer is set up with.
 	import GaugeIcon from '@lucide/svelte/icons/gauge';
 	import InboxIcon from '@lucide/svelte/icons/inbox';
-	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
+	import LockKeyholeIcon from '@lucide/svelte/icons/lock-keyhole';
 	import SmartphoneIcon from '@lucide/svelte/icons/smartphone';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import AddButton from '#lib/components/app/AddButton.svelte';
@@ -136,7 +136,7 @@
 					onselect={() => show({ kind: 'connect', account: a })}
 				/>
 				<RowMenuItem
-					icon={KeyRoundIcon}
+					icon={LockKeyholeIcon}
 					label={m.mail_password_change()}
 					onselect={() => show({ kind: 'password', account: a })}
 				/>

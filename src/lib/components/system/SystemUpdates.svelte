@@ -9,7 +9,7 @@
 	import { cameBack, readHealth } from '#lib/restart-wait.js';
 	import { enhance } from '$app/forms';
 	import { untrack } from 'svelte';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import PackageSearchIcon from '@lucide/svelte/icons/package-search';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -172,8 +172,8 @@
 			>
 				<HeaderIconButton
 					type="submit"
-					label={m.action_refresh()}
-					icon={RefreshCwIcon}
+					label={m.deps_check()}
+					icon={PackageSearchIcon}
 					loading={refresh.busy}
 				/>
 			</form>

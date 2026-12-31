@@ -20,7 +20,7 @@
 	import { formatDateTime } from '#lib/format.js';
 	import type { EventView } from '#lib/server/notify/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
+	import SendIcon from '@lucide/svelte/icons/send';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
@@ -142,7 +142,7 @@
 		<RefreshButton scope="notifications" />
 		<HeaderIconButton
 			label={m.notif_test_event_open()}
-			icon={FlaskConicalIcon}
+			icon={SendIcon}
 			onclick={() => (active = { kind: 'testEvent' })}
 		/>
 		{#if events.clearable > 0}

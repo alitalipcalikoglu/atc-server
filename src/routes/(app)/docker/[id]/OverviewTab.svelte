@@ -2,7 +2,7 @@
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import UsageCard from '#lib/components/usage/UsageCard.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
-	import DownloadIcon from '@lucide/svelte/icons/download';
+	import CircleArrowUpIcon from '@lucide/svelte/icons/circle-arrow-up';
 	import LinkedSitesCard from '#lib/components/app/LinkedSitesCard.svelte';
 	import {
 		isRunning,
@@ -14,7 +14,7 @@
 	import { formatBytes, formatDateTime, formatNumber } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SquareIcon from '@lucide/svelte/icons/square';
-	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
+	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
@@ -128,7 +128,7 @@
 			{#if container.own}
 				<HeaderIconButton
 					label={m.docker_update()}
-					icon={DownloadIcon}
+					icon={CircleArrowUpIcon}
 					onclick={() => (active = { kind: 'update', container })}
 				/>
 			{/if}
@@ -147,7 +147,7 @@
 			{/if}
 			<HeaderIconButton
 				label={m.docker_restart()}
-				icon={RotateCcwIcon}
+				icon={RotateCwIcon}
 				onclick={() => (active = { kind: 'restart', container })}
 			/>
 		{/snippet}

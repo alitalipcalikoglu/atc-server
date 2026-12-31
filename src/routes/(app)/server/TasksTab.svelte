@@ -5,10 +5,11 @@
 	import { getJson } from '#lib/get-json.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import ClockIcon from '@lucide/svelte/icons/clock';
-	import HistoryIcon from '@lucide/svelte/icons/history';
+	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
 	import PauseIcon from '@lucide/svelte/icons/pause';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlayIcon from '@lucide/svelte/icons/play';
+	import StepForwardIcon from '@lucide/svelte/icons/step-forward';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import AddButton from '#lib/components/app/AddButton.svelte';
@@ -153,7 +154,7 @@
 			/>
 			<RowMenu label={m.tasks_row_menu({ name: t.name })}>
 				<RowMenuItem
-					icon={HistoryIcon}
+					icon={ScrollTextIcon}
 					label={m.tasks_history()}
 					onselect={() => void history(t)}
 				/>
@@ -171,7 +172,7 @@
 					onselect={() => (active = { kind: 'form', task: t })}
 				/>
 				<RowMenuItem
-					icon={t.enabled ? PauseIcon : PlayIcon}
+					icon={t.enabled ? PauseIcon : StepForwardIcon}
 					label={t.enabled ? m.tasks_pause() : m.tasks_resume()}
 					onselect={() => void toggle(t)}
 				/>

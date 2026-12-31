@@ -6,6 +6,7 @@
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RocketIcon from '@lucide/svelte/icons/rocket';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
+	import FileBadgeIcon from '@lucide/svelte/icons/file-badge';
 	import ShieldOffIcon from '@lucide/svelte/icons/shield-off';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
@@ -185,7 +186,7 @@
 					{/if}
 					{#if s.tls === 'auto'}
 						<RowMenuItem
-							icon={ShieldCheckIcon}
+							icon={FileBadgeIcon}
 							label={m.sites_certificates()}
 							href={href(`/sites?tab=certificates&q=${encodeURIComponent(s.name)}`)}
 						/>

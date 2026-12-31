@@ -4,10 +4,10 @@
 	// checks `app.json` against the template schema while typing and previews the install questions
 	// it would ask; an imported template opens in it before it is stored. A newer compose file at the
 	// source is shown as a difference and taken only on approval.
-	import DownloadIcon from '@lucide/svelte/icons/download';
+	import LinkIcon from '@lucide/svelte/icons/link';
 	import FileCodeIcon from '@lucide/svelte/icons/file-code';
 	import GitCompareIcon from '@lucide/svelte/icons/git-compare';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import RadarIcon from '@lucide/svelte/icons/radar';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { toast } from '#lib/toast.js';
@@ -174,7 +174,7 @@
 		/>
 		<HeaderIconButton
 			label={m.store_import()}
-			icon={DownloadIcon}
+			icon={LinkIcon}
 			testid="store-template-import"
 			onclick={() => (active = { kind: 'import' })}
 		/>
@@ -212,7 +212,7 @@
 				{/if}
 				{#if t.source && t.source.source.kind !== 'image'}
 					<RowMenuItem
-						icon={RefreshCwIcon}
+						icon={RadarIcon}
 						label={m.store_source_check()}
 						disabled={verbs.busy(t.id)}
 						onselect={() => check(t)}

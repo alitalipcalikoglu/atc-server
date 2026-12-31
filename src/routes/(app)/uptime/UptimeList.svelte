@@ -10,11 +10,11 @@
 	import ChartLineIcon from '@lucide/svelte/icons/chart-line';
 	import PauseIcon from '@lucide/svelte/icons/pause';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import PlayIcon from '@lucide/svelte/icons/play';
+	import StepForwardIcon from '@lucide/svelte/icons/step-forward';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import UptimeFields from './UptimeFields.svelte';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import RadarIcon from '@lucide/svelte/icons/radar';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import HistoryCharts from '#lib/components/usage/HistoryCharts.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -189,14 +189,10 @@
 				/>
 				<RowMenuItem icon={PencilIcon} label={m.uptime_edit()} onselect={() => (editing = c)} />
 				{#if c.enabled && c.targetOn}
-					<RowMenuItem
-						icon={RefreshCwIcon}
-						label={m.uptime_run()}
-						onselect={() => void runNow(c)}
-					/>
+					<RowMenuItem icon={RadarIcon} label={m.uptime_run()} onselect={() => void runNow(c)} />
 				{/if}
 				<RowMenuItem
-					icon={c.enabled ? PauseIcon : PlayIcon}
+					icon={c.enabled ? PauseIcon : StepForwardIcon}
 					label={c.enabled ? m.uptime_pause() : m.uptime_resume()}
 					onselect={() => void toggle(c)}
 				/>

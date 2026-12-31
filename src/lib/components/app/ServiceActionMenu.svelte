@@ -3,8 +3,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { isActionAllowed, type ServiceAction } from '#lib/services.js';
 	import SquareIcon from '@lucide/svelte/icons/square';
-	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
+	import RepeatIcon from '@lucide/svelte/icons/repeat';
 	import PowerOffIcon from '@lucide/svelte/icons/power-off';
 	import PowerIcon from '@lucide/svelte/icons/power';
 	import PlayIcon from '@lucide/svelte/icons/play';
@@ -45,8 +45,8 @@
 	const icons: Record<ServiceAction, Component> = {
 		start: PlayIcon,
 		stop: SquareIcon,
-		restart: RotateCcwIcon,
-		reload: RefreshCwIcon,
+		restart: RotateCwIcon,
+		reload: RepeatIcon,
 		enable: PowerIcon,
 		disable: PowerOffIcon
 	};

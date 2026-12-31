@@ -308,6 +308,7 @@ To upgrade the Caddy build: in `caddy/`, upgrade the modules with `go get` and r
 | `small-control` | A touched item is not shorter than 36 pixels. |
 | `solid-danger` | Text on a red background can be read in the dark theme. |
 | `strict-input` | Everything that comes with a request passes through a `.strict()` schema. |
+| `icon-twice` | Two buttons of one component that do different things do not carry the same icon. The refresh arrows belong to `RefreshButton` only. |
 | `tab-cards` | There are at most six cards in a tab. |
 | `test-twin` | The shared helper of browser tests is not written separately in two files. It is in `e2e/fixtures.ts`. |
 | `text-white` | Text on the accent color is written with the theme variable. |

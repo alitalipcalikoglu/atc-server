@@ -4,7 +4,7 @@
 	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import RadarIcon from '@lucide/svelte/icons/radar';
 	import ServerIcon from '@lucide/svelte/icons/server';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { routeAction } from '#lib/action-url.js';
@@ -158,11 +158,7 @@
 				<RowMenuItem icon={KeyRoundIcon} label={m.servers_setup()} onselect={() => (opening = s)} />
 			{/if}
 			{#if s.id}
-				<RowMenuItem
-					icon={RefreshCwIcon}
-					label={m.servers_check()}
-					onselect={() => void check(s)}
-				/>
+				<RowMenuItem icon={RadarIcon} label={m.servers_check()} onselect={() => void check(s)} />
 				<RowMenuItem icon={PencilIcon} label={m.action_edit()} onselect={() => (editing = s)} />
 				<RowMenuItem
 					icon={Trash2Icon}

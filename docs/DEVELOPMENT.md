@@ -308,6 +308,7 @@ Caddy derlemesini yükseltmek için: `caddy/` içinde `go get` ile modülleri y�
 | `small-control` | Dokunulan öğe 36 pikselden kısa olmaz. |
 | `solid-danger` | Kırmızı zemindeki yazı koyu temada okunur. |
 | `strict-input` | İstekle gelen her şey `.strict()` şemadan geçer. |
+| `icon-twice` | Bir bileşende farklı iş yapan iki düğme aynı ikonu taşımaz. Yenile okları yalnız `RefreshButton` içindedir. |
 | `tab-cards` | Bir sekmede en çok altı kart olur. |
 | `test-twin` | Tarayıcı testlerinin ortak yardımcısı iki dosyada ayrı ayrı yazılmaz; `e2e/fixtures.ts` içindedir. |
 | `text-white` | Vurgu renginin üstündeki yazı tema değişkeniyle yazılır. |

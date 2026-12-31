@@ -47,6 +47,7 @@ import {
 	checkRemoveCheckbox,
 	checkPaletteTone,
 	checkSolidDanger,
+	checkIconTwice,
 	checkTabCards,
 	TAB_CARDS_MAX,
 	checkSearchAddress
@@ -639,6 +640,26 @@ describe('checkSource() unit cases', () => {
 	});
 
 	// regression: a tab of seven unrelated cards passed, the check looked at pages only
+	// regression: the two arrows meant "read again" and "ask the package servers" in one card
+	test('icon-twice: two different actions do not share an icon', () => {
+		const icon = (name, file) => `	import ${name} from '@lucide/svelte/icons/${file}';`;
+		const button = (name, words) => `<HeaderIconButton label={m.${words}()} icon={${name}} />`;
+		const rules = (...lines) =>
+			checkIconTwice('src/routes/x/A.svelte', lines.join('\n')).map((f) => f.rule);
+		const play = icon('PlayIcon', 'play');
+		assert.deepEqual(rules(play, button('PlayIcon', 'run'), button('PlayIcon', 'resume')), [
+			'icon-twice'
+		]);
+		assert.deepEqual(rules(play, button('PlayIcon', 'run'), button('PlayIcon', 'run')), []);
+		assert.deepEqual(
+			rules(
+				...[play, button('PlayIcon', 'run'), '<!-- dup-check: allow icon-twice (the same) -->'],
+				button('PlayIcon', 'resume')
+			),
+			[]
+		);
+		assert.deepEqual(rules(icon('AgainIcon', 'refresh-cw')), ['icon-twice']);
+	});
 	test('tab-cards: a tab with too many cards is split into views', () => {
 		const cards = (n) => Array.from({ length: n }, () => '<SectionCard title={m.x()} />');
 		const rules = (path, body) => checkTabCards(path, body.join('\n')).map((f) => f.rule);

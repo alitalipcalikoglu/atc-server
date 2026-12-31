@@ -2,7 +2,7 @@
 	import { addressQuery } from '#lib/address-query.js';
 	import BoxIcon from '@lucide/svelte/icons/box';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
-	import DownloadIcon from '@lucide/svelte/icons/download';
+	import CircleArrowUpIcon from '@lucide/svelte/icons/circle-arrow-up';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
@@ -132,7 +132,7 @@
 				{/if}
 				{#if c.own}
 					<RowMenuItem
-						icon={DownloadIcon}
+						icon={CircleArrowUpIcon}
 						label={m.docker_update()}
 						onselect={() => (active = { kind: 'update', container: c })}
 					/>

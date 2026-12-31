@@ -9,7 +9,7 @@
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import HistoryIcon from '@lucide/svelte/icons/history';
-	import BrushCleaningIcon from '@lucide/svelte/icons/brush-cleaning';
+	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -223,7 +223,7 @@
 	{/if}
 	{#if cleanup?.cacheBytes}
 		<ConfirmButton
-			iconComponent={BrushCleaningIcon}
+			iconComponent={EraserIcon}
 			label={m.apps_cache_clear()}
 			title={m.apps_cache_clear_title()}
 			description={m.apps_cache_clear_desc({ size: formatBytes(cleanup.cacheBytes) })}

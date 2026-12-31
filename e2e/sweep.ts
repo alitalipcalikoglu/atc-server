@@ -95,6 +95,30 @@ export const brokenCells = (page: Page): Promise<string[]> =>
 		);
 	});
 
+/**
+ * Buttons beside each other that carry one icon and have different names, as somebody sees them:
+ * the parts of a card come from several components, so the lint (`icon-twice`) sees only some.
+ */
+export const iconTwins = (page: Page): Promise<string[]> =>
+	page.evaluate(() =>
+		[...document.querySelectorAll('[data-slot=card-action], tbody tr, [role=dialog]')].flatMap(
+			(group) => {
+				const seen = new Map<string, string>();
+				return [...group.querySelectorAll<HTMLElement>('button, a')].flatMap((el) => {
+					if (el.closest('[data-slot=card-action], tbody tr, [role=dialog]') !== group) return [];
+					const icon = /\blucide-[\w-]+/.exec(
+						el.querySelector(':scope svg')?.getAttribute('class') ?? ''
+					)?.[0];
+					const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim();
+					if (!icon || icon === 'lucide-trash-2' || !name || !el.offsetParent) return [];
+					const other = seen.get(icon);
+					seen.set(icon, other ?? name);
+					return other && other !== name ? [`"${other}" and "${name}" share ${icon}`] : [];
+				});
+			}
+		)
+	);
+
 export async function withTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
 	const url = test.info().project.use.baseURL!;
 	await page.context().addCookies([{ name: 'theme', value: theme, url }]);
@@ -193,6 +217,7 @@ export function sweepPages(ofTheServer: boolean): void {
 					if (theme !== 'dark') continue;
 					for (const f of await layoutFaults(page, isPhone(t))) found.push(`${url}: ${f}`);
 					for (const f of await brokenCells(page)) found.push(`${url}: ${f}`);
+					for (const f of await iconTwins(page)) found.push(`${url}: ${f}`);
 					// a tool's window is over the page: it is what is measured, nothing under it can be opened
 					if (url.includes('open='))
 						for (const f of await layoutFaults(page, isPhone(t), '[role=dialog]'))

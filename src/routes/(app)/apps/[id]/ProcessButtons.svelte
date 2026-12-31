@@ -2,7 +2,7 @@
 	// The app's process controls as icons at the right end of its tab row, so every tab has them.
 	// Restart, reload and start open the app dialogs (`active`); stop asks here.
 	import PlayIcon from '@lucide/svelte/icons/play';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import RepeatIcon from '@lucide/svelte/icons/repeat';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
@@ -39,7 +39,7 @@
 			{#if canReload(app)}
 				<HeaderIconButton
 					label={m.apps_reload()}
-					icon={RefreshCwIcon}
+					icon={RepeatIcon}
 					onclick={() => (active = { kind: 'reload', app })}
 				/>
 			{/if}

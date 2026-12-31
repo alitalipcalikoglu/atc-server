@@ -67,6 +67,49 @@ export function checkSearchAddress(path, text) {
 	return out;
 }
 
+// icon-twice: two actions of one component that do different things do not carry the same icon: the
+// card of the package updates had the same two arrows for "read this again" and "ask the package
+// servers". Those arrows belong to RefreshButton alone, as nearly every card has one of those, often
+// from another file than its other buttons.
+export function checkIconTwice(path, text) {
+	const p = norm(path);
+	if (!p.endsWith('.svelte') || p.endsWith('components/app/RefreshButton.svelte')) return [];
+	const out = [];
+	const lines = text.split('\n');
+	const lineOf = (at) => text.slice(0, at).split('\n').length;
+	const report = (at, message) => {
+		const line = lineOf(at);
+		if (!allowed(lines, line - 1, 'icon-twice'))
+			out.push({ path, line, rule: 'icon-twice', message });
+	};
+	const refresh = /^\s*import \w+ from '@lucide\/svelte\/icons\/refresh-cw'/m.exec(text);
+	if (refresh)
+		report(
+			refresh.index + refresh[0].indexOf('import'),
+			'these arrows mean "Refresh" and belong to RefreshButton; another action takes another icon'
+		);
+	const icons = new Map(
+		[...text.matchAll(/import (\w+) from '@lucide\/svelte\/icons\/([\w-]+)'/g)].map((m) => [
+			m[1],
+			m[2]
+		])
+	);
+	const seen = new Map();
+	for (const m of text.matchAll(/<(?:\w*Button|\w*Item|ConfirmForm)(?=[\s>/])/g)) {
+		const tag = tagAt(text, m.index);
+		const icon = icons.get(/\bicon(?:Component)?=\{(\w+)\}/.exec(tag)?.[1]);
+		const name = /\blabel=\{([^}]*(?:\{[^}]*\}[^}]*)*)\}/.exec(tag)?.[1];
+		// (the bin means the same everywhere: what stands beside it goes)
+		if (!icon || !name || icon === 'trash-2') continue;
+		const words = [...name.matchAll(/\bm\.(\w+)/g)].map((x) => x[1]).join(' ') || name;
+		const other = seen.get(icon);
+		if (other && other !== words)
+			report(m.index, `the icon ${icon} stands for "${other}" in this component already`);
+		else seen.set(icon, words);
+	}
+	return out;
+}
+
 // tab-cards: a tab shows one category. Its groups of settings may be several cards, but more than
 // TAB_CARDS_MAX in one view is a long scroll of unrelated things (Server › Settings was seven):
 // such a tab is split into views (`PageTabs` with `?view=`), which this check then leaves alone.

@@ -5,7 +5,7 @@
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
+	import PlugIcon from '@lucide/svelte/icons/plug';
 	import UnplugIcon from '@lucide/svelte/icons/unplug';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
@@ -147,7 +147,7 @@
 					}}
 				/>
 				<RowMenuItem
-					icon={RotateCwIcon}
+					icon={PlugIcon}
 					label={m.rdisk_reconnect()}
 					onselect={() => void reconnect(d)}
 				/>

@@ -1,6 +1,8 @@
 <script lang="ts">
 	// "A new version is ready · Reload": the waiting service worker takes over only on this click,
 	// so a form being filled in is never reloaded away under the user.
+	// (it loads the page anew: what its name says)
+	// dup-check: allow icon-twice
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { pwa } from '#lib/pwa.svelte.js';

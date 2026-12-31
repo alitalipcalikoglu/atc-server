@@ -10,11 +10,11 @@
 	import { dbStateLabel } from '#lib/databases-labels.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import ArrowUpCircleIcon from '@lucide/svelte/icons/circle-arrow-up';
+	import ReplaceIcon from '@lucide/svelte/icons/replace';
 	import HammerIcon from '@lucide/svelte/icons/hammer';
-	import DownloadIcon from '@lucide/svelte/icons/download';
+	import CircleArrowUpIcon from '@lucide/svelte/icons/circle-arrow-up';
 	import SquareIcon from '@lucide/svelte/icons/square';
-	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
+	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
@@ -68,12 +68,12 @@
 				{#if key === 'running'}
 					<HeaderIconButton
 						label={m.docker_update()}
-						icon={DownloadIcon}
+						icon={CircleArrowUpIcon}
 						onclick={() => (active = { kind: 'upgrade', database })}
 					/>
 					<HeaderIconButton
 						label={m.db_version()}
-						icon={ArrowUpCircleIcon}
+						icon={ReplaceIcon}
 						onclick={() => (active = { kind: 'version', database })}
 					/>
 					<HeaderIconButton
@@ -90,7 +90,7 @@
 				{/if}
 				<HeaderIconButton
 					label={m.db_restart()}
-					icon={RotateCcwIcon}
+					icon={RotateCwIcon}
 					onclick={() => (active = { kind: 'restart', database })}
 				/>
 			{:else if overview.setup !== 'making'}

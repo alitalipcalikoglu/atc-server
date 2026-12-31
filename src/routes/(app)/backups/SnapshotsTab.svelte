@@ -2,6 +2,7 @@
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import HistoryIcon from '@lucide/svelte/icons/history';
+	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
@@ -270,7 +271,7 @@
 					<RowMenu label={m.backup_snapshot_menu({ id: s.shortId })}>
 						{#if kind.kind === 'files'}
 							<RowMenuItem
-								icon={HistoryIcon}
+								icon={FolderOpenIcon}
 								label={m.backup_snapshot_restore()}
 								onselect={() =>
 									(active = {

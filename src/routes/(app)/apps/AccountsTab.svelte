@@ -3,7 +3,7 @@
 	import { act } from '#lib/action-url.js';
 	import { toast } from '#lib/toast.js';
 	import RepoIcon from '@lucide/svelte/icons/folder-git-2';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import RadarIcon from '@lucide/svelte/icons/radar';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
@@ -116,7 +116,7 @@
 				title={m.git_accounts_recheck({ login: a.login })}
 				onclick={() => void recheck(a)}
 			>
-				{#if !verbs.busy(a.id)}<RefreshCwIcon />{/if}
+				{#if !verbs.busy(a.id)}<RadarIcon />{/if}
 			</LoadingButton>
 			<DangerIconButton
 				label={m.git_accounts_remove({ login: a.login })}

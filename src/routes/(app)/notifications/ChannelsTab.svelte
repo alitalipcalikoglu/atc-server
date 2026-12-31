@@ -1,9 +1,9 @@
 <script lang="ts">
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
+	import Redo2Icon from '@lucide/svelte/icons/redo-2';
 	import SendIcon from '@lucide/svelte/icons/send';
-	import Trash2Icon from '@lucide/svelte/icons/trash';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -136,7 +136,7 @@
 					/>
 					{#if c.pending + c.dead > 0}
 						<RowMenuItem
-							icon={RotateCwIcon}
+							icon={Redo2Icon}
 							label={m.notif_channel_retry()}
 							onselect={() => void retry(c)}
 						/>
