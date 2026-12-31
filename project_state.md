@@ -253,7 +253,7 @@
 | 241 | Test araçları | bitti (2026-12-31, 1.93.11) |
 | 242 | Ölçümler | yüzlerce uygulama ölçüldü (2026-12-31, 1.93.11); 24 saatlik yük denemesi sürümden sonra |
 | 243 | İkonlar | bitti (2026-12-31, 1.93.11) |
-| 244 | Yedek hizmeti: sunucu tarafı | bitti (2027-01-01) |
-| 245 | Yedek hizmeti: sayfa ve bağlantı kodu | bitti (2027-01-01) |
-| 246 | Yedek hizmeti: izleme | bitti (2027-01-01) |
-| 247 | Yedek hizmeti: gerçek deneme ve belgeler | kod, belge ve gerçek Docker denemesi bitti (2027-01-01); iki panel arasındaki canlı deneme sırada |
+| 244 | Yedek hizmeti: sunucu tarafı | bitti (2027-01-01, 1.94.0) |
+| 245 | Yedek hizmeti: sayfa ve bağlantı kodu | bitti (2027-01-01, 1.94.0) |
+| 246 | Yedek hizmeti: izleme | bitti (2027-01-01, 1.94.0) |
+| 247 | Yedek hizmeti: gerçek deneme ve belgeler | kod, belge ve gerçek Docker denemesi bitti (2027-01-01, 1.94.0); iki panel arasındaki canlı deneme sırada |

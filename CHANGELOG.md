@@ -2,12 +2,16 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
-## [Yayımlanmadı]
+## [1.94.0] - 2027-01-01
 
 ### Eklenenler
 
 - **Yedek hizmeti.** Bir panel öteki panellerin yedeklerini saklayabilir. **Yedekler › Yedek hizmeti** sekmesinde klasörü ve alan adını seçip hizmeti kurun, her sunucuyu ekleyin ve verilen bağlantı kodunu öteki panelde **Depo ekle** penceresine yapıştırın. Her sunucunun hesabı, saklama süresi ve isteğe bağlı boyut sınırı ayrıdır. Sunucular birbirinin yedeğini göremez, buradaki yedeklerini de silemez.
 - **Yedek hizmetinin bildirimleri.** Hizmet durursa, bir sunucudan yedek gelmezse ya da yedek yeri dolmaya yaklaşırsa haber verilir.
+
+### Düzeltmeler
+
+- **Kapatılan posta sunucusu.** Çalışmayan posta sunucusu kapatılınca bildirim artık "yeniden çalışıyor" demez, kapatıldığını yazar.
 
 ## [1.93.11] - 2026-12-31
 
