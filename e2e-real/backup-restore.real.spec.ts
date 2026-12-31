@@ -327,7 +327,7 @@ describe.skipIf(!ready)('a real backup, restored item by item', () => {
 
 		// the backup before a restore takes the disk with the site, asked or not
 		const scope = await scopeOf([{ kind: 'site', id: siteId }], { db, a: agent });
-		await run(runBackup('manual', { db, repoIds: [repo.id], scope }));
+		await run(runBackup('manual', { db, repoIds: [repo.id], for: 'restore', scope }));
 		const list = await listSnapshots(repo, [], { db }, new AbortController().signal);
 		expect(list.some((s) => s.tags.includes(scopeTag(scope.name)) && s.paths.includes(at))).toBe(
 			true

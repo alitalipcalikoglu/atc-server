@@ -241,8 +241,8 @@
 | 229 | Yedek ve güncellemede tahmin yerine kanıt | bitti (2026-12-31, 1.93.9) |
 | 230 | Kod analizinin 15 hatası | bitti (2026-12-31) |
 | 231 | Ortak kurallar tek yerde | bitti (2026-12-31) |
-| 232 | Yedek ve mağaza akışı | sırada |
-| 233 | Hız | sırada |
+| 232 | Yedek ve mağaza akışı | bitti (2026-12-31) |
+| 233 | Hız | bitti (2026-12-31) |
 | 234 | Dosya bölme | sırada |
 | 235 | Kurulum ve güncellemenin geri dönüşü | sırada |
 | 236 | Temizlik | sırada |

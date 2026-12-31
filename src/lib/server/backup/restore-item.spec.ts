@@ -109,7 +109,8 @@ describe('the whole server', () => {
 		const backUp =
 			(fails: boolean): typeof runBackup =>
 			(trigger, deps) => {
-				asked.push([trigger, deps?.keepAll, deps?.scope?.name, deps?.scope?.databases]);
+				const of = deps?.for === 'restore' ? deps.scope : undefined;
+				asked.push([trigger, of?.name, of?.databases]);
 				return startJob('backup.run', () =>
 					fails ? Promise.reject(new Error('disk full')) : Promise.resolve({})
 				);
@@ -128,8 +129,8 @@ describe('the whole server', () => {
 		await go(false);
 		expect(getSite('home', db)).toBeDefined();
 		expect(asked).toEqual([
-			['manual', true, 'site:home', []],
-			['manual', true, 'site:home', []]
+			['manual', 'site:home', []],
+			['manual', 'site:home', []]
 		]);
 	});
 

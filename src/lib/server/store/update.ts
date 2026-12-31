@@ -12,27 +12,15 @@ import { getStack } from '#lib/server/docker/stacks.js';
 import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
-import {
-	cancelJob,
-	follow,
-	type Job,
-	noStopFromHere,
-	startJob
-} from '#lib/server/platform/jobs.js';
-import {
-	envFile,
-	openAnswers,
-	panelValues,
-	resolveAnswers,
-	setInFile
-} from '#lib/server/store/answers.js';
+import { cancelJob, follow, type Job, startJob } from '#lib/server/platform/jobs.js';
+import { openAnswers, resolveAnswers } from '#lib/server/store/answers.js';
 import {
 	notPinned,
 	pinImages,
 	type PinnedLine,
 	unpinned
 } from '#lib/server/store/compose-import.js';
-import { pageBack } from '#lib/server/store/page-answers.js';
+import { type Answer, pageBack } from '#lib/server/store/page-answers.js';
 import {
 	editedByHand,
 	fileHash,
@@ -40,9 +28,6 @@ import {
 	listInstalls,
 	readValues,
 	savedPins,
-	siteAddress,
-	siteDomain,
-	siteHttps,
 	StoreError
 } from '#lib/server/store/store.js';
 import { findTemplate, templateRef } from '#lib/server/store/templates.js';
@@ -50,8 +35,9 @@ import { newerVersion, type StoreSource, type StoreTemplate } from '#lib/store.j
 import { eq } from 'drizzle-orm';
 import { addressBack } from '#lib/server/store/address.js';
 import { journalOf, type UpdateJournal } from '#lib/server/store/update-journal.js';
+import { newImages, newVersion, type Update } from '#lib/server/store/update-kinds.js';
 import { defaultSteps, errorText, type UpdateSteps } from '#lib/server/store/update-steps.js';
-import { plannedMove, readShape, shapeOf, webNow } from '#lib/server/store/web-target.js';
+import { readShape, shapeOf, type SiteAnswer, webNow } from '#lib/server/store/web-target.js';
 
 /**
  * Reads what the containers run a few times: right after a start the engine is busy, and without the
@@ -147,6 +133,95 @@ function withoutPins(
 		: compose;
 }
 
+/** What the app answered before its update. */
+type Seen = { page: Answer | null; visits: SiteAnswer[] };
+
+/**
+ * Asked while nothing was touched: the backup may stop the app and start it again, and one that is
+ * still starting would count as a page that never answered. One that did not answer before says
+ * nothing about the new version.
+ */
+async function lookBefore(s: UpdateSteps, web: StoreTemplate['web']): Promise<Seen> {
+	const page = (await s.answers?.(web).catch(() => null)) ?? null;
+	const visits = ((await s.visit?.().catch(() => null)) ?? []).filter((v) => v.ok);
+	return { page, visits };
+}
+
+/** Whether what answered before answers again: the page itself, and every address, not the first alone. */
+async function provePage(
+	s: UpdateSteps,
+	seen: Seen,
+	web: StoreTemplate['web'],
+	emit: (line: string) => void
+): Promise<void> {
+	if (seen.page?.ok) await pageBack(seen.page, () => s.answers?.(web), emit);
+	for (const v of seen.visits)
+		await pageBack(
+			v,
+			async () => (await s.visit?.())?.find((x) => x.domain === v.domain) ?? null,
+			emit,
+			v.domain
+		);
+}
+
+/**
+ * The stack and the panel's records: enough to come back to, without copying the server. A partial
+ * backup fails its job too: an incomplete one is not one to come back to.
+ */
+async function backedUp(
+	s: UpdateSteps,
+	emit: (line: string) => void,
+	signal: AbortSignal
+): Promise<void> {
+	emit('== backup');
+	const backup = s.backup();
+	const stop = (): void => void cancelJob(backup.id);
+	signal.addEventListener('abort', stop, { once: true });
+	await follow(backup, emit)
+		.catch((e: unknown) => {
+			throw new Error(`backup not complete, nothing was changed: ${errorText(e)}`, { cause: e });
+		})
+		.finally(() => signal.removeEventListener('abort', stop));
+}
+
+/**
+ * The way back: the files as they are and the exact images running now. An update that began earlier
+ * and never ended (`cut`) has written it down already, and what is on the disk and running now is its
+ * half-done work, not "the previous version".
+ */
+async function planWayBack(
+	s: UpdateSteps,
+	row: InstallRow,
+	t: StoreTemplate,
+	cut: UpdateJournal | null,
+	emit: (line: string) => void
+): Promise<Pick<Update, 'current' | 'bare' | 'edited' | 'journal'>> {
+	const current = await s.current();
+	const { pins, doubts } = cut
+		? { pins: cut.pins, doubts: cut.doubts ?? [] }
+		: await pinsBefore(s, row, emit);
+	const edited = editedByHand(row, current.compose);
+	const bare = withoutPins(row, current.compose, t, pins);
+	const journal: UpdateJournal = cut ?? {
+		version: row.version,
+		compose: bare,
+		env: current.env,
+		pins,
+		at: new Date().toISOString(),
+		edited,
+		doubts
+	};
+	return { current, bare, edited, journal };
+}
+
+const undoneText = (journal: UpdateJournal, e: unknown): string =>
+	[
+		m.store_update_undone({ version: journal.version, why: errorText(e) }),
+		...(journal.doubts?.length
+			? [m.store_update_doubts({ services: journal.doubts.join(', ') })]
+			: [])
+	].join(' ');
+
 /**
  * Backs up first when asked (the stack and the panel's records, to every repository). A new
  * version of the template is then judged and its images are brought while the app runs on; only
@@ -193,116 +268,42 @@ export function updateInstall(
 			const stopped = (): void => {
 				if (signal.aborted) throw new Error(JOB_STOPPED);
 			};
-			// Asked while nothing was touched: the backup may stop the app and start it again, and one that
-			// is still starting would count as a page that never answered. One that did not answer
-			// before says nothing about the new version.
 			const old = webNow(row, t, db);
-			const answered = await s.answers?.(old).catch(() => null);
-			const visited = ((await s.visit?.().catch(() => null)) ?? []).filter((v) => v.ok);
-			if (backupFirst) {
-				emit('== backup');
-				// the stack and the panel's records: enough to come back to, without copying the server.
-				// A partial backup fails its job too: an incomplete one is not one to come back to
-				const backup = s.backup();
-				const stop = (): void => void cancelJob(backup.id);
-				signal.addEventListener('abort', stop, { once: true });
-				await follow(backup, emit)
-					.catch((e: unknown) => {
-						throw new Error(`backup not complete, nothing was changed: ${errorText(e)}`, {
-							cause: e
-						});
-					})
-					.finally(() => signal.removeEventListener('abort', stop));
-			}
+			const seen = await lookBefore(s, old);
+			if (backupFirst) await backedUp(s, emit, signal);
 			stopped();
-			const env = envFile({
-				...setInFile(t.compose, values),
-				...panelValues(row.stack, siteDomain(row, db), siteHttps(row, db))
-			});
-			const current = await s.current();
-			const { pins, doubts } = cut
-				? { pins: cut.pins, doubts: cut.doubts ?? [] }
-				: await pinsBefore(s, row, emit);
-			const edited = editedByHand(row, current.compose);
-			const bare = withoutPins(row, current.compose, t, pins);
-			// The way back: the files as they are and the exact images running now. An update that
-			// began earlier and never ended has written it down already, and what is on the disk and
-			// running now is its half-done work, not "the previous version".
-			const journal: UpdateJournal = cut ?? {
-				version: row.version,
-				compose: bare,
-				env: current.env,
-				pins,
-				at: new Date().toISOString(),
-				edited,
-				doubts
+			const { current, bare, edited, journal } = await planWayBack(s, row, t, cut, emit);
+			const u: Update = {
+				...{ row, t, s, db, values, current, bare, edited, journal, cut, emit, signal, stopped },
+				overwrite: opts.overwrite === true
 			};
-			if (rewrite && edited && !opts.overwrite) throw new Error(m.store_error_edited());
-			// asked before anything is brought: a version without the page its sites lead to is refused
-			if (rewrite) plannedMove(row, journal.compose, t, db);
-			emit(`== ${t.name} ${row.version} → ${t.version}`);
-			if (rewrite) await s.prepare(t.compose, env, emit, signal);
-			stopped();
-			// From here the files change. Said before the way back is written down: a stop that came while
-			// it was written was heard after the files had changed, and taken for one that changed nothing
-			if (rewrite) {
-				noStopFromHere(signal);
-				stopped();
-			}
-			// (sites an update that did not end had moved already are taken back first)
-			if (cut?.web) await s.move?.(cut.web, true);
-			const web = rewrite ? (plannedMove(row, journal.compose, t, db) ?? undefined) : undefined;
+			const kind = rewrite ? newVersion(u) : newImages(u, old);
+			const web = await kind.prepare();
 			set({ pendingUpdate: encryptSecret(JSON.stringify({ ...journal, web })) });
 			// the way back has to outlive a power cut from here on
 			await onDisk(db);
 			try {
-				if (rewrite) {
-					await s.keep(current.compose, current.env);
-					await s.write(t.compose, env);
-					await follow(s.run('up'), emit);
-				} else {
-					if (bare !== current.compose) {
-						emit('-- the images a failed update had pinned follow their tags again');
-						await s.write(bare, current.env);
-					}
-					await follow(s.run('update', signal), emit);
-				}
+				await kind.change();
 				if (web) {
 					emit(`-- its page is at ${web.to.service}:${web.to.port} now: its sites follow`);
 					await s.move?.(web, false);
 				}
-				if (answered?.ok) await pageBack(answered, () => s.answers?.(rewrite ? t.web : old), emit);
-				// every address that answered before, not the first one alone
-				for (const v of visited)
-					await pageBack(
-						v,
-						async () => (await s.visit?.())?.find((x) => x.domain === v.domain) ?? null,
-						emit,
-						v.domain
-					);
+				await provePage(s, seen, kind.page, emit);
 			} catch (e) {
-				// given up while the images came: nothing was changed but the pins taken out
-				if (signal.aborted && !rewrite) {
-					if (bare !== current.compose) await s.write(current.compose, current.env);
+				if (signal.aborted && kind.giveUp) {
+					await kind.giveUp();
 					set({ pendingUpdate: null });
 					throw e;
 				}
 				emit(`!! update failed: ${errorText(e)}`);
 				emit(`== rollback to ${journal.version}`);
-				let back: Awaited<ReturnType<typeof putBack>>;
-				try {
-					back = await putBack(s, { ...journal, web }, row, emit);
-				} catch (err) {
+				const back = await putBack(s, { ...journal, web }, row, emit).catch((err: unknown) => {
 					throw new Error(m.store_update_lost({ why: errorText(e), back: errorText(err) }), {
 						cause: err
 					});
-				}
+				});
 				set({ pendingUpdate: null, ...back });
-				const undone = m.store_update_undone({ version: journal.version, why: errorText(e) });
-				const unsure = journal.doubts?.length
-					? ` ${m.store_update_doubts({ services: journal.doubts.join(', ') })}`
-					: '';
-				throw new Error(undone + unsure, { cause: e });
+				throw new Error(undoneText(journal, e), { cause: e });
 			}
 			const now = await pinsNow(s).catch((e: unknown) => {
 				emit(
@@ -316,16 +317,7 @@ export function updateInstall(
 				// the images were just pulled
 				imageUpdate: false,
 				images: Object.keys(now).length ? JSON.stringify(now) : null,
-				...(rewrite
-					? {
-							valuesEnc: encryptSecret(JSON.stringify(values)),
-							fileHash: fileHash(t.compose),
-							siteUrl: siteAddress(row, db),
-							shape: shapeOf(t)
-						}
-					: bare !== current.compose && !edited
-						? { fileHash: fileHash(bare) }
-						: {}),
+				...kind.record(),
 				pinned: null,
 				pendingUpdate: null,
 				updatedAt: new Date().toISOString()

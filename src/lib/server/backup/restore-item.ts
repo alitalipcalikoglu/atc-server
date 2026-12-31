@@ -373,9 +373,9 @@ async function saveCurrent(
 			(deps.backUp ?? runBackup)('manual', {
 				db,
 				agent: deps.agent,
-				keepAll: true,
 				// the disk the opened backup came from answers; else those of the plan
 				...(repo ? { repoIds: [repo.id] } : {}),
+				for: 'restore',
 				scope: await scopeOf(items, { db, a: deps.agent ?? defaultAgent })
 			})
 		);

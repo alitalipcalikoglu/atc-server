@@ -335,7 +335,7 @@ describe.skipIf(!ready)('apps on PHP, on a real server', () => {
 				throw new Error(said.join('\n'), { cause: e });
 			});
 		const scope = await scopeOf([{ kind: 'app', id: shop }], { db, a: agent });
-		await wait(runBackup('manual', { db, repoIds: [repo.id], scope }));
+		await wait(runBackup('manual', { db, repoIds: [repo.id], for: 'restore', scope }));
 		const { currentRelease, php } = getApp(shop, db)!;
 		writeFileSync(`${currentRelease}/public/index.php`, '<?php echo "broken";');
 		db.update(app)

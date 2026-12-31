@@ -164,7 +164,7 @@ describe.skipIf(!ready)('the databases of a stack, saved and put back', () => {
 	// an update of a store app is refused without a whole backup of it: this one has to be whole
 	it('is whole enough to come back to before an update', async () => {
 		await run(
-			runBackup('manual', { db, repoIds: [repo.id], docker: own, stack: NAME, whole: true })
+			runBackup('manual', { db, repoIds: [repo.id], docker: own, for: 'update', stack: NAME })
 		);
 		expect(lines.join('\n')).toContain(`not in this backup, or not surely whole: ${NAME}-notes-1`);
 	}, 600_000);

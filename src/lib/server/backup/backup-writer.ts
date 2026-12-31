@@ -251,7 +251,7 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 			parts.push(part);
 			// what an app deletes while it is read is in no backup of the moment after either. Only for
 			// the update of an app: a restore replaces what is there now, whatever this holds
-			if (run.whole && onlyGone && (sound || (notes.length === 0 && !inconsistent)))
+			if (run.policy.forgivesOthers && onlyGone && (sound || (notes.length === 0 && !inconsistent)))
 				besides.add(part);
 			noteSet();
 			return true;

@@ -1,4 +1,5 @@
 // What a backup takes along, and how it ends.
+import type { BackupPurpose } from '#lib/server/backup/backup-purpose.js';
 import { repo, runBackup, done, snapOf, fakeAgent, addDatabase } from './backups-testing.js';
 import { resetTurns } from '#lib/server/platform/turns.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -367,8 +368,10 @@ describe('a backup', () => {
 		const docker = () => Promise.resolve([source]);
 		const named = vi.fn(() => Promise.resolve([]));
 		await connectRepo(repo, '', { db, agent });
-		const run = (whole?: true) =>
-			done(runBackup('manual', { db, agent, docker, gaps: named, stack: 'wiki', whole }));
+		const run = (update: boolean) => {
+			const how: BackupPurpose = update ? { for: 'update', stack: 'wiki' } : {};
+			return done(runBackup('manual', { db, agent, docker, gaps: named, ...how }));
+		};
 		const first = await run(true);
 		expect(first.status).toBe('ok');
 		// what this backup does not hold is asked of its own folders, not of the plan
@@ -377,9 +380,9 @@ describe('a backup', () => {
 		expect(seen.indexOf('stop')).toBeLessThan(seen.lastIndexOf('copy'));
 		// as any other backup it is copied while it runs, with a warning
 		seen.length = 0;
-		expect((await run()).status).toBe('ok');
+		expect((await run(false)).status).toBe('ok');
 		expect(seen).toEqual(['copy']);
-		expect(listRuns(9, db).find((r) => r.kind === 'backup:stack:wiki')?.status).toBe('warning');
+		expect(listRuns(9, db).find((r) => r.kind === 'backup')?.status).toBe('warning');
 		// one that cannot be stopped is no way back for an update
 		bound = true;
 		expect((await run(true)).status).toBe('failed');
@@ -593,6 +596,7 @@ describe('a backup', () => {
 			runBackup('manual', {
 				db,
 				agent,
+				for: 'update',
 				stack: 'shop',
 				docker: () => Promise.resolve([all[1]]),
 				copyPanel: () => Promise.resolve(((copied = names()), '/copy'))
@@ -615,6 +619,7 @@ describe('a backup', () => {
 			runBackup('manual', {
 				db,
 				agent,
+				for: 'update',
 				stack: 'shop',
 				docker: () => Promise.resolve([all[1]]),
 				copyPanel: () => Promise.reject(new Error('no copy'))
@@ -845,7 +850,7 @@ describe('a backup', () => {
 		setPlan({ ...getPlan(db), includeDocker: false }, db);
 		addDatabase(db);
 		const copyPanel = () => Promise.resolve('/var/lib/atc-test/backup/panel.db');
-		await done(runBackup('manual', { db, agent, docker, copyPanel, stack: 'shop' }));
+		await done(runBackup('manual', { db, agent, docker, copyPanel, for: 'update', stack: 'shop' }));
 		const backups = calls
 			.filter((c) => c.op === 'restic.backup')
 			.map((c) => c.params as { tags: string[]; paths: string[] });
@@ -860,7 +865,9 @@ describe('a backup', () => {
 		// regression: the backup of one stack took the registry logins the full one leaves out
 		const files = calls.find((c) => c.op === 'restic.backup')!.params as { exclude: string[] };
 		expect(files.exclude).toEqual(expect.arrayContaining([...SENSITIVE_PATHS]));
-		const gone = await done(runBackup('manual', { db, agent, docker, copyPanel, stack: 'gone' }));
+		const gone = await done(
+			runBackup('manual', { db, agent, docker, copyPanel, for: 'update', stack: 'gone' })
+		);
 		expect([gone.status, gone.error]).toEqual(['failed', 'stack gone not found']);
 	});
 
@@ -928,6 +935,7 @@ describe('a backup', () => {
 				agent,
 				copyPanel: () => Promise.resolve('/var/lib/atc-test/backup/panel.db'),
 				docker: () => Promise.resolve([source('cache'), source('other')]),
+				for: 'restore',
 				scope: {
 					name: 'restore:all',
 					folders: ['/srv/sites/home'],
@@ -971,12 +979,12 @@ describe('a backup', () => {
 			settings: false as const
 		};
 		const copyPanel = () => Promise.resolve('/var/lib/atc-test/backup/panel.db');
-		const go = (keepAll: boolean) =>
-			done(runBackup('manual', { db, agent, copyPanel, scope, keepAll }));
-		const before = await go(true);
+		const before = await done(runBackup('manual', { db, agent, copyPanel, for: 'restore', scope }));
 		expect(before.status).toBe('failed');
 		expect(before.error).toContain('files: incomplete');
-		expect((await go(false)).status).toBe('ok');
+		const none = () => Promise.resolve([]);
+		const planned = runBackup('manual', { db, agent, copyPanel, docker: none, gaps: none });
+		expect((await done(planned)).status).toBe('ok');
 	});
 
 	// regression: a cache file deleted while it was read refused the update of its app; and what may
@@ -999,12 +1007,16 @@ describe('a backup', () => {
 		};
 		const docker = () => Promise.resolve([source]);
 		const gaps = () => Promise.resolve([]);
-		const go = (how: { whole?: true; keepAll?: true }) =>
-			done(runBackup('manual', { db, agent, docker, gaps, stack: 'wiki', ...how }));
-		expect((await go({ whole: true })).status).toBe('ok');
-		expect((await go({ keepAll: true })).status).toBe('failed');
+		const scope = {
+			...{ name: 'stack:wiki', folders: [], databases: [], settings: false as const },
+			docker: new Set(['stack:wiki'])
+		};
+		const go = (how: BackupPurpose) =>
+			done(runBackup('manual', { db, agent, docker, gaps, ...how }));
+		expect((await go({ for: 'update', stack: 'wiki' })).status).toBe('ok');
+		expect((await go({ for: 'restore', scope })).status).toBe('failed');
 		warning = 'open /v/x/db: permission denied';
-		expect((await go({ whole: true })).status).toBe('failed');
+		expect((await go({ for: 'update', stack: 'wiki' })).status).toBe('failed');
 	});
 
 	it('refuses before a restore what was not looked through, unless that was accepted', async () => {
@@ -1029,7 +1041,7 @@ describe('a backup', () => {
 		};
 		const copyPanel = () => Promise.resolve('/var/lib/atc-test/backup/panel.db');
 		const go = () =>
-			done(runBackup('manual', { db, agent, docker, copyPanel, scope, keepAll: true }));
+			done(runBackup('manual', { db, agent, docker, copyPanel, for: 'restore', scope }));
 		expect((await go()).error).toContain('/v/wiki_data not looked through');
 		// regression: a folder the restore leaves alone refused it, and nothing offered to accept that
 		expect((await go()).error).not.toContain('/mnt/media');
@@ -1110,7 +1122,9 @@ describe('a backup', () => {
 		expect(lastBackup(db)).toMatchObject({ status: 'partial', error: 'docker' });
 		expect(decryptSecret(getSetting('docker_sources_enc', db)!)).toContain('kept');
 		// a backup of one stack has nothing to save without Docker
-		const one = await done(runBackup('manual', { db, agent, docker, stack: 'shop' }));
+		const one = await done(
+			runBackup('manual', { db, agent, docker, for: 'update', stack: 'shop' })
+		);
 		expect(one.error).toBe('docker could not be read: docker: connect ENOENT');
 	});
 

@@ -6,7 +6,7 @@ import { appDatabases } from '#lib/server/apps/deploy-db.js';
 import { getApp, listApps } from '#lib/server/apps/apps.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { disksInside, mountTable } from '#lib/server/backup/backup-gaps.js';
-import type { BackupScope } from '#lib/server/backup/backup-runs.js';
+import type { BackupScope } from '#lib/server/backup/backup-purpose.js';
 import { exists } from '#lib/server/backup/restore-context.js';
 import { listDatabases } from '#lib/server/databases/rows.js';
 import type { Db } from '#lib/server/db/index.js';

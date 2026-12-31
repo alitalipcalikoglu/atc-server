@@ -1,6 +1,7 @@
 // The record of backup, check and restore runs, the line each repository keeps, and what a finished
 // run says about itself.
 import { errMessage } from '#lib/shared/error-message.js';
+import type { BackupPolicy, BackupScope } from '#lib/server/backup/backup-purpose.js';
 import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import type { DockerSource } from '#lib/server/backup/backup-docker.js';
 import { type AgentLike } from '#lib/server/agent/client.js';
@@ -16,7 +17,6 @@ import { partsOfSet, filesOfSetParts } from '#lib/server/backup/backup-sets.js';
 import { type BackupRepo, listRepos } from '#lib/server/backup/backup-repos.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { copyAside } from '#lib/server/db/care.js';
-import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { type BackupGap, type RunError, PARTIAL_TAG } from '#lib/backups.js';
 
 // ---- runs --------------------------------------------------------------------------------------
@@ -297,22 +297,22 @@ export type Run = {
 	signal: AbortSignal;
 	trigger: BackupRunRow['trigger'];
 	docker: DockerSource[];
-	/** Nothing is let go of after it: a restore out of an older backup follows. */
-	keepAll?: boolean;
-	/** What it saves is to be changed next: a part that may not be sound fails it. */
-	whole?: boolean;
-	/** What belongs to saved things and is in no backup could not be found out. */
-	gapsUnread?: boolean;
+	policy: BackupPolicy;
 	/** Only this, whatever the plan includes; else everything the plan says. */
 	only?: BackupScope;
-	/** Why the Docker part could not be read; it counts as a failed part in every repository. */
-	dockerError?: string;
-	/** Why the kinds of data in the volumes could not be read. */
-	kindsError?: string;
 	/** What belongs to saved things and is in no backup, one line each (backup-gaps.ts). */
-	missed?: string[];
-	/** The server settings that could not be read for this backup, one line each. */
-	unreadSettings?: string[];
+	missed: string[];
+	/** What could not be read for this backup; it is told in every repository. */
+	unread: {
+		/** Why the Docker part could not be read: it counts as a failed part. */
+		docker?: string;
+		/** Why the kinds of data in the volumes could not be read. */
+		kinds?: string;
+		/** What belongs to saved things and is in no backup could not be found out. */
+		gaps?: boolean;
+		/** The settings of the server, one line each. */
+		settings: string[];
+	};
 };
 /**
  * Snapshots of a one-stack backup carry it, so retention keeps them in a group of their own: a
@@ -349,20 +349,6 @@ export function backupOutcome(parts: readonly BackupPart[]): BackupOutcome {
 	if (failed === 0) return parts.some((p) => p.status === 'warning') ? 'warning' : 'ok';
 	return failed === parts.length ? 'failed' : 'partial';
 }
-/**
- * A backup of a part of the server, with the panel's records: one stack before its update, or what
- * a restore is about to replace.
- */
-export type BackupScope = {
-	/** The stack's name, or `<kind>:<id>` of what is restored (no stack has a colon in its name). */
-	name: string;
-	folders: readonly string[];
-	databases: readonly DatabaseRow[];
-	/** Tags of Docker's sources (`stack:<name>`, `container:<name>`). */
-	docker: ReadonlySet<string>;
-	/** The settings of the server as well; `needed`: without all of them the backup has failed. */
-	settings: boolean | 'needed';
-};
 /**
  * The run kind of a backup as a whole: `backup`, `backup:stack:<name>` for one stack, or
  * `backup:before:<kind>:<id>` for what a restore replaces.

@@ -74,8 +74,8 @@ export function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): Updat
 		backup: () =>
 			runBackup('manual', {
 				repoIds: listRepos(db).map((r) => r.id),
-				stack: row.stack,
-				whole: true
+				for: 'update',
+				stack: row.stack
 			}),
 		current: async () => ({
 			compose: await readCompose(stackRow),

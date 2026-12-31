@@ -2,6 +2,11 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
+import {
+	type BackupPurpose,
+	type BackupScope,
+	POLICIES
+} from '#lib/server/backup/backup-purpose.js';
 import { partLabel } from '#lib/server/backup/part-labels.js';
 import type { BackupPlan, BackupRunRow } from '#lib/server/backup/backup-types.js';
 import { readGaps } from '#lib/server/backup/backup-gaps.js';
@@ -18,7 +23,7 @@ import {
 	staleHours,
 	STALE_HOURS
 } from '#lib/backups.js';
-import { sourceTag } from '#lib/server/backup/backup-docker.js';
+import { type DockerSource, sourceTag } from '#lib/server/backup/backup-docker.js';
 import { STACKS_DIR } from '#lib/server/docker/stacks.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -69,7 +74,6 @@ import { assertAnswers, DUMP_STALL_MS } from '#lib/server/databases/standstill.j
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { type Job, startJob, untilDone } from '#lib/server/platform/jobs.js';
 import {
-	type BackupScope,
 	type Run,
 	openRun,
 	backupKind,
@@ -107,7 +111,7 @@ function chooseSources(run: Run) {
 		[
 			...plan.pause,
 			// what must be whole stands still for the copy where no dump can be taken of it
-			...(run.whole ? run.docker.filter((s) => s.live?.length).map(sourceTag) : [])
+			...(run.policy.pausesLiveData ? run.docker.filter((s) => s.live?.length).map(sourceTag) : [])
 		],
 		only || !plan.includeApps ? [] : listApps(db),
 		run.docker
@@ -265,30 +269,31 @@ function noteUnseen(run: Run, mark: BackupWriter['mark']): void {
 /** What should be in the backup and is not, or not as it is now. */
 function noteMissing(run: Run, { mark }: BackupWriter): void {
 	// the server's own settings: a part that was not read is in this backup as it was before
-	if (run.unreadSettings?.length)
+	const { policy, unread } = run;
+	if (unread.settings.length)
 		mark(
-			partLabel.settings(run.unreadSettings.length),
+			partLabel.settings(unread.settings.length),
 			run.only?.settings === 'needed' ? 'failed' : 'warning',
 			// (the update of an app changes none of them: no reason to refuse it)
-			run.whole === true
+			policy.forgivesOthers
 		);
 	// a disk or a folder of what is saved that is not: a backup without it is no clean one
 	// (before the update of an app it is told and not refused: it may be a library of films)
-	for (const path of run.missed ?? []) {
-		if (run.whole) run.emit(`!! not in this backup, or not surely whole: ${path}`);
-		mark(partLabel.notCovered(path), 'warning', run.whole === true);
+	for (const path of run.missed) {
+		if (policy.forgivesOthers) run.emit(`!! not in this backup, or not surely whole: ${path}`);
+		mark(partLabel.notCovered(path), 'warning', policy.forgivesOthers);
 	}
-	if (run.keepAll) noteUnseen(run, mark);
+	if (policy.tellsUnseen) noteUnseen(run, mark);
 	// nobody knows then what else should be in it
-	if (run.gapsUnread) mark(partLabel.gapsUnread(), 'warning', true);
+	if (unread.gaps) mark(partLabel.gapsUnread(), 'warning', true);
 	// what lies in the folders was not looked at: a database among them may be there as files only
-	if (run.kindsError !== undefined) {
-		run.emit(`the data in the volumes could not be told apart: ${run.kindsError}`);
+	if (unread.kinds !== undefined) {
+		run.emit(`the data in the volumes could not be told apart: ${unread.kinds}`);
 		mark(partLabel.kindsUnread(), 'failed');
 	}
 	// Docker could not be read: that part is missing, not skipped
-	if (run.dockerError !== undefined) {
-		run.emit(`docker failed: ${run.dockerError}`);
+	if (unread.docker !== undefined) {
+		run.emit(`docker failed: ${unread.docker}`);
 		mark(partLabel.docker(), 'failed');
 	}
 }
@@ -378,7 +383,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 		);
 	}
 	// a restore or a new version follows and changes what was saved: a warning is no detail then
-	return run.keepAll || run.whole ? unsoundLabels() : failedLabels();
+	return run.policy.warningsFail ? unsoundLabels() : failedLabels();
 }
 /**
  * Retention runs after every backup that got this far. One with warnings or with a part missing
@@ -400,7 +405,7 @@ async function applyRetention(
 	};
 	// nothing was added: there is nothing to make room for
 	if (outcome === 'failed') return skipped('nothing was saved, older snapshots are all kept');
-	if (run.keepAll) return skipped('a restore follows, nothing it may need goes');
+	if (!run.policy.retention) return skipped('a restore follows, nothing it may need goes');
 	// the new backup is not there yet: the older ones are what the remote disk has
 	if (waiting > 0) return skipped('the remote disk has not received the backup yet');
 	const prune = pruneDue(db, repo.id, run.now());
@@ -445,21 +450,95 @@ async function eachRepo(
 type Targets = {
 	/** Which repositories; without it the scheduled ones. */
 	repoIds?: readonly string[];
-	/** Nothing is let go of after it: a restore out of an older backup follows. */
-	keepAll?: boolean;
-	/** What it saves is to be changed next: a part that may not be sound fails it. */
-	whole?: boolean;
-	/** Only this Docker stack, with the panel's records (whatever the plan includes). */
-	stack?: string;
-	/** Only what a restore is about to replace; what of it is not here is no failure. */
-	scope?: BackupScope;
 };
+
+/** What the backup is limited to; undefined: everything the plan says. */
+function scopeOfPurpose(purpose: BackupPurpose, includeData: boolean): BackupScope | undefined {
+	if (purpose.for === 'restore') return purpose.scope;
+	if (purpose.for !== 'update') return undefined;
+	return {
+		name: purpose.stack,
+		folders: [`${STACKS_DIR()}/${purpose.stack}`],
+		databases: [],
+		docker: new Set([`stack:${purpose.stack}`]),
+		settings: includeData
+	};
+}
+
+/** Docker's part of the backup, and why it could not be read or told apart. */
+async function readDocker(
+	db: Db,
+	deps: Deps,
+	stack: string | undefined,
+	only: BackupScope | undefined
+): Promise<{ docker: DockerSource[]; error?: string; kinds?: string }> {
+	if (!(only ? only.docker.size > 0 : getPlan(db).includeDocker)) return { docker: [] };
+	let error: string | undefined;
+	let kinds: string | undefined;
+	const all = await (deps.docker ?? listDockerSources)(db, stack, (why) => (kinds = why)).catch(
+		(e: unknown) => {
+			// not skipped in silence: the Docker part counts as failed
+			error = message(e);
+			return [];
+		}
+	);
+	if (only && error !== undefined) throw new Error(`docker could not be read: ${error}`);
+	const docker = only ? all.filter((s) => only.docker.has(sourceTag(s))) : all;
+	if (stack && docker.length === 0) throw new Error(`stack ${stack} not found`);
+	return { docker, error, kinds };
+}
+
+/**
+ * The copy of the panel database every backup takes. The list of Docker's sources travels in it: a
+ * restore has to know what belongs together.
+ */
+async function copyRecords(
+	db: Db,
+	deps: Deps,
+	only: BackupScope | undefined,
+	read: { docker: DockerSource[]; error?: string },
+	emit: (line: string) => void
+): Promise<void> {
+	const note = (sources: DockerSource[]) =>
+		setSetting('docker_sources_enc', encryptSecret(JSON.stringify(sources)), db);
+	const known = only ? lastSources(db) : [];
+	// unread, the last known list stays rather than claiming there is no Docker at all
+	if (read.error === undefined) note(read.docker);
+	try {
+		emit(`panel db copy: ${await (deps.copyPanel ?? snapshotPanelDb)(db)}`);
+	} finally {
+		// the copy names only this part; the plan page goes on knowing all the others, a copy that
+		// failed included (before: chosen containers looked deleted until the next whole backup)
+		if (only) note([...known.filter((s) => !only.docker.has(sourceTag(s))), ...read.docker]);
+	}
+}
+
+/** What belongs to the saved things and is in no backup; null: it could not be found out. */
+const missedBy = (
+	db: Db,
+	deps: Deps,
+	docker: DockerSource[],
+	only: BackupScope | undefined,
+	emit: (line: string) => void
+): Promise<string[] | null> =>
+	(deps.gaps ?? readGaps)(db, docker, only?.folders).then(
+		(gaps) => gaps.filter(gapWarns).map((g) => g.name),
+		(e: unknown) => {
+			// it is told, and is no reason to go without a backup
+			emit(`what is in no backup could not be looked for: ${errMessage(e)}`);
+			return null;
+		}
+	);
 
 /**
  * Backs up files and every managed database to each repository, one after another, then applies
- * retention there. It runs in the background for as long as it takes; one run at a time.
+ * retention there. It runs in the background for as long as it takes; one run at a time. What it is
+ * made for (the plan, an update, a restore) decides the rest: backup-purpose.ts.
  */
-export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets = {}): Job {
+export function runBackup(
+	trigger: BackupRunRow['trigger'],
+	deps: Deps & Targets & BackupPurpose = {}
+): Job {
 	const { db, a, now } = depsOf(deps);
 	return startJob(
 		'backup.run',
@@ -468,76 +547,25 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 				const repos = chosen(db, deps.repoIds);
 				// a database an earlier backup could not stop again
 				await endInterruptedStarts({ db, agent: deps.agent });
-				const { includeData, includeDocker } = getPlan(db);
-				const { stack } = deps;
-				const only: BackupScope | undefined = stack
-					? {
-							name: stack,
-							folders: [`${STACKS_DIR()}/${stack}`],
-							databases: [],
-							docker: new Set([`stack:${stack}`]),
-							settings: includeData
-						}
-					: deps.scope;
-				const settings = only ? only.settings !== false : includeData;
-				let dockerError: string | undefined;
-				let kindsError: string | undefined;
-				const all = (only ? only.docker.size > 0 : includeDocker)
-					? await (deps.docker ?? listDockerSources)(db, stack, (why) => (kindsError = why)).catch(
-							(e: unknown) => {
-								// not skipped in silence: the Docker part counts as failed
-								dockerError = message(e);
-								return [];
-							}
-						)
-					: [];
-				if (only && dockerError !== undefined)
-					throw new Error(`docker could not be read: ${dockerError}`);
-				const docker = only ? all.filter((s) => only.docker.has(sourceTag(s))) : all;
-				if (stack && docker.length === 0) throw new Error(`stack ${stack} not found`);
-				// travels in the copy of the panel database: a restore has to know what belongs together.
-				// Unread, the last known list stays rather than claiming there is no Docker at all
-				const known = only ? lastSources(db) : [];
-				if (dockerError === undefined)
-					setSetting('docker_sources_enc', encryptSecret(JSON.stringify(docker)), db);
+				const policy = POLICIES[deps.for ?? 'plan'];
+				const { includeData } = getPlan(db);
+				const only = scopeOfPurpose(deps, includeData);
+				const read = await readDocker(
+					db,
+					deps,
+					deps.for === 'update' ? deps.stack : undefined,
+					only
+				);
 				// a setting that cannot be read is no reason to go without a backup: the last copy stays
-				const unreadSettings = settings
+				const settings = (only ? only.settings !== false : includeData)
 					? await copyServerSettings(db, deps.agent, now()).catch((e: unknown) => [
 							`not copied: ${errMessage(e)}`
 						])
 					: [];
-				for (const note of unreadSettings) emit(`server settings: ${note}`);
-				try {
-					emit(`panel db copy: ${await (deps.copyPanel ?? snapshotPanelDb)(db)}`);
-				} finally {
-					// the copy names only this part; the plan page goes on knowing all the others, a copy
-					// that failed included (before: chosen containers looked deleted until the
-					// next whole backup)
-					if (only) {
-						const others = known.filter((s) => !only.docker.has(sourceTag(s)));
-						setSetting(
-							'docker_sources_enc',
-							encryptSecret(JSON.stringify([...others, ...docker])),
-							db
-						);
-					}
-				}
-				// what cannot be found out is told, and is no reason to go without a backup
-				let gapsUnread = false;
-				// of a backup before a restore nothing is asked: it holds what the restore replaces
-				const missed =
-					only && !deps.whole
-						? []
-						: await (deps.gaps ?? readGaps)(db, docker, only?.folders).then(
-								(gaps) => gaps.filter(gapWarns).map((g) => g.name),
-								(e: unknown) => {
-									emit(`what is in no backup could not be looked for: ${errMessage(e)}`);
-									gapsUnread = true;
-									return [];
-								}
-							);
+				for (const note of settings) emit(`server settings: ${note}`);
+				await copyRecords(db, deps, only, read, emit);
+				const missed = policy.looksForGaps ? await missedBy(db, deps, read.docker, only, emit) : [];
 				const run: Run = {
-					missed,
 					db,
 					a,
 					host: deps.agent,
@@ -545,14 +573,11 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 					emit,
 					signal,
 					trigger,
-					docker,
+					docker: read.docker,
 					only,
-					keepAll: deps.keepAll,
-					whole: deps.whole,
-					gapsUnread,
-					dockerError,
-					kindsError,
-					unreadSettings
+					policy,
+					missed: missed ?? [],
+					unread: { docker: read.error, kinds: read.kinds, gaps: missed === null, settings }
 				};
 				try {
 					await eachRepo(repos, run, 'backup', (repo) => backupTo(repo, run));
