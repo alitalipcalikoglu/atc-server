@@ -253,3 +253,7 @@
 | 241 | Test araçları | bitti (2026-12-31, 1.93.11) |
 | 242 | Ölçümler | yüzlerce uygulama ölçüldü (2026-12-31, 1.93.11); 24 saatlik yük denemesi sürümden sonra |
 | 243 | İkonlar | bitti (2026-12-31, 1.93.11) |
+| 244 | Yedek hizmeti: sunucu tarafı | sürüyor |
+| 245 | Yedek hizmeti: sayfa ve bağlantı kodu | sırada |
+| 246 | Yedek hizmeti: izleme | sırada |
+| 247 | Yedek hizmeti: gerçek deneme ve belgeler | sırada |

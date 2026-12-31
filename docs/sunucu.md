@@ -20,7 +20,7 @@ SMB (Windows, NAS), NFS, SFTP, S3 uyumlu depolama ve WebDAV bağlanabilir. Disk 
 
 1. **Uzak disk ekle** penceresinde türü seçip adresi ve giriş bilgilerini yazın. Gereken paketler ilk kullanımda kurulur.
 2. Panel kaydetmeden önce bağlantıyı dener; kurulamazsa hiçbir şey değişmez.
-3. Bu klasörü kullanan kapsayıcıları disk bağlandıktan sonra yeniden başlatın.
+3. Panelden kurulan yığınlar, mağaza uygulamaları ve kapsayıcılar bu klasörü kullanamaz. Terminalden açtığınız bir kapsayıcı kullanıyorsa onu disk bağlandıktan sonra yeniden başlatın.
 
 Bilmeniz gerekenler:
 

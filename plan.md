@@ -583,3 +583,7 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 241 | Test araçları | Geçici klasör kurulumu tek yerden gelir; kaynak metnini sınayan testler davranışı sınar; uzun sistem denemesi betikleri konusuna göre bölünür. |
 | 242 | Ölçümler | Yüzlerce uygulamayla mağaza, adres değişikliği ve yedek süresi ile 24 saatten uzun karma yük ölçülür. |
 | 243 | İkonlar | Aynı kartta ya da satırda farklı iş yapan iki düğme aynı ikonu taşımaz; aynı iş her yerde aynı ikonla görünür. |
+| 244 | Yedek hizmeti: sunucu tarafı | Bir panel öteki panellere yedek deposu verir. Her panelin ayrı hesabı, saklama süresi ve boyut sınırı olur; hepsi tek adresin altında çalışır. |
+| 245 | Yedek hizmeti: sayfa ve bağlantı kodu | Yedekler sayfasında hizmet açılır, sunucu eklenir ve çıkarılır; öteki panel tek bir kodu yapıştırarak depoyu ekler. |
+| 246 | Yedek hizmeti: izleme | Her sunucunun kapladığı yer ve son yedeği görünür; gelmeyen yedek ve dolan sınır bildirilir. |
+| 247 | Yedek hizmeti: gerçek deneme ve belgeler | İki panel arasında yedek, geri yükleme, silme reddi ve sınır gerçekten denenir; Türkçe ve İngilizce belge yazılır. |
