@@ -15,7 +15,8 @@ Kaynak: restic `rest-server` 0.15.0 (2026-11-23) deposundaki README, `handlers.g
 - Temizleyicinin betiği mağazadaki Restic Server uygulamasınınkidir; tek kopyası orada durur.
 - Tek alan adı, tek site: site `atc-depot/gateway` kapsayıcısına gider (Caddy, 8000), o da `/<hesap>/` yolunu o hesabın servisine iletir. Hiçbir port sunucuda açılmaz; ziyaretler günlüğe yazılmaz.
 - Veriler `<klasör>/atc-depot/<hesap>` içindedir ve ajan tarafından açılan bir Docker birimi olarak bağlanır. Klasör yoksa hizmet başlamaz, yazılacak yer sistem diski olmaz.
-- Temizlikten sonra servis kendini yeniden başlatır ki sayaç doğru kalsın. restic kopan bağlantıyı yeniden dener.
+- Sınırı olan sunucunun servisi temizlikten sonra kendini yeniden başlatır ki sayaç doğru kalsın; deponun ilk gününde başlatmaz. restic kopan bağlantıyı yeniden dener: yedek sürerken servis yeniden başlatıldı, yedek tamamlandı ve depo denetimi hatasız geçti.
+- Caddy `handle` kurallarını `respond` kuralından önce çalıştırır: `/healthz` kendi `handle` bölümünde olmalıdır.
 - Bağlantı kodu: sürüm, adres, hesap, hesap parolası ve depo parolası. Bir kez gösterilir. Öteki panelde **Depo ekle** formunu doldurur; kayıt var olan `rest` türüdür.
 - Temizleyici eski yedekleri silebilmek için depo parolasını bilir: hizmeti veren sunucunun yöneticisi yedekleri açabilir. Belgede açıkça yazılır.
 - Mağazadan kurulmuş Restic Server uygulamaları olduğu gibi çalışır.

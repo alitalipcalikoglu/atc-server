@@ -55,6 +55,8 @@ describe('a backup', () => {
 			exclude: ['*.log']
 		};
 		const sel = filesSelection(plan);
+		// what the backup service keeps for other servers
+		expect(filesSelection(plan, [], [], ['/srv/atc-depot']).exclude).toContain('/srv/atc-depot');
 		expect(sel.paths).toEqual([
 			'/etc/atc-server',
 			'/etc/caddy',

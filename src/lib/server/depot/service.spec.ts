@@ -198,6 +198,25 @@ describe('the backup service', () => {
 		expect(a.written('compose.yaml')).toContain('KEEP_DAYS: "90"');
 	});
 
+	// regression: a panel restored on a new server has the record of the service and no folder of it
+	it('is started, and taken away, where the folder of its files is missing', async () => {
+		const db = state.db!;
+		await withOffice();
+		const a = agentOf();
+		await ended(switchDepot(true, db, a.via));
+		const first = (op: string) => a.calls.findIndex((c) => c.op === op);
+		expect(first('fs.mkdir')).toBeGreaterThan(-1);
+		expect(first('fs.mkdir')).toBeLessThan(first('fs.write'));
+		const via = {
+			call: (op: string, p: Record<string, unknown>) =>
+				op === 'fs.delete'
+					? Promise.reject(Object.assign(new Error('no such folder'), { code: 'not_found' }))
+					: a.via.call(op as never, p as never)
+		} as unknown as AgentLike;
+		await ended(removeDepot(false, db, via));
+		expect(getDepot(db)).toBeUndefined();
+	});
+
 	it('keeps the backups of the others out of those of this server', async () => {
 		expect(depotExcludes(state.db!)).toEqual([]);
 		await withOffice();
