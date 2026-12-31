@@ -14,6 +14,9 @@ describe('what a container has done', () => {
 	it('is read from its control group, all disks together', async () => {
 		expect(await readWork(dir)).toBeNull();
 		await writeFile(join(dir, 'cpu.stat'), 'usage_usec 1500\nuser_usec 1000\n');
+		// regression: without the numbers of the disks one that only reads looked idle
+		expect(await readWork(dir)).toBeNull();
+		await writeFile(join(dir, 'io.stat'), '');
 		expect(await readWork(dir)).toEqual({ cpuUs: 1500, ioBytes: 0 });
 		await writeFile(
 			join(dir, 'io.stat'),

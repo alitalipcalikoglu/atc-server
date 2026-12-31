@@ -146,7 +146,12 @@ txn_roll_back() {
 		install -d "$TXN_UNITS/caddy.service.d"
 		install -m 0644 "$TXN_DIR/caddy.conf" "$TXN_UNITS/caddy.service.d/atc.conf"
 	fi
-	cp -a "$TXN_DIR/conf/." "$TXN_CONF/" || return 1
+	if [ -d "$TXN_DIR/conf" ]; then
+		cp -a "$TXN_DIR/conf/." "$TXN_CONF/" || return 1
+	else
+		# put aside by a way back that found the disk full: the database has to go back all the same
+		txn_log "the record has no copy of the settings; they stay as they are (see $(dirname "$TXN_DIR")/settings-kept-*)"
+	fi
 	# the new release's migrations may have run before the cut: the snapshot from before it goes back
 	if [ "$restore_db" = 1 ] && [ "$schema" = 1 ] && [ -n "$snapshot" ] && [ -s "$snapshot" ]; then
 		case "$snapshot" in

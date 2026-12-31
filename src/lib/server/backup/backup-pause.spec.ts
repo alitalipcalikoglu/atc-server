@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+	endInterruptedPause,
 	endInterruptedStarts,
 	liveCopied,
 	pause,
@@ -18,6 +19,7 @@ import { forgetStarted, noteStarted } from '#lib/server/databases/started-for-du
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
+import { fire, isOpen } from '#lib/server/notify/events.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
@@ -228,6 +230,31 @@ describe('stopping apps for a backup', () => {
 				.all()
 				.map((e) => [e.kind, e.key, e.state])
 		).toEqual([['backup.restart', 'started', 'firing']]);
+		// regression: nothing ever closed it
+		forgetStarted('atc-db-stuck', db);
+		await endInterruptedStarts({ db, agent: a });
+		expect(
+			db
+				.select()
+				.from(notificationEvent)
+				.all()
+				.map((e) => e.state)
+		).toEqual(['resolved']);
+	});
+
+	// regression: whether it had been told lived in memory, and after a restart of the panel the alert
+	// stayed open although everything ran
+	it('closes the alert an earlier run of the panel opened', async () => {
+		const db = testDb();
+		fire('backup.restart', 'pause', { severity: 'critical', title: 'x' }, { db });
+		setSetting(
+			'backup_paused',
+			{ since: new Date().toISOString(), containers: ['web'], processes: [] },
+			db
+		);
+		const a = { call: () => Promise.resolve({ ok: true }) } as unknown as AgentLike;
+		await endInterruptedPause({ db, agent: a });
+		expect(isOpen('backup.restart', 'pause', db)).toBe(false);
 	});
 
 	// regression: the next backup stopped it in the middle of a load its owner had started

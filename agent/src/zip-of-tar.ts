@@ -4,7 +4,7 @@
 import { exec, type ExecOptions } from './exec.ts';
 
 // (names that are no UTF-8 get a mark in place of what cannot be written; a zip knows no years
-// before 1980)
+// before 1980; tarfile keeps what it has read of every entry, which nobody asks for here)
 const PROGRAM = `import shutil, stat, sys, tarfile, time, zipfile
 def entry(m, name, kind):
     when = time.localtime(m.mtime)[:6]
@@ -15,6 +15,7 @@ def entry(m, name, kind):
     return z
 with tarfile.open(fileobj=sys.stdin.buffer, mode='r|') as source, zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as out:
     for m in source:
+        source.members = []
         if m.isdir():
             z = entry(m, m.name + '/', stat.S_IFDIR)
             z.external_attr |= 0x10

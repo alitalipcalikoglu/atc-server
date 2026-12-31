@@ -181,7 +181,9 @@ early=()
 # nginx quotes the address of a request that failed, and in the query of one are tokens and names: the
 # path alone goes into the log of the app. What cuts it off stays until nginx has said its last
 /usr/sbin/nginx "${early[@]}" -p "$state" -c "$state/nginx.conf" \
-	2> >(trap '' TERM INT; exec sed -u 's/?[^ "]*//g' >&2) &
+	2> >(trap '' TERM INT; LC_ALL=C exec sed -u -E \
+		-e 's/(request: "[^?]*)\?.*( HTTP\/[0-9.]+")/\1\2/' -e 's/(request: "[A-Z]+ [^ ?]*)\?.*/\1/' \
+		-e 's/(referrer: "[^?]*)\?.*/\1"/' >&2) &
 nginx_pid=$!
 # a security fix replaces a program on the disk, an extension of PHP or a library either of them has
 # loaded, and what runs keeps the old one: once that is seen the app starts anew, at a time of its

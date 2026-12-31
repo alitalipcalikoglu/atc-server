@@ -8443,5 +8443,8 @@
 	"backup_problem_parts_list_text": "The parts were saved, but another server could not tell which of them belong together. This backup does not count as whole, and older ones are kept. Back up again.",
 	"log_follow_failed": "The live stream broke off and is being tried again. Reason: {reason}",
 	"home_updates_reboot": "Updates: installed, the server is waiting for a restart",
-	"event_held_for_backup": "Stopped for a backup, not measured"
+	"event_held_for_backup": "Stopped for a backup, not measured",
+	"event_updates_unwatched": "Alerts about updates were switched off",
+	"event_backup_left_stopped": "Everything that was started for a backup is stopped again",
+	"event_app_memory_unwatched": "{name} no longer has a memory limit"
 }

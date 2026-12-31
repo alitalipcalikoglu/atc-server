@@ -95,8 +95,8 @@ async function startAgain(held: Stopped, { db = getDb(), agent: a = agent, emit 
 		});
 	if (failed.length === 0) {
 		deleteSetting('backup_paused', db);
-		if (retry.told)
-			resolve('backup.restart', RESTART_KEY, { title: say('backup_restart_ok') }, { db });
+		// (also one an earlier run of the panel told of)
+		allRuns(db);
 		retry.told = false;
 	} else
 		setSetting(
@@ -129,6 +129,8 @@ async function startAgain(held: Stopped, { db = getDb(), agent: a = agent, emit 
 }
 
 const RESTART_KEY = 'pause';
+const allRuns = (db: Db): unknown =>
+	resolve('backup.restart', RESTART_KEY, { title: say('backup_restart_ok') }, { db });
 /** Seconds between the tries to start what a backup stopped and could not start again. */
 const RETRY_WAITS = [60, 120, 300, 600, 1800, 3600];
 export const restartWaitMs = (attempt: number): number =>
@@ -269,9 +271,10 @@ export async function pause(
 		for (const row of targets.apps)
 			// what runs is looked at in the turn: a deploy may be starting other processes
 			await inAppTurn(row.id, async () => {
+				const keys = [appKey(row.id), portKey(row.port)];
 				for (const p of await appProcessList(row)) {
 					if (p.status !== 'online' || held.processes.includes(p.name)) continue;
-					await stopOne(held.processes, p.name, [appKey(row.id)], () =>
+					await stopOne(held.processes, p.name, keys, () =>
 						changeProcess(a, 'pm2.action', { name: p.name, action: 'stop' })
 					);
 				}
@@ -292,7 +295,11 @@ export async function pause(
 						continue;
 					const keys = [
 						containerKey(containerRef(c)),
-						...(c.ports ?? []).flatMap((p) => (p.host ? [portKey(p.host)] : []))
+						// (on the network of the server itself its own ports are the server's)
+						...(c.ports ?? []).flatMap((p) => {
+							const port = p.host ?? (c.hostNetwork ? p.container : null);
+							return port ? [portKey(port)] : [];
+						})
 					];
 					await stopOne(held.containers, c.name, keys, () =>
 						a
@@ -332,7 +339,11 @@ const SLOW = { timeoutMs: 60_000 };
 /** Panel start: what the last run had stopped and could not start again. */
 export async function endInterruptedPause(deps: Deps = {}): Promise<string[]> {
 	const held = getSetting('backup_paused', deps.db ?? getDb());
-	if (!held) return [];
+	if (!held) {
+		// all runs: an alert that says otherwise is one an earlier version left open
+		allRuns(deps.db ?? getDb());
+		return [];
+	}
 	log.warn({ held }, 'backup: the last run ended while apps were stopped; they are started again');
 	return startAgain(held, deps);
 }
@@ -348,7 +359,12 @@ export async function endInterruptedStarts({ db = getDb(), agent: a = agent }: D
 	string[]
 > {
 	const names = getSetting('backup_started', db);
-	if (!names) return [];
+	const allStopped = () =>
+		resolve('backup.restart', STARTED_KEY, { title: say('backup_left_stopped') }, { db });
+	if (!names) {
+		allStopped();
+		return [];
+	}
 	log.warn({ names }, 'backup: the last run ended with stopped databases started; stopping them');
 	const failed: string[] = [];
 	const busy: string[] = [];
@@ -386,6 +402,7 @@ export async function endInterruptedStarts({ db = getDb(), agent: a = agent }: D
 			},
 			{ db }
 		);
+	else if (left.length === 0) allStopped();
 	return failed;
 }
 

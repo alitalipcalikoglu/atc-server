@@ -66,6 +66,18 @@ describe('lasting alerts', () => {
 		evaluateReboot(false, getRules(db), { db });
 		expect(open()).toEqual([]);
 	});
+
+	// regression: with the rule switched off nothing closed the ones that were open
+	it('about updates end when their rule is switched off', () => {
+		const waiting = { count: 2, security: 1, outside: ['caddy 2.11.10'] };
+		evaluateUpdates(waiting, getRules(db), { db });
+		evaluateReboot(true, getRules(db), { db });
+		expect(open()).toHaveLength(3);
+		const off = { ...getRules(db), notifySecurityUpdates: false };
+		evaluateUpdates(waiting, off, { db });
+		evaluateReboot(true, off, { db });
+		expect(open()).toEqual([]);
+	});
 });
 
 describe('waiting versions of Caddy and Docker', () => {

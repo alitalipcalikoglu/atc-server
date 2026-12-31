@@ -116,7 +116,9 @@ const steps = {
 		sh(`rm -rf ${at} && mkdir -p ${at}/src/data ${at}/outside`);
 		sh(`echo hi > ${at}/src/data/x.txt && echo top > ${at}/src/readme.txt`);
 		sh(`cd ${at}/src && tar -czf ../a.tar.gz --no-recursion data/x.txt readme.txt`);
-		sh(`cd ${at}/src && zip -q ../a.zip data/x.txt readme.txt`);
+		sh(
+			`command -v zip >/dev/null || apt-get install -y -qq zip; cd ${at}/src && zip -q ../a.zip data/x.txt readme.txt`
+		);
 		for (const name of ['a.tar.gz', 'a.zip']) {
 			const open = () =>
 				call('fs.extract', { archive: `${at}/${name}`, dest: `${at}/dest`, stripTop: false });

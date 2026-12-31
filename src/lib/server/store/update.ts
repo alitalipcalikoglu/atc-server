@@ -103,8 +103,15 @@ async function putBack(
 	// compose's own reading of it: what the line reader missed is found here
 	const wrong = notPinned((await s.resolved()) ?? {}, j.pins);
 	if (wrong.length > 0) throw new Error(`images not pinned: ${wrong.join(', ')}`);
-	await follow(s.run('up'), emit);
-	if (j.web) await s.move?.(j.web, true);
+	// the sites that moved already lead to the old place again as soon as it is there
+	const back = j.web && { ...j.web, from: j.web.to, to: j.web.from };
+	try {
+		if (back) await s.announce?.(back, false);
+		await follow(s.run('up'), emit);
+		if (j.web) await s.move?.(j.web, true);
+	} finally {
+		if (back) await s.announce?.(back, true);
+	}
 	return {
 		fileHash: (j.edited ?? editedByHand(row, j.compose)) ? row.fileHash : fileHash(pinned.yaml),
 		pinned: pinned.lines.length ? JSON.stringify(pinned.lines) : null

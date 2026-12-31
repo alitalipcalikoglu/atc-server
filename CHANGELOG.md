@@ -13,6 +13,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Düzeltmeler
 
 - **Açık uyarılar.** "Güncellemeler için sunucuyu yeniden başlatın" uyarısı, sunucu yeniden başlayınca bir iki dakika içinde kendiliğinden kapanır. Daha önce bir saate kadar açık kalıyordu. Sertifika, bekleyen güncelleme, geciken yedek ve saat uyarıları da açıkken on dakikada bir yeniden denetlenir.
+- **Kapanmayan uyarılar.** Yedek için durdurulanların uyarısı, panel yeniden başlasa da her şey çalışınca kapanır. Bellek sınırı kaldırılan uygulamanın ve kapatılan güncelleme bildiriminin açık uyarıları da kapanır.
+- **İzleme sayfası, hız.** Yüzdeler hesaplanırken biten saatler yeniden toplanmaz.
 - **İzleme, yedek sırasında.** Yedek için durdurulan uygulama ve ona giden site kapalı sayılmaz, bildirim gönderilmez. Deneme "Yedek için durduruldu, ölçülmedi" diye yazılır.
 - **Geri yükleme, takılan yükleme.** Bir saat boyunca ne dosyadan yeni veri alan ne de çalışan veritabanının yüklemesi kesilir ve nedeni yazılır. Yavaş ama süren yüklemenin süre sınırı yoktur.
 - **Mağaza güncellemesi.** Sayfası başka servise ya da porta taşınan uygulamanın sitesi, yeni kapsayıcı açılır açılmaz oraya gider. Daha önce güncelleme oturana kadar 503 yanıtı veriyordu.
@@ -20,6 +22,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Değişiklikler
 
+- **İkonlar.** Aynı kartta farklı iş yapan iki düğme artık aynı ikonu taşımaz. **Paket güncellemeleri** kartında yenileme okları yalnız listeyi yeniden okur; paket depolarına soran düğmenin ikonu ve adı (**Güncellemeleri denetle**) ayrıdır. Yeniden başlatma, güncelleme, yeniden deneme ve şimdi denetleme her sayfada kendi ikonuyla görünür.
 - **Bağımlılıklar.** `zip` paketi artık kurulmaz; zip arşivini panel kendisi yazar.
 - **Belgeler.** Kullanım belgeleri panelin bugünkü davranışıyla karşılaştırıldı ve yanlış kalan yerler düzeltildi: mağaza cevapları, Python uygulamalarının başlangıcı, içinde disk bağlı klasörler, uzak diske yedeğin bekleme süresi, posta ve sunucu bildirimleri. Ctrl+K araması ile terminal ve dosya pencerelerinin adresleri de yazıldı.
 - **Uygulama mağazası.** Kurulu uygulamanın durum penceresi, panelin geri kalanı gibi "kapsayıcı" der.

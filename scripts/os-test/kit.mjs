@@ -37,6 +37,7 @@ export function zip(dir, files) {
 		writeFileSync(`${dir}/${file}`, text);
 	}
 	rmSync(`${dir}.zip`, { force: true });
-	sh(`cd ${dir} && zip -qr ${dir}.zip .`);
+	// (the installer brings none)
+	sh(`command -v zip >/dev/null || apt-get install -y -qq zip; cd ${dir} && zip -qr ${dir}.zip .`);
 	return `${dir}.zip`;
 }

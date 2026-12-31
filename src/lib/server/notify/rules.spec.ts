@@ -6,6 +6,7 @@ import {
 	evaluateCerts,
 	evaluateClock,
 	evaluateMissingCerts,
+	LASTING_MS,
 	evaluatePatches,
 	forgetCertless,
 	forgetClock,
@@ -217,12 +218,17 @@ describe('notification rules', () => {
 
 	// regression: a name that never got its first certificate was told nowhere
 	it('tells a name that is served with HTTPS and has had no certificate for an hour', () => {
-		const deps = { db, now: () => t0 };
+		let at = t0.getTime();
+		const deps = { db, now: () => new Date(at) };
 		const rows = (ids: Record<string, string | null>) =>
 			Object.entries(ids).map(([domain, id]) => ({ domain, id, used: true }));
 		// the first look may be a site added a minute ago
 		evaluateMissingCerts(rows({ 'shop.test': null, 'blog.test': 'c1' }), deps);
+		// regression: looks come closer together while another alert is open, and two were enough
+		at += 10 * 60_000;
+		evaluateMissingCerts(rows({ 'shop.test': null, 'blog.test': 'c1' }), deps);
 		expect(open()).toEqual([]);
+		at += LASTING_MS;
 		evaluateMissingCerts(rows({ 'shop.test': null, 'blog.test': 'c1' }), deps);
 		expect(open()).toEqual(['cert.missing:shop.test:warning']);
 		// certificates that could not be read say nothing: the alert stays
@@ -232,19 +238,25 @@ describe('notification rules', () => {
 		expect(open()).toEqual([]);
 		// a certificate nothing uses, and a site that was removed while it waited
 		evaluateMissingCerts([{ domain: 'old.test', id: null, used: false }], deps);
+		at += LASTING_MS;
 		evaluateMissingCerts([{ domain: 'old.test', id: null, used: false }], deps);
 		expect(open()).toEqual([]);
 		evaluateMissingCerts(rows({ 'gone.test': null }), deps);
-		evaluateMissingCerts(rows({ 'gone.test': null }), deps);
 		evaluateMissingCerts([], deps);
+		at += LASTING_MS;
+		evaluateMissingCerts(rows({ 'gone.test': null }), deps);
 		expect(open()).toEqual([]);
 	});
 
 	// regression: a clock that stopped following its time server was told nowhere
-	it('tells a clock that does not follow its time server at two looks in a row', () => {
-		const deps = { db, now: () => t0 };
+	it('tells a clock that does not follow its time server for an hour', () => {
+		let at = t0.getTime();
+		const deps = { db, now: () => new Date(at) };
+		evaluateClock({ ntp: true, ntpSynchronized: false }, deps);
+		at += 60_000;
 		evaluateClock({ ntp: true, ntpSynchronized: false }, deps);
 		expect(open()).toEqual([]);
+		at += LASTING_MS;
 		evaluateClock(null, deps);
 		evaluateClock({ ntp: true, ntpSynchronized: false }, deps);
 		expect(open()).toEqual(['clock.unsynced:server:warning']);

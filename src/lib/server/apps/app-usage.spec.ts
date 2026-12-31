@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
 	fired: [] as string[],
 	resolved: [] as string[],
+	watched: [] as string[][],
 	memoryPercent: 85
 }));
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
@@ -15,7 +16,7 @@ vi.mock('#lib/server/notify/events.js', () => ({
 	getRules: () => ({ appMemoryPercent: state.memoryPercent }),
 	fire: (kind: string, key: string) => state.fired.push(`${kind} ${key}`),
 	resolve: (kind: string, key: string) => state.resolved.push(`${kind} ${key}`),
-	resolveMissing: () => undefined
+	resolveMissing: (_kind: string, live: string[]) => state.watched.push(live)
 }));
 
 import { app, usageSample } from '#lib/server/db/schema.js';
@@ -140,6 +141,9 @@ describe('app usage', () => {
 		storeSamples('app', [{ target: 'shop', cpuPct: 1, memBytes: 50 * MB }], minute(11));
 		evaluateMemory(apps, state.db!, minute(11));
 		expect(state.resolved).toEqual(['app.memory shop']);
+		// regression: with its limit taken away the alert stayed open for good
+		evaluateMemory([{ ...apps[0], maxMemory: null }], state.db!, minute(12));
+		expect(state.watched.at(-1)).toEqual([]);
 	});
 
 	it('warns at the share the rule sets, and clears ten points below it', () => {

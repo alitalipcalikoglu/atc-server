@@ -6,7 +6,7 @@ import { say } from '#lib/server/notify/text.js';
 import { listApps, type AppRow } from '#lib/server/apps/apps.js';
 import { appProcesses } from '#lib/server/apps/app-runtime.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { fire, getRules, resolve } from '#lib/server/notify/events.js';
+import { fire, getRules, resolve, resolveMissing } from '#lib/server/notify/events.js';
 import { evaluateAppCrashes } from '#lib/server/notify/crashes.js';
 import { recentMemory, storeSamples, type Sample } from '#lib/server/host/usage.js';
 import { memoryToMb } from '#lib/apps.js';
@@ -30,6 +30,13 @@ export function evaluateMemory(
 ): void {
 	const since = new Date(now.getTime() - (MEMORY_WINDOW + 0.5) * MINUTE).toISOString();
 	const limited = apps.filter((a) => memoryLimit(a) !== null);
+	// with the limit gone (or the app) its alert had nothing left that could close it
+	resolveMissing(
+		'app.memory',
+		limited.map((a) => a.id),
+		(id) => say('app_memory_unwatched', { name: apps.find((a) => a.id === id)?.name ?? id }),
+		{ db }
+	);
 	if (limited.length === 0) return;
 	const warn = getRules(db).appMemoryPercent;
 	// one query for every app with a limit, grouped here
@@ -74,7 +81,10 @@ export function evaluateMemory(
 /** Samples the running apps and checks their memory limits (the minute task in panel/schedules.ts). */
 export async function sampleApps(db: Db = getDb(), now = new Date()): Promise<number> {
 	const apps = listApps(db);
-	if (apps.length === 0) return 0;
+	if (apps.length === 0) {
+		evaluateMemory([], db, now);
+		return 0;
+	}
 	const procs = await appProcesses(apps.map((a) => a.id));
 	const samples: Sample[] = [];
 	for (const a of apps) {

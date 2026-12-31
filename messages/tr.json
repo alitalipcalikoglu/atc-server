@@ -6842,5 +6842,8 @@
 	"backup_problem_parts_list_text": "Parçalar kaydedildi, ama başka bir sunucuda hangilerinin birlikte olduğu bilinemez. Bu yedek tam sayılmaz ve eski yedekler silinmez. Yeniden yedek alın.",
 	"log_follow_failed": "Canlı akış kesildi, yeniden deneniyor. Nedeni: {reason}",
 	"home_updates_reboot": "Güncellemeler: yüklendi, sunucu yeniden başlatılmayı bekliyor",
-	"event_held_for_backup": "Yedek için durduruldu, ölçülmedi"
+	"event_held_for_backup": "Yedek için durduruldu, ölçülmedi",
+	"event_updates_unwatched": "Güncelleme uyarıları kapatıldı",
+	"event_backup_left_stopped": "Yedek için başlatılanların hepsi yeniden durdu",
+	"event_app_memory_unwatched": "{name} için bellek sınırı artık yok"
 }

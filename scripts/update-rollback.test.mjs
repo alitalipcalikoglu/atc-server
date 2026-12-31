@@ -139,6 +139,9 @@ eval "$(declare -f settings_lost | sed "s#/var/backups/atc-server/settings#$1#")
 		const moved = join(kept, '..', 'settings-kept-there');
 		assert.equal(readFileSync(join(moved, 'panel.env'), 'utf8'), 'PORT=3900\n');
 		assert.equal(readFileSync(`${moved}.caddy.conf`, 'utf8'), 'old');
+		// (the record that is still open leads to them: the recovery at boot begins from it)
+		assert.equal(readFileSync(join(kept, 'conf/panel.env'), 'utf8'), 'PORT=3900\n');
+		assert.equal(readFileSync(join(kept, 'caddy.conf'), 'utf8'), 'old');
 		const roll = readFileSync(join(root, 'install/update.sh'), 'utf8').split('\nroll_back() {')[1];
 		assert.match(roll.split('\n}\n')[0], /settings_back "\$KEPT"/);
 	} finally {

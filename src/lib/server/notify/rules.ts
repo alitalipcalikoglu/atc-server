@@ -437,8 +437,12 @@ export function evaluateSitePasswords(
 	);
 }
 
-/** A name that is served with HTTPS and has had no certificate for this many looks (one an hour). */
-export const CERT_MISSING_LOOKS = 2;
+/**
+ * How long something has to be wrong before it is told: about the hour between two full looks. By
+ * the clock and not by the number of looks, which come closer together while an alert is open.
+ */
+export const LASTING_MS = 55 * 60_000;
+/** Names without a certificate, and since when. */
 const certless = new Map<string, number>();
 export function forgetCertless(): void {
 	certless.clear();
@@ -454,12 +458,13 @@ export function evaluateMissingCerts(
 	deps: Deps = {}
 ): void {
 	if (!rows) return;
+	const now = (deps.now ?? (() => new Date()))().getTime();
 	const without = rows.filter((r) => r.used && r.id === null).map((r) => r.domain);
 	for (const domain of certless.keys()) if (!without.includes(domain)) certless.delete(domain);
 	for (const domain of without) {
-		const looks = (certless.get(domain) ?? 0) + 1;
-		certless.set(domain, looks);
-		if (looks < CERT_MISSING_LOOKS) continue;
+		const since = certless.get(domain) ?? now;
+		certless.set(domain, since);
+		if (now - since < LASTING_MS) continue;
 		fire(
 			'cert.missing',
 			domain,
@@ -477,13 +482,13 @@ export function evaluateMissingCerts(
 	resolveMissing('cert.missing', without, (k) => say('cert_there', { domain: k }), deps);
 }
 
-let clockMisses = 0;
+let clockOffSince: number | null = null;
 export function forgetClock(): void {
-	clockMisses = 0;
+	clockOffSince = null;
 }
 /**
  * The clock is meant to follow a time server and does not. One look may fall right after a start,
- * before the first answer of the time server; two in a row (an hour apart) do not. With the
+ * before the first answer of the time server; one that is still so an hour later does not. With the
  * following switched off by the administrator nothing is expected of it.
  */
 export function evaluateClock(
@@ -492,8 +497,9 @@ export function evaluateClock(
 ): void {
 	if (!clock) return;
 	const off = clock.ntp && !clock.ntpSynchronized;
-	clockMisses = off ? clockMisses + 1 : 0;
-	if (clockMisses >= 2)
+	const now = (deps.now ?? (() => new Date()))().getTime();
+	clockOffSince = off ? (clockOffSince ?? now) : null;
+	if (clockOffSince !== null && now - clockOffSince >= LASTING_MS)
 		fire(
 			'clock.unsynced',
 			'server',
@@ -541,7 +547,13 @@ export function evaluateUpdates(
 	rules: NotifyRules,
 	deps: Deps = {}
 ): void {
-	if (!summary || !rules.notifySecurityUpdates) return;
+	if (!summary) return;
+	if (!rules.notifySecurityUpdates) {
+		// nobody is told of these any more: what is open would stay so for good
+		for (const key of ['outside', 'apt'])
+			resolve('security.updates', key, { title: say('updates_unwatched') }, deps);
+		return;
+	}
 	if (summary.outside.length)
 		fire(
 			'security.updates',
@@ -583,7 +595,13 @@ export function evaluateReboot(
 			{ severity: 'warning', title: say('reboot_required'), body: say('reboot_required_body') },
 			deps
 		);
-	else resolve('reboot.required', 'server', { title: say('reboot_done') }, deps);
+	else
+		resolve(
+			'reboot.required',
+			'server',
+			{ title: say(required ? 'updates_unwatched' : 'reboot_done') },
+			deps
+		);
 }
 
 /** A repository of the plan that got no good backup for too long, whatever the reason. */

@@ -15,9 +15,10 @@ export async function readWork(dir: string): Promise<Work | null> {
 		['cpu.stat', 'io.stat'].map((name) => readFile(`${dir}/${name}`, 'utf8').catch(() => null))
 	);
 	const used = /^usage_usec (\d+)/m.exec(cpu ?? '')?.[1];
-	if (used === undefined) return null;
+	// (a kernel that counts no disk use: a database that only reads and writes would look idle)
+	if (used === undefined || typeof io !== 'string') return null;
 	let ioBytes = 0;
-	for (const [, n] of (io ?? '').matchAll(/\b[rw]bytes=(\d+)/g)) ioBytes += Number(n);
+	for (const [, n] of io.matchAll(/\b[rw]bytes=(\d+)/g)) ioBytes += Number(n);
 	return { cpuUs: Number(used), ioBytes };
 }
 
