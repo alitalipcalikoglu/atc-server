@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { type AppRow, listApps } from '#lib/server/apps/apps.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
+import { appKey, containerKey, portKey, wasHeldStill } from '#lib/server/platform/held-still.js';
 import { uptimeCheck } from '#lib/server/db/schema.js';
 import { resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
@@ -89,6 +90,33 @@ export function behindSite(
 	at.pathname = pathname;
 	at.search = search;
 	return at.href;
+}
+
+/**
+ * Whether what the check asks was stopped for a backup at any time since `since`. A site leads to an
+ * app, a container or a port of this server; an address may be the one of a site here.
+ */
+export function heldForBackup(
+	check: Pick<UptimeCheckRow, 'targetKind' | 'targetId' | 'url'>,
+	since: number,
+	db: Db = getDb()
+): boolean {
+	if (check.targetKind === 'app') return wasHeldStill([appKey(check.targetId)], since);
+	const host = new URL(check.url).hostname.toLowerCase();
+	const row =
+		check.targetKind === 'site'
+			? getSite(check.targetId, db)
+			: listSites(db).find((s) => isOwnName(s, host));
+	if (!row) return false;
+	const port = /^(?:https?:\/\/)?(?:127\.0\.0\.1|localhost):(\d+)/.exec(row.upstream ?? '')?.[1];
+	return wasHeldStill(
+		[
+			...(row.appId ? [appKey(row.appId)] : []),
+			...(row.container ? [containerKey(row.container)] : []),
+			...(port ? [portKey(port)] : [])
+		],
+		since
+	);
 }
 
 /** The app's own port on this server; the health path when it has one. */

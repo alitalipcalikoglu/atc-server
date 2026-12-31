@@ -268,7 +268,6 @@ export const DEBIAN_PACKAGE_NAMES: Platform['packageNames'] = {
 	rsync: ['rsync'],
 	'xz-utils': ['xz-utils'],
 	unzip: ['unzip'],
-	zip: ['zip'],
 	libatomic1: ['libatomic1'],
 	'cifs-utils': ['cifs-utils'],
 	'nfs-common': ['nfs-common'],

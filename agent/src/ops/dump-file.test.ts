@@ -1,6 +1,6 @@
 // The file of a dump has its name only when it is whole: one cut short by a crash of the agent stood
 // there like a finished one, and nothing could tell the two apart.
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -27,6 +27,17 @@ vi.mock('node:fs/promises', async (actual) => {
 		mkdir: (path: string, o?: object) => real.mkdir(at(path), o),
 		writeFile: (path: string, data: string, o?: object) => real.writeFile(at(path), data, o),
 		rm: (path: string, o?: object) => real.rm(at(path), o)
+	};
+});
+
+const busy = vi.hoisted(() => ({ cpuUs: (): number => 0 }));
+vi.mock('./container-busy.ts', async (actual) => {
+	const real = await actual<typeof import('./container-busy.ts')>();
+	const read = () => Promise.resolve({ cpuUs: busy.cpuUs(), ioBytes: 0 });
+	return {
+		...real,
+		watchWork: (id: string, fed: () => number, onWork: () => void, everyMs: number) =>
+			real.watchWork(id, fed, onWork, everyMs, read)
 	};
 });
 
@@ -91,6 +102,24 @@ it('ends a dump that brings nothing new, and not one that goes on slowly', async
 	run.body = 'printf one; exec sleep 20';
 	await expect(dump(400)).rejects.toMatchObject({ code: 'timeout' });
 	expect(readdirSync(dir)).toEqual(['a.dump']);
+});
+// regression: the load of a dump that waited for a lock nobody gave back held its restore for good
+it('ends a load that takes nothing more while its container stands still', async () => {
+	const input = join(dir, 'in.sql');
+	writeFileSync(input, 'x'.repeat(100));
+	const load = (stallMs: number) =>
+		callOp('docker.exec', {
+			...{ id: 'db', cmd: ['load'], stdinFile: input, timeoutMs: 20_000 },
+			stallMs
+		});
+	run.body = 'exec sleep 20';
+	busy.cpuUs = () => 0;
+	await expect(load(400)).rejects.toMatchObject({ code: 'timeout' });
+	// the file is read, and the database builds its indexes for longer than that
+	let used = 0;
+	busy.cpuUs = () => (used += 1_000_000);
+	run.body = 'cat > /dev/null; sleep 1.2';
+	expect(await load(400)).toMatchObject({ ok: true, exitCode: 0 });
 });
 it('ends a backup whose dump brings nothing new', async () => {
 	const status = (n: number) => `echo '{"message_type":"status","bytes_done":${n}}'`;

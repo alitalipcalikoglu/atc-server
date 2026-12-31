@@ -61,8 +61,13 @@ settings_lost() { # settings_lost <copies folder>
 	if cp -a "$1/conf" "$kept" || { rm -rf "$kept"; cp -al "$1/conf" "$kept"; }; then
 		[ ! -f "$1/caddy.conf" ] || cp -a "$1/caddy.conf" "$kept.caddy.conf" || cp -al "$1/caddy.conf" "$kept.caddy.conf" || true
 		log "önceki ayarların tümü geri konamadı; kopyaları: $kept, $kept.caddy.conf" "not all of the earlier settings could be put back; copies: $kept, $kept.caddy.conf"
+	elif rm -rf "$kept"; kept="$(dirname "$1")/settings-kept-$(date -u +%Y%m%dT%H%M%SZ)"; mv "$1/conf" "$kept"; then
+		# not even the names of a copy had room: a new name for the copies themselves takes none, and
+		# keeps them from going with the record
+		chmod 0700 "$kept"
+		[ ! -f "$1/caddy.conf" ] || mv "$1/caddy.conf" "$kept.caddy.conf" || true
+		log "önceki ayarların tümü geri konamadı; kopyaları: $kept, $kept.caddy.conf" "not all of the earlier settings could be put back; copies: $kept, $kept.caddy.conf"
 	else
-		rm -rf "$kept"
 		log "önceki ayarlar geri konamadı ve kopyalanamadı" "the earlier settings could not be put back, nor copied"
 	fi
 }

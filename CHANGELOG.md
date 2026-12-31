@@ -6,10 +6,21 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Güvenlik
 
+- **PHP uygulamalarının günlüğü.** Geri çevrilen bir isteğin adresi, sorgu bölümü olmadan yazılır. Sorguda anahtarlar ve adlar olabilir. Güncelleyin; çalışan uygulama yeniden başlatılınca geçerli olur.
+- **Zip arşivi.** Dosyalar arşive klasör klasör ilerlenerek okunur. Daha önce, arşiv hazırlanırken bağlantıya çevrilen bir klasör, seçilmeyen dosyaların da arşive girmesine yol açabiliyordu. Güncelleyin.
 - **Web sunucusunun günlüğü.** Yanıtı yarıda kesilen bir istek sunucu günlüğüne başlıkları olmadan, adresi de sorgu bölümü olmadan yazılır. Daha önce panelin iç imzası, PHP uygulamalarının gizli başlığı ve webhook çağrılarının anahtarları oraya düşüyordu. Günlüğü root, `adm` ve `systemd-journal` gruplarındaki hesaplar ve panelin yöneticisi okuyabilir. Eski satırlar günlükte ve varsa `/var/log/syslog` dosyalarında kendi süreleri dolana kadar durur; bu gruplarda başkaları varsa webhook anahtarlarını yenileyin. Güncelleme sırasında açık olan bağlantılar bitene kadar eski kurala göre yazılabilir; Caddy'yi bir kez yeniden başlatmak bunu hemen bitirir. Güncelleyin.
+
+### Düzeltmeler
+
+- **Açık uyarılar.** "Güncellemeler için sunucuyu yeniden başlatın" uyarısı, sunucu yeniden başlayınca bir iki dakika içinde kendiliğinden kapanır. Daha önce bir saate kadar açık kalıyordu. Sertifika, bekleyen güncelleme, geciken yedek ve saat uyarıları da açıkken on dakikada bir yeniden denetlenir.
+- **İzleme, yedek sırasında.** Yedek için durdurulan uygulama ve ona giden site kapalı sayılmaz, bildirim gönderilmez. Deneme "Yedek için durduruldu, ölçülmedi" diye yazılır.
+- **Geri yükleme, takılan yükleme.** Bir saat boyunca ne dosyadan yeni veri alan ne de çalışan veritabanının yüklemesi kesilir ve nedeni yazılır. Yavaş ama süren yüklemenin süre sınırı yoktur.
+- **Mağaza güncellemesi.** Sayfası başka servise ya da porta taşınan uygulamanın sitesi, yeni kapsayıcı açılır açılmaz oraya gider. Daha önce güncelleme oturana kadar 503 yanıtı veriyordu.
+- **Güncellemeden dönüş.** Disk tamamen doluyken de önceki ayarların kopyası saklanır.
 
 ### Değişiklikler
 
+- **Bağımlılıklar.** `zip` paketi artık kurulmaz; zip arşivini panel kendisi yazar.
 - **Belgeler.** Kullanım belgeleri panelin bugünkü davranışıyla karşılaştırıldı ve yanlış kalan yerler düzeltildi: mağaza cevapları, Python uygulamalarının başlangıcı, içinde disk bağlı klasörler, uzak diske yedeğin bekleme süresi, posta ve sunucu bildirimleri. Ctrl+K araması ile terminal ve dosya pencerelerinin adresleri de yazıldı.
 - **Uygulama mağazası.** Kurulu uygulamanın durum penceresi, panelin geri kalanı gibi "kapsayıcı" der.
 - **Temizlik.** Hiçbir yerde kullanılmayan kod ve `mode-watcher` paketi kaldırıldı. Panelin davranışı değişmedi.

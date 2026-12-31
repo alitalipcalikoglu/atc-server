@@ -341,7 +341,10 @@ export const dockerOps = {
 				/** Unpacks a gzip `stdinFile` on the way; a damaged one is refused before anything runs. */
 				gunzip: z.boolean().optional(),
 				timeoutMs: z.number().int().min(1000).max(UNLIMITED_MS).default(600_000),
-				/** The command is ended when nothing more came for `stdoutFile` in this time. */
+				/**
+				 * The command is ended when nothing more came for `stdoutFile` in this time; with `stdinFile`,
+				 * when no more of it was taken and the container did nothing.
+				 */
 				stallMs: z.number().int().min(100).optional()
 			})
 			.strict(),

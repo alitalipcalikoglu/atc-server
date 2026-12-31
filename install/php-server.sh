@@ -178,7 +178,10 @@ done
 # nginx before 1.19.5 has no -e: it says once that it cannot open the log of the system, and goes on
 early=()
 /usr/sbin/nginx -h 2>&1 | grep -q '^ *-e ' && early=(-e stderr)
-/usr/sbin/nginx "${early[@]}" -p "$state" -c "$state/nginx.conf" &
+# nginx quotes the address of a request that failed, and in the query of one are tokens and names: the
+# path alone goes into the log of the app. What cuts it off stays until nginx has said its last
+/usr/sbin/nginx "${early[@]}" -p "$state" -c "$state/nginx.conf" \
+	2> >(trap '' TERM INT; exec sed -u 's/?[^ "]*//g' >&2) &
 nginx_pid=$!
 # a security fix replaces a program on the disk, an extension of PHP or a library either of them has
 # loaded, and what runs keeps the old one: once that is seen the app starts anew, at a time of its

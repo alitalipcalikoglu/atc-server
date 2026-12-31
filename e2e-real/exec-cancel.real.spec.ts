@@ -3,7 +3,9 @@
 // the call is over, or the next dump or restore of the same database starts beside it. Root and
 // Docker; one small container that is removed again.
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getOp } from '../agent/src/ops/registry.js';
 import '../agent/src/ops/all.js';
@@ -56,6 +58,27 @@ describe.skipIf(!ready)('a command inside a container that is ended from outside
 		const call = run(['sh', '-c', 'sleep 300 # atc-timeout'], 1500, new AbortController().signal);
 		await expect(call).rejects.toMatchObject({ code: 'timeout' });
 		expect(inside()).not.toContain('atc-timeout');
+	}, 60_000);
+
+	it('ends a load that stands still, and none whose container works', async () => {
+		const file = join(mkdtempSync(join(tmpdir(), 'atc-load-')), 'in.sql');
+		writeFileSync(file, 'select 1;\n');
+		const load = (cmd: string) =>
+			op.handler(
+				op.params.parse({
+					...{ id: name, cmd: ['sh', '-c', cmd], stdinFile: file },
+					...{ timeoutMs: 60_000, stallMs: 3000 }
+				}) as never,
+				{ id: 't', emit: () => {}, signal: new AbortController().signal }
+			) as Promise<{ exitCode: number }>;
+		await expect(load('cat >/dev/null; sleep 300 # atc-stands')).rejects.toMatchObject({
+			code: 'timeout'
+		});
+		expect(inside()).not.toContain('atc-stands');
+		const works =
+			'cat >/dev/null; end=$(($(date +%s)+7)); while [ $(date +%s) -lt $end ]; do :; done';
+		expect((await load(works)).exitCode).toBe(0);
+		rmSync(dirname(file), { recursive: true });
 	}, 60_000);
 
 	it('leaves a command that ends by itself alone', async () => {

@@ -129,6 +129,16 @@ eval "$(declare -f settings_lost | sed "s#/var/backups/atc-server/settings#$1#")
 			kept
 		);
 		assert.equal(readFileSync(join(back2, 'panel.env'), 'utf8'), 'PORT=3900\n');
+		// regression: with no room even for names, the copies went with the record of the update
+		rmSync(back2, { recursive: true });
+		sh(
+			`log() { :; }; date() { echo there; }; cp() { return 1; }
+eval "$(declare -f settings_lost | sed "s#/var/backups/atc-server/settings#$1#")"; settings_lost "$1"`,
+			kept
+		);
+		const moved = join(kept, '..', 'settings-kept-there');
+		assert.equal(readFileSync(join(moved, 'panel.env'), 'utf8'), 'PORT=3900\n');
+		assert.equal(readFileSync(`${moved}.caddy.conf`, 'utf8'), 'old');
 		const roll = readFileSync(join(root, 'install/update.sh'), 'utf8').split('\nroll_back() {')[1];
 		assert.match(roll.split('\n}\n')[0], /settings_back "\$KEPT"/);
 	} finally {

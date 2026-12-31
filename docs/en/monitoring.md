@@ -31,3 +31,4 @@ When you add a site, if you turn on the **Watch its availability** switch in the
 - **Pause monitoring** stops the attempts. The history stays.
 - **Delete monitor…** also deletes the history and closes the open notification. It does not touch the site or the app that is monitored.
 - An attempt that cannot be made because the server's DNS does not answer does not count as an outage. It is written as "not measured".
+- An app that was stopped on purpose for a backup, and its site, do not count as down either. Failed attempts until two minutes after it started again are written as "not measured", and no notification is sent. If the app could not be started again, it counts as down at once.

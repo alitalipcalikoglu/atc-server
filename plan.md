@@ -577,3 +577,9 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 235 | Kurulum ve güncellemenin geri dönüşü | `install.sh`, `update.sh` ve açılıştaki kurtarma aynı geri dönüş kodunu kullanır. |
 | 236 | Temizlik | Kullanılmayan kod, tekrar eden küçük parçalar ve test araçları toparlanır. |
 | 237 | Kullanılmayan kod ve eski belgeler | Bütün depo taranır; hiçbir yerde kullanılmayan kod kalkar, belgelerin koda uymayan yerleri düzelir. |
+| 238 | Ertelenen küçük hatalar | Yedek için durdurulan uygulama kapalı sayılmaz; takılan geri yükleme sonlanır; sayfası taşınan uygulamanın sitesi güncellemede kapanmaz; PHP günlüğüne sorgu yazılmaz; zip arşivi dosyaları güvenle okur; geri dönüşte ayarların kopyası kaybolmaz. |
+| 239 | İzleme hesabı ve grafik | Değişmeyen saatler yeniden toplanmaz; canlı grafik her örnekte bütün noktaları kopyalamaz. |
+| 240 | Arayüz dosyaları | Pencere açılışındaki tekrar tek yardımcıya iner; sürüm geçmişi ve üç ayar sekmesi kartlarına bölünür. |
+| 241 | Test araçları | Geçici klasör kurulumu tek yerden gelir; kaynak metnini sınayan testler davranışı sınar; uzun sistem denemesi betikleri konusuna göre bölünür. |
+| 242 | Ölçümler | Yüzlerce uygulamayla mağaza, adres değişikliği ve yedek süresi ile 24 saatten uzun karma yük ölçülür. |
+| 243 | İkonlar | Aynı kartta ya da satırda farklı iş yapan iki düğme aynı ikonu taşımaz; aynı iş her yerde aynı ikonla görünür. |

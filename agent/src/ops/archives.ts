@@ -21,6 +21,7 @@ import { copyInto } from './transfer.ts';
 import { exec, execLines } from '../exec.ts';
 import { held, makeDirIn, pinDir, removeIn } from '../pinned.ts';
 import { workerState } from '../worker.ts';
+import { TAR_CHANGED, zipOf } from '../zip-of-tar.ts';
 import { archiveKind, type ArchiveKind } from '../../../src/lib/shared/archive.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 
@@ -454,9 +455,12 @@ defineOp('fs.compress', async ({ paths, archive, format }, ctx: OpContext) => {
 					signal: ctx.signal
 				} as const;
 				// the folder of the work itself stays out, should it lie in what is packed
-				if (format === 'zip')
-					await exec('zip', ['-r', '-q', '-y', out, '-x', `*${staging}*`, '--', ...rel], run);
-				else await exec('tar', ['-czf', out, `--exclude=${staging}`, '--', ...rel], run);
+				if (format === 'zip') await zipOf(out, rel, staging, run);
+				else
+					await exec('tar', ['-czf', out, `--exclude=${staging}`, '--', ...rel], {
+						...run,
+						okCodes: [0, TAR_CHANGED]
+					});
 				await placeNew(room, name, into, basename(archive), archive);
 				return { ok: true as const, size: (await lstat(held(into, basename(archive)))).size };
 			});

@@ -30,7 +30,6 @@ export const SYSTEM_PACKAGE_IDS = [
 	'rsync',
 	'xz-utils',
 	'unzip',
-	'zip',
 	'libatomic1'
 ] as const;
 /**

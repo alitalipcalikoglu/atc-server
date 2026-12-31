@@ -64,7 +64,6 @@ export const dependencyRoles: Record<DependencyId, () => string> = {
 	rsync: m.deps_role_rsync,
 	'xz-utils': m.deps_role_xz_utils,
 	unzip: m.deps_role_unzip,
-	zip: m.deps_role_zip,
 	libatomic1: m.deps_role_libatomic1
 };
 export const dependencyStateLabels: Record<DependencyState, () => string> = {

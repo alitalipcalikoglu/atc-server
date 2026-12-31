@@ -442,6 +442,33 @@ describe('image updates', () => {
 				expect(readShape(saved())?.web).toEqual(to);
 			});
 
+			// regression: its site answered 503 from the change of the containers until all had settled
+			it.each([
+				['ok', [], ['up', 'move', 'over']],
+				['failed', ['start failed'], ['up', 'over']]
+			])('says where the page goes until that is settled: %s', async (how, fails, after) => {
+				resetJobs();
+				const own = at(1111);
+				const { s, did } = steps(
+					{
+						move: (_, back) => (did.push(back ? 'back' : 'move'), Promise.resolve()),
+						announce: (move, over) => (
+							did.push(over ? 'over' : `to ${move.to.port} ${move.sites.join()}`),
+							Promise.resolve()
+						)
+					},
+					fails
+				);
+				const ended = await end(updateInstall(install({ siteId: own.id, shape }), false, db, s))
+					.then(() => 'ok')
+					.catch(() => 'failed');
+				expect(ended).toBe(how);
+				const from = did.findIndex((d) => d.startsWith('to '));
+				expect(did[from]).toBe(`to ${target.port} ${own.id}`);
+				const next = did.slice(from + 1).map((d) => d.replace(/^(keep|write).*/s, '$1'));
+				expect(next.slice(0, 2 + after.length)).toEqual(['keep', 'write', ...after]);
+			});
+
 			// regression: the sites went on to a page the new version does not have
 			it('is refused when the new version has no page and a site leads to the old one', async () => {
 				resetJobs();

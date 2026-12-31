@@ -19,6 +19,7 @@ import { errMessage } from '#lib/shared/error-message.js';
 import { type Job } from '#lib/server/platform/jobs.js';
 import { type Answer, pageAnswers } from '#lib/server/store/page-answers.js';
 import {
+	announceMove,
 	moveSites,
 	type SiteAnswer,
 	siteAnswers,
@@ -63,6 +64,8 @@ export type UpdateSteps = {
 	visit?: () => Promise<SiteAnswer[]>;
 	/** Points the sites of the app at the new place of its page, or back at the old one. */
 	move?: (move: WebMove, back: boolean) => Promise<void>;
+	/** Said before the containers change, and again once the sites are moved or the move is given up. */
+	announce?: (move: WebMove, over: boolean) => Promise<void>;
 };
 
 export function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): UpdateSteps {
@@ -95,7 +98,8 @@ export function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): Updat
 		resolved: () => stackImages(stackRow),
 		answers: (web) => pageAnswers(row.stack, web),
 		visit: () => siteAnswers(row.stack, db),
-		move: (move, back) => moveSites(row.stack, move, back, db)
+		move: (move, back) => moveSites(row.stack, move, back, db),
+		announce: (move, over) => announceMove(row.stack, move, over, db)
 	};
 }
 

@@ -128,7 +128,7 @@ Bir sitenin **Erişim ve yönlendirme** sekmesinde verilen parola tarayıcının
 - **Caddy çalışmıyorsa** kayıt sırasında yapılandırma doğrulanır, dosyaya yazılır ve Caddy başlatılır.
 - **Açılışta.** Panel açılırken yapılandırmayı yükleyemezse aralıkları uzatarak denemeyi sürdürür ve "Caddy yapılandırması yüklenemiyor" uyarısını verir; yükleme başarılı olunca uyarı kapanır.
 - **Caddy'nin kabul etmediği site.** Caddy, daha önce kabul ettiği bir siteyi artık reddediyorsa (Caddy güncellemesinden ya da geri yüklemeden sonra olabilir) panel o siteyi bulur, 503 yanıtına alır ve adını veren bir uyarı açar; öteki siteler kaydedilmeye devam eder. Sitenin ayarlarını düzeltip kaydetmek siteyi açar. Reddedilen şey o an kaydettiğiniz değişiklikse hata hangi siteye ait olduğunu söyler ve değişiklik geri alınır.
-- **Uzun bağlantılar.** Her yüklemeden sonra eski bağlantılara 10 dakika tanınır. 10 dakikadan uzun süren bir indirme, yükleme ya da WebSocket bağlantısı, o sırada bir site kaydedilirse kesilir; istemci yeniden bağlanır.
+- **Uzun bağlantılar.** Bir site kaydedilince açık WebSocket bağlantılarına 10 dakika tanınır, sonra kapanırlar ve istemci yeniden bağlanır. Süren indirme, yükleme ve canlı akışlar kesilmez, kendi sonlarına kadar sürer.
 - **HTTP/3 kapalıdır.** Siteler HTTP/1.1 ve HTTP/2 ile sunulur; güvenlik duvarında 443/udp açılmaz.
 
 ## Sertifikalar

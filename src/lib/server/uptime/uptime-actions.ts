@@ -145,7 +145,7 @@ export async function monitorRunAction(event: RequestEvent): Promise<Outcome> {
 		kind: 'monitorRun',
 		ok: true,
 		up: result.ok,
-		unmeasured: result.unmeasured === true,
+		unmeasured: result.unmeasured !== undefined,
 		ms: result.ms,
 		error: result.error && renderText(result.error)
 	};

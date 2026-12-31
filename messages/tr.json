@@ -3554,7 +3554,6 @@
 	"deps_role_rsync": "Panel sürümünü kurulum klasörüne kopyalar.",
 	"deps_role_xz_utils": "Node arşivlerini (.tar.xz) açar.",
 	"deps_role_unzip": "ZIP arşivlerini açar.",
-	"deps_role_zip": "ZIP arşivi oluşturur.",
 	"deps_role_libatomic1": "Node’un çalışması için gereken sistem kitaplığı.",
 	"deps_system_title": "Sistem paketleri",
 	"deps_system_desc": "Kurulumun eklediği yardımcı araçlar ve kitaplıklar; yukarıdaki yazılımlar ve dağıtımlar bunları kullanır.",
@@ -4081,7 +4080,7 @@
 	"uptime_saved": "{name} izleme ayarları kaydedildi",
 	"uptime_run": "Şimdi dene",
 	"uptime_run_up": "{name} yanıt verdi ({ms} ms)",
-	"uptime_run_unmeasured": "{name} ölçülemedi: sunucunun DNS'i yanıt vermiyor",
+	"uptime_run_unmeasured": "{name}: {error}",
 	"uptime_run_down": "{name} yanıt vermedi: {error}",
 	"uptime_pause": "İzlemeyi durdur",
 	"uptime_resume": "İzlemeyi başlat",
@@ -6842,5 +6841,6 @@
 	"backup_problem_parts_list": "Yedeğin parça listesi yazılamadı",
 	"backup_problem_parts_list_text": "Parçalar kaydedildi, ama başka bir sunucuda hangilerinin birlikte olduğu bilinemez. Bu yedek tam sayılmaz ve eski yedekler silinmez. Yeniden yedek alın.",
 	"log_follow_failed": "Canlı akış kesildi, yeniden deneniyor. Nedeni: {reason}",
-	"home_updates_reboot": "Güncellemeler: yüklendi, sunucu yeniden başlatılmayı bekliyor"
+	"home_updates_reboot": "Güncellemeler: yüklendi, sunucu yeniden başlatılmayı bekliyor",
+	"event_held_for_backup": "Yedek için durduruldu, ölçülmedi"
 }

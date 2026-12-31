@@ -215,6 +215,7 @@ const TEXTS = {
 	crash_gone: m.event_crash_gone,
 	crash_rule_off: m.event_crash_rule_off,
 	dns_silent: m.event_dns_silent,
+	held_for_backup: m.event_held_for_backup,
 	dns_down: m.event_dns_down,
 	dns_down_body: m.event_dns_down_body,
 	dns_back: m.event_dns_back,

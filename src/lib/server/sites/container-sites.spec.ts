@@ -7,11 +7,18 @@ import {
 	LoadTracker,
 	containerAddress,
 	linkedSites,
+	pageMoves,
 	probeSite,
 	readAnswer,
 	refreshAddresses,
 	siteTargets
 } from './container-sites.js';
+
+const docker = vi.hoisted(() => ({ list: [] as unknown[] }));
+vi.mock('#lib/server/docker/docker.js', async (actual) => ({
+	...(await actual<typeof import('#lib/server/docker/docker.js')>()),
+	listContainers: () => Promise.resolve(docker.list)
+}));
 import { buildCaddyConfig } from '#lib/server/caddy/load.js';
 import { createSite, getSite, siteInput } from '#lib/server/sites/sites.js';
 import { testDb } from '#lib/server/db/db-testing.js';
@@ -139,6 +146,29 @@ describe('container sites', () => {
 		expect(route()).toContain('503');
 		expect(route()).toContain('shop.test');
 		expect(route()).not.toContain('172.20.0.');
+	});
+	// regression: while a new version moved its page, the site answered 503 until it had settled
+	it('lead to the new place of a page as soon as the containers of before are gone', async () => {
+		const { db } = setup();
+		const at = () => getSite('shop', db)?.upstream;
+		const before = service('shop', 'web', { id: 'one' });
+		docker.list = [before];
+		await pageMoves(['shop'], { ref: 'shop/web', port: 8080 }, db);
+		const anew = service('shop', 'web', { id: 'two', addresses: ['172.20.0.9'] });
+		refreshAddresses([before], db);
+		expect(at()).toBe('172.20.0.2:80');
+		refreshAddresses([anew], db);
+		expect(at()).toBe('172.20.0.9:8080');
+		// given up: the rows count again
+		await pageMoves(['shop'], null, db);
+		refreshAddresses([anew], db);
+		expect(at()).toBe('172.20.0.9:80');
+		// to another service
+		docker.list = [anew];
+		await pageMoves(['shop'], { ref: 'shop/app', port: 3000 }, db);
+		refreshAddresses([service('shop', 'app', { addresses: ['172.20.0.5'] })], db);
+		expect(at()).toBe('172.20.0.5:3000');
+		await pageMoves(['shop'], null, db);
 	});
 	it('are shown on their container, like a proxy to its published port', () => {
 		const { db } = setup();

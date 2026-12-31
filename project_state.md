@@ -247,3 +247,9 @@
 | 235 | Kurulum ve güncellemenin geri dönüşü | bitti (2026-12-31, 1.93.10) |
 | 236 | Temizlik | bitti (2026-12-31, 1.93.10) |
 | 237 | Kullanılmayan kod ve eski belgeler | bitti (2026-12-31, sonraki sürümde yayımlanır) |
+| 238 | Ertelenen küçük hatalar | bitti (2026-12-31, sonraki sürümde yayımlanır) |
+| 239 | İzleme hesabı ve grafik | sırada |
+| 240 | Arayüz dosyaları | sırada |
+| 241 | Test araçları | sırada |
+| 242 | Ölçümler | sırada |
+| 243 | İkonlar | sırada |

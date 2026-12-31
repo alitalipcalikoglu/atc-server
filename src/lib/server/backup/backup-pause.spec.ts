@@ -20,7 +20,8 @@ import { encryptSecret } from '#lib/server/crypto.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { COMPOSE_LABEL } from '#lib/docker.js';
+import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
+import { containerKey, START_GRACE_MS, wasHeldStill } from '#lib/server/platform/held-still.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('stopping apps for a backup', () => {
@@ -38,7 +39,7 @@ describe('stopping apps for a backup', () => {
 		const container = (name: string) => ({
 			name,
 			state: 'running',
-			labels: { [COMPOSE_LABEL]: 'shop' }
+			labels: { [COMPOSE_LABEL]: 'shop', [SERVICE_LABEL]: name.slice(5) }
 		});
 		const a = {
 			call: (op: string, params: { id?: string; action?: string }) => {
@@ -63,7 +64,13 @@ describe('stopping apps for a backup', () => {
 		expect(calls).toEqual(['stop shop-web']);
 		release();
 		const { end } = await run;
+		const web = [containerKey('shop/web')];
+		expect(wasHeldStill(web)).toBe(true);
 		const ended = await end();
+		// it has a while to answer again
+		expect(wasHeldStill(web)).toBe(true);
+		await vi.advanceTimersByTimeAsync(START_GRACE_MS + 1);
+		expect(wasHeldStill(web)).toBe(false);
 		expect(ended.cut).toBe(true);
 		expect(calls).toEqual(['stop shop-web', 'start shop-web']);
 	});

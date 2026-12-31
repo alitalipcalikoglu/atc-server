@@ -7,6 +7,7 @@ import { composeServices } from '#lib/server/docker/stacks.js';
 import {
 	askHttp,
 	checkContainer,
+	pageMoves,
 	resolveContainerSites
 } from '#lib/server/sites/container-sites.js';
 import { getSite, listSites, parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
@@ -134,6 +135,14 @@ export async function moveSites(
 	await resolveContainerSites();
 	await applyCaddy();
 }
+
+/** From before the containers change until the move is made or given up (`over`). */
+export const announceMove = (stack: string, move: WebMove, over: boolean, db: Db): Promise<void> =>
+	pageMoves(
+		move.sites,
+		over ? null : { ref: `${stack}/${move.to.service}`, port: move.to.port },
+		db
+	);
 
 /** Where the web server of this machine takes visitors; a test has one of its own. */
 export const front = { http: 80, https: 443 };

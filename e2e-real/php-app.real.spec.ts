@@ -223,6 +223,13 @@ describe.skipIf(!ready)('apps on PHP, on a real server', () => {
 			get(shop, '/', { method: 'POST', body: 'x'.repeat(mb * 1024 * 1024) });
 		expect(((await (await send(2)).json()) as { size: number }).size).toBe(2 * 1024 * 1024);
 		expect((await send(5)).status).toBe(413);
+		// regression: the query of a request nginx turned down stood in the log of the app
+		const big = { method: 'POST', body: 'x'.repeat(5 * 1024 * 1024) };
+		expect((await get(shop, '/turned/down?token=not-for-the-log', big)).status).toBe(413);
+		const logs = `${getApp(shop, state.db!)!.dir}/logs`;
+		const logged = () => sh(`cat ${logs}/*.log`);
+		await expect.poll(logged, { timeout: 5000 }).toContain('/turned/down');
+		expect(logged()).not.toContain('not-for-the-log');
 	});
 
 	it('keeps two apps apart', async () => {

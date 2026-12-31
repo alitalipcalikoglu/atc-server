@@ -107,6 +107,49 @@ export function linkedSites(c: DockerContainer, rows: readonly SiteRow[]): Linke
 		.map(linkedSite);
 }
 
+type Place = { ref: string; port: number };
+/** By the site: where its app's page will be, and the containers it had when that began. */
+const moving = new Map<string, { to: Place; old: ReadonlySet<string> }>();
+
+/**
+ * While a new version of an app moves its page: once the containers of before are gone, its sites
+ * lead to the new place as soon as there is one. They answered 503 from then until the new version
+ * had settled. `null`: that is over, and what the rows say counts again.
+ */
+export async function pageMoves(
+	sites: readonly string[],
+	to: Place | null,
+	db: Db = getDb()
+): Promise<void> {
+	if (!to) return sites.forEach((id) => moving.delete(id));
+	// (no more than a shorter gap for visitors: the update does not hang on it)
+	const now = await listContainers(true, false).catch(() => null);
+	for (const r of now ? listSites(db) : [])
+		if (sites.includes(r.id) && r.container)
+			moving.set(r.id, {
+				to,
+				old: new Set(now!.filter((c) => containerRef(c) === r.container).map((c) => c.id))
+			});
+}
+
+/** Where a site of a container leads right now, or null. */
+function siteAddress(
+	r: Pick<SiteRow, 'id'>,
+	at: Place,
+	containers: readonly DockerContainer[]
+): string | null {
+	const move = moving.get(r.id);
+	if (!move) return containerAddress(at.ref, at.port, containers);
+	const old = containerAddress(
+		at.ref,
+		at.port,
+		containers.filter((c) => move.old.has(c.id))
+	);
+	if (old) return old;
+	const address = containerAddress(move.to.ref, move.to.port, containers);
+	return address && !leadsToPanel(address, thisPanel()) ? address : null;
+}
+
 /** Writes the current addresses into the rows; true when one changed. */
 export function refreshAddresses(
 	containers: readonly DockerContainer[],
@@ -115,7 +158,7 @@ export function refreshAddresses(
 	let changed = false;
 	for (const r of listSites(db)) {
 		if (r.kind !== 'container' || !r.container || !r.containerPort) continue;
-		const upstream = containerAddress(r.container, r.containerPort, containers);
+		const upstream = siteAddress(r, { ref: r.container, port: r.containerPort }, containers);
 		if (upstream === r.upstream) continue;
 		db.update(site).set({ upstream }).where(eq(site.id, r.id)).run();
 		changed = true;

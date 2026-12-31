@@ -128,7 +128,7 @@ The password given in the **Access and redirects** tab of a site is asked with t
 - **If Caddy is not running**, the configuration is validated during the save, written to the file, and Caddy is started.
 - **At start.** If the panel cannot load the configuration when it starts, it keeps trying at longer intervals and gives the "The Caddy configuration cannot be loaded" warning. When the load succeeds, the warning closes.
 - **A site that Caddy does not accept.** If Caddy now refuses a site that it accepted earlier (this can happen after a Caddy update or a restore), the panel finds that site, puts it on a 503 answer, and opens a warning that names it. The other sites keep being saved. Correcting the site's settings and saving opens the site. If what is refused is the change you are saving right now, the error says which site it belongs to, and the change is undone.
-- **Long connections.** After every load, old connections get 10 minutes. A download, upload or WebSocket connection that lasts longer than 10 minutes is cut if a site is saved at that time. The client connects again.
+- **Long connections.** When a site is saved, open WebSocket connections get 10 minutes. Then they are closed and the client connects again. Downloads, uploads and live streams that are under way are not cut: they go on to their own end.
 - **HTTP/3 is off.** Sites are served with HTTP/1.1 and HTTP/2. Port 443/udp is not opened in the firewall.
 
 ## Certificates

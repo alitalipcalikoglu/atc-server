@@ -19,12 +19,19 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { agent } from '#lib/server/agent/client.js';
 import { PAUSE_LIMIT_MINUTES } from '#lib/backups.js';
 import { onDisk } from '#lib/server/db/durable.js';
-import { COMPOSE_LABEL } from '#lib/docker.js';
+import { COMPOSE_LABEL, containerRef } from '#lib/docker.js';
 import { decryptSecret } from '#lib/server/crypto.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
 import { log } from '#lib/server/log.js';
 import { deleteSetting, getSetting, setSetting, type SettingValue } from '#lib/server/settings.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
+import {
+	appKey,
+	containerKey,
+	heldStill,
+	portKey,
+	runsAgain
+} from '#lib/server/platform/held-still.js';
 import { say } from '#lib/server/notify/text.js';
 import { notThere, AgentError } from '#lib/shared/agent/protocol.js';
 
@@ -56,7 +63,9 @@ async function startAgain(held: Stopped, { db = getDb(), agent: a = agent, emit 
 	const each = async (name: string, work: () => Promise<unknown>) => {
 		try {
 			await work();
+			runsAgain(name, true);
 		} catch (e) {
+			runsAgain(name, false);
 			// Removed since it was stopped (with its app, or by hand because it would not start):
 			// there is nothing to start. Audit 2026-12-23: it stayed on the list for ever, the alert
 			// never closed and every later backup that stops apps ended incomplete over it.
@@ -241,11 +250,17 @@ export async function pause(
 	}, PAUSE_LIMIT_MS);
 	limit.unref();
 	/** Stops one, unless the limit already started everything again: then nothing more stops. */
-	const stopOne = async (list: string[], name: string, work: () => Promise<unknown>) => {
+	const stopOne = async (
+		list: string[],
+		name: string,
+		keys: readonly string[],
+		work: () => Promise<unknown>
+	) => {
 		if (ended) return;
 		list.push(name);
 		await note();
 		if (ended) return;
+		heldStill(name, keys);
 		emit(`stop ${name}`);
 		stopping = work();
 		await stopping;
@@ -256,7 +271,7 @@ export async function pause(
 			await inAppTurn(row.id, async () => {
 				for (const p of await appProcessList(row)) {
 					if (p.status !== 'online' || held.processes.includes(p.name)) continue;
-					await stopOne(held.processes, p.name, () =>
+					await stopOne(held.processes, p.name, [appKey(row.id)], () =>
 						changeProcess(a, 'pm2.action', { name: p.name, action: 'stop' })
 					);
 				}
@@ -275,7 +290,11 @@ export async function pause(
 						held.containers.includes(c.name)
 					)
 						continue;
-					await stopOne(held.containers, c.name, () =>
+					const keys = [
+						containerKey(containerRef(c)),
+						...(c.ports ?? []).flatMap((p) => (p.host ? [portKey(p.host)] : []))
+					];
+					await stopOne(held.containers, c.name, keys, () =>
 						a
 							.call(
 								'docker.container.action',
@@ -287,6 +306,7 @@ export async function pause(
 								if (!(e instanceof AgentError) || e.code !== 'forbidden') throw e;
 								held.containers = held.containers.filter((n) => n !== c.name);
 								ran = true;
+								runsAgain(c.name, true);
 								emit(`${c.name} is not stopped, it could not be started again: ${e.message}`);
 							})
 					);

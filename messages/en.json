@@ -4435,7 +4435,6 @@
 	"deps_role_rsync": "Copies the panel release into the installation folder.",
 	"deps_role_xz_utils": "Unpacks Node archives (.tar.xz).",
 	"deps_role_unzip": "Unpacks ZIP archives.",
-	"deps_role_zip": "Creates ZIP archives.",
 	"deps_role_libatomic1": "System library Node needs to run.",
 	"deps_system_title": "System packages",
 	"deps_system_desc": "Helper tools and libraries added by the installer; the software above and deployments rely on them.",
@@ -5124,7 +5123,7 @@
 	"uptime_saved": "Monitoring of {name} saved",
 	"uptime_run": "Try now",
 	"uptime_run_up": "{name} responded ({ms} ms)",
-	"uptime_run_unmeasured": "{name} was not measured: the server's DNS does not answer",
+	"uptime_run_unmeasured": "{name}: {error}",
 	"uptime_run_down": "{name} did not respond: {error}",
 	"uptime_pause": "Pause monitoring",
 	"uptime_resume": "Start monitoring",
@@ -8443,5 +8442,6 @@
 	"backup_problem_parts_list": "The list of the parts of this backup was not written",
 	"backup_problem_parts_list_text": "The parts were saved, but another server could not tell which of them belong together. This backup does not count as whole, and older ones are kept. Back up again.",
 	"log_follow_failed": "The live stream broke off and is being tried again. Reason: {reason}",
-	"home_updates_reboot": "Updates: installed, the server is waiting for a restart"
+	"home_updates_reboot": "Updates: installed, the server is waiting for a restart",
+	"event_held_for_backup": "Stopped for a backup, not measured"
 }

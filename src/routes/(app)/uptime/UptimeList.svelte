@@ -90,7 +90,10 @@
 	const runNow = (c: UptimeView) =>
 		verbs.run('run', { id: c.id }, (data) =>
 			data.unmeasured
-				? m.uptime_run_unmeasured({ name: c.name })
+				? m.uptime_run_unmeasured({
+						name: c.name,
+						error: typeof data.error === 'string' ? data.error : ''
+					})
 				: data.up
 					? m.uptime_run_up({ name: c.name, ms: Number(data.ms) })
 					: m.uptime_run_down({

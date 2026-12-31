@@ -1,22 +1,19 @@
 // What the panel does by the clock: every timed look and how often it is taken.
 import { getRepo } from '#lib/server/backup/backup-repos.js';
 import { diskMount } from '#lib/remote-disks.js';
-import { agent } from '#lib/server/agent/client.js';
 import { sampleApps } from '#lib/server/apps/app-usage.js';
 import { listApps } from '#lib/server/apps/apps.js';
 import { deployHooks } from '#lib/server/apps/deploy-jobs.js';
 import { backupHooks } from '#lib/server/backup/backup-plan.js';
-import { scheduledRepos } from '#lib/server/backup/backup-schedule.js';
 import { applyCaddy, caddyLater, lookForProxies } from '#lib/server/caddy/load.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
-import { dnsSettings } from '#lib/server/dns/provider.js';
-import { ensureWildcards, isWildcard } from '#lib/server/dns/wildcard.js';
+import { ensureWildcards } from '#lib/server/dns/wildcard.js';
 import { sampleContainers } from '#lib/server/docker/container-usage.js';
 import { fake } from '#lib/server/fake.js';
 import { quotaUsage } from '#lib/server/host/disk-quota.js';
 import { agentReady, loadDisks, subscribeStats } from '#lib/server/host/monitor.js';
 import { listRemoteDisks, remoteDisks, watchedRemoteDisks } from '#lib/server/host/remote-disks.js';
-import { listServices, updateHooks, updatesSummary } from '#lib/server/host/system.js';
+import { listServices, updateHooks } from '#lib/server/host/system.js';
 import { collectRuns, pruneRuns } from '#lib/server/host/task-runs.js';
 import { rollup } from '#lib/server/host/usage.js';
 import { log } from '#lib/server/log.js';
@@ -25,30 +22,23 @@ import { getRules, repeatOpen, tellDamagedFilters } from '#lib/server/notify/eve
 import {
 	evaluateAgent,
 	evaluateAppDisks,
-	evaluateBackups,
-	evaluateCerts,
-	evaluateClock,
 	evaluateDisks,
 	evaluateLogins,
-	evaluateMissingCerts,
-	evaluatePatches,
-	evaluateReboot,
 	evaluateRemoteDisks,
 	evaluateServices,
 	evaluateSitePasswords,
 	evaluateStats,
-	evaluateUpdates,
 	evaluateUploads,
 	onBackupFinished,
 	onDeployFinished
 } from '#lib/server/notify/rules.js';
+import { openLooks, slowLooks } from '#lib/server/panel/slow-looks.js';
 import { sendAudit, watchAudit } from '#lib/server/platform/audit-export.js';
 import { retryQueued } from '#lib/server/platform/job-queue.js';
 import { schedule } from '#lib/server/platform/scheduler.js';
 import { readOr, runSteps } from '#lib/server/platform/steps.js';
 import { repairGuards } from '#lib/server/vpn/apply.js';
 import { refreshFindings } from '#lib/server/security/security-view.js';
-import { listCertRows } from '#lib/server/sites/certs.js';
 import { siteTries } from '#lib/server/sites/site-password.js';
 import { refreshCloudflareRanges } from '#lib/server/sites/trusted-proxies.js';
 import { dropEndedCerts } from '#lib/server/sites/uploaded-certs.js';
@@ -122,10 +112,9 @@ export function startSchedules(): void {
 	schedule('audit.export', '* * * * *', () => sendAudit(), LIGHT);
 	if (!fake()) startTimedRules();
 	deployHooks.finished.push((target, name, outcome) => onDeployFinished(target, name, outcome));
-	// an installed update marks its warning resolved at once, not at the next hourly check
-	updateHooks.finished.push(async () =>
-		evaluateUpdates(await updatesSummary().catch(() => null), getRules())
-	);
+	// an installed update marks its warning resolved at once, not at the next hourly check, and the
+	// restart it asks for is said then too
+	updateHooks.finished.push(async () => void (await slowLooks.updates()));
 	backupHooks.finished.push((run) =>
 		onBackupFinished({ ...run, repo: run.repoId ? getRepo(run.repoId)?.name : undefined })
 	);
@@ -244,43 +233,7 @@ function startTimedRules(): void {
 		if (!agentReady()) return;
 		await runSteps({ vpn: () => repairGuards(), findings: () => refreshFindings() });
 	});
-	schedule('rules.certs-updates', '15 * * * *', () => {
-		const rules = getRules();
-		const up = agentReady();
-		return runSteps({
-			certs: async () => {
-				if (!up) return;
-				// only certificates that serve a domain: one of a removed site may expire in peace
-				const certs = readOr(await listCertRows(), 'the certificates');
-				evaluateCerts(
-					certs.flatMap((c) =>
-						c.used && c.notAfter ? [{ domain: c.domain, notAfter: c.notAfter }] : []
-					),
-					rules
-				);
-				// the wildcard ones the panel gets itself tell their own failed tries (cert.failed); without
-				// a DNS provider nobody tries
-				const tried = dnsSettings() !== null;
-				evaluateMissingCerts(certs.filter((c) => !tried || !isWildcard(c.domain)));
-			},
-			updates: async () => {
-				if (!up) return;
-				const updates = readOr(await updatesSummary(), 'the waiting updates');
-				evaluateUpdates(updates, rules);
-				evaluateReboot(updates.rebootRequired, rules);
-			},
-			backups: () => {
-				const plan = scheduledRepos();
-				evaluateBackups(plan.repos, plan.staleHours);
-			},
-			clock: async () => {
-				if (!up) return;
-				const settings = await agent.call('system.settings', {}, { timeoutMs: 30_000 });
-				evaluateClock(settings);
-				if (!settings.autoUpdates.installed) return;
-				const { runs } = await agent.call('system.patchRuns', {}, { timeoutMs: 30_000 });
-				evaluatePatches({ enabled: settings.autoUpdates.enabled, runs });
-			}
-		});
-	});
+	schedule('rules.certs-updates', '15 * * * *', () => runSteps(slowLooks));
+	// what is open there may have been put right meanwhile: nobody waits an hour to see it close
+	schedule('rules.open-looks', '* * * * *', () => openLooks(), LIGHT);
 }

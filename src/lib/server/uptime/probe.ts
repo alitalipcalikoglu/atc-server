@@ -11,6 +11,7 @@ import {
 	behindSite,
 	effectiveInterval,
 	getCheck,
+	heldForBackup,
 	hostOf,
 	targetNow,
 	type UptimeCheckRow
@@ -24,8 +25,8 @@ export type ProbeResult = {
 	status: number | null;
 	ms: number;
 	error: EventText | null;
-	/** The run says nothing about the target (no name server answers this server). */
-	unmeasured?: true;
+	/** The run says nothing about the target: no name server answers, or a backup had stopped it. */
+	unmeasured?: 'dns' | 'backup';
 };
 export type Prober = (check: UptimeCheckRow) => Promise<ProbeResult>;
 
@@ -89,7 +90,7 @@ export const realProbe: Prober = async (check) => {
 		// No name server answered. When none answers for names that surely exist either, this server's
 		// DNS is down and nothing is known about the target; otherwise the fault is the name's own.
 		if (e instanceof NameError && e.unanswered && !(await resolverWorks()))
-			return { ok: false, status: null, ms: took, error: say('dns_silent'), unmeasured: true };
+			return { ok: false, status: null, ms: took, error: say('dns_silent'), unmeasured: 'dns' };
 		return { ok: false, status: null, ms: took, error: errText(e) };
 	}
 };
@@ -173,7 +174,10 @@ async function probeAndStore(
 ): Promise<ProbeResult> {
 	// the check counts from when it started: a slow answer does not push the next one back
 	const at = now().toISOString();
-	const result = await prober(start);
+	let result = await prober(start);
+	// stopped on purpose, by this panel: away, but not failing
+	if (!result.ok && !result.unmeasured && heldForBackup(start, Date.parse(at), db))
+		result = { ...result, error: say('held_for_backup'), unmeasured: 'backup' };
 	// the state is taken after the probe: a sync or a settings change during it is not overwritten
 	const row = getCheck(start.id, db);
 	if (!row) return result;
@@ -181,7 +185,7 @@ async function probeAndStore(
 	const waited = delayMs === null ? {} : { delayMs };
 	if (result.unmeasured) {
 		// neither up nor down: the state stays as it was, the time is counted as not measured
-		dnsSilentSince ??= Date.parse(at);
+		if (result.unmeasured === 'dns') dnsSilentSince ??= Date.parse(at);
 		db.update(uptimeCheck)
 			.set({ lastAt: at, lastError: result.error && storeReason(result.error), ...waited })
 			.where(eq(uptimeCheck.id, row.id))

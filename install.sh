@@ -191,7 +191,7 @@ apt_install() { # apt_install <package>...
 		|| die "şu paketler kurulamadı: ${need[*]} (apt-get install çıktısına bakın; başka bir paket işlemi sürüyorsa bitince yeniden deneyin)." "these packages could not be installed: ${need[*]} (see the output of apt-get install; if other package work is running, try again when it ends)."
 }
 apt_packages() {
-	apt_install ca-certificates curl gnupg gpgv libatomic1 rsync xz-utils build-essential python3 unzip zip git openssh-client debian-keyring debian-archive-keyring apt-transport-https
+	apt_install ca-certificates curl gnupg gpgv libatomic1 rsync xz-utils build-essential python3 unzip git openssh-client debian-keyring debian-archive-keyring apt-transport-https
 }
 # What the panel manages but a minimal system may lack. Only on the first installation: later the
 # administrator may have removed one on purpose.
@@ -457,8 +457,13 @@ settings_lost() { # settings_lost <copies folder>
 	if cp -a "$1/conf" "$kept" || { rm -rf "$kept"; cp -al "$1/conf" "$kept"; }; then
 		[ ! -f "$1/caddy.conf" ] || cp -a "$1/caddy.conf" "$kept.caddy.conf" || cp -al "$1/caddy.conf" "$kept.caddy.conf" || true
 		log "önceki ayarların tümü geri konamadı; kopyaları: $kept, $kept.caddy.conf" "not all of the earlier settings could be put back; copies: $kept, $kept.caddy.conf"
+	elif rm -rf "$kept"; kept="$(dirname "$1")/settings-kept-$(date -u +%Y%m%dT%H%M%SZ)"; mv "$1/conf" "$kept"; then
+		# not even the names of a copy had room: a new name for the copies themselves takes none, and
+		# keeps them from going with the record
+		chmod 0700 "$kept"
+		[ ! -f "$1/caddy.conf" ] || mv "$1/caddy.conf" "$kept.caddy.conf" || true
+		log "önceki ayarların tümü geri konamadı; kopyaları: $kept, $kept.caddy.conf" "not all of the earlier settings could be put back; copies: $kept, $kept.caddy.conf"
 	else
-		rm -rf "$kept"
 		log "önceki ayarlar geri konamadı ve kopyalanamadı" "the earlier settings could not be put back, nor copied"
 	fi
 }

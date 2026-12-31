@@ -31,3 +31,4 @@ Bir siteyi eklerken penceredeki **Erişilebilirliğini izle** anahtarını açar
 - **İzlemeyi durdur** denemeleri keser, geçmiş kalır.
 - **İzlemeyi sil…** geçmişi de siler ve açık bildirimi kapatır; izlenen siteye ya da uygulamaya dokunmaz.
 - Sunucunun DNS'i yanıt vermediği için yapılamayan deneme kesinti sayılmaz, "ölçülmedi" diye yazılır.
+- Yedek için bilerek durdurulan uygulama ve onun sitesi de kapalı sayılmaz: yeniden başladıktan iki dakika sonrasına kadarki başarısız denemeler "ölçülmedi" diye yazılır, bildirim gitmez. Uygulama yeniden başlatılamadıysa hemen kapalı sayılır.

@@ -279,13 +279,16 @@ export function updateInstall(
 			// the way back has to outlive a power cut from here on
 			await onDisk(db);
 			try {
+				if (web) await s.announce?.(web, false);
 				await kind.change();
 				if (web) {
 					emit(`-- its page is at ${web.to.service}:${web.to.port} now: its sites follow`);
 					await s.move?.(web, false);
+					await s.announce?.(web, true);
 				}
 				await provePage(s, seen, kind.page, emit);
 			} catch (e) {
+				if (web) await s.announce?.(web, true);
 				if (signal.aborted && kind.giveUp) {
 					await kind.giveUp();
 					set({ pendingUpdate: null });

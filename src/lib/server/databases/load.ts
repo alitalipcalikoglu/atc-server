@@ -22,6 +22,7 @@ import {
 	secretsOf,
 	volumeFor
 } from '#lib/server/databases/rows.js';
+import { DUMP_STALL_MS } from '#lib/server/databases/standstill.js';
 import type { DatabaseRow, DumpRow } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { database } from '#lib/server/db/schema.js';
@@ -84,7 +85,8 @@ export function restoreDatabase(
 						env: rc.env,
 						stdinFile: dump.path,
 						gunzip: true,
-						timeoutMs: UNLIMITED_MS
+						timeoutMs: UNLIMITED_MS,
+						stallMs: DUMP_STALL_MS
 					},
 					{
 						timeoutMs: UNLIMITED_MS,
@@ -180,7 +182,7 @@ function rdbServer(
 		const lines: string[] = [];
 		const r = await a.call(
 			'docker.exec',
-			{ id: name, cmd, env, stdinFile, timeoutMs },
+			{ id: name, cmd, env, stdinFile, timeoutMs, stallMs: stdinFile ? DUMP_STALL_MS : undefined },
 			{
 				timeoutMs: timeoutMs === UNLIMITED_MS ? timeoutMs : timeoutMs + 20_000,
 				onEvent: (e, d) => {

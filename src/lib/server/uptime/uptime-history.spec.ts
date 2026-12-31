@@ -56,6 +56,12 @@ import {
 	uptimePercents,
 	unseenIn
 } from '#lib/server/uptime/history.js';
+import {
+	containerKey,
+	forgetHeldStill,
+	heldStill,
+	runsAgain
+} from '#lib/server/platform/held-still.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 /** The id of the check the user added for the Blog site. */
@@ -368,7 +374,7 @@ describe('time that was not measured', () => {
 			status: null,
 			ms: 10,
 			error: say('dns_silent'),
-			unmeasured: true
+			unmeasured: 'dns'
 		});
 
 	it('is written down when the runs stopped for a while, and while they still do', async () => {
@@ -380,6 +386,44 @@ describe('time that was not measured', () => {
 		// open: nothing ran since minute 120
 		expect(unseenIn('24h', state.db!, t(180)).get(blog)?.unmeasured).toBe((120 - 18 + 55) * 60_000);
 		expect(uptimeRange(blog, '24h', state.db!, t(121)).unmeasuredMs).toBe((120 - 18) * 60_000);
+	});
+
+	// regression: an app stopped for its backup was told as down
+	it('is the time an app was stopped for a backup, and nobody is told', async () => {
+		createSite(
+			siteInput.parse({
+				...{ name: 'Shop', domains: 'shop.test', kind: 'container' },
+				...{ container: 'shop/web', containerPort: '80' }
+			}),
+			state.db!
+		);
+		const shop = addCheck({ kind: 'site', target: 'shop' }).add();
+		const look = (min: number, prober: Prober) =>
+			runCheck(getCheck(shop, state.db!)!, prober, state.db!, () => t(min));
+		try {
+			await look(0, up);
+			heldStill('shop-web-1', [containerKey('shop/web')]);
+			for (const min of [5, 10, 15])
+				expect(await look(min, down)).toMatchObject({ ok: false, unmeasured: 'backup' });
+			expect(state.fired).toEqual([]);
+			expect(getCheck(shop, state.db!)).toMatchObject({ state: 'up', failures: 0 });
+			// it may answer while it is on its way down, and another one is not meant
+			expect((await look(16, up)).unmeasured).toBeUndefined();
+			expect((await runCheck(getCheck(blog, state.db!)!, down, state.db!)).unmeasured).toBe(
+				undefined
+			);
+			// started again: a while for it to answer, then it counts
+			runsAgain('shop-web-1', true, t(20).getTime());
+			expect((await look(21, down)).unmeasured).toBe('backup');
+			expect((await look(26, down)).unmeasured).toBeUndefined();
+			// one that could not be started again is down at once
+			heldStill('shop-web-1', [containerKey('shop/web')]);
+			runsAgain('shop-web-1', false);
+			await look(31, down);
+			expect(state.fired).toMatchObject([{ kind: 'site.down', key: shop }]);
+		} finally {
+			forgetHeldStill();
+		}
 	});
 
 	// regression: a silent target is asked every 15 minutes: that was told as time not measured, and

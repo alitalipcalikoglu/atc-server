@@ -2,7 +2,9 @@
 // under a name of the archive (`data -> /etc`, `data/x` in the archive) took the files to its end.
 import { execFileSync } from 'node:child_process';
 import {
+	chmodSync,
 	existsSync,
+	linkSync,
 	lstatSync,
 	mkdirSync,
 	mkdtempSync,
@@ -14,6 +16,8 @@ import {
 	statSync,
 	symlinkSync,
 	truncateSync,
+	unlinkSync,
+	utimesSync,
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -433,6 +437,66 @@ describe('packing', () => {
 		const archive = join(src, `a/out.${format}`);
 		await compress(format, archive, ['a']);
 		expect(inside(archive)).toEqual(['a/', 'a/f']);
+	});
+
+	it('keeps links as links, modes, dates and empty folders in a zip', async () => {
+		put('a/f', 'one');
+		put('a/run.sh', 'two');
+		chmodSync(join(src, 'a/run.sh'), 0o750);
+		mkdirSync(join(src, 'a/empty'));
+		linkSync(join(src, 'a/f'), join(src, 'a/same'));
+		symlinkSync('/etc/passwd', join(src, 'a/link'));
+		execFileSync('mkfifo', [join(src, 'a/pipe')]);
+		utimesSync(join(src, 'a/f'), 0, 0);
+		const archive = join(dest, 'out.zip');
+		await compress('zip', archive, ['a']);
+		execFileSync('unzip', ['-q', archive, '-d', outside]);
+		expect(readdirSync(join(outside, 'a')).sort().join(' ')).toBe('empty f link run.sh same');
+		expect(readlinkSync(join(outside, 'a/link'))).toBe('/etc/passwd');
+		expect(readFileSync(join(outside, 'a/same'), 'utf8')).toBe('one');
+		expect(statSync(join(outside, 'a/run.sh')).mode & 0o777).toBe(0o750);
+		expect(statSync(join(outside, 'a/f')).mtime.getFullYear()).toBe(1980);
+	});
+
+	it('makes nothing when one of the names is not there', async () => {
+		put('a/f', 'one');
+		await expect(compress('zip', join(dest, 'b.zip'), ['a', 'gone'])).rejects.toMatchObject({
+			code: 'exec_failed'
+		});
+		expect(readdirSync(dest)).toEqual([]);
+	});
+
+	// regression: the program that made a zip opened each file by its whole name, as root, and a
+	// folder that became a link in between took it out of what was chosen
+	it('follows no folder that becomes a link while it packs', async () => {
+		for (let i = 0; i < 40; i++) put(`a/d/${i}`, 'own');
+		for (let i = 0; i < 40; i++) writeFileSync(join(outside, String(i)), 'SECRET');
+		const [folder, aside] = [join(src, 'a/d'), join(src, 'aside')];
+		let going = true;
+		const swap = (async () => {
+			while (going) {
+				renameSync(folder, aside);
+				symlinkSync(outside, folder);
+				await new Promise((r) => setImmediate(r));
+				unlinkSync(folder);
+				renameSync(aside, folder);
+				await new Promise((r) => setImmediate(r));
+			}
+		})();
+		try {
+			for (let i = 0; i < 8; i++) {
+				const archive = join(dest, `${i}.zip`);
+				// (what is gone when its turn comes may end the packing: that is no leak)
+				const made = await compress('zip', archive, ['a']).then(
+					() => true,
+					() => false
+				);
+				if (made) expect(execFileSync('unzip', ['-p', archive]).toString()).not.toContain('SECRET');
+			}
+		} finally {
+			going = false;
+			await swap;
+		}
 	});
 
 	// regression: the archive was written by name, so a link that came to wait there took root's

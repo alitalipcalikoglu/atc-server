@@ -11,7 +11,7 @@ import { osRelease } from './release.ts';
 
 /** Programs the ops run that are no dependency of their own. */
 const PROGRAMS =
-	'systemctl journalctl systemd-run busctl timedatectl hostnamectl localectl systemd-detect-virt sysctl ip sshd ssh-keygen useradd usermod userdel gpasswd chpasswd pkill mount umount swapon swapoff mkswap fallocate chattr tar zip unzip du find'.split(
+	'systemctl journalctl systemd-run busctl timedatectl hostnamectl localectl systemd-detect-virt sysctl ip sshd ssh-keygen useradd usermod userdel gpasswd chpasswd pkill mount umount swapon swapoff mkswap fallocate chattr tar unzip python3 du find'.split(
 		' '
 	);
 

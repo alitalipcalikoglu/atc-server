@@ -66,6 +66,7 @@ import {
 import { fake } from '#lib/server/fake.js';
 import { archivedBuild, putBuild } from '#lib/server/images/build-restore.js';
 import { loadSaved, SAVED_IMAGE } from '#lib/server/images/image-saved.js';
+import { DUMP_STALL_MS } from '#lib/server/databases/standstill.js';
 import { log } from '#lib/server/log.js';
 import { mailRuns, switchMail } from '#lib/server/mail/service.js';
 import { getMail } from '#lib/server/mail/store.js';
@@ -160,7 +161,14 @@ async function loadDump(ctx: RestoreContext, d: DockerDatabase, name: string, fi
 	const run = (script: string, stdinFile?: string, timeoutMs = UNLIMITED_MS) =>
 		ctx.a.call(
 			'docker.exec',
-			{ id: name, cmd: ['sh', '-c', script], env: [], stdinFile, timeoutMs },
+			{
+				id: name,
+				cmd: ['sh', '-c', script],
+				env: [],
+				stdinFile,
+				timeoutMs,
+				stallMs: stdinFile ? DUMP_STALL_MS : undefined
+			},
 			{
 				timeoutMs: Math.min(timeoutMs + 20_000, UNLIMITED_MS),
 				onEvent: (e, data) => e === 'log' && ctx.emit(String((data as { line: string }).line))

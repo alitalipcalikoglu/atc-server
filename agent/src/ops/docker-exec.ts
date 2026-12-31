@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { open, rm } from 'node:fs/promises';
+import type { Socket } from 'node:net';
 import { type Duplex, type Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
@@ -12,6 +13,7 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { LINE_READ, Lines } from '../lines.ts';
 import { endMarked, EXEC_MARK } from '../marked.ts';
 import { holdBack } from '../output-flow.ts';
+import { watchWork } from './container-busy.ts';
 import { DOCKER_BIN } from './docker-engine.ts';
 import { partOf, putInPlace } from '../part-file.ts';
 import { stalledFor, stallWatch } from '../stall.ts';
@@ -109,6 +111,9 @@ export function execEnv(env: readonly string[]): { args: string[]; own: Record<s
 	return { args, own };
 }
 
+/** Between two looks whether a load goes on. */
+const LOOK_MS = 60_000;
+
 defineOp('docker.exec', async (params, ctx) => {
 	const { id, cmd, env, stdoutFile, stdoutMax, stdinFile, stdin, raw, gunzip, timeoutMs, stallMs } =
 		params;
@@ -148,6 +153,7 @@ defineOp('docker.exec', async (params, ctx) => {
 			settled = true;
 			client.over();
 			stall.over();
+			unwatch();
 			// gone already when it was put in its place
 			if (part)
 				void rm(part, { force: true })
@@ -180,9 +186,22 @@ defineOp('docker.exec', async (params, ctx) => {
 			ending ??= why;
 			client.end();
 		};
-		const stall = stallWatch(part ? stallMs : undefined, () =>
+		const stall = stallWatch(part || stdinFile ? stallMs : undefined, () =>
 			end(new AgentError('timeout', `docker exec: ${stalledFor(stallMs!)}`))
 		);
+		// what is loaded brings nothing back: it goes on while more of the file is taken or the
+		// container works
+		const fed = child.stdin as Socket | null;
+		let looks = 0;
+		const unwatch =
+			!part && stdinFile && stallMs !== undefined
+				? watchWork(
+						id,
+						() => fed?.bytesWritten ?? 0,
+						() => stall.seen(++looks),
+						Math.min(LOOK_MS, stallMs / 5)
+					)
+				: () => undefined;
 		// a command that ends before it has read everything tells why itself
 		child.stdin?.on('error', () => undefined);
 		if (stdin !== undefined) child.stdin?.end(stdin);

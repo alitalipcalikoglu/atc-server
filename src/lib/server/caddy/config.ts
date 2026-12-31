@@ -1071,8 +1071,10 @@ export function generateCaddyConfig(
 		logging: { logs: accessLogs(sites, masks) },
 		apps: {
 			// After a load Caddy lets the old server finish what is open, without end by default: every
-			// load left a server behind for as long as one stream stayed open. Streams get the time
-			// proxied WebSockets are given; a download or upload longer than that is cut by a load.
+			// load waited for as long as one stream stayed open. After this time WebSockets are closed;
+			// a transfer or an event stream goes on to its own end, with the old server behind it. That is
+			// left so: it holds about a megabyte (100 sites, measured 2026-12-31), one at most for each
+			// open stream, and ending them would cut the downloads and live pages of the apps.
 			http: { grace_period: STREAM_CLOSE_DELAY, servers: { atc: server } },
 			...(tls ? { tls } : {})
 		}
