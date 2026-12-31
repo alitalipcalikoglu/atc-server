@@ -10,10 +10,7 @@ vi.mock('#lib/server/agent/client.js', () => ({
 				stats: ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'].map((id) => ({
 					id,
 					cpuPct: 1,
-					memoryBytes: 2,
-					memoryLimit: 0,
-					netRx: 0,
-					netTx: 0
+					memoryBytes: 2
 				}))
 			});
 		}

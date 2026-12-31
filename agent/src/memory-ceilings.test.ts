@@ -60,20 +60,29 @@ describe("the panel's ceiling as a drop-in of its unit", () => {
 
 	it('is written once and read by systemd, and left alone while it says the same', async () => {
 		const reload = vi.fn(() => Promise.resolve());
-		expect(await writePanelCeiling({ totalBytes: 960 * MB, dir, reload })).toBe(true);
+		expect(
+			await writePanelCeiling({ totalBytes: 960 * MB, dir, unread: join(dir, 'unread'), reload })
+		).toBe(true);
 		const text = await readFile(join(dir, PANEL_DROP_IN), 'utf8');
 		expect(text).toMatch(/^\[Service\]$/m);
 		expect(text).toMatch(/^MemoryHigh=384M$/m);
 		expect(text).toMatch(/^MemoryMax=512M$/m);
 		expect(reload).toHaveBeenCalledTimes(1);
-		expect(await writePanelCeiling({ totalBytes: 960 * MB, dir, reload })).toBe(false);
+		expect(
+			await writePanelCeiling({ totalBytes: 960 * MB, dir, unread: join(dir, 'unread'), reload })
+		).toBe(false);
 		expect(reload).toHaveBeenCalledTimes(1);
 	});
 
 	// measured 2026-12-26: with 28 MB left the panel, SSH and the watchdog waited minutes for their
 	// own programs to be read from the disk again
 	it('keeps memory for what must answer, a tenth of the server at most', async () => {
-		await writePanelCeiling({ totalBytes: 8 * GB, dir, reload: () => Promise.resolve() });
+		await writePanelCeiling({
+			totalBytes: 8 * GB,
+			dir,
+			unread: join(dir, 'unread'),
+			reload: () => Promise.resolve()
+		});
 		const min = async (name: string) =>
 			Number(/^MemoryMin=(\d+)M$/m.exec(await readFile(join(dir, name), 'utf8'))?.[1]);
 		const units = ['atc-panel', 'atc-agent', 'caddy', 'docker', 'containerd', 'ssh'];
@@ -89,8 +98,10 @@ describe("the panel's ceiling as a drop-in of its unit", () => {
 
 	it('follows a server whose memory was changed', async () => {
 		const reload = vi.fn(() => Promise.resolve());
-		await writePanelCeiling({ totalBytes: 960 * MB, dir, reload });
-		expect(await writePanelCeiling({ totalBytes: 4 * GB, dir, reload })).toBe(true);
+		await writePanelCeiling({ totalBytes: 960 * MB, dir, unread: join(dir, 'unread'), reload });
+		expect(
+			await writePanelCeiling({ totalBytes: 4 * GB, dir, unread: join(dir, 'unread'), reload })
+		).toBe(true);
 		expect(await readFile(join(dir, PANEL_DROP_IN), 'utf8')).toMatch(/^MemoryMax=1024M$/m);
 		expect(reload).toHaveBeenCalledTimes(2);
 	});

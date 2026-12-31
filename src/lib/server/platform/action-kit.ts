@@ -132,7 +132,9 @@ export function startAudited(
 	target: string,
 	start: () => Job,
 	runningMessage: string,
-	extra: Record<string, unknown> = {}
+	extra: Record<string, unknown> = {},
+	/** What the audit log says besides the job. */
+	detail: Record<string, unknown> = {}
 ): Outcome {
 	try {
 		const job = start();
@@ -140,7 +142,7 @@ export function startAudited(
 			signedIn(event).username,
 			`${area}.${kind}`,
 			target,
-			{ job: job.id },
+			{ job: job.id, ...detail },
 			event.getClientAddress()
 		);
 		return { kind, ok: true, jobId: job.id, ...extra };

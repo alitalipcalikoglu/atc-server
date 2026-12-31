@@ -5,7 +5,6 @@ import {
 	HUB_ANSWER_MAX,
 	LineSplitter,
 	pullRef,
-	computeStats,
 	createBody,
 	gzipLayers,
 	negotiateApi,
@@ -92,7 +91,7 @@ describe('docker helpers', () => {
 		expect(isImageId('ghcr.io/x/y@sha256:abc')).toBe(false);
 	});
 
-	it('maps containers and computes stats like docker stats', () => {
+	it('maps containers', () => {
 		const c = toContainer({
 			Id: 'abcdef1234567890',
 			Names: ['/atc-pg'],
@@ -119,14 +118,6 @@ describe('docker helpers', () => {
 			{ ip: '127.0.0.1', host: 5432, container: 5432, proto: 'tcp' },
 			{ ip: null, host: null, container: 9000, proto: 'tcp' }
 		]);
-		expect(
-			computeStats({
-				cpu_stats: { cpu_usage: { total_usage: 200 }, system_cpu_usage: 2000, online_cpus: 2 },
-				precpu_stats: { cpu_usage: { total_usage: 100 }, system_cpu_usage: 1000 },
-				memory_stats: { usage: 1000, limit: 4000, stats: { inactive_file: 200 } },
-				networks: { eth0: { rx_bytes: 5, tx_bytes: 7 } }
-			})
-		).toEqual({ cpuPct: 20, memoryBytes: 800, memoryLimit: 4000, netRx: 5, netTx: 7 });
 	});
 
 	it('builds a loopback-only create body with the managed label', () => {

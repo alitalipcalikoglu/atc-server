@@ -191,6 +191,9 @@ export const followContainers = (): Promise<void> => syncContainerSites().catch(
 export const SAFETY_SYNC_MS = 5 * 60_000;
 /** Docker tells a restart as several events (die, stop, start): the list is read once after them. */
 const SETTLE_MS = 500;
+/** Containers that change without end are looked at all the same: one that starts again and again
+ * kept the new address of the others waiting for as long as it did. */
+const SETTLE_MAX_MS = 5_000;
 /** After the panel's start: the containers may have moved while it was away. */
 const FIRST_ROUND_MS = 5_000;
 const RETRY_MS: [number, number] = [5_000, 60_000];
@@ -212,18 +215,29 @@ export function watchContainers(o: {
 	sync: () => Promise<void>;
 	follow: (onEvent: () => void) => { done: Promise<unknown>; close: () => void };
 	settleMs?: number;
+	settleMaxMs?: number;
 	retryMs?: [number, number];
 }): ContainerWatch {
 	const [first, max] = o.retryMs ?? RETRY_MS;
 	let stream: ReturnType<typeof o.follow> | null = null;
 	let settle: ReturnType<typeof setTimeout> | undefined;
+	/** When the first change came that was not looked at yet. */
+	let since: number | null = null;
 	let retry: ReturnType<typeof setTimeout> | undefined;
 	let wait = first;
 	let stopped = false;
 	const changed = (): void => {
 		wait = first;
 		clearTimeout(settle);
-		settle = setTimeout(() => void o.sync().catch(() => undefined), o.settleMs ?? SETTLE_MS);
+		since ??= performance.now();
+		const left = since + (o.settleMaxMs ?? SETTLE_MAX_MS) - performance.now();
+		settle = setTimeout(
+			() => {
+				since = null;
+				void o.sync().catch(() => undefined);
+			},
+			Math.max(0, Math.min(o.settleMs ?? SETTLE_MS, left))
+		);
 		settle.unref();
 	};
 	const look = (): void => {

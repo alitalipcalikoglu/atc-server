@@ -587,10 +587,7 @@ const handlers: Handlers = {
 		stats: running().map((c) => ({
 			id: c.id,
 			cpuPct: 1.5,
-			memoryBytes: 150_000_000,
-			memoryLimit: 0,
-			netRx: 1024,
-			netTx: 2048
+			memoryBytes: 150_000_000
 		}))
 	}),
 	'docker.images': () => ({ images: [...fakeState.images] }),

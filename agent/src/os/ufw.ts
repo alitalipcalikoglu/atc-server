@@ -2,7 +2,7 @@
 // every change, so they are read again right before a deletion.
 import { writeDurable } from './system-file.ts';
 import { HALVES, HALVES6 } from './halves.ts';
-import { chmod, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -431,13 +431,12 @@ export type UfwSnapshot = {
 
 /** A file of ufw with new content and the mode it had (ufw complains about one others can write). */
 async function putBack(path: string, text: string): Promise<void> {
-	const mode = await stat(path).then(
-		(st) => st.mode & 0o777,
-		() => 0o640
+	const old = await stat(path).catch(() => null);
+	await writeDurable(
+		path,
+		text,
+		old ? { mode: old.mode & 0o777, uid: old.uid, gid: old.gid } : { mode: 0o640 }
 	);
-	await writeFile(`${path}.atc-tmp`, text, { mode });
-	await chmod(`${path}.atc-tmp`, mode);
-	await rename(`${path}.atc-tmp`, path);
 }
 
 /** The filter table as it is in the kernel; null when it cannot be read. */

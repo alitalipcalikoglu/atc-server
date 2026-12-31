@@ -1,5 +1,6 @@
 // Form actions of the app store page. Every change is audited under `store.*`; answers and
 // generated passwords never reach the audit log.
+import { stackWork } from '#lib/server/docker/stack-turn.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { fake } from '#lib/server/fake.js';
 import type { RequestEvent } from '@sveltejs/kit';
@@ -29,13 +30,7 @@ import {
 import { findTemplate, templateRef } from '#lib/server/store/templates.js';
 import { webOf } from '#lib/server/store/web-target.js';
 import { getDb } from '#lib/server/db/index.js';
-import {
-	getInstall,
-	installTemplate,
-	removeInstall,
-	StoreError,
-	storeWorkRunning
-} from '#lib/server/store/store.js';
+import { getInstall, installTemplate, removeInstall, StoreError } from '#lib/server/store/store.js';
 import { updateQuestions } from '#lib/server/store/install-views.js';
 import { siteDomain, siteHttps } from '#lib/server/store/store.js';
 import { setInstallAddress } from '#lib/server/store/address.js';
@@ -348,7 +343,7 @@ export async function storeRemoveAction(event: RequestEvent): Promise<Outcome> {
 	const row = p.data && getInstall(p.data.stack);
 	if (!p.data || !row) return invalid('storeRemove', m.store_error_install_gone());
 	// an install or update still writing the stack: removing under it leaves a half
-	if (storeWorkRunning(row.stack)) return invalid('storeRemove', m.store_error_busy());
+	if (stackWork(row.stack)) return invalid('storeRemove', m.store_error_busy());
 	const removeData = p.data.removeData === 'on';
 	return guarded(
 		event,

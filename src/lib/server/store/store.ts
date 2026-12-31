@@ -1,6 +1,7 @@
 // The app store: templates from two sources (built in, and the admin's own: written or imported)
 // installed as compose stacks. The answers live in the stack's `.env` (0600) and, encrypted with
 // APP_KEY, in `store_install`, so an update can write the file again with the template's new version.
+import { STORE_JOB } from '#lib/server/docker/stack-turn.js';
 import { createHash } from 'node:crypto';
 import { agent } from '#lib/server/agent/client.js';
 import { applyCaddy, caddyLater } from '#lib/server/caddy/load.js';
@@ -15,14 +16,13 @@ import {
 	dropStack,
 	getStack,
 	resolvedCompose,
-	STACK_JOB,
 	stackJob,
 	type StackRow
 } from '#lib/server/docker/stacks.js';
 import { log } from '#lib/server/log.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { needHeavyPlace } from '#lib/server/platform/heavy-jobs.js';
-import { follow, type Job, runningJob, startJob } from '#lib/server/platform/jobs.js';
+import { follow, type Job, startJob } from '#lib/server/platform/jobs.js';
 import { resolveContainerSites } from '#lib/server/sites/container-sites.js';
 import { domainConflicts, panelSite } from '#lib/server/sites/names.js';
 import { listSites, parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
@@ -42,13 +42,6 @@ import {
 	type StoreTemplate
 } from '#lib/store.js';
 import { eq } from 'drizzle-orm';
-
-export const STORE_JOB = 'store';
-/** An install, update or stack job of `stack` that is still at work; none: undefined. */
-export const storeWorkRunning = (stack: string): Job | undefined =>
-	runningJob(`${STORE_JOB}.install:${stack}`) ??
-	runningJob(`${STORE_JOB}.update:${stack}`) ??
-	runningJob(`${STACK_JOB}:${stack}`);
 
 export type InstallRow = typeof storeInstall.$inferSelect;
 export class StoreError extends Error {

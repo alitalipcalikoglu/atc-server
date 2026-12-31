@@ -255,6 +255,7 @@ ATC_LANG="${ATC_LANG:-$(sed -n 's/^ATC_LANG=//p' "$CONF_DIR/panel.env" 2>/dev/nu
 export ATC_LANG="${ATC_LANG:-tr}"
 say() { if [ "$ATC_LANG" = en ]; then printf '%s' "${2:-$1}"; else printf '%s' "$1"; fi; }
 RUN_DIR=/run/atc-server
+CHANGING="$RUN_DIR/changing.pid"
 LOG_DIR=/var/log/atc-server
 ID="" FROM="" URL="" SHA="" TOKEN_FILE="" SWITCH="" TARGET_VERSION=""
 while [ $# -gt 0 ]; do
@@ -286,6 +287,7 @@ PHASE=start
 WORK=""
 KEPT=""
 tidy() {
+	[ "$(cat "$CHANGING" 2>/dev/null)" != "$$" ] || rm -f "$CHANGING"
 	if [ -n "$WORK" ]; then
 		# the backup did not end: an archive newer than its work folder is half a one
 		find /var/backups/atc-server -maxdepth 1 -name 'atc-*.tar.gz' -newer "$WORK" -delete 2>/dev/null
@@ -309,6 +311,11 @@ if [ "${ATC_ADMIN_LOCK_HELD:-}" != 1 ]; then
 	fi
 	export ATC_ADMIN_LOCK_HELD=1
 fi
+# The panel takes no change from here to the end: the database of before may come back with a rollback
+# (closedToChanges in src/lib/server/platform/new-work.ts)
+changes_close() { printf '%s' "$$" > "$CHANGING"; chmod 0644 "$CHANGING"; }
+[ -n "${ID_BUSY:-}" ] || changes_close
+export ATC_CHANGING_BY="$$"
 state() { # state <status> <phase> [error]
 	# An end is told once nothing of this run is left and the lock is free: what was downloaded and
 	# built took seconds to remove after it, and an update started right after one that had failed was
@@ -322,6 +329,8 @@ state() { # state <status> <phase> [error]
 		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$STATE.tmp" && mv "$STATE.tmp" "$STATE"
 }
 log() { printf '%s ==> %s\n' "$(date +%H:%M:%S)" "$(say "$@")"; }
+# back on the release of before: said in the language of the panel, and the run ends
+went_back() { state rolled_back "$PHASE" "$(say "$@")$ROLLED_DB"; exit 1; }
 fail() { log "HATA: $1" "ERROR: ${2:-$1}"; state failed "$PHASE" "$(say "$@")"; exit 1; }
 port() { sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" 2>/dev/null | head -1; }
 health() { # health <expected version> [deep: the agent of that version and Caddy answer too]
@@ -364,10 +373,10 @@ roll_back() {
 		local stamp; stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 		if db_restore "$SNAPSHOT" "$DB" "$stamp"; then
 			log "veritabanı güncelleme öncesine döndü; yenisi $DB.failed-$stamp olarak duruyor" "the database is back as it was before the update; the newer one is kept as $DB.failed-$stamp"
-			ROLLED_DB="; database restored to its state before the update"
+			ROLLED_DB="$(say "; veritabanı güncelleme öncesine döndü" "; database restored to its state before the update")"
 		else
 			log "veritabanı geri yüklenemedi; kopyası: $SNAPSHOT" "the database could not be restored; copy: $SNAPSHOT"
-			ROLLED_DB="; database restore failed, snapshot kept at $SNAPSHOT"
+			ROLLED_DB="$(say "; veritabanı geri yüklenemedi, kopyası: $SNAPSHOT" "; database restore failed, snapshot kept at $SNAPSHOT")"
 		fi
 	fi
 	systemctl restart atc-agent atc-panel
@@ -430,7 +439,8 @@ if [ -n "$SWITCH" ]; then
 		roll_back
 		if health "$(version_of "$PREV")"; then
 			[ "$RECORDED" = 0 ] || txn_end
-			state rolled_back "$PHASE" "$(version_of "$RELEASE") did not start; switched back to $(version_of "$PREV")"; exit 1
+			tried="$(version_of "$RELEASE")" now="$(version_of "$PREV")"
+			went_back "$tried açılmadı; $now sürümüne dönüldü" "$tried did not start; switched back to $now"
 		fi
 		[ "$RECORDED" = 0 ] || txn_phase rolled_back
 	fi
@@ -520,12 +530,14 @@ install_from() { # install_from <dir>
 	export ATC_SWITCHED_BACK="$RUN_DIR/update-$ID.switched-back"
 	rm -f "$ATC_SWITCHED_BACK"
 	if ! disk_watched "$(dirname "$DB")/.update/state" "$DISKS" bash "$FROM/install.sh" --from "$FROM" --yes; then
+		# (an installer that was killed left its own number there)
+		changes_close
 		# the installer swaps only after a successful build, so a failure here leaves the old release live
 		CUR="$(readlink -f "$APP_DIR/current" || true)"
 		if [ "$CUR" != "$PREV" ] && [ -n "$PREV" ]; then
 			log "kurulum, sürüm değiştikten sonra başarısız oldu; geri dönülüyor" "the installation failed after the release was switched; going back"
 			roll_back
-			state rolled_back "$PHASE" "installer failed; previous release restored$ROLLED_DB"
+			went_back "kurulum başarısız oldu; önceki sürüme dönüldü" "installer failed; previous release restored"
 		elif [ -n "$DISK_FULL$STOPPED" ]; then
 			# (the lock is this update's: no other installation has a folder of these names)
 			rm -rf "$APP_DIR"/releases/.staging.* "$APP_DIR"/.preflight.*
@@ -535,9 +547,9 @@ install_from() { # install_from <dir>
 		elif [ -e "$ATC_SWITCHED_BACK" ]; then
 			# the installer had switched and went back by itself: the services restarted twice
 			rm -f "$ATC_SWITCHED_BACK"
-			state rolled_back "$PHASE" "new release failed after the switch; previous release restored"
+			went_back "yeni sürüm devreye alındıktan sonra başarısız oldu; önceki sürüme dönüldü" "new release failed after the switch; previous release restored"
 		else
-			state failed "$PHASE" "installer failed; previous release still live"
+			fail "kurulum başarısız oldu; önceki sürüm çalışmayı sürdürüyor" "installer failed; previous release still live"
 		fi
 		exit 1
 	fi
@@ -553,7 +565,7 @@ install_from() { # install_from <dir>
 	log "yeni panel sağlıklı değil; $PREV sürümüne dönülüyor" "the new panel is not healthy; going back to $PREV"
 	if [ -n "$PREV" ] && [ -d "$PREV" ]; then
 		roll_back
-		if health "$(version_of "$PREV")"; then state rolled_back "$PHASE" "new release failed the health check; previous release restored$ROLLED_DB"; exit 1; fi
+		if health "$(version_of "$PREV")"; then went_back "yeni sürüm sağlık denetiminden geçemedi; önceki sürüme dönüldü" "new release failed the health check; previous release restored"; fi
 	fi
 	fail "yeni sürüm sağlık denetiminden geçemedi, geri dönüş de paneli açamadı" "the new release did not pass the health check, and going back did not start the panel either"
 }
@@ -565,7 +577,7 @@ install_url() { # install_url <archive url> <sha256 hex> [version it must be]
 	dir="$(mktemp -d "$APP_DIR/releases/.download.XXXXXX")"
 	tar="$dir/release.tar.gz"
 	log "indiriliyor: $1" "downloading: $1"
-	watched "indirilemedi" fetch_to "$1" "$tar" 600
+	watched "$(say "indirilemedi" "the download failed")" fetch_to "$1" "$tar" 600
 	[ -n "$2" ] || fail "sürümün SHA-256 dosyası yok; kurulmadı" "the release has no SHA-256 file; it was not installed"
 	echo "$2  $tar" | sha256sum -c --quiet || fail "SHA-256 uyuşmuyor; kurulmadı" "the SHA-256 does not match; it was not installed"
 	log "SHA-256 doğrulandı" "SHA-256 verified"

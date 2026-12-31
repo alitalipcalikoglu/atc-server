@@ -8429,5 +8429,17 @@
 	"backup_gap_muted": "The warning for {name} is off; it stays in the backup",
 	"backup_gap_state_muted": "Warning off",
 	"restore_error_copies": "The backup has more database dumps of the service {service} than its Compose file asks for containers; copies were added by hand. The extra dumps would have no container to go into, so the restore was not started and nothing was changed. You can download the dumps from the backup and load them by hand.",
-	"store_update_backup_help": "If a database of the app cannot be dumped, the app is stopped while it is copied."
+	"store_update_backup_help": "If a database of the app cannot be dumped, the app is stopped while it is copied.",
+	"backup_problem_image": "{name}: the image was not saved",
+	"backup_problem_image_text": "The data of the app is in the backup, the image it runs from is not. A restore downloads the image again; when its registry no longer has it, the app does not start with the same version. Correct the reason and back up again.",
+	"backup_problem_not_every": "{name}: the dump may not hold every database",
+	"backup_problem_not_every_text": "The dump was made, but the account it used may not see every database, and there is no copy of the files either, because their volume has no name. Give the volume a name or add the password of the administrator to the settings of the stack, then back up again.",
+	"backup_problem_unseen": "Not looked through for databases: {name}",
+	"backup_problem_unseen_text": "The files are in the backup. If there is a database among them, it was copied while it ran and may not open. You can accept this on purpose in the Not in the backup tab.",
+	"backup_problem_gaps_unread": "What is in no backup could not be looked for",
+	"backup_problem_gaps_unread_text": "The parts of this backup are whole. The panel could not look for folders or disks that nobody added to it. If this comes up again in the next backup, look at the records of the root agent in the Server › Journal tab.",
+	"backup_problem_kinds_unread": "The volumes could not be looked through for databases",
+	"backup_problem_kinds_unread_text": "The files of the volumes were copied, but a database among them was not dumped. Check that Docker is running and back up again.",
+	"backup_problem_parts_list": "The list of the parts of this backup was not written",
+	"backup_problem_parts_list_text": "The parts were saved, but another server could not tell which of them belong together. This backup does not count as whole, and older ones are kept. Back up again."
 }

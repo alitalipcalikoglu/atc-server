@@ -2,6 +2,22 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [Yayımlanmadı]
+
+### Düzeltmeler
+
+- **Docker, işlemci yüzdesi.** Kapsayıcının işlemci kullanımı son ölçümden bu yana harcadığı süreden hesaplanır. Daha önce açılışından bu yana ortalaması gösteriliyordu; tam yükte çalışan bir kapsayıcı yüzde 0,1 görünebiliyordu.
+- **Güncelleme sürerken.** Panel güncellenirken hiçbir değişiklik kabul edilmez ve form nedenini yazar. Daha önce bir iş başlatmayan formlar kabul ediliyor, yeniden başlatma onları yarıda kesebiliyordu. API'den istenen dağıtım bu sırada 400 yerine 503 yanıtı alır.
+- **Mağaza güncellemesini durdurma.** Dosyalar değişmeye başlarken gelen durdurma isteği artık "hiçbir şey değişmedi" sayılmaz; güncelleme başarısız olursa önceki sürüme dönülür.
+- **Dağıtım sürerken kapsayıcı.** İmajdan çalışan bir uygulama dağıtılırken onun kapsayıcısı durdurulamaz ve silinemez.
+- **Yedek uyarıları.** Kaydedilemeyen imaj, eksik olabilecek döküm, içine bakılamayan birim ve yazılamayan parça listesi kendi açıklamasıyla görünür. Daha önce bunlar "bazı dosyalar okunamadı" diye yazıyordu.
+- **Geri yükleme, büyük imajlar.** Yığının imajları yarım saatten uzun sürede inse de geri yükleme kesilmez; yalnız uzun süre hiç ses çıkmazsa durur.
+- **Zamanlanmış görevler.** 29 Şubat'a yazılan görevin sonraki tarihi görünür.
+- **Saatin geri alınması.** Sunucunun saati geri alınırsa ölçümler ve denetim günlüğü yazılmayı sürdürür.
+- **Canlı günlük.** Günlük okunamazsa "bitti" yerine nedeni yazılır.
+- **Site adresleri.** Bir kapsayıcı durmadan yeniden başlasa da öteki kapsayıcılara giden sitelerin adresi yenilenir.
+- **Kurulum ve güncelleme.** Başarısız kurulumdan dönüşte Caddy, ayarı değişmediyse yeniden başlatılmaz. Güncelleme hataları panelin dilinde yazılır. Panelin anahtarlarını tutan dosya ve güvenlik duvarı dosyaları elektrik kesilse de yarım kalmaz. systemd'nin okuyamadığı birim dosyası bir sonraki açılışta yeniden okutulur.
+
 ## [1.93.9] - 2026-12-31
 
 ### Düzeltmeler

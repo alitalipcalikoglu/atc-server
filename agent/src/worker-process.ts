@@ -4,12 +4,13 @@
 import { errMessage } from '../../src/lib/shared/error-message.ts';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { access, readdir, readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { endable } from './endable.ts';
 import { exec } from './exec.ts';
 import { log } from './log.ts';
+import { daemonReload, putUnitFiles } from './os/units.ts';
 import { getOp, type OpContext } from './ops/registry.ts';
 import {
 	asWorker,
@@ -277,7 +278,7 @@ export async function startWorkers(
 		// the same. Asked of systemd itself, and read once more when it is not
 		// there: a file written at an earlier start that systemd never loaded is found here.
 		if (!hasMemoryMax(await limitOf())) {
-			await exec('systemctl', ['daemon-reload'], { timeoutMs: 60_000 });
+			await daemonReload();
 			if (!hasMemoryMax(await limitOf()))
 				throw new Error(`systemd has no memory limit for ${WORKER_SLICE}`);
 		}
@@ -295,15 +296,11 @@ export async function prepareWorkers(): Promise<void> {
 	if (process.getuid?.() !== 0) return;
 	holdWorkers(true);
 	try {
-		let changed = false;
-		for (const [slice, what] of SLICES) {
-			const text = sliceFile(what);
-			if ((await readFile(`${SLICE_DIR}/${slice}`, 'utf8').catch(() => '')) === text) continue;
-			await mkdir(SLICE_DIR, { recursive: true });
-			await writeFile(`${SLICE_DIR}/${slice}`, text);
-			changed = true;
-		}
-		if (changed) await exec('systemctl', ['daemon-reload'], { timeoutMs: 60_000 });
+		await putUnitFiles(
+			Object.fromEntries(
+				[...SLICES].map(([slice, what]) => [`${SLICE_DIR}/${slice}`, sliceFile(what)])
+			)
+		);
 	} catch (err) {
 		log.error({ err }, 'the slice of the background workers could not be written');
 	}

@@ -37,7 +37,26 @@ log() { printf '\033[1;34m==>\033[0m %s\n' "$(say "$@")"; }
 SCRATCH=()
 BUILD_SWAP=""
 BUILD_GROUP=""
+# The panel takes no change while this run may still put the database of before back; it asks for the
+# process named here (closedToChanges in src/lib/server/platform/new-work.ts).
+CHANGING=/run/atc-server/changing.pid
+# This run holds the lock, so a mark that is there is a dead one's or the updater's that runs it
+# (ATC_CHANGING_BY); that one gets it back, as it has its own look at the new panel to come.
+changes_close() {
+	[ -d "${CHANGING%/*}" ] || return 0
+	printf '%s' "$$" > "$CHANGING"
+	chmod 0644 "$CHANGING"
+}
+changes_open() {
+	[ "$(cat "$CHANGING" 2>/dev/null)" = "$$" ] || return 0
+	if [ -n "${ATC_CHANGING_BY:-}" ] && kill -0 "$ATC_CHANGING_BY" 2>/dev/null; then
+		printf '%s' "$ATC_CHANGING_BY" > "$CHANGING"
+	else
+		rm -f "$CHANGING"
+	fi
+}
 cleanup() {
+	[ -n "${GOING_BACK:-}" ] || changes_open
 	build_off
 	swap_off
 	[ "${#SCRATCH[@]}" -eq 0 ] || rm -rf "${SCRATCH[@]}"
@@ -635,6 +654,7 @@ if [ -n "$PREV" ] && [ -f "$DB" ]; then
 	preflight "$stage" || die "$version ön denemede açılmadı; etkin sürüm değişmedi ($(basename "$PREV"))." "$version did not start in the trial; the active release was not changed ($(basename "$PREV"))."
 	log "Ön deneme geçti" "The trial start passed"
 	install -d -m 0750 /var/backups/atc-server
+	changes_close
 	SNAPSHOT="/var/backups/atc-server/pre-update-cli-$(date -u +%Y%m%dT%H%M%SZ).db"
 	with_node_before db_snapshot "$PREV" "$DB" "$SNAPSHOT" || die "geri alma için veritabanı kopyası alınamadı; etkin sürüm değişmedi." "the copy of the database for the way back could not be made; the active release was not changed."
 	prune_snapshots /var/backups/atc-server 6
@@ -681,6 +701,7 @@ switch_back() {
 	local rc=$? prev_version
 	trap - EXIT
 	set +e
+	[ "$rc" = 0 ] || GOING_BACK=1
 	cleanup
 	[ "$rc" = 0 ] && { [ -n "$CONF_BEFORE" ] && txn_end; return 0; }
 	if [ -z "$PREV" ] || [ ! -d "$PREV" ]; then
@@ -700,7 +721,12 @@ switch_back() {
 	install -m 0644 "$PREV/install/atc-agent.service" /etc/systemd/system/atc-agent.service
 	install -m 0644 "$PREV/install/atc-panel.service" /etc/systemd/system/atc-panel.service
 	install -m 0644 "$PREV/install/pm2-root.service" /etc/systemd/system/pm2-root.service 2>/dev/null
-	[ -n "$CADDY_BEFORE" ] && install -m 0644 "$CADDY_BEFORE" /etc/systemd/system/caddy.service.d/atc.conf
+	# every site is behind Caddy: it is restarted only when what it runs with was changed
+	local caddy_unit=/etc/systemd/system/caddy.service.d/atc.conf caddy_moved=0
+	if [ -n "$CADDY_BEFORE" ] && ! cmp -s "$CADDY_BEFORE" "$caddy_unit"; then
+		install -m 0644 "$CADDY_BEFORE" "$caddy_unit"
+		caddy_moved=1
+	fi
 	cp -a "$CONF_BEFORE/." "$CONF_DIR/"
 	systemctl daemon-reload
 	# the new release's migrations may have changed the schema the old one reads
@@ -711,7 +737,7 @@ switch_back() {
 			|| log "veritabanı geri yüklenemedi; kopya: $SNAPSHOT" "the database could not be restored; copy: $SNAPSHOT"
 	fi
 	systemctl restart atc-agent atc-panel
-	systemctl restart caddy
+	if [ "$caddy_moved" = 1 ] || ! systemctl is-active --quiet caddy; then systemctl restart caddy; fi
 	sync
 	if healthy "$prev_version"; then
 		txn_end
@@ -720,6 +746,7 @@ switch_back() {
 		txn_phase rolled_back
 		problem "$version kurulamadı ve $prev_version da açılamadı (journalctl -u atc-panel); önceki ayarlar: $CONF_BEFORE" "$version could not be installed and $prev_version did not start either (journalctl -u atc-panel); earlier settings: $CONF_BEFORE"
 	fi
+	changes_open
 	exit "$rc"
 }
 # (a first installation has no panel.env yet: the port is read again once setup wrote it)
@@ -795,6 +822,7 @@ trap cleanup EXIT
 # the new release on disk before the record says it answered; a cut from here on keeps it
 sync
 txn_phase healthy
+changes_open
 # only now: until the new release answered, the one before is the way back (an update that calls
 # this may still switch back to it after its own check, so it stays too)
 bash "$release/install/prune-releases.sh" "$APP_DIR" 3 ${PREV:+"$PREV"}

@@ -30,6 +30,14 @@ type Options = {
 	onend?: () => void;
 };
 
+/** What an answer that came from no action says: why it was refused, or that nothing arrived. */
+const refusal = (result: Extract<ActionResult, { type: 'error' }>): string => {
+	const said = (result.error as { message?: unknown } | undefined)?.message;
+	// the panel is busy or being updated: its text is for the reader
+	if (result.status === 503 && typeof said === 'string' && said) return said;
+	return result.status === 403 ? m.form_refused() : m.form_send_failed();
+};
+
 /** The answer of an action, with a message for every way it can fail. */
 export function readResult(
 	result: ActionResult
@@ -37,7 +45,7 @@ export function readResult(
 	if (result.type === 'error')
 		return {
 			ok: false,
-			error: result.status === 403 ? m.form_refused() : m.form_send_failed(),
+			error: refusal(result),
 			fieldErrors: {}
 		};
 	const data = result.type === 'redirect' ? undefined : (result.data as Data | undefined);
@@ -152,8 +160,7 @@ export class PageSubmit {
 		return async ({ result, update }) => {
 			try {
 				// update() would replace the page, and what was typed, with the error page
-				if (result.type === 'error')
-					toast.error(result.status === 403 ? m.form_refused() : m.form_send_failed());
+				if (result.type === 'error') toast.error(refusal(result));
 				else await update({ reset: this.#reset, navigate: false });
 			} finally {
 				this.busy = false;

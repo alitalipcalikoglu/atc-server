@@ -2,8 +2,9 @@
 // puts its units in place when it starts: that is every install, every update and every boot, and
 // the units of the release that runs. A release from before the watchdog leaves them where they
 // are; their condition keeps them quiet there.
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { exec } from './exec.ts';
+import { putUnitFiles } from './os/units.ts';
 
 export const WATCHDOG_UNITS = ['atc-watchdog.service', 'atc-watchdog.timer'] as const;
 export const WATCHDOG_TIMER = 'atc-watchdog.timer';
@@ -16,25 +17,33 @@ const systemctl: Systemctl = (args) =>
 
 /** Copies the units that differ and starts the timer. True when anything was changed. */
 export async function ensureWatchdog(
-	o: { from?: string; to?: string; systemctl?: Systemctl } = {}
+	o: { from?: string; to?: string; systemctl?: Systemctl; unread?: string } = {}
 ): Promise<boolean> {
 	const from = o.from ?? '/opt/atc-server/current/install';
 	const to = o.to ?? '/etc/systemd/system';
 	const ctl = o.systemctl ?? systemctl;
-	let written = false;
-	for (const unit of WATCHDOG_UNITS) {
-		const text = await readFile(`${from}/${unit}`, 'utf8');
-		if ((await readFile(`${to}/${unit}`, 'utf8').catch(() => null)) === text) continue;
-		await writeFile(`${to}/${unit}`, text, { mode: 0o644 });
-		written = true;
-	}
-	if (written) await ctl(['daemon-reload']);
+	const files: Record<string, string> = {};
+	for (const unit of WATCHDOG_UNITS)
+		files[`${to}/${unit}`] = await readFile(`${from}/${unit}`, 'utf8');
+	let failed: Error | undefined;
+	const written = await putUnitFiles(files, {
+		reload: async () => {
+			const { code } = await ctl(['daemon-reload']);
+			if (code !== 0) throw new Error(`systemctl daemon-reload: ${code}`);
+		},
+		unread: o.unread
+	}).catch((e: unknown) => {
+		failed = e instanceof Error ? e : new Error(String(e));
+		return true;
+	});
 	const running = (await ctl(['is-active', '--quiet', WATCHDOG_TIMER])).code === 0;
 	const enabled = (await ctl(['is-enabled', '--quiet', WATCHDOG_TIMER])).code === 0;
 	if (running && enabled && !written) return false;
 	await ctl(['enable', '--now', WATCHDOG_TIMER]);
 	// a timer that ran with the old text keeps its old times
 	if (written && running) await ctl(['restart', WATCHDOG_TIMER]);
+	// said once the timer runs: with its old text it still guards
+	if (failed) throw failed;
 	return true;
 }
 

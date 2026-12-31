@@ -1,4 +1,5 @@
 // The address an installed application is reached at: its site, and what the app itself is told of it.
+import { STORE_JOB, stackWork } from '#lib/server/docker/stack-turn.js';
 import * as m from '#lib/paraglide/messages.js';
 import { applyCaddy, caddyLater } from '#lib/server/caddy/load.js';
 import { encryptSecret } from '#lib/server/crypto.js';
@@ -21,9 +22,7 @@ import {
 	siteDomain,
 	siteFor,
 	siteHttps,
-	STORE_JOB,
-	StoreError,
-	storeWorkRunning
+	StoreError
 } from '#lib/server/store/store.js';
 import { findTemplate, templateRef } from '#lib/server/store/templates.js';
 import { type StoreSource } from '#lib/store.js';
@@ -61,7 +60,7 @@ export async function setInstallAddress(
 	if (!web) throw new StoreError('domain', 'no web service');
 	const kind = `${STORE_JOB}.update:${row.stack}` as const;
 	needHeavyPlace(kind);
-	if (storeWorkRunning(row.stack)) throw new StoreError('running', row.stack);
+	if (stackWork(row.stack)) throw new StoreError('running', row.stack);
 	const s = steps ?? defaultSteps(row, getStack(row.stack), db);
 	const set = (values: Partial<InstallRow>): void => {
 		db.update(storeInstall).set(values).where(eq(storeInstall.stack, row.stack)).run();
@@ -94,7 +93,7 @@ export async function setInstallAddress(
 	const { journal, made } = db.transaction(() => {
 		// another request was faster while the files were read
 		if (
-			storeWorkRunning(row.stack) ||
+			stackWork(row.stack) ||
 			(getInstall(row.stack, db)?.pendingUpdate ?? null) !== row.pendingUpdate
 		)
 			throw new StoreError('running', row.stack);

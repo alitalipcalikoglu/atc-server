@@ -431,7 +431,13 @@ export type RunProblemCode =
 	| 'notCovered'
 	| 'docker'
 	| 'volume'
-	| 'upload';
+	| 'upload'
+	| 'image'
+	| 'notEvery'
+	| 'unseen'
+	| 'gapsUnread'
+	| 'kindsUnread'
+	| 'partsList';
 export type RunProblem = {
 	code: RunProblemCode;
 	/** The part, the path or the count it is about. */

@@ -312,7 +312,8 @@ export function writeHeld(db: Db): void {
  */
 export function keepSample(db: Db, point: Point, now: number, watching: boolean): void {
 	held.push(point);
-	const minute = now - lastRollup > 60_000;
+	// (before it: the clock was set back, and the sums would wait until it has caught up)
+	const minute = now - lastRollup > 60_000 || now < lastRollup;
 	if (!minute) {
 		if (watching) writeHeld(db);
 		return;
@@ -323,7 +324,7 @@ export function keepSample(db: Db, point: Point, now: number, watching: boolean)
 		rollup(db, 'raw', '1m', now);
 		rollup(db, '1m', '15m', now);
 	});
-	if (now - lastPrune >= PRUNE_EVERY_MS) {
+	if (now - lastPrune >= PRUNE_EVERY_MS || now < lastPrune) {
 		lastPrune = now;
 		void prune(db, now).catch((err: unknown) => log.warn({ err }, 'metrics prune failed'));
 	}

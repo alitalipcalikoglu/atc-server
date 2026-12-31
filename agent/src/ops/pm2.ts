@@ -155,12 +155,7 @@ export async function wake(d: RestDeps): Promise<void> {
 	if (!(await d.active())) await d.start();
 }
 /** Starting an app and stopping pm2 for having none: one at a time. */
-let turn: Promise<unknown> = Promise.resolve();
-const inTurn = <T>(fn: () => Promise<T>): Promise<T> => {
-	const next = turn.then(fn, fn);
-	turn = next.catch(() => undefined);
-	return next;
-};
+const inTurn = <T>(fn: () => Promise<T>): Promise<T> => oneAtATime('pm2-start', fn);
 export const atRest = (): Promise<boolean> =>
 	stat(PM2_REST_MARK).then(
 		() => true,

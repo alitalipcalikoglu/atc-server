@@ -155,9 +155,7 @@ test('going back to a release is not refused, everything else asks before it wri
 	])
 		assert.match(
 			script,
-			new RegExp(
-				`\\n\\t+watched (?:"[^"]+"|"\\$\\(say "[^"]+" "[^"]+"\\)") ${step.replace(/[$]/g, '\\$')}`
-			)
+			new RegExp(`\\n\\t+watched "\\$\\(say "[^"]+" "[^"]+"\\)" ${step.replace(/[$]/g, '\\$')}`)
 		);
 	at('disk_watched "$(dirname "$DB")/.update/state" "$DISKS" bash "$FROM/install.sh"');
 	// one number in two languages
@@ -198,11 +196,11 @@ test('a stopped installer takes its build along, which has a process group of it
 		const child = spawn('bash', [
 			'-c',
 			`set -euo pipefail
-			SCRATCH=(); BUILD_SWAP=""; BUILD_CAP_MB=""; BUILD_SECONDS=60; BUILD_HEAP_MB=64
+			CHANGING="${dir}/changing.pid"; SCRATCH=(); BUILD_SWAP=""; BUILD_CAP_MB=""; BUILD_SECONDS=60; BUILD_HEAP_MB=64
 			stage="${dir}"; BUILD_GROUP="${dir}/group"
 			${npm}
 			systemd-run() { return 1; }; choom() { shift 3; "$@"; }
-			${['cleanup', 'build_off', 'swap_off', 'build_release'].map(fn).join('\n')}
+			${['changes_open', 'cleanup', 'build_off', 'swap_off', 'build_release'].map(fn).join('\n')}
 			trap cleanup EXIT
 			(build_release)`
 		]);

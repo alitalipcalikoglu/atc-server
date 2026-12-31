@@ -1,6 +1,7 @@
 // Remote disks that stopped are tried again, and units an older release wrote are brought up to date.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { log } from '../log.ts';
+import { putUnitFiles } from '../os/units.ts';
 import {
 	cacheDir,
 	confDir,
@@ -15,7 +16,6 @@ import {
 	remoteDiskNames,
 	retries,
 	systemctl,
-	systemctlDo,
 	UNIT_COPY,
 	unitError
 } from './remote-disk-units.ts';
@@ -102,7 +102,7 @@ export function unitRepair(
  * again and started, and the minute look begins.
  */
 export async function watchRemoteDisks(): Promise<void> {
-	let changed = false;
+	const units: Record<string, string> = {};
 	const back: string[] = [];
 	for (const name of await remoteDiskNames()) {
 		const path = `${UNIT_DIR}/${unitName(name)}`;
@@ -112,11 +112,14 @@ export async function watchRemoteDisks(): Promise<void> {
 		if (fix.lost) log.warn({ name }, 'remote disk without a unit: save it again in the panel');
 		if (fix.copy !== undefined) await writeFile(kept, fix.copy, { mode: 0o600 });
 		if (fix.unit === undefined) continue;
-		await writeFile(path, fix.unit, { mode: 0o644 });
-		changed = true;
+		units[path] = fix.unit;
 		if (unit === null) back.push(name);
 	}
-	if (changed) await systemctlDo(['daemon-reload']);
+	// (one that systemd does not read now is read at the next start; the look at the disks begins all
+	// the same)
+	await putUnitFiles(units).catch((err: unknown) =>
+		log.error({ err }, 'systemd did not read the units of the remote disks')
+	);
 	for (const name of back) {
 		await prepareFolder(mountPath(name));
 		await mkdir(cacheDir(name), { recursive: true, mode: 0o700 });

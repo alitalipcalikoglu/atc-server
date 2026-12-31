@@ -1,5 +1,6 @@
 // The way back of an app built from a Dockerfile: after a deploy that did not work, and after one the
 // panel's own stop cut short. The compose file of before is put in its place, started, and asked.
+import { STACK_JOB } from '#lib/server/docker/stack-turn.js';
 import { and, desc, eq, gt, gte, isNotNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
@@ -12,7 +13,7 @@ import {
 	getStack,
 	readCompose,
 	STACK_FILE,
-	STACK_JOB,
+	STACK_IDLE_MS,
 	startServices,
 	writeCompose
 } from '#lib/server/docker/stacks.js';
@@ -115,7 +116,7 @@ export async function putBack(
 					verb: 'down',
 					removeVolumes: false
 				},
-				{ timeoutMs: 10 * 60_000 }
+				{ idleMs: STACK_IDLE_MS }
 			);
 			// cut before the file was written, or taken away by a try that did not get to its end
 			await agent

@@ -217,6 +217,36 @@ describe('metrics', () => {
 		resetSampler();
 	});
 
+	// regression: after the clock was set back an hour, no sums were written until it had caught up
+	it('writes on when the clock is set back', () => {
+		const db = testDb();
+		resetSampler();
+		const at = Date.UTC(2026, 11, 24, 10, 0, 0);
+		const point = (ms: number): Point => ({
+			at: new Date(ms).toISOString(),
+			cpuPct: 10,
+			memUsed: 1,
+			memTotal: 2,
+			swapUsed: 0,
+			load1: 0,
+			netRx: 0,
+			netTx: 0,
+			diskRead: 0,
+			diskWrite: 0,
+			processes: 1
+		});
+		keepSample(db, point(at), at, false);
+		const back = at - 3600_000;
+		keepSample(db, point(back), back, false);
+		const raw = db.select().from(metricSample).where(eq(metricSample.bucket, 'raw')).all();
+		expect(raw).toHaveLength(2);
+		// and the sums of a minute that is over with them
+		keepSample(db, point(back + 90_000), back + 90_000, false);
+		const sums = db.select().from(metricSample).where(eq(metricSample.bucket, '1m')).all();
+		expect(sums.some((r) => r.at < new Date(back + 60_000).toISOString())).toBe(true);
+		resetSampler();
+	});
+
 	// concurrency report 7.6: 30 days were read as 2880 quarter-hour rows per chart
 	it('averages 30 days per hour inside SQLite', () => {
 		const db = testDb();

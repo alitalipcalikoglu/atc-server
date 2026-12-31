@@ -31,8 +31,11 @@ vi.mock('#lib/server/platform/heavy-jobs.js', async (actual) => ({
 		if (state.fail.has('place')) throw state.fail.get('place');
 	}
 }));
+vi.mock('./stack-turn.js', async (actual) => ({
+	...(await actual<typeof import('./stack-turn.js')>()),
+	stackWork: () => state.storeBusy
+}));
 vi.mock('#lib/server/store/store.js', () => ({
-	storeWorkRunning: () => state.storeBusy,
 	getInstall: () => state.install,
 	removeInstall: (_i: unknown, volumes: boolean) => {
 		state.calls.push(`removeInstall volumes=${volumes}`);

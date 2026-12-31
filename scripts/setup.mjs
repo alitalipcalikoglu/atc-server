@@ -1,14 +1,6 @@
 // Setup interview, in Turkish or English. Writes /etc/atc-server/{panel,agent}.env and /etc/caddy/atc.json.
 // Every answer defaults to the current value; secrets are generated once; --yes / non-TTY asks nothing.
-import {
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	writeFileSync,
-	chownSync,
-	chmodSync,
-	renameSync
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline/promises';
@@ -17,6 +9,7 @@ import { networkInterfaces } from 'node:os';
 import { isIPv4 } from 'node:net';
 import { needsStartConfig, panelOnlyConfig, panelOrigin } from './lib/caddy-start.mjs';
 import { CliError, parseArgs, underAdminLock } from './lib/cli.mjs';
+import { writeDurable } from './lib/durable.mjs';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
 import { agentEnvLines, firstAnswers, hostFromUrl, panelEnvLines } from './lib/setup-answers.mjs';
 import { isPrivateIpv4, primaryAddress } from './lib/reach.mjs';
@@ -231,14 +224,9 @@ const gid = Number(
 	execFileSync('getent', ['group', PANEL_USER], { encoding: 'utf8' }).split(':')[2]
 );
 mkdirSync(CONF_DIR, { recursive: true, mode: 0o751 });
-const writeEnv = (name, lines, mode, group) => {
-	const file = `${CONF_DIR}/${name}.env`;
-	const tmp = `${file}.tmp`;
-	writeFileSync(tmp, lines.join('\n') + '\n', { mode });
-	chownSync(tmp, 0, group);
-	chmodSync(tmp, mode);
-	renameSync(tmp, file);
-};
+// the only copy of the keys: without the fsync a power cut right after an installation left it empty
+const writeEnv = (name, lines, mode, group) =>
+	writeDurable(`${CONF_DIR}/${name}.env`, lines.join('\n') + '\n', { mode, uid: 0, gid: group });
 writeEnv(
 	'panel',
 	panelEnvLines(
@@ -261,8 +249,7 @@ try {
 if (needsStartConfig(caddyFile, { port, domain, ssl }, panel)) {
 	mkdirSync('/etc/caddy', { recursive: true });
 	const caddy = panelOnlyConfig({ port, domain, ssl, address: new URL(origin).hostname });
-	writeFileSync(`${CADDY_FILE}.tmp`, JSON.stringify(caddy, null, 2) + '\n', { mode: 0o644 });
-	renameSync(`${CADDY_FILE}.tmp`, CADDY_FILE);
+	writeDurable(CADDY_FILE, JSON.stringify(caddy, null, 2) + '\n', { mode: 0o644 });
 }
 if (!INSTALL) {
 	for (const u of ['atc-panel', 'caddy']) {

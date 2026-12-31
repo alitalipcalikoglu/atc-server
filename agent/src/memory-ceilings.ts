@@ -9,9 +9,8 @@
 // every update and every boot, so a server whose memory was changed is followed too. The agent's
 // unit also holds its terminals, and a ceiling there would end somebody's shell; the agent watches
 // itself instead and starts again, while nothing runs if it can wait for that.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { exec } from './exec.ts';
 import { totalMemory } from './os/memory.ts';
+import { putUnitFiles } from './os/units.ts';
 
 const MB = 1024 * 1024;
 const clamp = (n: number, low: number, high: number): number =>
@@ -100,24 +99,23 @@ export function reserveDropIns(totalBytes: number): Record<string, string> {
  * well. Nothing happens when it already says the same. True when it was written.
  */
 export async function writePanelCeiling(
-	o: { totalBytes?: number; dir?: string; reload?: () => Promise<unknown> } = {}
+	o: {
+		totalBytes?: number;
+		dir?: string;
+		reload?: () => Promise<unknown>;
+		unread?: string;
+	} = {}
 ): Promise<boolean> {
 	const total = o.totalBytes ?? totalMemory();
 	const files = {
 		[PANEL_DROP_IN]: dropIn(ceilingsFor(total).panel, total),
 		...reserveDropIns(total)
 	};
-	let written = false;
-	for (const [name, text] of Object.entries(files)) {
-		const file = `${o.dir ?? '/etc/systemd/system'}/${name}`;
-		if ((await readFile(file, 'utf8').catch(() => null)) === text) continue;
-		await mkdir(file.slice(0, file.lastIndexOf('/')), { recursive: true, mode: 0o755 });
-		await writeFile(file, text, { mode: 0o644 });
-		written = true;
-	}
-	if (!written) return false;
-	await (o.reload ?? (() => exec('systemctl', ['daemon-reload'], { timeoutMs: 60_000 })))();
-	return true;
+	const dir = o.dir ?? '/etc/systemd/system';
+	return putUnitFiles(
+		Object.fromEntries(Object.entries(files).map(([name, text]) => [`${dir}/${name}`, text])),
+		o
+	);
 }
 
 export const OWN_MEMORY_EVERY_MS = 20_000;

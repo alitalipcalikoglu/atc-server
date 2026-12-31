@@ -6,6 +6,7 @@ import { apiError } from '#lib/server/api/auth.js';
 import { Paged, pageOf, readLimited } from '#lib/server/api/http.js';
 import { log } from '#lib/server/log.js';
 import { errText } from '#lib/server/platform/error-text.js';
+import { needNoUpdate } from '#lib/server/platform/new-work.js';
 import { FAILURE_STATUS, failureHeaders, failureReason } from '#lib/server/platform/failure.js';
 import { ApiFailure, ENDPOINTS, type Endpoint } from './endpoints.js';
 import { openApi } from './openapi.js';
@@ -65,6 +66,8 @@ async function handle(event: RequestEvent): Promise<Response> {
 	if (!key) return apiError(401, 'missing_token');
 	if (!scopeAllows(key.scopes, e.scope)) return apiError(403, 'scope', { needed: e.scope });
 	try {
+		// an update restarts the panel: a change begun now would be cut
+		if (e.method !== 'GET') needNoUpdate();
 		const p = e.params ? e.params.safeParse(params) : { success: true as const, data: {} };
 		if (!p.success) return apiError(400, 'invalid_path');
 		const q = (e.query ?? NO_QUERY).safeParse(Object.fromEntries(event.url.searchParams));

@@ -71,12 +71,17 @@ export function isValidCron(expr: string): boolean {
 type Wall = { minute: number; hour: number; date: number; month: number; day: number };
 
 /** Vixie semantics: when neither day field starts with a star, either one matching is enough. */
-function wallMatches(c: Cron, w: Wall): boolean {
-	if (!c.minute.has(w.minute) || !c.hour.has(w.hour) || !c.month.has(w.month)) return false;
-	const domOk = c.dom.has(w.date);
-	const dowOk = c.dow.has(w.day);
+function dayMatches(c: Cron, date: number, day: number): boolean {
+	const domOk = c.dom.has(date);
+	const dowOk = c.dow.has(day);
 	return c.domAny || c.dowAny ? domOk && dowOk : domOk || dowOk;
 }
+
+const wallMatches = (c: Cron, w: Wall): boolean =>
+	c.minute.has(w.minute) &&
+	c.hour.has(w.hour) &&
+	c.month.has(w.month) &&
+	dayMatches(c, w.date, w.day);
 
 export function cronMatches(c: Cron, d: Date): boolean {
 	return wallMatches(c, {
@@ -119,16 +124,35 @@ export function skippedMatch(c: Cron, d: Date): boolean {
 	return false;
 }
 
-/** Next wall-clock minute (after `from`) that matches, within a year; null when none. */
+/** 29 February on one weekday comes back after 40 years at most; what is not found in them never is. */
+const HORIZON_YEARS = 40;
+
+/**
+ * Next wall-clock minute (after `from`) that matches; null when there is none, as on 31 February.
+ * Months, days and hours that do not match are stepped over whole: minute by minute, a yearly task
+ * took a tenth of a second for its next dates, and one of 29 February had none in most years.
+ * A minute the clock on the wall shows twice counts once, as for the scheduler.
+ */
 export function nextRun(c: Cron, from = new Date()): Date | null {
-	const d = new Date(from);
-	d.setSeconds(0, 0);
-	d.setMinutes(d.getMinutes() + 1);
-	for (let i = 0; i < 366 * 24 * 60; i++) {
-		if (cronMatches(c, d)) return d;
-		d.setMinutes(d.getMinutes() + 1);
+	let t = (Math.floor(from.getTime() / 60_000) + 1) * 60_000;
+	const last = from.getFullYear() + HORIZON_YEARS;
+	/** To the start of a later month, day or hour. */
+	const skipTo = (d: Date): void => void (t = Math.max(d.getTime(), t + 60_000));
+	for (;;) {
+		const d = new Date(t);
+		const [year, month, date, hour] = [d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()];
+		if (year > last) return null;
+		if (!c.month.has(month + 1)) skipTo(new Date(year, month + 1, 1));
+		else if (!dayMatches(c, date, d.getDay())) skipTo(new Date(year, month, date + 1));
+		else if (!c.hour.has(hour)) skipTo(new Date(year, month, date, hour + 1));
+		else if (
+			c.minute.has(d.getMinutes()) &&
+			// the second time of an hour that comes twice: its name stands for the first one
+			new Date(year, month, date, hour, d.getMinutes()).getTime() === t
+		)
+			return d;
+		else t += 60_000;
 	}
-	return null;
 }
 
 /** Hours between the next two runs; null when there are none. */

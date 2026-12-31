@@ -1,4 +1,5 @@
 // The installed apps as the store page shows them: how each stands, and what an update would ask.
+import { stackWork } from '#lib/server/docker/stack-turn.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { shownContainers } from '#lib/server/docker/docker.js';
 import { keptCopies } from '#lib/server/docker/stack-plan.js';
@@ -30,8 +31,7 @@ import {
 	readValues,
 	siteAddress,
 	siteDomain,
-	siteHttps,
-	storeWorkRunning
+	siteHttps
 } from '#lib/server/store/store.js';
 
 /** `only`: the installs asked about; without it all of them. */
@@ -83,11 +83,7 @@ export async function installViews(
 			update,
 			imageUpdate: r.imageUpdate,
 			orphan: !t,
-			state: storeWorkRunning(r.stack)
-				? 'busy'
-				: journal
-					? 'unfinished'
-					: installState(own, copies),
+			state: stackWork(r.stack) ? 'busy' : journal ? 'unfinished' : installState(own, copies),
 			unfinished: journal && (journal.address ? 'address' : 'update'),
 			asks: t && update ? openAnswers(t, readValues(r), readShape(r)?.inAddress) : [],
 			site: r.siteId && domain ? { id: r.siteId, domain, https: siteHttps(r, db) } : null,

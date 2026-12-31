@@ -50,7 +50,8 @@ vi.mock('#lib/server/vpn/apply.js', async (importActual) => ({
 
 import { dnsRemoveAction } from '#lib/server/dns/actions.js';
 import { suggestedMailHost } from '#lib/server/mail/actions.js';
-import { createSiteAction, updateSiteAction } from './site-actions.js';
+import { closeToNewWork, openToNewWork } from '#lib/server/platform/new-work.js';
+import { createSiteAction, startSiteDeploy, updateSiteAction } from './site-actions.js';
 import { getSite, setSiteTls, siteView } from '#lib/server/sites/sites.js';
 import * as m from '#lib/paraglide/messages.js';
 import { vpnRemoveAction } from '#lib/server/vpn/actions.js';
@@ -103,6 +104,21 @@ it('writes nothing over a change made while the form was open', async () => {
 	expect(getSite('shop')).toMatchObject({ name: 'Shop', domains: '["shop.test","b.test"]' });
 	const again = { ...first, seen: siteView(getSite('shop')!).revision, name: 'Store' };
 	expect(await updateSiteAction(post(again))).toMatchObject({ ok: true });
+});
+
+// regression: the API answers 503 while the panel is updated; a deploy answered 400
+it('says why a deploy was not started, for the status of the API', async () => {
+	expect(await createSiteAction(post(form))).toMatchObject({ ok: true });
+	closeToNewWork();
+	try {
+		expect(startSiteDeploy({ ...post({}), params: { id: 'shop' } }, 'git')).toMatchObject({
+			kind: 'git',
+			ok: false,
+			reason: 'busy'
+		});
+	} finally {
+		openToNewWork();
+	}
 });
 
 // regression: a load that failed after Caddy had taken it left the new site in force

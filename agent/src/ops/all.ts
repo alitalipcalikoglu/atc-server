@@ -17,6 +17,7 @@ import './docker-containers.ts';
 import './docker-exec.ts';
 import './docker-images.ts';
 import './docker-prune.ts';
+import './docker-stats.ts';
 import './docker-logs.ts';
 import './docker-networks.ts';
 import './events.ts';

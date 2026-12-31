@@ -309,17 +309,14 @@ export const dockerOps = {
 		result: z.object({ ended: z.literal(true) })
 	},
 	'docker.stats': {
-		// One-shot stats for every running container (polled by the UI, not streamed).
-		params: z.object({ ids: z.array(dockerId).max(100).optional() }).strict(),
+		// What every running container uses now: the processor since the last question, the memory.
+		params: z.object({}).strict(),
 		result: z.object({
 			stats: z.array(
 				z.object({
 					id: z.string(),
 					cpuPct: z.number(),
-					memoryBytes: nonNeg,
-					memoryLimit: nonNeg,
-					netRx: nonNeg,
-					netTx: nonNeg
+					memoryBytes: nonNeg
 				})
 			)
 		})

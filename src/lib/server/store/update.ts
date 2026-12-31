@@ -1,4 +1,5 @@
 // Changes an installed application: a newer template or newer images, taken back when it does not start, and finished after a restart of the panel.
+import { STORE_JOB } from '#lib/server/docker/stack-turn.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -42,7 +43,6 @@ import {
 	siteAddress,
 	siteDomain,
 	siteHttps,
-	STORE_JOB,
 	StoreError
 } from '#lib/server/store/store.js';
 import { findTemplate, templateRef } from '#lib/server/store/templates.js';
@@ -243,6 +243,12 @@ export function updateInstall(
 			emit(`== ${t.name} ${row.version} → ${t.version}`);
 			if (rewrite) await s.prepare(t.compose, env, emit, signal);
 			stopped();
+			// From here the files change. Said before the way back is written down: a stop that came while
+			// it was written was heard after the files had changed, and taken for one that changed nothing
+			if (rewrite) {
+				noStopFromHere(signal);
+				stopped();
+			}
 			// (sites an update that did not end had moved already are taken back first)
 			if (cut?.web) await s.move?.(cut.web, true);
 			const web = rewrite ? (plannedMove(row, journal.compose, t, db) ?? undefined) : undefined;
@@ -251,8 +257,6 @@ export function updateInstall(
 			await onDisk(db);
 			try {
 				if (rewrite) {
-					// from here the files change
-					noStopFromHere(signal);
 					await s.keep(current.compose, current.env);
 					await s.write(t.compose, env);
 					await follow(s.run('up'), emit);
@@ -278,8 +282,8 @@ export function updateInstall(
 					);
 			} catch (e) {
 				// given up while the images came: nothing was changed but the pins taken out
-				if (signal.aborted) {
-					if (!rewrite && bare !== current.compose) await s.write(current.compose, current.env);
+				if (signal.aborted && !rewrite) {
+					if (bare !== current.compose) await s.write(current.compose, current.env);
 					set({ pendingUpdate: null });
 					throw e;
 				}

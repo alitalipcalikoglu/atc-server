@@ -17,6 +17,7 @@ import { exec, type ExecOptions } from '../exec.ts';
 import { log } from '../log.ts';
 import { platform } from '../os/index.ts';
 import type { Step } from '../os/types.ts';
+import { daemonReload, putUnitFiles } from '../os/units.ts';
 import { notUndone } from '../undone.ts';
 import { installRclone, RCLONE_BIN, rcloneVersion } from './rclone.ts';
 import { defineOp, type OpContext } from './registry.ts';
@@ -46,7 +47,6 @@ import {
 	retries,
 	retryAt,
 	systemctl,
-	systemctlDo,
 	UNGUARDED_FOLDER,
 	UNIT_COPY,
 	unitError
@@ -235,7 +235,7 @@ async function teardown(name: string): Promise<void> {
 	if (enabledState(still.stdout))
 		throw new AgentError('exec_failed', `${unitName(name)} could not be switched off`);
 	await rm(`${UNIT_DIR}/${unitName(name)}`, { force: true });
-	await systemctlDo(['daemon-reload']);
+	await daemonReload();
 	await systemctl(['reset-failed', unitName(name)]);
 	if (await isMounted(path)) throw new AgentError('conflict', `${path}: still mounted`);
 	await exec('chattr', ['-i', path], { okCodes: [0, 1] });
@@ -369,8 +369,7 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 		await writeSecrets(disk, dir, hosts);
 		if (moved) await rm(cacheDir(name), { recursive: true, force: true });
 		await mkdir(cacheDir(name), { recursive: true, mode: 0o700 });
-		await writeFile(unit, unitFile(disk), { mode: 0o644 });
-		await systemctlDo(['daemon-reload']);
+		await putUnitFiles({ [unit]: unitFile(disk) });
 		if (!(await prepareFolder(mountPath(name)))) warnings.push(UNGUARDED_FOLDER);
 		await enableUnit(name);
 		await restartAndWait(name);
@@ -386,8 +385,8 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 			if (oldUnit === null) {
 				await systemctl(['disable', unitName(name)]);
 				await rm(unit, { force: true });
-			} else await writeFile(unit, oldUnit, { mode: 0o644 });
-			await systemctlDo(['daemon-reload']);
+				await daemonReload();
+			} else await putUnitFiles({ [unit]: oldUnit });
 			await systemctl(['reset-failed', unitName(name)]);
 			if (oldUnit === null) return;
 			await systemctl(['restart', '--no-block', unitName(name)]);

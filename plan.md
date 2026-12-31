@@ -569,3 +569,10 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 227 | 1.93.6 inceleme belgesi | Modüller arası hatalar düzeltilir: sayfası taşınan uygulama, yarım kalan işlem, birlikte yazılması gereken kayıtlar, süreye göre izleme yüzdesi. |
 | 228 | Yanıt vermeyen veritabanı ve pm2'nin paketleri | Donmuş bir veritabanı yedeği bekletmez; pm2'nin alt paketlerinde bilinen açık kalmaz. |
 | 229 | Yedek ve güncellemede tahmin yerine kanıt | Takılan döküm yedeği bekletmez; aynı servisin her veritabanı kendi dökümünden döner; güncelleme sağlam olmayan yedekle başlamaz ve bütün adresleri denetler; izleme hesabı tek kurala dayanır. |
+| 230 | Kod analizinin 15 hatası | 1.93.9 kod analizinde bulunan hatalar düzeltilir; her birinin regresyon testi vardır. |
+| 231 | Ortak kurallar tek yerde | Birden çok yerde ayrı yazılmış kurallar (yığın çağrıları, form yanıtları, ajan yardımcıları) tek yere toplanır. |
+| 232 | Yedek ve mağaza akışı | Yedek, geri yükleme ve mağaza güncellemesinin uzun işlevleri adımlarına ayrılır. |
+| 233 | Hız | Zamanlama, kapsayıcı ölçümü, bellek gözcüsü ve uygulama grupları daha az iş yapar. |
+| 234 | Dosya bölme | Birden çok konu taşıyan uzun dosyalar konusuna göre bölünür. |
+| 235 | Kurulum ve güncellemenin geri dönüşü | `install.sh`, `update.sh` ve açılıştaki kurtarma aynı geri dönüş kodunu kullanır. |
+| 236 | Temizlik | Kullanılmayan kod, tekrar eden küçük parçalar ve test araçları toparlanır. |

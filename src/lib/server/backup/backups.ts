@@ -2,6 +2,7 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
+import { partLabel } from '#lib/server/backup/part-labels.js';
 import type { BackupPlan, BackupRunRow } from '#lib/server/backup/backup-types.js';
 import { readGaps } from '#lib/server/backup/backup-gaps.js';
 import { besideNoBackup } from '#lib/server/backup/backup-gate.js';
@@ -188,14 +189,14 @@ function takeDatabase(
 					{ ready: () => assertAnswers(run.a, signInTo(row), run.signal) }
 				),
 			() => {
-				mark(`db ${row.name}: left running, not stopped again`, 'warning', true);
+				mark(partLabel.notStopped(row.name), 'warning', true);
 			}
 		);
 	};
 	return shareDatabase(row.id, run.signal, dump, { waitMs }).catch((e: unknown) => {
 		if (!(e instanceof DatabaseBusyError)) throw e;
 		run.emit(`db ${row.name}: ${e.message}`);
-		mark(`db ${row.name}: busy`, 'failed');
+		mark(partLabel.databaseBusy(row.name), 'failed');
 	});
 }
 
@@ -233,12 +234,12 @@ async function takeStopped(
 	} finally {
 		const { seconds, cut, failed } = await stop.end();
 		// the admin has to hear of it: the backup does not count as a good one
-		for (const name of failed) writer.mark(`start ${name}`, 'failed');
+		for (const name of failed) writer.mark(partLabel.notStarted(name), 'failed');
 		stoodStill(
 			`chosen apps stopped for ${seconds} s${cut ? ' (time limit: started before the copy was done)' : ''}`
 		);
 		// the apps ran again while they were copied: not a whole backup, retention keeps the last one
-		if (cut) writer.mark('stopped apps', 'failed');
+		if (cut) writer.mark(partLabel.stopTooLong(), 'failed');
 	}
 	if (warm) await forgetWarm(repo, run, warm);
 }
@@ -256,7 +257,7 @@ function noteUnseen(run: Run, mark: BackupWriter['mark']): void {
 			if (dumped.has(name) || !s.unseen?.includes(path)) continue;
 			run.emit(`!! docker ${s.name}: ${path} was not looked through for databases`);
 			if (plan.includeDocker && !plan.accepted.includes(`unseen:${path}`))
-				mark(`docker ${s.name}: ${path} not looked through`, 'warning');
+				mark(partLabel.unseen(s.name, path), 'warning');
 		}
 	}
 }
@@ -266,7 +267,7 @@ function noteMissing(run: Run, { mark }: BackupWriter): void {
 	// the server's own settings: a part that was not read is in this backup as it was before
 	if (run.unreadSettings?.length)
 		mark(
-			`server settings (${run.unreadSettings.length} not read now)`,
+			partLabel.settings(run.unreadSettings.length),
 			run.only?.settings === 'needed' ? 'failed' : 'warning',
 			// (the update of an app changes none of them: no reason to refuse it)
 			run.whole === true
@@ -275,20 +276,20 @@ function noteMissing(run: Run, { mark }: BackupWriter): void {
 	// (before the update of an app it is told and not refused: it may be a library of films)
 	for (const path of run.missed ?? []) {
 		if (run.whole) run.emit(`!! not in this backup, or not surely whole: ${path}`);
-		mark(`not in the backup: ${path}`, 'warning', run.whole === true);
+		mark(partLabel.notCovered(path), 'warning', run.whole === true);
 	}
 	if (run.keepAll) noteUnseen(run, mark);
 	// nobody knows then what else should be in it
-	if (run.gapsUnread) mark('what is in no backup (not looked for)', 'warning', true);
+	if (run.gapsUnread) mark(partLabel.gapsUnread(), 'warning', true);
 	// what lies in the folders was not looked at: a database among them may be there as files only
 	if (run.kindsError !== undefined) {
 		run.emit(`the data in the volumes could not be told apart: ${run.kindsError}`);
-		mark('databases in volumes (not looked for)', 'failed');
+		mark(partLabel.kindsUnread(), 'failed');
 	}
 	// Docker could not be read: that part is missing, not skipped
 	if (run.dockerError !== undefined) {
 		run.emit(`docker failed: ${run.dockerError}`);
-		mark('docker', 'failed');
+		mark(partLabel.docker(), 'failed');
 	}
 }
 
@@ -302,10 +303,7 @@ async function waitForUploads(repo: BackupRepo, run: Run, writer: BackupWriter):
 	const waiting = await uploadsLeft(disk, { a: run.a, signal: run.signal, emit: run.emit });
 	if (waiting > 0) {
 		run.emit(`${waiting} files are not on the remote disk yet: the backup is not whole there`);
-		writer.mark(
-			`upload to the remote disk (${waiting} files still wait on this server)`,
-			'warning'
-		);
+		writer.mark(partLabel.upload(waiting), 'warning');
 	}
 	return waiting;
 }

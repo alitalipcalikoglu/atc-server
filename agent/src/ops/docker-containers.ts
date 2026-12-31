@@ -8,7 +8,6 @@ import { log } from '../log.ts';
 import { lockResolvers } from '../resource-lock.ts';
 import {
 	api,
-	computeStats,
 	createBody,
 	DEFAULT_NETWORK,
 	isImageId,
@@ -16,7 +15,6 @@ import {
 	MANAGED_LABEL,
 	q,
 	type RawContainer,
-	type RawStats,
 	toContainer
 } from './docker-engine.ts';
 import { localImage, sameImage } from './docker-images.ts';
@@ -361,28 +359,3 @@ export async function stopContainer(
 	}
 	throw why;
 }
-
-const STATS_PARALLEL = 4;
-
-defineOp('docker.stats', async ({ ids }) => {
-	const running =
-		ids ?? json<RawContainer[]>(await api('GET', '/containers/json')).map((c) => c.Id.slice(0, 12));
-	// each one-shot stats call makes the engine read the container's cgroup for a moment; a few at a
-	// time keep that flat however many containers run
-	const stats = await mapLimit(running, STATS_PARALLEL, async (id) => {
-		try {
-			const s = json<RawStats>(
-				await api(
-					'GET',
-					`/containers/${encodeURIComponent(id)}/stats?${q({ stream: false, 'one-shot': true })}`,
-					undefined,
-					15_000
-				)
-			);
-			return { id, ...computeStats(s) };
-		} catch {
-			return null;
-		}
-	});
-	return { stats: stats.filter((s): s is NonNullable<typeof s> => s !== null) };
-});

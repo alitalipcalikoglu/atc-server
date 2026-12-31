@@ -1,4 +1,5 @@
 // Form-action bodies of /docker and /docker/[id]: parse, run through the docker adapter, audit.
+import { stackWork } from '#lib/server/docker/stack-turn.js';
 import { retryPausedNow } from '#lib/server/backup/backup-pause.js';
 import { forgetStarted } from '#lib/server/databases/started-for-dump.js';
 import { fake } from '#lib/server/fake.js';
@@ -38,7 +39,6 @@ import {
 	type ContainerCreateInput
 } from '#lib/server/docker/docker.js';
 import { withDatabase } from '#lib/server/databases/holds.js';
-import { storeWorkRunning } from '#lib/server/store/store.js';
 import { cleanableVolumes, pruneImpact } from '#lib/server/docker/docker-view.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { clearLogs } from '#lib/server/panel/log-maintenance.js';
@@ -116,7 +116,7 @@ export const containerActionAction = readingFirst(
 		// one during an update of its stack fails the update
 		const own = row.labels['atc.database'];
 		const stack = row.composeProject;
-		if (stack && storeWorkRunning(stack))
+		if (stack && stackWork(stack))
 			return refusedAs('conflict', action, m.docker_stack_error_running());
 		return guarded(
 			event,

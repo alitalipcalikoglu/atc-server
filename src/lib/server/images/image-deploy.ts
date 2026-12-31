@@ -1,6 +1,7 @@
 // A deploy of an app built from a Dockerfile: the repository is fetched into a folder of its own,
 // the image is made from it, and only then is the container that runs replaced. One that does not
 // come up, or does not answer its health check, gives its place back to the image of before.
+import { STACK_JOB } from '#lib/server/docker/stack-turn.js';
 import { eq } from 'drizzle-orm';
 import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
 import { cappedLog, type DeployOutcome } from '#lib/server/apps/deploy-context.js';
@@ -15,7 +16,6 @@ import {
 	dockerFolders,
 	getStack,
 	readCompose,
-	STACK_JOB,
 	stackHooks,
 	startServices,
 	writeCompose

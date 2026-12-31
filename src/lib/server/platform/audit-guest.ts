@@ -45,7 +45,8 @@ export function flushGuests(now = Date.now(), database: Db = getDb(), all = fals
 	let lines = 0;
 	lastLook = now;
 	for (const [ip, tally] of tallies) {
-		if (!all && now - tally.since < GUEST_WINDOW_MS) continue;
+		// (one that began later than now: the clock was set back)
+		if (!all && now >= tally.since && now - tally.since < GUEST_WINDOW_MS) continue;
 		tallies.delete(ip);
 		for (const [action, count] of tally.more) {
 			audit(
@@ -63,7 +64,8 @@ export function flushGuests(now = Date.now(), database: Db = getDb(), all = fals
 }
 
 const look = (now: number, database: Db): void => {
-	if (now - lastLook >= 60_000) flushGuests(now, database);
+	// (before it: the clock was set back)
+	if (now - lastLook >= 60_000 || now < lastLook) flushGuests(now, database);
 };
 
 /** A line for something a request without a session did, while its address has lines left. */

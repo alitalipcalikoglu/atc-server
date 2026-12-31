@@ -1,5 +1,6 @@
 // What a backup reads, and how it is read whole: SQLite files copied beside, a stopped database
 // started for its dump, the databases and volumes of a Docker source, the first pass before a stop.
+import { partLabel } from '#lib/server/backup/part-labels.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
@@ -204,7 +205,7 @@ export async function takeSource(
 			emit(
 				`docker ${source.name}/${name}: ${beyond}; but its volume has no name and is in no copy`
 			);
-			mark(`docker ${source.name}/${name}: not surely every database`, 'failed');
+			mark(partLabel.notEvery(source.name, name), 'failed');
 		} else if (beyond) {
 			emit(`docker ${source.name}/${name}: ${beyond}`);
 			more.push(`${name}: ${beyond}`);
@@ -237,7 +238,7 @@ export async function takeSource(
 			}
 		} catch (e) {
 			emit(`docker ${source.name}: volume ${v.name} could not be mounted: ${message(e)}`);
-			mark(`docker ${source.name}: volume ${v.name}`, 'failed');
+			mark(partLabel.volume(source.name, v.name), 'failed');
 		}
 	try {
 		await withSqlite(run, { roots: paths, exclude: [], keep: [] }, (copies, notes) =>
@@ -278,7 +279,7 @@ export async function takeSource(
 export async function takeImages(run: Run, { attempt, mark }: BackupWriter): Promise<void> {
 	const { a, db, emit } = run;
 	for (const source of run.docker.filter((s) => s.kind === 'stack')) {
-		const label = `docker ${source.name}: image`;
+		const label = partLabel.image(source.name);
 		let image: string | null;
 		try {
 			image = await imageToSave(source.name, db, a);

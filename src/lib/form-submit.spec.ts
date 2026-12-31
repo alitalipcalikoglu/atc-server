@@ -33,6 +33,17 @@ describe('form submit', () => {
 			expect(a.ok ? '' : a.error).not.toBe('');
 		}
 	});
+	// regression: a panel that is being updated said so, and the form showed "could not be sent"
+	it('shows what a busy panel says', () => {
+		const error = { message: 'being updated' };
+		expect(readResult({ type: 'error', status: 503, error } as never)).toMatchObject({
+			error: 'being updated'
+		});
+		// what crashed says nothing for the reader
+		expect(readResult({ type: 'error', status: 500, error } as never)).not.toMatchObject({
+			error: 'being updated'
+		});
+	});
 	// review (whole-project analysis): every answer without a message read "the values are invalid"
 	it('blames the values only when the action marked a field', () => {
 		const bare = readResult({ type: 'failure', status: 500, data: {} } as never);

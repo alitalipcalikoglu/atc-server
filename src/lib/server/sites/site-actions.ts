@@ -14,7 +14,7 @@ import { pointAtServer, removeServerRecords } from '#lib/server/dns/records.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
-import { handOver, JobConflictError, runningJob, startJob } from '#lib/server/platform/jobs.js';
+import { handOver, runningJob, startJob } from '#lib/server/platform/jobs.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -524,22 +524,17 @@ export function startSiteDeploy(
 	releaseDir?: string
 ): SiteOutcome {
 	const row = ownStaticSite(event.params.id);
-	const actor = signedIn(event).username;
-	try {
-		const job = startDeploy('site', row.id, { kind, actor, releaseDir });
-		audit(
-			actor,
-			`site.deploy.${kind}`,
-			row.id,
-			{ job: job.id, releaseDir },
-			event.getClientAddress()
-		);
-		return { kind, ok: true, jobId: job.id };
-	} catch (err) {
-		if (err instanceof JobConflictError)
-			return { kind, ok: false, error: m.sites_deploy_running(), reason: 'conflict' };
-		return { kind, ok: false, error: errText(err) };
-	}
+	const started = startAudited(
+		event,
+		'site',
+		`deploy.${kind}`,
+		row.id,
+		() => startDeploy('site', row.id, { kind, actor: signedIn(event).username, releaseDir }),
+		m.sites_deploy_running(),
+		{},
+		{ releaseDir }
+	);
+	return { ...started, kind };
 }
 
 /** Deploys a static site from its Git source: the button of its page, and the API. */

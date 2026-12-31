@@ -15,6 +15,7 @@ import { and, eq, gt, isNotNull, lte, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { isBusy } from '#lib/server/platform/busy.js';
+import { needNoUpdate } from '#lib/server/platform/new-work.js';
 import { jobQueue } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
@@ -203,6 +204,8 @@ export function startQueued(key: string, db: Db = getDb(), now = new Date()): bo
 	db.update(jobQueue).set({ status: 'starting' }).where(eq(jobQueue.key, key)).run();
 	let outcome: QueueOutcome;
 	try {
+		// (an update may still go back, and would take the record of what begins now along)
+		needNoUpdate();
 		outcome = handler.start(parsed.data) ?? 'started';
 	} catch (err) {
 		// a full line says nothing about this work: it is tried again for as long as that lasts

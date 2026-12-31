@@ -6828,5 +6828,17 @@
 	"backup_gap_muted": "{name} için uyarı kapatıldı, yedeklenmesi sürüyor",
 	"backup_gap_state_muted": "Uyarı kapalı",
 	"restore_error_copies": "Yedekte {service} servisinin, Compose dosyasının istediğinden fazla veritabanı dökümü var; kopyaları elle çoğaltılmış. Fazla dökümlerin yükleneceği kapsayıcı olmayacağı için geri yükleme başlatılmadı, hiçbir şey değiştirilmedi. Dökümleri yedekten indirip elle yükleyebilirsiniz.",
-	"store_update_backup_help": "Dökümü alınamayan bir veritabanı varsa uygulama kopyalanırken durdurulur."
+	"store_update_backup_help": "Dökümü alınamayan bir veritabanı varsa uygulama kopyalanırken durdurulur.",
+	"backup_problem_image": "{name}: imajı kaydedilemedi",
+	"backup_problem_image_text": "Uygulamanın verisi yedekte var, çalıştığı imaj yok. Geri yüklerken imaj deposundan yeniden indirilir; orada artık yoksa uygulama aynı sürümle açılmaz. Nedeni giderip yeniden yedek alın.",
+	"backup_problem_not_every": "{name}: dökümde bütün veritabanları olmayabilir",
+	"backup_problem_not_every_text": "Döküm alındı, ama kullanılan hesap sunucudaki bütün veritabanlarını göremiyor olabilir ve verinin durduğu birimin adı olmadığı için dosya kopyası da yok. Birime ad verin ya da yöneticinin parolasını yığının ayarlarına ekleyin, sonra yeniden yedek alın.",
+	"backup_problem_unseen": "Veritabanı var mı bakılamadı: {name}",
+	"backup_problem_unseen_text": "Dosyaların kopyası yedekte var. İçlerinde bir veritabanı varsa kopyası çalışırken alınmıştır ve açılmayabilir. Yedekte olmayanlar sekmesinden bilerek kabul edebilirsiniz.",
+	"backup_problem_gaps_unread": "Yedekte nelerin olmadığına bakılamadı",
+	"backup_problem_gaps_unread_text": "Bu yedeğin parçaları tamamdır. Panel, yedeğe eklenmemiş bir klasör ya da disk var mı diye bakamadı. Sonraki yedekte de çıkarsa Sunucu › Günlük sekmesinden root ajanın kayıtlarına bakın.",
+	"backup_problem_kinds_unread": "Birimlerde veritabanı var mı bakılamadı",
+	"backup_problem_kinds_unread_text": "Birimlerin dosyaları kopyalandı, ama içlerinde bir veritabanı varsa dökümü alınmadı. Docker'ın çalıştığını denetleyin ve yeniden yedek alın.",
+	"backup_problem_parts_list": "Yedeğin parça listesi yazılamadı",
+	"backup_problem_parts_list_text": "Parçalar kaydedildi, ama başka bir sunucuda hangilerinin birlikte olduğu bilinemez. Bu yedek tam sayılmaz ve eski yedekler silinmez. Yeniden yedek alın."
 }

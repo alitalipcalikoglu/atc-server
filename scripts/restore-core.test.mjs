@@ -23,9 +23,9 @@ import {
 	pendingRestore,
 	RestoreFailed,
 	restorePanel,
-	undoRestore,
-	watchSyncs
+	undoRestore
 } from './lib/restore-core.mjs';
+import { watchSyncs } from './lib/durable.mjs';
 
 const Database = createRequire(import.meta.url)('better-sqlite3');
 

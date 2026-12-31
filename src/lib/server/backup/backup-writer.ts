@@ -1,5 +1,6 @@
 // The parts of one backup as they are written to a repository: each part with its record, the note
 // of which snapshots belong together, and the list of parts the repository itself keeps.
+import { type MarkLabel, partLabel } from '#lib/server/backup/part-labels.js';
 import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
@@ -61,7 +62,7 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 					: []
 		);
 	/** A part of the outcome that is no snapshot: something missing, or not as it should be. */
-	const mark = (label: string, status: BackupPart['status'], beside = false): void => {
+	const mark = (label: MarkLabel, status: BackupPart['status'], beside = false): void => {
 		const at = run.now().toISOString();
 		const part: BackupPart = { label, status, startedAt: at, finishedAt: at };
 		parts.push(part);
@@ -106,7 +107,7 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 		const startedAt = run.now().toISOString();
 		const failed = () =>
 			parts.push({
-				label: 'list of parts',
+				label: partLabel.partsList(),
 				status: 'failed',
 				startedAt,
 				finishedAt: run.now().toISOString()

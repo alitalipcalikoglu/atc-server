@@ -123,40 +123,6 @@ export function toContainer(c: RawContainer): DockerContainer {
 	};
 }
 
-export type RawStats = {
-	cpu_stats: {
-		cpu_usage: { total_usage: number };
-		system_cpu_usage?: number;
-		online_cpus?: number;
-	};
-	precpu_stats: { cpu_usage: { total_usage: number }; system_cpu_usage?: number };
-	memory_stats: { usage?: number; limit?: number; stats?: { inactive_file?: number } };
-	networks?: Record<string, { rx_bytes: number; tx_bytes: number }>;
-};
-
-/** CPU % and memory the way `docker stats` computes them (cgroup v2). */
-export function computeStats(s: RawStats) {
-	const cpuDelta = s.cpu_stats.cpu_usage.total_usage - s.precpu_stats.cpu_usage.total_usage;
-	const sysDelta = (s.cpu_stats.system_cpu_usage ?? 0) - (s.precpu_stats.system_cpu_usage ?? 0);
-	const cpus = s.cpu_stats.online_cpus ?? 1;
-	const cpuPct = sysDelta > 0 && cpuDelta > 0 ? (cpuDelta / sysDelta) * cpus * 100 : 0;
-	const usage = s.memory_stats.usage ?? 0;
-	const inactive = s.memory_stats.stats?.inactive_file ?? 0;
-	let netRx = 0;
-	let netTx = 0;
-	for (const n of Object.values(s.networks ?? {})) {
-		netRx += n.rx_bytes;
-		netTx += n.tx_bytes;
-	}
-	return {
-		cpuPct: Math.round(cpuPct * 100) / 100,
-		memoryBytes: Math.max(0, usage - inactive),
-		memoryLimit: s.memory_stats.limit ?? 0,
-		netRx,
-		netTx
-	};
-}
-
 /** Request body for POST /containers/create from the op params. */
 export function createBody(p: OpParams<'docker.container.create'>): Record<string, unknown> {
 	const exposed: Record<string, Record<string, never>> = {};

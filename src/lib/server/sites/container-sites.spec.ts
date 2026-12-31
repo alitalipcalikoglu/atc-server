@@ -214,6 +214,23 @@ describe('following the containers of sites', () => {
 	};
 	const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+	// regression: a container that started again and again put the look off without end, and the new
+	// address of every other one with it
+	it('looks after a few seconds although the events do not end', async () => {
+		const { watchContainers } = await import('./container-sites.js');
+		let tell: () => void = () => undefined;
+		const sync = vi.fn(() => Promise.resolve());
+		const follow = (onEvent: () => void) => ((tell = onEvent), stream());
+		const w = watchContainers({ wanted: () => true, sync, follow, settleMs: 60, settleMaxMs: 150 });
+		w.look();
+		for (let i = 0; i < 25; i++) {
+			tell();
+			await wait(10);
+		}
+		expect(sync).toHaveBeenCalledOnce();
+		w.stop();
+	});
+
 	it('reads the list once after the events of one change, and follows only while a site needs it', async () => {
 		const { watchContainers } = await import('./container-sites.js');
 		let wanted = false;

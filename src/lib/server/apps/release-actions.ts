@@ -24,9 +24,7 @@ import { signedIn } from '#lib/server/auth/signed-in.js';
 import { accountAccess } from '#lib/server/git/git-access.js';
 import { refusedAs, startAudited } from '#lib/server/platform/action-kit.js';
 import { audit } from '#lib/server/platform/audit.js';
-import { errText } from '#lib/server/platform/error-text.js';
 import { parseForm } from '#lib/server/platform/forms.js';
-import { JobConflictError } from '#lib/server/platform/jobs.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 
@@ -62,22 +60,17 @@ function startAppDeploy(
 	kind: 'git' | 'rollback',
 	releaseDir?: string
 ): AppOutcome {
-	const actor = signedIn(event).username;
-	try {
-		const job = startDeploy('app', row.id, { kind, actor, releaseDir });
-		audit(
-			actor,
-			`apps.deploy.${kind}`,
-			row.id,
-			{ job: job.id, releaseDir },
-			event.getClientAddress()
-		);
-		return { kind, ok: true, jobId: job.id };
-	} catch (err) {
-		if (err instanceof JobConflictError)
-			return { kind, ok: false, error: m.apps_deploy_running(), reason: 'conflict' };
-		return { kind, ok: false, error: errText(err) };
-	}
+	const started = startAudited(
+		event,
+		'apps',
+		`deploy.${kind}`,
+		row.id,
+		() => startDeploy('app', row.id, { kind, actor: signedIn(event).username, releaseDir }),
+		m.apps_deploy_running(),
+		{},
+		{ releaseDir }
+	);
+	return { ...started, kind };
 }
 
 /** Runs one package.json script of the current release; the form names the script. */

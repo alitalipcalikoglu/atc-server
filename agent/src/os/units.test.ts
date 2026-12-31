@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 
@@ -9,7 +10,7 @@ vi.mock('../exec.ts', () => ({
 		return Promise.reject(new Error('systemctl is not here'));
 	}
 }));
-const { forgetStarts } = await import('./units.ts');
+const { forgetStarts, putUnitFiles } = await import('./units.ts');
 
 it('asks once for all units and goes on when systemd knows none of them', async () => {
 	await forgetStarts();
@@ -17,6 +18,30 @@ it('asks once for all units and goes on when systemd knows none of them', async 
 	await expect(forgetStarts('ssh.service', 'ssh.socket')).resolves.toBeUndefined();
 	// 1: a unit that was never loaded, which has no starts to forget
 	expect(ran).toEqual([['systemctl', 'reset-failed', '--', 'ssh.service', 'ssh.socket', 'ok:01']]);
+});
+
+// regression: systemd failed to read the new limit once, and as the file already said the same at every
+// later start, it was never asked again
+it('has systemd read a unit file it was not told of, at the next start too', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-units-'));
+	try {
+		const unread = join(dir, 'run/unread');
+		const file = join(dir, 'x.service.d/a.conf');
+		let works = false;
+		const reload = vi.fn(() => (works ? Promise.resolve() : Promise.reject(new Error('timeout'))));
+		const put = (text = 'one') => putUnitFiles({ [file]: text }, { reload, unread });
+		await expect(put()).rejects.toThrow('timeout');
+		expect(readFileSync(file, 'utf8')).toBe('one');
+		works = true;
+		expect(await put()).toBe(true);
+		expect(existsSync(unread)).toBe(false);
+		expect(await put()).toBe(false);
+		expect(reload).toHaveBeenCalledTimes(2);
+		expect(await put('two')).toBe(true);
+		expect(readdirSync(join(dir, 'x.service.d'))).toEqual(['a.conf']);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 const SOURCES = new URL('..', import.meta.url).pathname;

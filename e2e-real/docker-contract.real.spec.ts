@@ -114,6 +114,30 @@ const sweep = () => {
 	quietly(() => docker('rmi', '-f', IMAGE));
 };
 
+describe.skipIf(!ready)('what the containers use', () => {
+	const clean = () =>
+		['busy', 'calm'].forEach((n) => quietly(() => docker('rm', '-f', `${P}-${n}`)));
+	beforeAll(clean);
+	afterAll(clean);
+
+	// regression: a container at full load that had been running for a while read 0.13 %
+	it('is what they use now: one at full load a whole core, one at rest nothing', async () => {
+		const run = (name: string, cmd: string) =>
+			docker('run', '-d', '--name', `${P}-${name}`, 'busybox:stable', 'sh', '-c', cmd).trim();
+		// at rest first, so that its average since the start is far from what it uses now
+		const busy = run('busy', 'sleep 20; while :; do :; done');
+		const calm = run('calm', 'sleep 600');
+		await new Promise((done) => setTimeout(done, 22_000));
+		const agent = await checkoutAgent();
+		const { stats } = await agent.call('docker.stats', {});
+		const of = (id: string) => stats.find((s) => s.id === id.slice(0, 12))!;
+		expect(of(busy).cpuPct).toBeGreaterThan(60);
+		expect(of(busy).cpuPct).toBeLessThan(140);
+		expect(of(calm).cpuPct).toBeLessThan(2);
+		expect(of(calm).memoryBytes).toBeGreaterThan(0);
+	}, 90_000);
+});
+
 describe.skipIf(!ready)('the Docker of the browser tests', () => {
 	beforeAll(sweep);
 	afterAll(sweep);

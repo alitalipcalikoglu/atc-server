@@ -3,19 +3,8 @@
 // the new configuration is written beside the old one, the database is changed in one transaction,
 // then the new configuration takes the old one's place.
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import {
-	closeSync,
-	existsSync,
-	fsyncSync,
-	openSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-	fchownSync
-} from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { renameDurable, writeDurable } from './durable.mjs';
 import { parseEnvFile } from './env.mjs';
 import { say } from './lang.mjs';
 
@@ -93,35 +82,6 @@ export function countSecrets(db) {
 		return null;
 	});
 	return n;
-}
-
-/** @param {string} file @param {string} text @param {import('node:fs').Stats} like */
-function writeDurable(file, text, like) {
-	rmSync(file, { force: true });
-	const fd = openSync(file, 'wx', like.mode & 0o777);
-	try {
-		fchownSync(fd, like.uid, like.gid);
-		writeFileSync(fd, text);
-		fsyncSync(fd);
-	} finally {
-		closeSync(fd);
-	}
-	// the new file's name is in the folder too: without it a power cut loses the only new key
-	syncFolder(dirname(file));
-}
-/** @param {string} dir */
-function syncFolder(dir) {
-	const fd = openSync(dir, 'r');
-	try {
-		fsyncSync(fd);
-	} finally {
-		closeSync(fd);
-	}
-}
-/** @param {string} from @param {string} to */
-function renameDurable(from, to) {
-	renameSync(from, to);
-	syncFolder(dirname(to));
 }
 
 /** @param {string} envFile @returns {boolean} a key change is half done: the next run finishes it */
@@ -263,7 +223,8 @@ export function changeKey(db, envFile, hooks = {}) {
 		throw new Error(
 			say('Yeni yapılandırma yazılamadı.', 'The new configuration could not be written.')
 		);
-	writeDurable(pending, lines, statSync(envFile));
+	const { mode, uid, gid } = statSync(envFile);
+	writeDurable(pending, lines, { mode: mode & 0o777, uid, gid });
 
 	let done;
 	try {

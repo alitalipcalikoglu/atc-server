@@ -14,6 +14,7 @@ export * from './docker-engine.ts';
 export * from './compose-judge.ts';
 export * from './docker-compose.ts';
 export * from './docker-containers.ts';
+export * from './docker-stats.ts';
 export * from './docker-exec.ts';
 export * from './docker-logs.ts';
 export * from './docker-images.ts';

@@ -14,17 +14,11 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { imageApp, stack } from '#lib/server/db/schema.js';
 import { FS_REALPATH_MAX } from '#lib/shared/agent/ops/schemas.js';
 import { keepCopies, stackPlan } from './stack-plan.js';
+import { needNoDeploy, STACK_JOB } from './stack-turn.js';
 import { watchServices } from './stack-watch.js';
 import { followContainers } from '#lib/server/sites/container-sites.js';
 import { resolvedImages } from '#lib/server/store/compose-import.js';
-import {
-	cancelJob,
-	JobConflictError,
-	noStopFromHere,
-	runningJob,
-	startJob,
-	type Job
-} from '#lib/server/platform/jobs.js';
+import { cancelJob, noStopFromHere, startJob, type Job } from '#lib/server/platform/jobs.js';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
@@ -37,7 +31,6 @@ const lineOf = (data: unknown): string =>
 export const STACK_FILE = 'compose.yaml';
 /** Values the compose file reads (store installs); only root reads it. */
 export const STACK_ENV = '.env';
-export const STACK_JOB = 'docker.stack';
 export const MAX_COMPOSE_BYTES = 256 * 1024;
 export type StackVerb = 'up' | 'down' | 'update' | 'restart';
 export type StackRow = Omit<typeof stack.$inferSelect, 'copies' | 'copiesAt'>;
@@ -414,7 +407,7 @@ export async function dockerFolders(via: AgentLike = agent): Promise<string[]> {
  * How long the panel waits for a word from a Compose command. The agent ends one that wrote nothing
  * for a quarter of an hour and says so; this is for an agent that does not answer at all.
  */
-const STACK_IDLE_MS = 16 * 60_000;
+export const STACK_IDLE_MS = 16 * 60_000;
 
 /**
  * Runs one compose verb as a job whose lines are the compose output. The job can be stopped while
@@ -503,13 +496,6 @@ export async function startServices(
 		{ idleMs: STACK_IDLE_MS, onEvent: (_event, data) => emit(lineOf(data)) }
 	);
 	await watchStack(row, emit, via);
-}
-
-/** Throws while the stack is being deployed: its containers are not touched by hand meanwhile. */
-function needNoDeploy(name: string): void {
-	const kind = `deploy:stack:${name}`;
-	const running = runningJob(kind);
-	if (running) throw new JobConflictError(kind, running.id);
 }
 
 async function runStack(
@@ -625,7 +611,7 @@ export function deleteStack(
 						verb: 'down',
 						removeVolumes: removeData
 					},
-					{ timeoutMs: 30 * 60_000, onEvent: (_event, data) => emit(lineOf(data)) }
+					{ idleMs: STACK_IDLE_MS, onEvent: (_event, data) => emit(lineOf(data)) }
 				)
 				.catch((e: unknown) => {
 					const why = errMessage(e);

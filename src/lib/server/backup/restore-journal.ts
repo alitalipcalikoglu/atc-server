@@ -31,7 +31,7 @@ import { deploysBack } from '#lib/server/apps/deploy-restore.js';
 import { changedSince, mergeBack } from '#lib/server/backup/undo-merge.js';
 import { putPartBack, putRowsBack } from '#lib/server/backup/restore-panel.js';
 import * as m from '#lib/paraglide/messages.js';
-import { STACK_FILE } from '#lib/server/docker/stacks.js';
+import { STACK_FILE, STACK_IDLE_MS } from '#lib/server/docker/stacks.js';
 import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
@@ -237,7 +237,7 @@ export async function takeBack(
 					verb: 'down',
 					removeVolumes: false
 				},
-				{ timeoutMs: 30 * 60_000 }
+				{ idleMs: STACK_IDLE_MS }
 			);
 			return;
 		case 'pm2-remove':

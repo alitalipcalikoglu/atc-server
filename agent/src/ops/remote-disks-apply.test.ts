@@ -43,7 +43,9 @@ vi.mock('node:fs/promises', async (actual) => {
 		readFile: (p: string, o: 'utf8') => real.readFile(at(p), o),
 		rm: (p: string, o?: object) => real.rm(at(p), o),
 		rmdir: (p: string) => real.rmdir(at(p)),
-		writeFile: (p: string, t: string, o?: object) => real.writeFile(at(p), t, o)
+		writeFile: (p: string, t: string, o?: object) => real.writeFile(at(p), t, o),
+		open: (p: string, f?: string, m?: number) => real.open(at(p), f, m),
+		rename: (a: string, b: string) => real.rename(at(a), at(b))
 	};
 });
 

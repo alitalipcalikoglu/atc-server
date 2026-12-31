@@ -1,5 +1,6 @@
 // Form-action bodies of the Docker › Stacks tab: compose files are validated by the agent, every
 // compose verb runs as a job the dialog follows.
+import { STACK_JOB, stackWork } from '#lib/server/docker/stack-turn.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -20,10 +21,9 @@ import {
 } from '#lib/server/docker/stacks.js';
 import { MAIL_STACK } from '#lib/shared/mail-stack.js';
 import { STACK_NAME, STACK_VERBS } from '#lib/docker.js';
-import { getInstall, removeInstall, storeWorkRunning } from '#lib/server/store/store.js';
+import { getInstall, removeInstall } from '#lib/server/store/store.js';
 import { needHeavyPlace } from '#lib/server/platform/heavy-jobs.js';
 import { BusyError } from '#lib/server/platform/busy.js';
-import { STACK_JOB } from '#lib/server/docker/stacks.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'docker';
@@ -94,7 +94,7 @@ export async function updateStackAction(event: RequestEvent): Promise<Outcome> {
 		});
 	const { name, compose } = parsed.data;
 	if (name === MAIL_STACK) return invalid('updateStack', m.docker_stack_error_mail());
-	if (storeWorkRunning(name)) return invalid('updateStack', m.docker_stack_error_running());
+	if (stackWork(name)) return invalid('updateStack', m.docker_stack_error_running());
 	if (isBuilt(name)) return invalid('updateStack', m.images_error_own_file());
 	try {
 		const row = getStack(name);
@@ -134,7 +134,7 @@ export async function stackVerbAction(event: RequestEvent): Promise<Outcome> {
 	// an install or update of the store that is at work on this stack: a second hand on it made
 	// the update fail after it had written its file, and its way back with it
 	if (name === MAIL_STACK) return invalid('stackVerb', m.docker_stack_error_mail());
-	if (storeWorkRunning(name)) return invalid('stackVerb', m.docker_stack_error_running());
+	if (stackWork(name)) return invalid('stackVerb', m.docker_stack_error_running());
 	try {
 		const row = getStack(name);
 		const outcome = startAudited(
@@ -169,7 +169,7 @@ export async function deleteStackAction(event: RequestEvent): Promise<Outcome> {
 	const removeVolumes = parsed.data.removeVolumes === '1';
 	const forget = parsed.data.forget === '1';
 	if (name === MAIL_STACK) return invalid('deleteStack', m.docker_stack_error_mail());
-	if (storeWorkRunning(name)) return invalid('deleteStack', m.docker_stack_error_running());
+	if (stackWork(name)) return invalid('deleteStack', m.docker_stack_error_running());
 	try {
 		const row = getStack(name);
 		// an app of the store: its site and its record go with it, and its answers stay with its data

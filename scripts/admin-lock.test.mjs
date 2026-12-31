@@ -46,7 +46,7 @@ test('an update tells its end after its files are gone and the lock is free', ()
 			[
 				'-c',
 				`set -euo pipefail
-APP_DIR="$1" RUN_DIR="$1/run" STATE="$1/state.json" ID=x PREV=p PHASE=build STEPS="" WORK="" KEPT="" TOKEN_FILE=""
+APP_DIR="$1" RUN_DIR="$1/run" CHANGING="$1/changing.pid" STATE="$1/state.json" ID=x PREV=p PHASE=build STEPS="" WORK="" KEPT="" TOKEN_FILE=""
 ${cut('tidy() {')}
 ${cut('state() {')}
 exec 9>"$1/lock"; flock -n 9

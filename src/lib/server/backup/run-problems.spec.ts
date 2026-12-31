@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { partsLog, type BackupPart } from './backup-runs.js';
+import { type MarkCode, type MarkLabel, partLabel } from './part-labels.js';
 import { readProblems } from './run-problems.js';
 
 const T = '2026-12-28T00:00:00.000Z';
@@ -50,19 +51,42 @@ describe('readProblems', () => {
 		]);
 	});
 
-	it.each([
-		['db Shop: left running, not stopped again', 'notStopped', 'Shop'],
-		['db Shop: busy', 'databaseBusy', 'Shop'],
-		['start Blog', 'notStarted', 'Blog'],
-		['stopped apps', 'stopTooLong', 'stopped apps'],
-		['server settings (2 not read now)', 'settings', '2'],
-		['not in the backup: /mnt/photos', 'notCovered', '/mnt/photos'],
-		['docker', 'docker', 'docker'],
-		['docker wiki: volume data', 'volume', 'wiki: volume data'],
-		['upload to the remote disk (7 files still wait on this server)', 'upload', '7']
-	])('knows "%s"', (label, code, name) => {
-		expect(readProblems(partsLog([part(label)], ''), [], {})).toEqual([
-			{ code, name, failed: false, detail: [] }
+	// regression: six of the labels were written and never read, so an image that was not saved was
+	// shown as "some files could not be read"
+	const examples: Record<MarkCode, [MarkLabel, string]> = {
+		notStopped: [partLabel.notStopped('Shop'), 'Shop'],
+		databaseBusy: [partLabel.databaseBusy('Shop'), 'Shop'],
+		notStarted: [partLabel.notStarted('Blog'), 'Blog'],
+		stopTooLong: [partLabel.stopTooLong(), 'stopped apps'],
+		settings: [partLabel.settings(2), '2'],
+		notCovered: [partLabel.notCovered('/mnt/photos'), '/mnt/photos'],
+		docker: [partLabel.docker(), 'docker'],
+		volume: [partLabel.volume('wiki', 'data'), 'wiki: volume data'],
+		upload: [partLabel.upload(7), '7'],
+		image: [partLabel.image('wiki'), 'wiki'],
+		notEvery: [partLabel.notEvery('wiki', 'db'), 'wiki/db'],
+		unseen: [partLabel.unseen('wiki', '/v/data'), 'wiki: /v/data'],
+		gapsUnread: [partLabel.gapsUnread(), 'what is in no backup'],
+		kindsUnread: [partLabel.kindsUnread(), 'databases in volumes'],
+		partsList: [partLabel.partsList(), 'list of parts']
+	};
+	it('reads back every label that is written', () => {
+		expect(Object.keys(examples).sort()).toEqual(Object.keys(partLabel).sort());
+		for (const [code, [label, name]] of Object.entries(examples))
+			expect(readProblems(partsLog([part(label)], ''), [], {}), label).toEqual([
+				{ code, name, failed: false, detail: [] }
+			]);
+	});
+
+	it('says why an image was not saved, and leaves the record of the app to the app', () => {
+		const log = partsLog([part('docker wiki'), part(partLabel.image('wiki'), 'failed')], '');
+		const children = [
+			child('stack:wiki', 'warning', `${COUNTS}\nerror: open /v/a: denied`),
+			child('stack:wiki', 'failed', '', 'no space left on device')
+		];
+		expect(readProblems(log, children, {})).toEqual([
+			{ code: 'unread', name: 'wiki', failed: false, detail: ['error: open /v/a: denied'] },
+			{ code: 'image', name: 'wiki', failed: true, detail: ['no space left on device'] }
 		]);
 	});
 });

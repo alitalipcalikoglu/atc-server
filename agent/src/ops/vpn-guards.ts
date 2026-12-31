@@ -6,6 +6,7 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { VPN_INTERFACE } from '../../../src/lib/shared/vpn.ts';
 import { exec } from '../exec.ts';
 import { log } from '../log.ts';
+import { oneAtATime } from '../one-at-a-time.ts';
 import { hasIpv6, hasProgram } from '../os/files.ts';
 import { platform } from '../os/index.ts';
 import { hasChain, rulesOnTheWay } from '../os/rule-path.ts';
@@ -144,17 +145,13 @@ function parseGuards(text: string): Guard[] {
 	}));
 }
 
-let guardTurn: Promise<unknown> = Promise.resolve();
 /**
  * One guard change at a time. The first guard also starts the watch on Docker, which applies the
  * stored ones: side by side both read the chain before either wrote, so every rule stood twice, and
  * two changes taking out the same old rule would have made the second one fail.
  */
-export function inGuardTurn<T>(work: () => Promise<T>): Promise<T> {
-	const run = guardTurn.then(work);
-	guardTurn = run.catch(() => undefined);
-	return run;
-}
+export const inGuardTurn = <T>(work: () => Promise<T>): Promise<T> =>
+	oneAtATime('vpn-guards', work);
 
 /**
  * Sets the guards on Docker's path, in IPv4 and, where Docker filters IPv6 too, IPv6: for every

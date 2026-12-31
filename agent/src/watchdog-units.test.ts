@@ -35,7 +35,9 @@ describe('the units of the watchdog', () => {
 	it('are put in place and the timer started, once', async () => {
 		const state = { active: false, enabled: false };
 		const { calls, systemctl } = fake(state);
-		expect(await ensureWatchdog({ from: install, to, systemctl })).toBe(true);
+		expect(await ensureWatchdog({ from: install, to, systemctl, unread: join(to, 'unread') })).toBe(
+			true
+		);
 		for (const unit of WATCHDOG_UNITS)
 			expect(await readFile(join(to, unit), 'utf8')).toBe(
 				await readFile(join(install, unit), 'utf8')
@@ -43,25 +45,46 @@ describe('the units of the watchdog', () => {
 		expect(calls).toContain('daemon-reload');
 		expect(calls).toContain('enable --now atc-watchdog.timer');
 		calls.length = 0;
-		expect(await ensureWatchdog({ from: install, to, systemctl })).toBe(false);
+		expect(await ensureWatchdog({ from: install, to, systemctl, unread: join(to, 'unread') })).toBe(
+			false
+		);
 		expect(calls).toEqual([
 			'is-active --quiet atc-watchdog.timer',
 			'is-enabled --quiet atc-watchdog.timer'
 		]);
 	});
 
+	// (the reading is owed, the guard is not put off for it)
+	it('start the timer although systemd could not read them now', async () => {
+		const state = { active: false, enabled: false };
+		const { calls, systemctl } = fake(state);
+		const broken: typeof systemctl = (args) =>
+			args[0] === 'daemon-reload' ? Promise.resolve({ code: 1 }) : systemctl(args);
+		const unread = join(to, 'unread');
+		await expect(ensureWatchdog({ from: install, to, systemctl: broken, unread })).rejects.toThrow(
+			'daemon-reload'
+		);
+		expect(calls).toContain('enable --now atc-watchdog.timer');
+		expect(await ensureWatchdog({ from: install, to, systemctl, unread })).toBe(true);
+		expect(calls).toContain('daemon-reload');
+	});
+
 	it('follow the release, and a timer somebody stopped is started again', async () => {
 		const state = { active: true, enabled: true };
 		const { calls, systemctl } = fake(state);
-		await ensureWatchdog({ from: install, to, systemctl });
+		await ensureWatchdog({ from: install, to, systemctl, unread: join(to, 'unread') });
 		await writeFile(join(to, 'atc-watchdog.timer'), 'old');
 		calls.length = 0;
-		expect(await ensureWatchdog({ from: install, to, systemctl })).toBe(true);
+		expect(await ensureWatchdog({ from: install, to, systemctl, unread: join(to, 'unread') })).toBe(
+			true
+		);
 		expect(calls).toContain('daemon-reload');
 		expect(calls).toContain('restart atc-watchdog.timer');
 		state.active = false;
 		calls.length = 0;
-		expect(await ensureWatchdog({ from: install, to, systemctl })).toBe(true);
+		expect(await ensureWatchdog({ from: install, to, systemctl, unread: join(to, 'unread') })).toBe(
+			true
+		);
 		expect(calls).not.toContain('daemon-reload');
 		expect(calls).toContain('enable --now atc-watchdog.timer');
 	});

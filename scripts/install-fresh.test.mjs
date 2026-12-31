@@ -445,7 +445,7 @@ test('the updater is told when the installer switched and went back by itself', 
 		'rm -f "$ATC_SWITCHED_BACK"\n',
 		'bash "$FROM/install.sh" --from "$FROM" --yes',
 		'elif [ -e "$ATC_SWITCHED_BACK" ]; then',
-		'state rolled_back "$PHASE" "new release failed after the switch; previous release restored"'
+		'"new release failed after the switch; previous release restored"'
 	];
 	const at = order.map((word) => update.indexOf(word));
 	assert.ok(
@@ -456,6 +456,69 @@ test('the updater is told when the installer switched and went back by itself', 
 		[...at].sort((a, b) => a - b),
 		at
 	);
+});
+
+// regression: an update from the command line never told the panel, and what was changed while it
+// could still go back was lost with the database
+test('the panel is closed to changes until the installer can no longer go back', () => {
+	const order = ['\tchanges_close\n\tSNAPSHOT=', 'txn_phase healthy\nchanges_open'].map((s) => {
+		assert.ok(install.includes(s), s);
+		return install.indexOf(s);
+	});
+	assert.ok(order[0] < order[1]);
+	const back = fn('switch_back');
+	assert.ok(back.indexOf('GOING_BACK=1') < back.indexOf('cleanup\n'));
+	assert.ok(back.indexOf('db_restore') < back.lastIndexOf('changes_open'));
+	const dir = mkdtempSync(join(tmpdir(), 'atc-closed-'));
+	try {
+		const run = (body, before) => {
+			if (before) writeFileSync(join(dir, 'changing.pid'), before);
+			const parts = ['changes_close', 'changes_open'].map(fn).join('\n');
+			const text = `set -euo pipefail\nCHANGING=${dir}/changing.pid\n${parts}\n${body}`;
+			const r = spawnSync('bash', ['-c', text], { encoding: 'utf8' });
+			assert.equal(r.stderr, '');
+			return r.stdout.trim();
+		};
+		const show = 'cat "$CHANGING" 2>/dev/null || echo open';
+		assert.equal(
+			run(`changes_close; [ "$(cat "$CHANGING")" = $$ ]; changes_open; ${show}`),
+			'open'
+		);
+		// a number that is another program's by now does not keep the mark from being written
+		const own = '[ "$(cat "$CHANGING")" = $$ ]';
+		assert.equal(run(`changes_close; ${own}; changes_open; ${show}`, String(process.pid)), 'open');
+		// the updater that runs the installer gets its mark back, one that was killed does not
+		const by = (pid) => `ATC_CHANGING_BY=${pid}; changes_close; ${own}; changes_open; ${show}`;
+		assert.equal(run(by(process.pid)), String(process.pid));
+		assert.equal(run(by(spawnSync('true').pid)), 'open');
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+// regression: going back restarted Caddy, and with it every site, although nothing of it had changed
+test('going back leaves Caddy running unless what it runs with was changed', () => {
+	const from = fn('switch_back');
+	const part = from.slice(from.indexOf('local caddy_unit='), from.indexOf('cp -a "$CONF_BEFORE'));
+	const end = from.split('\n').find((l) => l.includes('systemctl restart caddy'));
+	const run = (same, active) => {
+		const dir = mkdtempSync(join(tmpdir(), 'atc-back-'));
+		try {
+			writeFileSync(join(dir, 'before'), 'a');
+			writeFileSync(join(dir, 'atc.conf'), same ? 'a' : 'b');
+			const body = `systemctl() { [ "$1" = is-active ] && return ${active ? 0 : 1}; echo "$*"; }
+back() { ${part.replace('/etc/systemd/system/caddy.service.d/atc.conf', join(dir, 'atc.conf'))}
+${end}
+}
+CADDY_BEFORE=${join(dir, 'before')}; back`;
+			return spawnSync('bash', ['-c', body], { encoding: 'utf8' }).stdout;
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	};
+	assert.equal(run(true, true), '');
+	assert.equal(run(false, true), 'restart caddy\n');
+	assert.equal(run(true, false), 'restart caddy\n');
 });
 
 // regression: an older archive with a good checksum, offered under the newest name, was installed

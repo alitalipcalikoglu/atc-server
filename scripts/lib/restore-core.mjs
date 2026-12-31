@@ -11,20 +11,16 @@
 //   4. The panel must answer healthy; then the marker goes. The last three copies are kept.
 import {
 	chownSync,
-	closeSync,
 	copyFileSync,
 	existsSync,
-	fsyncSync,
 	mkdirSync,
-	openSync,
 	readdirSync,
 	readFileSync,
-	renameSync,
 	rmSync,
-	statSync,
-	writeFileSync
+	statSync
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { flush, removeDurable, renameDurable, writeDurable } from './durable.mjs';
 import { dropUnfinishedWork } from './unfinished-work.mjs';
 
 export const MARKER = 'restore-pending.json';
@@ -46,40 +42,6 @@ export class RestoreFailed extends Error {
 	}
 }
 
-/** Tests watch what was made durable through this; nothing else uses it. */
-let syncWatch = null;
-export const watchSyncs = (fn) => {
-	syncWatch = fn;
-};
-
-/** fsync of a file or a directory: a rename or a new entry only lasts once its directory is synced. */
-const flush = (path, flags = 'r') => {
-	const fd = openSync(path, flags);
-	try {
-		fsyncSync(fd);
-	} finally {
-		closeSync(fd);
-	}
-	syncWatch?.(path);
-};
-
-/** Writes a small file so that it is there, whole, after a power cut: the file, then its directory. */
-function writeDurable(path, content) {
-	const fd = openSync(path, 'w', 0o600);
-	try {
-		writeFileSync(fd, content);
-		fsyncSync(fd);
-	} finally {
-		closeSync(fd);
-	}
-	syncWatch?.(path);
-	flush(dirname(path));
-}
-/** Removes a file so that it stays removed after a power cut. */
-function removeDurable(path) {
-	rmSync(path, { force: true });
-	flush(dirname(path));
-}
 /** A new directory, with its entry in the parent synced. */
 function mkdirDurable(path, mode) {
 	if (existsSync(path)) return;
@@ -98,8 +60,7 @@ export function swapIn(src, dest) {
 	const st = statSync(src);
 	if (process.getuid?.() === 0) chownSync(tmp, st.uid, st.gid);
 	flush(tmp);
-	renameSync(tmp, dest);
-	flush(dirname(dest));
+	renameDurable(tmp, dest);
 }
 
 /** Copies every file of `from` into `to` the same way; with `exact`, files only `to` has go. */

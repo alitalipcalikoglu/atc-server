@@ -5,6 +5,7 @@ import { cutLine, newestThatFit } from '../answer-fit.ts';
 import { readFile } from 'node:fs/promises';
 import { uptime } from 'node:os';
 import { defineOp, type OpContext } from './registry.ts';
+import { endable } from '../endable.ts';
 import { exec } from '../exec.ts';
 import { watchdogEnds, withWatchdog } from '../watchdog-units.ts';
 import { platform } from '../os/index.ts';
@@ -483,6 +484,8 @@ defineOp('journal.query', async (p) => {
 	const entries = newestThatFit(parseJournalLines(r.stdout));
 	return { entries, cursor: entries.at(-1)?.cursor ?? null };
 });
+/** Of what journalctl complains about, the end is kept. */
+const SAID_KEPT = 2000;
 defineOp(
 	'journal.follow',
 	(p, ctx: OpContext) =>
@@ -490,7 +493,13 @@ defineOp(
 			const args = [...journalArgs(p), '-f', '-n', p.afterCursor ? '0' : '50'];
 			const child = spawn('journalctl', args, {
 				env: { PATH: '/usr/bin:/bin', ...SYSTEMCTL_ENV },
-				stdio: ['ignore', 'pipe', 'pipe']
+				stdio: ['ignore', 'pipe', 'pipe'],
+				detached: true
+			});
+			const ending = endable(child, { signal: ctx.signal });
+			let said = '';
+			child.stderr.on('data', (chunk: Buffer) => {
+				said = (said + chunk.toString('utf8')).slice(-SAID_KEPT);
 			});
 			const lines = new Lines(
 				(line) => {
@@ -504,9 +513,17 @@ defineOp(
 				lines.pushBytes(chunk);
 				wait();
 			});
-			child.on('error', (e) => reject(new AgentError('exec_failed', `journalctl: ${e.message}`)));
-			child.on('close', () => resolve({ ended: true as const }));
-			ctx.signal.addEventListener('abort', () => child.kill('SIGTERM'), { once: true });
+			child.on('error', (e) => {
+				ending.over();
+				reject(new AgentError('exec_failed', `journalctl: ${e.message}`));
+			});
+			child.on('close', (code) => {
+				ending.over();
+				if (code === 0 || ending.why) return resolve({ ended: true as const });
+				// a journal that cannot be read is no journal that is over
+				const why = said.trim().split('\n').at(-1) || `exit ${code ?? 'signal'}`;
+				reject(new AgentError('exec_failed', `journalctl: ${why}`));
+			});
 		})
 );
 

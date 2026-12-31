@@ -46,6 +46,14 @@ describe('cron', () => {
 		expect(cronMatches(even, at('2026-12-09T00:00:00'))).toBe(false);
 	});
 
+	// regression: the search ended after 366 days, so a task of 29 February had no next date
+	it('finds the next leap day, over the year 2100 too, and gives up on a day that never comes', () => {
+		const leap = parseCron('0 4 29 2 *');
+		expect(nextRun(leap, at('2026-12-31T00:00:00'))).toEqual(at('2028-02-29T04:00:00'));
+		expect(nextRun(leap, at('2096-03-01T00:00:00'))).toEqual(at('2104-02-29T04:00:00'));
+		expect(nextRun(parseCron('0 0 31 2 *'), at('2026-12-31T00:00:00'))).toBeNull();
+	});
+
 	it('runs a scheduled task once per matched minute and skips while running', async () => {
 		stopScheduler();
 		let runs = 0;

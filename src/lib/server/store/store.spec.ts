@@ -29,7 +29,6 @@ import {
 	installState,
 	readValues,
 	stillWanted,
-	storeWorkRunning,
 	getInstall,
 	StoreError
 } from '#lib/server/store/store.js';
@@ -57,7 +56,8 @@ import {
 	follow,
 	listJobs,
 	resetJobs,
-	startAnyJob as startJob
+	startAnyJob as startJob,
+	type Job
 } from '#lib/server/platform/jobs.js';
 import { pinImages } from './compose-import.js';
 import { removeOwnTemplate, saveOwnTemplate, SourceError, templateProblem } from './sources.js';
@@ -535,21 +535,6 @@ describe('image updates', () => {
 		);
 	});
 
-	// removing a store app while it was still installing deleted its rows and files under the job
-	it('names an install, update or stack job still at work on a stack', async () => {
-		const { resetJobs, startJob } = await import('#lib/server/platform/jobs.js');
-		resetJobs();
-		let finish = (): void => undefined;
-		const open = new Promise<void>((r) => (finish = r));
-		startJob('store.update:blog', () => open);
-		expect(storeWorkRunning('blog')).toBeDefined();
-		expect(storeWorkRunning('shop')).toBeUndefined();
-		finish();
-		await new Promise((r) => setTimeout(r, 0));
-		expect(storeWorkRunning('blog')).toBeUndefined();
-		resetJobs();
-	});
-
 	describe('update of an install', () => {
 		const D = `sha256:${'a'.repeat(64)}`;
 		const NOW = 'services:\n  ghost:\n    image: ghost:5\n';
@@ -1017,6 +1002,34 @@ describe('image updates', () => {
 			expect(did).toEqual([]);
 			expect(saved().pendingUpdate).toBeNull();
 			expect(saved().version).toBe('0.1.0');
+		});
+
+		// regression: a stop heard while the way back was written down came after the files had
+		// changed, and was taken for one that changed nothing: a failed update kept the new files
+		it('is not stopped any more once its way back is written down', async () => {
+			resetJobs();
+			const under: { job?: Job } = {};
+			const { s, did } = steps({
+				move: () => {
+					did.push(`stopped ${cancelJob(under.job?.id ?? '')}`);
+					return Promise.resolve();
+				},
+				write: (compose) =>
+					compose === NOW ? Promise.resolve() : Promise.reject(new Error('disk full'))
+			});
+			const web = { from: { service: 'a', port: 1 }, to: { service: 'b', port: 2 }, sites: [] };
+			const row = install({
+				pendingUpdate: encryptSecret(
+					JSON.stringify({ version: '0.1.0', compose: NOW, env: '', pins: {}, at: '', web })
+				)
+			});
+			const job = updateInstall(row, false, db, s);
+			under.job = job;
+			await expect(end(job)).rejects.toThrow(/disk full/);
+			expect(did).toContain('stopped false');
+			// it went back, and says so: no "nothing was changed"
+			expect(saved().pendingUpdate).toBeNull();
+			expect(job.error).toContain('0.1.0');
 		});
 
 		it('cannot be stopped any more once the files change', async () => {

@@ -26,7 +26,13 @@
 		notCovered: { title: m.backup_problem_not_covered, text: m.backup_problem_not_covered_text },
 		docker: { title: m.backup_problem_docker, text: m.backup_problem_docker_text },
 		volume: { title: m.backup_problem_volume, text: m.backup_problem_volume_text },
-		upload: { title: m.backup_problem_upload, text: m.backup_problem_upload_text }
+		upload: { title: m.backup_problem_upload, text: m.backup_problem_upload_text },
+		image: { title: m.backup_problem_image, text: m.backup_problem_image_text },
+		notEvery: { title: m.backup_problem_not_every, text: m.backup_problem_not_every_text },
+		unseen: { title: m.backup_problem_unseen, text: m.backup_problem_unseen_text },
+		gapsUnread: { title: m.backup_problem_gaps_unread, text: m.backup_problem_gaps_unread_text },
+		kindsUnread: { title: m.backup_problem_kinds_unread, text: m.backup_problem_kinds_unread_text },
+		partsList: { title: m.backup_problem_parts_list, text: m.backup_problem_parts_list_text }
 	};
 	const nameOf = (p: RunProblem): string => (p.name === 'files' ? m.backup_kind_files() : p.name);
 </script>

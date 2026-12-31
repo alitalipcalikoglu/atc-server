@@ -57,6 +57,16 @@ describe('lines that requests without a session cause', () => {
 		]);
 	});
 
+	// regression: with the clock set back, what was counted waited until it had caught up
+	it('are written although the clock was set back', () => {
+		flushGuests(T0, db);
+		countGuest('auth.login.fail', '203.0.113.7', db, T0 + 1);
+		const back = T0 - 86_400_000;
+		auditGuest('unknown', 'auth.login.fail', undefined, '203.0.113.8', db, back);
+		auditGuest('unknown', 'auth.login.fail', undefined, '203.0.113.8', db, back + GUEST_WINDOW_MS);
+		expect(lines().some((l) => l.includes('203.0.113.7 {"count":1'))).toBe(true);
+	});
+
 	// regression: by the full address every address of one device's /64 had lines of its own
 	it('takes the addresses of one /64 of IPv6 for one place', () => {
 		for (let i = 0; i < GUEST_LINES + 30; i++)
