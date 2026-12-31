@@ -18,7 +18,8 @@ import {
 	pm2Name,
 	runningTakers,
 	runningWork,
-	type Taker
+	type Taker,
+	runningApps
 } from './memory-watch.ts';
 
 const MB = 1024 ** 2;
@@ -326,5 +327,55 @@ describe('the control groups', () => {
 		expect(guardOn(file)).toBe(true);
 		writeFileSync(file, '');
 		expect(guardOn(file)).toBe(false);
+	});
+});
+
+// the environment of every app was read every second while memory was short, though it never changes
+describe('the names of the running apps', () => {
+	let base: string;
+	const environ = (pid: number, name: string | null) =>
+		writeFileSync(
+			join(base, `proc/${pid}/environ`),
+			name === null ? 'HOME=/root\0' : `pm_id=1\0name=${name}\0`
+		);
+	const start = (pid: number, name: string | null) => {
+		mkdirSync(join(base, `proc/${pid}`), { recursive: true });
+		writeFileSync(join(base, `proc/${pid}/status`), 'RssAnon:\t 100 kB\n');
+		environ(pid, name);
+	};
+	const group = () => join(base, 'system.slice/pm2-root.service');
+	const listed = (...pids: number[]) =>
+		writeFileSync(join(group(), 'cgroup.procs'), pids.join('\n') + '\n');
+	beforeEach(() => {
+		base = mkdtempSync(join(tmpdir(), 'atc-names-'));
+		mkdirSync(group(), { recursive: true });
+	});
+	afterEach(() => rmSync(base, { recursive: true, force: true }));
+
+	it('are read once for as long as the process is seen', () => {
+		const names: Parameters<typeof runningApps>[3] = new Map();
+		const look = (now: number) =>
+			runningApps(base, join(base, 'proc'), now, names).map((t) => t.name);
+		start(10, null);
+		start(20, 'shop');
+		listed(10, 20);
+		expect(look(0)).toEqual(['shop']);
+		environ(20, 'not read again');
+		expect(look(1000)).toEqual(['shop']);
+		// pm2 had just made it: it gets its name a moment later
+		start(30, null);
+		listed(10, 20, 30);
+		expect(look(2000)).toEqual(['shop']);
+		environ(30, 'blog');
+		expect(look(3000)).toEqual(['shop', 'blog']);
+		// one that went leaves its number to somebody else
+		listed(10, 30);
+		look(4000);
+		start(20, 'mail');
+		listed(10, 20, 30);
+		expect(look(5000)).toEqual(['mail', 'blog']);
+		// nothing was looked at for a while: nothing is known any more
+		environ(20, 'news');
+		expect(look(60_000)).toEqual(['news', 'blog']);
 	});
 });

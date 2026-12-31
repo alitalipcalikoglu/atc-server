@@ -192,6 +192,54 @@ it('tells of one missing limit without giving up on the others', async () => {
 	}
 });
 
+// three files of every app were read every ten seconds, for limits that do not go by themselves
+it('reads the limits back when they were written, and every few minutes', async () => {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+	try {
+		limits('app-490', { cpu: '100', memory: '1000', pids: '2048' });
+		const hold = vi.fn(() => Promise.resolve());
+		let started = 0;
+		await watchApps(hold, { place: () => Promise.resolve(started), delegated, group, proc });
+		expect(hold).toHaveBeenCalledTimes(1);
+		// taken away from outside: seen within minutes, not at the next look
+		limits('app-490', { cpu: '100', memory: '', pids: '2048' });
+		await pass(60_000);
+		expect(hold).toHaveBeenCalledTimes(1);
+		await pass(5 * 60_000);
+		expect(hold.mock.calls.length).toBeGreaterThan(1);
+		expect(appLimitsMissing()).toEqual(['memory']);
+		limits('app-490', { cpu: '100', memory: '1000', pids: '2048' });
+		await pass(10_000);
+		expect(appLimitsMissing()).toEqual([]);
+		// something new was started: written and read back at once
+		started = 1;
+		limits('app-490', { cpu: '100', memory: '', pids: '2048' });
+		await pass(60_000);
+		expect(appLimitsMissing()).toEqual(['memory']);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+// regression: what the panel started was moved by the panel's own call; when writing its limit failed
+// there, the watch had moved nothing itself and looked at the limits minutes later
+it('writes the limits of what was moved outside its own look', async () => {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+	try {
+		const hold = vi.fn(() => Promise.resolve());
+		await watchApps(hold, { place: () => Promise.resolve(0), delegated, group, proc });
+		await pass(30_000);
+		expect(hold).toHaveBeenCalledTimes(1);
+		process(20, 490);
+		writeFileSync(join(group, 'cgroup.procs'), '20\n');
+		expect(await placeApps({ group, proc, limit: () => Promise.resolve() })).toBeGreaterThan(0);
+		await pass(10_000);
+		expect(hold.mock.calls.length).toBeGreaterThan(1);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
 // regression: with a unit systemd keeps to itself nothing was looked at again, and nobody was told
 it('says so when the groups are not left to it, and begins once they are', async () => {
 	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });

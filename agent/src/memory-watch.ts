@@ -32,6 +32,9 @@ const AGAIN_MS = 10 * 60_000;
 const GROWTH_MS = 60_000;
 /** A growth below this says nothing about who did it. */
 const GROWTH_MIN = 64 * MB;
+/** Who holds how much is written down this often; closer to the floor every second. */
+const NOTE_MS = 3_000;
+const NOTE_CLOSE_MS = 1_000;
 /**
  * Ended although nobody saw them grow, at most this many within `AGAIN_MS`: when that did not help,
  * something else takes the memory, and the next one would be ended for nothing too.
@@ -136,7 +139,8 @@ export class MemoryWatch {
 		if (free >= floorBytes(m.totalBytes)) {
 			this.low = 0;
 			// who holds how much is read only when it may be needed soon
-			if (free < m.totalBytes * 0.35) this.remember(now);
+			if (free < m.totalBytes * 0.35)
+				this.remember(now, free > m.totalBytes * 0.15 ? NOTE_MS : NOTE_CLOSE_MS);
 			else this.seen.length = 0;
 			return wait;
 		}
@@ -219,9 +223,9 @@ export class MemoryWatch {
 		while (this.seen[0] && this.seen[0].at < now - GROWTH_MS) this.seen.shift();
 	}
 
-	private remember(now: number): void {
+	private remember(now: number, every: number): void {
 		const last = this.seen.at(-1);
-		if (last && now - last.at < 1_000) return;
+		if (last && now - last.at < every) return;
 		this.forgetOld(now);
 		this.seen.push({ at: now, bytes: new Map(this.d.takers().map((t) => [t.id, t.bytes])) });
 	}
@@ -286,7 +290,32 @@ export const pm2Name = (environ: string): string | null =>
 		: null;
 
 const PM2_GROUP = 'system.slice/pm2-root.service';
-export function runningApps(cgroup = CGROUP, proc = '/proc'): Taker[] {
+/** How long what is known of a process counts; its number may belong to another one after that. */
+const KNOWN_MS = 5_000;
+type Known = { name: string | null; at: number; looks: number };
+/**
+ * The names of the processes seen at the last look. A process keeps the environment it was started
+ * with, and it was read anew every second, for every app, while memory was short. One without a name
+ * is asked a second time: pm2 has just made it and it still carries pm2's own environment.
+ */
+const processNames = new Map<string, Known>();
+function nameOf(pid: string, proc: string, now: number, names: Map<string, Known>): string | null {
+	const last = names.get(pid);
+	const known = last && now - last.at < KNOWN_MS ? last : undefined;
+	if (known && (known.name !== null || known.looks > 1)) {
+		known.at = now;
+		return known.name;
+	}
+	const name = pm2Name(text(`${proc}/${pid}/environ`));
+	names.set(pid, { name, at: now, looks: (known?.looks ?? 0) + 1 });
+	return name;
+}
+export function runningApps(
+	cgroup = CGROUP,
+	proc = '/proc',
+	now = Date.now(),
+	names = processNames
+): Taker[] {
 	const top = `${cgroup}/${PM2_GROUP}`;
 	// pm2 and what it just started, and the groups of the apps (app-groups.ts)
 	let groups: string[] = [];
@@ -297,18 +326,19 @@ export function runningApps(cgroup = CGROUP, proc = '/proc'): Taker[] {
 	} catch {
 		// pm2 does not run
 	}
-	return [top, ...groups]
+	const pids = [top, ...groups]
 		.map((dir) => text(`${dir}/cgroup.procs`))
 		.join('\n')
 		.split('\n')
-		.filter(Boolean)
-		.flatMap((pid) => {
-			const name = pm2Name(text(`${proc}/${pid}/environ`));
-			const rss = Number(/^RssAnon:\s+(\d+)/m.exec(text(`${proc}/${pid}/status`))?.[1] ?? 0) * 1024;
-			return name && rss > 0
-				? [{ kind: 'app' as const, id: pid, name, bytes: rss, last: false }]
-				: [];
-		});
+		.filter(Boolean);
+	const here = new Set(pids);
+	for (const pid of names.keys()) if (!here.has(pid)) names.delete(pid);
+	return pids.flatMap((pid) => {
+		const name = nameOf(pid, proc, now, names);
+		if (name === null) return [];
+		const rss = Number(/^RssAnon:\s+(\d+)/m.exec(text(`${proc}/${pid}/status`))?.[1] ?? 0) * 1024;
+		return rss > 0 ? [{ kind: 'app' as const, id: pid, name, bytes: rss, last: false }] : [];
+	});
 }
 
 const folders = (dir: string): string[] => {

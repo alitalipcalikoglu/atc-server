@@ -23,6 +23,8 @@ const EVERY_MS = 10_000;
 /** So many looks in a row that failed are no accident. */
 const REFUSED = 5;
 const REFUSED_MS = 5 * 60_000;
+/** A written limit does not go by itself: it is read back this often, for one changed from outside. */
+const CHECK_MS = 5 * 60_000;
 let failures = 0;
 let lacking: AppLimit[] = [];
 /** The limits the apps run without, as far as that is no passing thing (agent.ping). */
@@ -56,6 +58,12 @@ type Deps = {
 	proc?: string;
 	limit?: (pid: string) => Promise<unknown>;
 };
+
+/**
+ * A process was moved, or the groups were given a controller, since the watch looked: whoever did it.
+ * The panel moves what it starts as well (ops/pm2.ts), and the watch found nothing to move then.
+ */
+let regrouped = false;
 
 /**
  * Puts each process that is not in the group of its account yet there; how many were moved. When
@@ -92,6 +100,7 @@ export async function placeApps({
 				if ((e as NodeJS.ErrnoException).code === 'ESRCH') continue;
 				throw e;
 			}
+			regrouped = true;
 			now++;
 		}
 		moved += now;
@@ -106,6 +115,7 @@ export async function placeApps({
 	const next = ALL.filter((c) => has.includes(c) && !given.includes(c));
 	if (next.length) {
 		await writeFile(`${group}/cgroup.subtree_control`, next.map((c) => `+${c}`).join(' '));
+		regrouped = true;
 		// those made before the group could be given a limit
 		for (const name of names) if (name.startsWith('app-')) await cap(`${group}/${name}`);
 	}
@@ -182,6 +192,7 @@ export async function watchApps(
 	let heldAt = 0;
 	/** Looks in a row that found a limit missing. */
 	let short = 0;
+	let checkedAt = 0;
 	/** What the unit is not allowed to do itself; true when there is nothing more to do for now. */
 	const notOurs = async (): Promise<boolean> => {
 		if (ours) return false;
@@ -196,24 +207,33 @@ export async function watchApps(
 		failures = running ? REFUSED : 0;
 		return true;
 	};
+	/** A look that came to its end. */
+	const settled = (missing: AppLimit[]): void => {
+		if (failures >= REFUSED) log.info('the apps have groups of their own again');
+		failures = 0;
+		lacking = missing;
+	};
 	const look = async (): Promise<void> => {
 		if (await notOurs()) return;
-		if ((await place()) > 0) held = false;
+		if ((await place()) > 0 || regrouped) held = false;
+		regrouped = false;
+		const wrote = !held;
 		if (!held || (short >= REFUSED && Date.now() - heldAt > REFUSED_MS)) {
 			await hold();
 			held = true;
 			heldAt = Date.now();
 		}
 		await noteKills(group);
+		// three files of every app
+		if (!wrote && short === 0 && Date.now() - checkedAt < CHECK_MS) return settled([]);
 		const missing = await missingLimits(group);
+		checkedAt = Date.now();
 		short = missing.length ? short + 1 : 0;
 		// written once more; an app that is just being started has none for a moment
 		if (missing.length && short < REFUSED) held = false;
 		if (short === REFUSED)
 			log.warn({ missing }, 'the kernel does not hold every limit of the apps');
-		if (failures >= REFUSED) log.info('the apps have groups of their own again');
-		failures = 0;
-		lacking = short >= REFUSED ? missing : [];
+		settled(short >= REFUSED ? missing : []);
 	};
 	const turn = async (): Promise<void> => {
 		try {
