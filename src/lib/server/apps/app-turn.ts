@@ -17,7 +17,7 @@ export const inAppTurn = turns.inTurn;
 
 /**
  * What each pm2 operation is to the processes of an app. `turn`: it changes them, so it is asked for
- * through `changeProcess` only (app-turn.spec.ts reads the sources for others). `all`: it is about
+ * through `changeProcess` only (the lint rule `process-turn` looks for others). `all`: it is about
  * every app at once and has its own condition. `list`: it only makes the list that was read old.
  */
 export const PM2_OPS: Record<

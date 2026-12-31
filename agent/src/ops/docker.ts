@@ -12,6 +12,7 @@ import { platform } from '../os/index.ts';
 import { read } from '../os/files.ts';
 import { writeRootFile } from '../root-file.ts';
 import { isDeepStrictEqual } from 'node:util';
+import { exec } from '../exec.ts';
 import { forgetStarts } from '../os/units.ts';
 export * from './docker-engine.ts';
 export * from './compose-judge.ts';
@@ -82,16 +83,20 @@ export const DAEMON_SETTINGS = {
 
 /** The settings file with room for more networks, or null: it is not as an earlier panel wrote it. */
 export function withMoreNetworks(text: string): string | null {
-	const earlier = { ...DAEMON_SETTINGS, 'default-address-pools': undefined };
+	const ours: Record<string, unknown> = DAEMON_SETTINGS;
+	const pools = 'default-address-pools';
 	try {
-		return isDeepStrictEqual(JSON.parse(text), JSON.parse(JSON.stringify(earlier)))
-			? daemonFile()
-			: null;
+		const now = JSON.parse(text) as Record<string, unknown>;
+		// three shapes were written over time, each with a part of what is written now
+		const asWritten =
+			['ip', 'log-driver', 'log-opts'].every((key) => key in now) &&
+			Object.entries(now).every(([key, value]) => isDeepStrictEqual(value, ours[key]));
+		return asWritten && !(pools in now) ? daemonFile({ ...now, [pools]: ours[pools] }) : null;
 	} catch {
 		return null;
 	}
 }
-const daemonFile = (): string => JSON.stringify(DAEMON_SETTINGS, null, 2) + '\n';
+const daemonFile = (settings: object): string => JSON.stringify(settings, null, 2) + '\n';
 const DAEMON_FILE = '/etc/docker/daemon.json';
 
 /**
@@ -101,6 +106,9 @@ const DAEMON_FILE = '/etc/docker/daemon.json';
 export async function moreNetworks(): Promise<boolean> {
 	const next = withMoreNetworks(await read(DAEMON_FILE));
 	if (next === null) return false;
+	// said on its command line as well, Docker would not start with it in the file
+	const { stdout } = await exec('systemctl', ['cat', 'docker'], { timeoutMs: 10_000 });
+	if (stdout.includes('default-address-pool')) return false;
 	await writeRootFile(DAEMON_FILE, next);
 	return true;
 }
@@ -141,7 +149,7 @@ defineOp('docker.install', async (_p, ctx) => {
 	// default bind address: published ports stay on loopback unless Caddy fronts them
 	if (!existsSync(DAEMON_FILE)) {
 		await mkdir('/etc/docker', { recursive: true });
-		await writeFile(DAEMON_FILE, daemonFile(), { mode: 0o644 });
+		await writeFile(DAEMON_FILE, daemonFile(DAEMON_SETTINGS), { mode: 0o644 });
 		await forgetStarts('docker');
 		await step('systemctl', ['restart', 'docker'], { timeoutMs: 120_000 });
 	}

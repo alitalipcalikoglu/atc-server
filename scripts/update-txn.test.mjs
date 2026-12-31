@@ -279,7 +279,8 @@ test('a record that is not root-only or names no release folder is refused', () 
 test('kept settings are followed out of the data folder of the panel, never into it', () => {
 	for (const [name, where, mode, ok] of [
 		['beside it', 'var/lib/atc-server-settings-kept-x', 0o755, true],
-		['in it', 'var/lib/atc-server/settings-kept-x', 0o770, false]
+		['in it', 'var/lib/atc-server/settings-kept-x', 0o770, false],
+		['gone', null, 0o755, true]
 	]) {
 		const { r, app } = server();
 		try {
@@ -289,14 +290,18 @@ test('kept settings are followed out of the data folder of the panel, never into
 			assert.equal(begin(r, app).status, 0);
 			switchHalfway(r, app);
 			const conf = join(r, 'var/lib/atc-server/.update/conf');
-			const kept = join(r, where);
-			renameSync(conf, kept);
-			chmodSync(kept, 0o700);
+			const kept = join(r, where ?? 'nowhere');
+			if (where) {
+				renameSync(conf, kept);
+				chmodSync(kept, 0o700);
+			} else rmSync(conf, { recursive: true });
 			symlinkSync(kept, conf);
 			const res = boot(r);
 			assert.equal(res.status === 0, ok, `${name}: ${res.stderr}`);
 			const env = readFileSync(join(r, 'etc/atc-server/panel.env'), 'utf8');
-			assert.equal(env.includes('NEW_KEY'), !ok, name);
+			assert.equal(env.includes('NEW_KEY'), !ok || !where, name);
+			assert.equal(readlinkSync(join(app, 'current')).endsWith('1.0.0-a'), ok, name);
+			if (!where) continue;
 			// (the record goes when it is done, what was kept stays)
 			assert.ok(existsSync(join(kept, 'panel.env')), name);
 		} finally {

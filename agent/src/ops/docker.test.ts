@@ -441,6 +441,14 @@ describe('what Docker says of itself', () => {
 		}
 		const earlier = { ...DAEMON_SETTINGS, 'default-address-pools': undefined };
 		expect(JSON.parse(withMoreNetworks(JSON.stringify(earlier))!)).toEqual(DAEMON_SETTINGS);
+		// what the first panels wrote: it gets the networks and nothing else
+		const { ip, 'log-driver': driver, 'log-opts': opts } = earlier;
+		const first = { ip, 'log-driver': driver, 'log-opts': opts };
+		expect(JSON.parse(withMoreNetworks(JSON.stringify(first))!)).toEqual({
+			...first,
+			'default-address-pools': pools
+		});
+		expect(withMoreNetworks('{}')).toBeNull();
 		// a file somebody changed is theirs
 		expect(withMoreNetworks(JSON.stringify({ ...earlier, dns: ['1.1.1.1'] }))).toBeNull();
 		expect(withMoreNetworks(JSON.stringify(DAEMON_SETTINGS))).toBeNull();

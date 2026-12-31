@@ -25,7 +25,7 @@ The containers' persistent data is in volumes. Deleting a volume deletes the dat
 
 Containers on the same network reach each other by name. You can also create a network that has no way out to the outside. Docker cannot change a network in place: editing deletes the network and creates it again with the new settings, and it cannot be done while a container is connected. The built-in networks and the panel's `atc` network cannot be deleted.
 
-Every stack and every store app has a network of its own. By itself, Docker has room for about thirty networks. A Docker that the panel installed has room for more than five hundred. On a server installed with 1.93.10 or earlier, this applies after Docker is restarted once. If Docker was there before the panel, add the ranges to `/etc/docker/daemon.json` yourself with `default-address-pools`.
+Every stack and every store app has a network of its own. By itself, Docker has room for about thirty networks. A Docker that the panel installed has room for more than five hundred. On a server installed with 1.93.10 or earlier, this applies after Docker is restarted once. If Docker was there before the panel, or you changed its settings file, add the ranges to `/etc/docker/daemon.json` yourself with `default-address-pools`.
 
 ## Stacks
 

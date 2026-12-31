@@ -241,28 +241,24 @@ export function checkNoticeText(path, text) {
 	const p = norm(path);
 	if (!p.startsWith('src/lib/server/') || /\.spec\.ts$/.test(p)) return [];
 	const lines = text.split(/\r?\n/);
-	// elsewhere the title a notification is given
-	if (!p.startsWith('src/lib/server/notify/'))
-		return [
-			...text.matchAll(/\b(?:fire|notify|resolve|resolveMissing)\((?:(?!\n\t*\}\)|;\n)[^])*/g)
-		]
-			.map((m) => ({ at: m[0].search(/\btitle:\s*['`]/), from: m.index }))
-			.filter((m) => m.at >= 0)
-			.map((m) => text.slice(0, m.from + m.at).split('\n').length)
-			.filter((line) => !allowed(lines, line - 1, 'notice-literal'))
-			.map((line) => ({ path, line, rule: 'notice-literal', message: NOTICE_MESSAGE }));
-	return lines.flatMap((line, i) =>
+	const found = (line) => ({ path, line, rule: 'notice-literal', message: NOTICE_MESSAGE });
+	// the title a notification is given, one word of it too
+	const titles = [
+		...text.matchAll(/\b(?:fire|notify|resolve|resolveMissing)\((?:(?!\n\t*\}\)|;\n)[^])*/g)
+	]
+		.map((m) => ({ at: m[0].search(/\btitle:\s*['`]/), from: m.index }))
+		.filter((m) => m.at >= 0)
+		.map((m) => text.slice(0, m.from + m.at).split('\n').length)
+		.filter((line) => !allowed(lines, line - 1, 'notice-literal'));
+	if (!p.startsWith('src/lib/server/notify/')) return titles.map(found);
+	const sentences = lines.flatMap((line, i) =>
 		[...line.matchAll(NOTICE_LITERAL)]
 			// two words in a row of fixed text: "HTTP ${status}" and codes pass
 			.filter((m) => /\p{L}{2,} \p{L}{2,}/u.test(m[2].replace(/\$\{[^}]*\}/g, '#')))
 			.filter(() => !isComment(line.trim()) && !allowed(lines, i, 'notice-literal'))
-			.map(() => ({
-				path,
-				line: i + 1,
-				rule: 'notice-literal',
-				message: NOTICE_MESSAGE
-			}))
+			.map(() => i + 1)
 	);
+	return [...new Set([...titles, ...sentences])].map(found);
 }
 
 // cookie-options: every cookie is written and removed through src/lib/server/auth/cookies.ts, where

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	readdirSync,
@@ -102,6 +103,19 @@ test('the settings of before come back, Caddy is restarted only when its own cha
 		);
 		assert.equal(lost, 'lost\n1');
 		assert.equal(readFileSync(caddy, 'utf8'), 'old');
+		// regression: the folder of the record stands in one of the panel's, which could put another
+		// under its name; what was in there became the settings of a service of root
+		chmodSync(kept, 0o777);
+		writeFileSync(caddy, 'new');
+		const planted = sh(
+			'settings_back "$1" "$2" "$3" || echo refused; echo $CADDY_MOVED',
+			kept,
+			conf,
+			caddy
+		);
+		assert.equal(planted, 'refused\n0');
+		assert.equal(readFileSync(caddy, 'utf8'), 'new');
+		chmodSync(kept, 0o700);
 		// regression: the message named a copy that was deleted with the record a moment later
 		const back2 = `${kept}-there`;
 		sh(

@@ -101,7 +101,8 @@ txn_trusted() {
 	# (settings_lost leaves links to the copies it kept: what they lead to, and the folder that
 	# stands in, are root's alone too, or the panel could put its own there)
 	for f in "$TXN_DIR/conf" "$TXN_DIR/caddy.conf"; do
-		[ -L "$f" ] || continue
+		# (one that leads nowhere is a copy that is missing, and the way back goes on without it)
+		[ -L "$f" ] && [ -e "$f" ] || continue
 		to="$(readlink -f "$f")" && txn_own "$to" && txn_own "$(dirname "$to")" || return 1
 	done
 }

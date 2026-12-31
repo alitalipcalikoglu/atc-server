@@ -1214,6 +1214,7 @@ describe('checkSource() unit cases', () => {
 			rules('src/lib/server/notify/index.spec.ts', "title: 'Test notification'"),
 			[]
 		);
+		assert.deepEqual(rules(at, 'fire(kind, id, { title: `${name} down` });'), ['notice-literal']);
 		const other = 'src/lib/server/sites/sites.ts';
 		assert.deepEqual(rules(other, "error: 'two words'"), []);
 		assert.deepEqual(rules(other, "fire('site.down', id, {\n	severity,\n	title: `down`\n});"), [

@@ -442,12 +442,17 @@ ATC_UPDATE_LIB=1 . "$stage/install/update.sh"
 # of these, or an earlier `settings_back`. Each is described in install/update.sh.
 CADDY_MOVED=0
 settings_back() { # settings_back <copies folder> <settings folder> <Caddy override>
-	local rc=0
-	{ [ -d "$1/conf" ] && cp -a "$1/conf/." "$2/"; } || rc=1
+	local rc=0 was="$PWD"
+	# From inside the folder, once it is known to be this user's alone: the folder it stands in may be
+	# the panel's, which could put one of its own under the name, and root would install what is in it
+	cd "$1" || return 1
+	if [ "$(stat -c %u .)" != "$(id -u)" ] || [ $((0$(stat -c %a .) & 022)) != 0 ]; then cd "$was"; return 1; fi
+	{ [ -d conf ] && cp -a conf/. "$2/"; } || rc=1
 	# each on its own: Caddy serves every site, whatever became of the settings of the panel
-	if [ -f "$1/caddy.conf" ] && ! cmp -s "$1/caddy.conf" "$3"; then
-		if install -D -m 0644 "$1/caddy.conf" "$3"; then CADDY_MOVED=1; else rc=1; fi
+	if [ -f caddy.conf ] && ! cmp -s caddy.conf "$3"; then
+		if install -D -m 0644 caddy.conf "$3"; then CADDY_MOVED=1; else rc=1; fi
 	fi
+	cd "$was"
 	return "$rc"
 }
 settings_lost() { # settings_lost <copies folder>
