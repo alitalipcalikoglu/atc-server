@@ -18,7 +18,7 @@ ATC Server'ın kodunu değiştirenler içindir. Ürünün ne yaptığı öbür b
 | `src/lib/server/platform` | Konusu olmayan ortak parçalar: işler, zamanlayıcı, sıralar, form ve hata yanıtları, denetim günlüğü. |
 | `src/lib/server/panel` | Panelin kendisi: güncelleme, bakım, adres, arama, ana sayfa. |
 | `src/lib/server/host` | Sunucu: dosyalar, diskler, hizmetler, görevler, uçbirim, ölçümler. |
-| `src/lib/server/<konu>` | `apps`, `sites`, `docker`, `images` (depodaki Dockerfile'dan uygulama), `databases`, `backup`, `git`, `mail`, `servers`, `vpn`, `dns`, `notify`, `store`, `uptime`, `security`, `auth`, `caddy`. |
+| `src/lib/server/<konu>` | `apps`, `sites`, `docker`, `images` (depodaki Dockerfile'dan uygulama), `databases`, `backup`, `git`, `mail`, `depot` (yedek hizmeti), `servers`, `vpn`, `dns`, `notify`, `store`, `uptime`, `security`, `auth`, `caddy`. |
 | `src/lib/server/db` | Veritabanı şeması (`schema.ts`); geçişler `drizzle/` içindedir. |
 | `src/lib/shared` | Panelin ve ajanın birlikte kullandığı saf kod. |
 | `src/lib/*.ts` | Panel sunucusunun ve sayfaların birlikte kullandığı saf kod: türler, sabitler, kurallar. Sayfanın panele sorduğu istekler ayrı dosyadadır. |

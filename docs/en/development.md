@@ -18,7 +18,7 @@ For people who change ATC Server's code. What the product does is in the other d
 | `src/lib/server/platform` | Shared parts that have no topic: jobs, the scheduler, queues, form and error answers, the audit log. |
 | `src/lib/server/panel` | The panel itself: update, maintenance, address, search, home page. |
 | `src/lib/server/host` | The server: files, disks, services, tasks, terminal, measurements. |
-| `src/lib/server/<topic>` | `apps`, `sites`, `docker`, `images` (an app from a Dockerfile in a repository), `databases`, `backup`, `git`, `mail`, `servers`, `vpn`, `dns`, `notify`, `store`, `uptime`, `security`, `auth`, `caddy`. |
+| `src/lib/server/<topic>` | `apps`, `sites`, `docker`, `images` (an app from a Dockerfile in a repository), `databases`, `backup`, `git`, `mail`, `depot` (the backup service), `servers`, `vpn`, `dns`, `notify`, `store`, `uptime`, `security`, `auth`, `caddy`. |
 | `src/lib/server/db` | The database schema (`schema.ts`). The migrations are in `drizzle/`. |
 | `src/lib/shared` | Pure code that the panel and the agent use together. |
 | `src/lib/*.ts` | Pure code that the panel server and the pages use together: types, constants, rules. The requests that a page makes to the panel are in a separate file. |
