@@ -104,18 +104,6 @@
 	const memMax = $derived(
 		memoryScale(stats?.memory.totalBytes ?? points.at(-1)?.memTotal ?? 0, points)
 	);
-	const chartRows = $derived(
-		points.map((p) => ({
-			...p,
-			cpu: p.cpuPct,
-			mem: p.memUsed,
-			swap: p.swapUsed,
-			rx: p.netRx,
-			tx: p.netTx,
-			read: p.diskRead,
-			write: p.diskWrite
-		}))
-	);
 	const memPercent = $derived(
 		stats && stats.memory.totalBytes > 0
 			? (stats.memory.usedBytes / stats.memory.totalBytes) * 100
@@ -246,47 +234,47 @@
 					<SectionCard title={m.chart_cpu()} class="min-w-0" tools={chartTools}>
 						<MetricChart
 							title={m.chart_cpu()}
-							data={chartRows}
+							data={points}
 							{range}
 							format="percent"
 							max={100}
-							series={[{ key: 'cpu', label: m.chart_series_cpu(), color: 'var(--chart-1)' }]}
+							series={[{ key: 'cpuPct', label: m.chart_series_cpu(), color: 'var(--chart-1)' }]}
 						/>
 					</SectionCard>
 					<SectionCard title={m.chart_memory()} class="min-w-0" tools={chartTools}>
 						<MetricChart
 							title={m.chart_memory()}
-							data={chartRows}
+							data={points}
 							{range}
 							format="bytes"
 							max={memMax}
 							series={[
-								{ key: 'mem', label: m.chart_series_mem(), color: 'var(--chart-2)' },
-								{ key: 'swap', label: m.chart_series_swap(), color: 'var(--chart-3)' }
+								{ key: 'memUsed', label: m.chart_series_mem(), color: 'var(--chart-2)' },
+								{ key: 'swapUsed', label: m.chart_series_swap(), color: 'var(--chart-3)' }
 							]}
 						/>
 					</SectionCard>
 					<SectionCard title={m.chart_network()} class="min-w-0" tools={chartTools}>
 						<MetricChart
 							title={m.chart_network()}
-							data={chartRows}
+							data={points}
 							{range}
 							format="rate"
 							series={[
-								{ key: 'rx', label: m.chart_series_rx(), color: 'var(--chart-1)' },
-								{ key: 'tx', label: m.chart_series_tx(), color: 'var(--chart-4)' }
+								{ key: 'netRx', label: m.chart_series_rx(), color: 'var(--chart-1)' },
+								{ key: 'netTx', label: m.chart_series_tx(), color: 'var(--chart-4)' }
 							]}
 						/>
 					</SectionCard>
 					<SectionCard title={m.chart_disk_io()} class="min-w-0" tools={chartTools}>
 						<MetricChart
 							title={m.chart_disk_io()}
-							data={chartRows}
+							data={points}
 							{range}
 							format="rate"
 							series={[
-								{ key: 'read', label: m.chart_series_read(), color: 'var(--chart-2)' },
-								{ key: 'write', label: m.chart_series_write(), color: 'var(--chart-5)' }
+								{ key: 'diskRead', label: m.chart_series_read(), color: 'var(--chart-2)' },
+								{ key: 'diskWrite', label: m.chart_series_write(), color: 'var(--chart-5)' }
 							]}
 						/>
 					</SectionCard>

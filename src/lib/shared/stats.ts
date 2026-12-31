@@ -57,7 +57,9 @@ export function appendLive(
 	const last = points.at(-1);
 	if (last && Date.parse(next.at) <= Date.parse(last.at)) return [...points];
 	const from = Date.parse(next.at) - windowMs;
-	return [...points, next].filter((p) => Date.parse(p.at) >= from);
+	// the oldest are first: the search ends at the first that stays
+	const first = points.findIndex((p) => Date.parse(p.at) >= from);
+	return first < 0 ? [next] : [...points.slice(first), next];
 }
 
 /**

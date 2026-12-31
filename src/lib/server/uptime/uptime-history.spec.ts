@@ -247,6 +247,16 @@ describe('history', () => {
 		const t = performance.now();
 		for (let i = 0; i < 20; i++) uptimePercents(state.db!, now);
 		expect((performance.now() - t) / 20).toBeLessThan(20);
+		// the finished hours are read once an hour, and again once a check asks something else
+		const read = vi.spyOn(state.db!, 'select');
+		uptimePercents(state.db!, now);
+		const again = read.mock.calls.length;
+		state.db!.update(uptimeCheck).set({ historyFrom: '2026-12-10T00:00:00.000Z' }).run();
+		read.mockClear();
+		uptimePercents(state.db!, now);
+		expect(read.mock.calls.length).toBe(again + 3);
+		read.mockRestore();
+		state.db!.update(uptimeCheck).set({ historyFrom: null }).run();
 		expect(uptimePercents(state.db!, now).get(blog)?.['30d']).toBeCloseTo(99, 0);
 	});
 

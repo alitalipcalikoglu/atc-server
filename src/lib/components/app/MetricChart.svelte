@@ -1,13 +1,27 @@
+<script module lang="ts">
+	export type MetricFormat = 'percent' | 'bytes' | 'rate' | 'number' | 'ms';
+	export type MetricSeries = { key: string; label: string; color: string };
+	export type MetricRow = { at: string; [key: string]: number | string };
+
+	type Dated = { at: Date; [key: string]: number | string | Date };
+	const known = new WeakMap<MetricRow, Dated>();
+	/**
+	 * A sample as the chart reads it, made once: a live sample came every five seconds, and each of
+	 * the page's charts copied all seven hundred of the hour for it.
+	 */
+	function dated(row: MetricRow): Dated {
+		let made = known.get(row);
+		if (!made) known.set(row, (made = { ...row, at: new Date(row.at) }));
+		return made;
+	}
+</script>
+
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import ChartContainer from '#lib/components/ui/chart/chart-container.svelte';
 	import { formatBytes, formatPercent, formatRate } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-
-	export type MetricFormat = 'percent' | 'bytes' | 'rate' | 'number' | 'ms';
-	export type MetricSeries = { key: string; label: string; color: string };
-	export type MetricRow = { at: string; [key: string]: number | string };
 
 	let {
 		title,
@@ -51,7 +65,7 @@
 	// Labels only: colours go straight to the series as CSS variables, so the container never emits
 	// its theme <style> element (the CSP forbids inline styles).
 	const config = $derived(Object.fromEntries(series.map((s) => [s.key, { label: s.label }])));
-	const rows = $derived(data.map((d) => ({ ...d, at: new Date(d.at) })));
+	const rows = $derived(data.map(dated));
 	// Fixed 2-digit clock for a day or less; date + hour for longer ranges (UTC like the rest of the UI).
 	const axisFormat = $derived((d: Date) => {
 		const p = (n: number) => String(n).padStart(2, '0');

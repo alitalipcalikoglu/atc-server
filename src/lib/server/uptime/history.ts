@@ -28,11 +28,12 @@ const since = (c: Pick<UptimeCheckRow, 'historyFrom'>, from: number): number =>
 export function unseenIn(
 	range: UptimeHistoryRange,
 	db: Db = getDb(),
-	now = new Date()
+	now = new Date(),
+	rows: readonly UptimeCheckRow[] = listChecks(db)
 ): Map<string, Unseen> {
 	const from = now.getTime() - RANGE_MS[range];
 	const out = new Map<string, Unseen>();
-	const checks = new Map(listChecks(db).map((c) => [c.id, c]));
+	const checks = new Map(rows.map((c) => [c.id, c]));
 	const add = (id: string, a: number, b: number, kind: keyof Unseen) => {
 		const c = checks.get(id);
 		const ms = c ? Math.min(b, now.getTime()) - Math.max(a, since(c, from)) : 0;
@@ -196,6 +197,40 @@ export function uptimePercentsKept(
 	return percentsKept.value;
 }
 export const forgetPercents = (): void => void (percentsKept = null);
+type Sum = { checkId: string; n: number; ok: number };
+/** The summed hours of each range as last read, and what they were read for. */
+const hourSums = new WeakMap<Db, Map<string, { of: string; rows: Sum[] }>>();
+/**
+ * The finished hours of a range, per check. They change once an hour, and reading them was nearly
+ * the whole cost of the percents (300 ms with 500 checks), paid again every twenty seconds.
+ */
+function summedHours(
+	range: UptimeRange,
+	firstHour: string,
+	boundary: string,
+	checks: string,
+	db: Db
+) {
+	const of = `${firstHour} ${boundary} ${checks}`;
+	const kept = hourSums.get(db) ?? new Map<string, { of: string; rows: Sum[] }>();
+	hourSums.set(db, kept);
+	const known = kept.get(range);
+	if (known?.of === of) return known.rows;
+	const rows = db
+		.select({
+			checkId: uptimeHour.checkId,
+			n: sql<number>`sum(${uptimeHour.secs})`,
+			ok: sql<number>`sum(${uptimeHour.okSecs})`
+		})
+		.from(uptimeHour)
+		.innerJoin(uptimeCheck, eq(uptimeCheck.id, uptimeHour.checkId))
+		.where(and(hourCounts, gte(uptimeHour.at, firstHour), lt(uptimeHour.at, boundary)))
+		.groupBy(uptimeHour.checkId)
+		.all();
+	kept.set(range, { of, rows });
+	return rows;
+}
+
 /**
  * Share of the time in each range the target answered, null when there was no check in it. Each look
  * stands for its own time, so a change of the interval gives neither period more weight; the time a
@@ -209,6 +244,8 @@ export function uptimePercents(db: Db, now: Date): Map<string, Record<UptimeRang
 	const out = new Map<string, Record<UptimeRange, number | null>>();
 	const boundary = summedUntil(db);
 	const bound = Date.parse(boundary);
+	const checks = listChecks(db);
+	const figures = figuresOf(db);
 	const rawFrom = now.getTime() - KEEP_RAW_DAYS * 86_400_000;
 	const samples = (from: number, to: number | null) =>
 		db
@@ -240,27 +277,11 @@ export function uptimePercents(db: Db, now: Date): Map<string, Record<UptimeRang
 			const firstHour = Math.ceil(start / HOUR) * HOUR;
 			// the part of an hour before the first whole one (the day only: its samples are kept)
 			if (firstHour > start) for (const r of samples(start, firstHour)) add(r.checkId, r.n, r.ok);
-			for (const r of db
-				.select({
-					checkId: uptimeHour.checkId,
-					n: sql<number>`sum(${uptimeHour.secs})`,
-					ok: sql<number>`sum(${uptimeHour.okSecs})`
-				})
-				.from(uptimeHour)
-				.innerJoin(uptimeCheck, eq(uptimeCheck.id, uptimeHour.checkId))
-				.where(
-					and(
-						hourCounts,
-						gte(uptimeHour.at, new Date(firstHour).toISOString()),
-						lt(uptimeHour.at, boundary)
-					)
-				)
-				.groupBy(uptimeHour.checkId)
-				.all())
+			for (const r of summedHours(range, new Date(firstHour).toISOString(), boundary, figures, db))
 				add(r.checkId, r.n, r.ok);
 		}
 		for (const r of samples(Math.max(start, bound), null)) add(r.checkId, r.n, r.ok);
-		for (const [id, { assumed }] of unseenIn(range, db, now))
+		for (const [id, { assumed }] of unseenIn(range, db, now, checks))
 			if (assumed && sums.has(id)) add(id, assumed / 1000, 0);
 		for (const [id, v] of sums) {
 			const entry = out.get(id) ?? { '24h': null, '7d': null, '30d': null };
