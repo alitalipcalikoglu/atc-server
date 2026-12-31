@@ -21,7 +21,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Db } from '#lib/server/db/index.js';
-import { docker, PANEL_ENV, quietly, SOCKET, tree, type State, needs } from './lib.js';
+import { docker, quietly, SOCKET, tree, type State, needs, keyHere } from './lib.js';
 
 const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
 vi.mock('#lib/server/config.js', async (importActual) => {
@@ -108,9 +108,7 @@ describe.skipIf(!ready)('a real backup, restored item by item', () => {
 	beforeAll(async () => {
 		base = mkdtempSync(join(tmpdir(), `${NAME}-`));
 		state.dataDir = `${base}/data`;
-		// the backup carries the server's panel.env: secrets of this database are written with its key
-		const env = existsSync(PANEL_ENV) ? readFileSync(PANEL_ENV, 'utf8') : '';
-		state.appKey = /^APP_KEY=["']?([^"'\s]+)/m.exec(env)?.[1] ?? randomBytes(32).toString('base64');
+		state.appKey = keyHere();
 		db = createDb(`${state.dataDir}/panel.db`);
 		runMigrations(db);
 		state.db = db;

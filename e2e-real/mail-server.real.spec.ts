@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Db } from '#lib/server/db/index.js';
-import { PANEL_ENV, docker, needs, quietly, type State } from './lib.js';
+import { PANEL_ENV, docker, needs, quietly, type State, keyHere } from './lib.js';
 import { checkDkim, inbox, mail, send, shownCert } from './mail-wire.js';
 
 const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
@@ -152,9 +152,7 @@ describe.skipIf(!ready)('the mail server, on the real engine', () => {
 		base = mkdtempSync(join(tmpdir(), 'atc-real-test-mail-'));
 		db = createDb(`${base}/panel.db`);
 		runMigrations(db);
-		// where a panel is installed, its key goes with the backup: the restore reads the secrets with it
-		const env = existsSync(PANEL_ENV) ? readFileSync(PANEL_ENV, 'utf8') : '';
-		const appKey = /^APP_KEY=["']?([^"'\s]+)/m.exec(env)?.[1] ?? randomBytes(32).toString('base64');
+		const appKey = keyHere();
 		Object.assign(state, { dataDir: base, appKey, db });
 		certWait.ms = 0;
 		await run(await installMail({ hostname: HOST, first: { address: ALI, password: PASSWORD } }));

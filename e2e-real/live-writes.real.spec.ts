@@ -5,13 +5,13 @@
 // pass their own checks and the applications answer.
 // Everything it makes carries the `atc-real-test-` prefix and is removed at the end.
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Db } from '#lib/server/db/index.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { docker, PANEL_ENV, quietly, SOCKET, type State, needs } from './lib.js';
+import { docker, quietly, SOCKET, type State, needs, keyHere } from './lib.js';
 
 const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
 vi.mock('#lib/server/config.js', async (importActual) => {
@@ -314,8 +314,7 @@ describe.skipIf(!ready)('backups of applications that go on writing', () => {
 	beforeAll(async () => {
 		base = mkdtempSync(join(tmpdir(), `${NAME}-`));
 		state.dataDir = `${base}/data`;
-		const env = existsSync(PANEL_ENV) ? readFileSync(PANEL_ENV, 'utf8') : '';
-		state.appKey = /^APP_KEY=["']?([^"'\s]+)/m.exec(env)?.[1] ?? randomBytes(32).toString('base64');
+		state.appKey = keyHere();
 		db = createDb(`${state.dataDir}/panel.db`);
 		runMigrations(db);
 		state.db = db;

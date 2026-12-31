@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { Db } from '#lib/server/db/index.js';
-import { checkoutAgent, docker, needs, quietly, type State } from './lib.js';
+import { checkoutAgent, docker, keyHere, needs, quietly, type State } from './lib.js';
 
 const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
 vi.mock('#lib/server/config.js', async (importActual) => {
@@ -96,7 +96,7 @@ describe.skipIf(!ready)('the databases of a stack, saved and put back', () => {
 	beforeAll(async () => {
 		here.agent = await checkoutAgent();
 		base = mkdtempSync(join(tmpdir(), `${NAME}-`));
-		Object.assign(state, { dataDir: `${base}/a`, appKey: randomBytes(32).toString('base64') });
+		Object.assign(state, { dataDir: `${base}/a`, appKey: keyHere() });
 		db = createDb(`${base}/a/panel.db`);
 		runMigrations(db);
 		state.db = db;

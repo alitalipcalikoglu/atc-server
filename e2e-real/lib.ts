@@ -1,7 +1,7 @@
 // What the real backup and restore suites share: the panel's config and database pointed at a
 // throw-away folder, the real agent without the web server, and small helpers on the host.
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentLike } from '#lib/server/agent/client.js';
@@ -10,6 +10,14 @@ import type { OpName, OpParams, OpResult } from '#lib/shared/agent/ops.js';
 
 export const SOCKET = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
 export const PANEL_ENV = '/etc/atc-server/panel.env';
+/**
+ * The key for what a suite writes. Where a panel is installed its panel.env goes with every backup,
+ * and a restore reads the secrets with the key in there.
+ */
+export function keyHere(): string {
+	const env = existsSync(PANEL_ENV) ? readFileSync(PANEL_ENV, 'utf8') : '';
+	return /^APP_KEY=["']?([^"'\s]+)/m.exec(env)?.[1] ?? randomBytes(32).toString('base64');
+}
 /** The panel under test: its data folder, its key and its database; a suite may switch them. */
 export type State = { dataDir: string; appKey: string; db: Db | null };
 
