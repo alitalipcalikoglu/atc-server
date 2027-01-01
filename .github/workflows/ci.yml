@@ -36,7 +36,7 @@ jobs:
       - name: Unit tests, none of them left out
         run: |
           set -o pipefail
-          npx vitest run --exclude '**/*.pebble.spec.ts' 2>&1 | tee "$RUNNER_TEMP/unit.log"
+          npx vitest run 2>&1 | tee "$RUNNER_TEMP/unit.log"
           bash scripts/none-skipped.sh "$RUNNER_TEMP/unit.log"
           node --test "scripts/*.test.mjs" 2>&1 | tee "$RUNNER_TEMP/scripts.log"
           bash scripts/none-skipped.sh "$RUNNER_TEMP/scripts.log"

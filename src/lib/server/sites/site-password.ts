@@ -32,8 +32,8 @@ export const SITE_HASH_QUEUE = 8;
 export const SITE_HASH_WAIT_MS = 5_000;
 /** How far back the tries at a site are counted for the administrator. */
 export const SITE_TRIES_WINDOW_MS = 15 * 60_000;
-/** Addresses a site keeps count of in one window; further ones are in the sum only. */
-const TRY_ADDRESSES = 200;
+/** Addresses a site keeps count of in one minute; further ones are in the sum only. */
+const TRY_ADDRESSES = 50;
 /** Sites remembered at once (the right password, the tries); more than a server has. */
 const SITES_MAX = 10_000;
 /** `Basic` and the longest name and password a site may have, in base64. */
@@ -77,8 +77,11 @@ const right = new Map<string, Buffer>();
  */
 const checking = new Map<string, { answer: Promise<boolean>; counted: Set<string> }>();
 
-/** `last`: the last try, also one of an address that is shut out; quiet begins after it. */
-type Tries = { last: number; count: number; by: Map<string, number> };
+/**
+ * `last`: the last try, also one of an address that is shut out; quiet begins after it. The counts
+ * are kept by the minute, so that what is told is of the last quarter of an hour.
+ */
+type Tries = { last: number; minutes: Map<number, { count: number; by: Map<string, number> }> };
 const tries = new Map<string, Tries>();
 
 function keep<V>(map: Map<string, V>, key: string, value: V): void {
@@ -90,19 +93,25 @@ function keep<V>(map: Map<string, V>, key: string, value: V): void {
 function wrong(site: string, ip: string, now: number): void {
 	let t = tries.get(site);
 	if (!t || now - t.last >= SITE_TRIES_WINDOW_MS) {
-		t = { last: now, count: 0, by: new Map() };
+		t = { last: now, minutes: new Map() };
 		keep(tries, site, t);
 	}
 	t.last = now;
-	t.count++;
-	if (t.by.has(ip) || t.by.size < TRY_ADDRESSES) t.by.set(ip, (t.by.get(ip) ?? 0) + 1);
+	const minute = Math.floor(now / 60_000);
+	for (const old of t.minutes.keys())
+		if (old * 60_000 <= now - SITE_TRIES_WINDOW_MS - 60_000) t.minutes.delete(old);
+	const at = t.minutes.get(minute) ?? { count: 0, by: new Map<string, number>() };
+	t.minutes.set(minute, at);
+	at.count++;
+	if (at.by.has(ip) || at.by.size < TRY_ADDRESSES) at.by.set(ip, (at.by.get(ip) ?? 0) + 1);
 }
 
 export type SiteTries = { site: string; count: number; top: [ip: string, count: number][] };
 
 /**
- * The wrong passwords at each site since it was last quiet for a quarter of an hour (for the
- * notification). Before: the count began anew a quarter of an hour after the first try, and somebody
+ * The wrong passwords at each site in the last quarter of an hour (for the notification), until it
+ * was quiet for that long. A sum since the last quiet made an alarm of a typo every ten minutes.
+ * Before: the count began anew a quarter of an hour after the first try, and somebody
  * who went on for hours was told as over and begun again some twenty times.
  */
 export function siteTries(now = performance.now()): SiteTries[] {
@@ -112,8 +121,15 @@ export function siteTries(now = performance.now()): SiteTries[] {
 			tries.delete(site);
 			continue;
 		}
-		const top = [...t.by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
-		out.push({ site, count: t.count, top });
+		let count = 0;
+		const by = new Map<string, number>();
+		for (const [minute, at] of t.minutes) {
+			if ((minute + 1) * 60_000 <= now - SITE_TRIES_WINDOW_MS) continue;
+			count += at.count;
+			for (const [ip, n] of at.by) by.set(ip, (by.get(ip) ?? 0) + n);
+		}
+		const top = [...by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+		out.push({ site, count, top });
 	}
 	return out;
 }

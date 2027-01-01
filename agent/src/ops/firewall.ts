@@ -40,24 +40,27 @@ async function firewallStatus(): Promise<OpResult<'firewall.status'>> {
  *
  * One that fails may be half made: a rule is deleted for IPv6 and for IPv4 by itself. The firewall
  * is put back at once then, also when the op was cancelled; if even that fails, the trial goes on
- * and its end tries again (it used to be called off, and nothing came back).
+ * and its end tries again (it used to be called off, and nothing came back). One that is not risky
+ * is put back in the same way, without a trial: a rule to let in may replace an older one first.
  */
 async function onTrial<T>(risky: boolean, change: () => Promise<T>): Promise<T> {
 	const { firewall } = platform();
-	if (!risky) return change();
+	if (!risky && !(await firewall.status()).active) return change();
 	const before = await firewall.snapshot();
 	// where SSH listens as the trial begins: only a port it moves to after this is let in at the end.
 	// Not known: none is, or a port its owner had shut would be opened as one it moved to
-	const sshPorts = await sshPortsNow();
-	const armed = await arm('firewall', { ...(before as object), ...(sshPorts && { sshPorts }) });
+	const sshPorts = risky ? await sshPortsNow() : null;
+	const armed = risky
+		? await arm('firewall', { ...(before as object), ...(sshPorts && { sshPorts }) })
+		: null;
 	try {
 		return await change();
 	} catch (e) {
 		await cleanup(async () => {
 			await firewall.restore(before);
-			await armed.cancel();
+			await armed?.cancel();
 		}).catch((err: unknown) =>
-			log.error({ err }, 'a firewall change that failed was not put back: its trial goes on')
+			log.error({ err }, 'a firewall change that failed was not put back; a trial of it goes on')
 		);
 		throw e;
 	}

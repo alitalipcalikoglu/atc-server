@@ -331,7 +331,10 @@ describe('panel data', () => {
 			.values([
 				{ id: 'r1', kind: 'ssh', target: 'ssh', devices: null, createdAt: NOW },
 				{ id: 'r2', kind: 'panel', target: 'panel', devices: null, createdAt: NOW },
-				{ id: 'r3', kind: 'port', target: '8080/tcp', devices: '["d1","gone"]', createdAt: NOW }
+				{ id: 'r3', kind: 'port', target: '8080/tcp', devices: '["d1","gone"]', createdAt: NOW },
+				// regression: written before the form refused them, they closed SSH and every site
+				{ id: 'r4', kind: 'port', target: '22/tcp', devices: null, createdAt: NOW },
+				{ id: 'r5', kind: 'port', target: '443/tcp', devices: null, createdAt: NOW }
 			])
 			.run();
 		await place('panel', 'vpn');

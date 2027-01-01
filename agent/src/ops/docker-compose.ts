@@ -6,7 +6,7 @@ import { composeDangers } from '../../../src/lib/shared/compose-risk.ts';
 import { wireBytes } from '../answer-fit.ts';
 import { currentSignal } from '../cancel.ts';
 import { exec } from '../exec.ts';
-import { onHalfRestart, startedAgain } from '../half-restart.ts';
+import { onHalfRestart, restartNotWanted, startedAgain } from '../half-restart.ts';
 import { composeEnv } from '../registry-accounts.ts';
 import { HeldProject } from './compose-held.ts';
 import {
@@ -161,6 +161,7 @@ async function composeByName(
 		if (code !== 0)
 			throw new AgentError('exec_failed', `docker compose ${verb} exited with ${code}`, { code });
 	};
+	if (verb === 'down') await restartNotWanted('stack', () => Promise.resolve([project]));
 	if (verb === 'down') await run('down', ...(removeVolumes ? ['-v'] : []));
 	else {
 		await startedAgain(

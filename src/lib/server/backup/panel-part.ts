@@ -1,6 +1,7 @@
 // What a part of the panel's records has to say to be brought back from a backup. Each part is
 // written beside the code that owns its tables (`*-restore.ts`); restore-panel-parts.ts lists them.
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import type { Archive } from '#lib/server/backup/archive.js';
 import type { Db, DbOrTx } from '#lib/server/db/index.js';
 import type {
@@ -53,7 +54,9 @@ export type PanelPartOf = {
 	 * Writes the rows and settings of the backup over those here. Returns what of the backup it left
 	 * out, as sentences: the restore ends with a warning that says so.
 	 */
-	copy: (archive: Archive, t: DbOrTx) => readonly string[] | void;
+	copy: (archive: Archive, t: DbOrTx, sshPorts: readonly number[]) => readonly string[] | void;
+	/** The ports SSH listens on here, for a part whose `copy` has to know them; asked before it. */
+	sshPorts?: (a: AgentLike) => Promise<readonly number[]>;
 	/** Makes the server follow the records; `emit` hears what did not. */
 	follow?: (db: Db, emit: (line: string) => void) => unknown;
 };

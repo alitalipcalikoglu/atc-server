@@ -257,13 +257,13 @@
 | 245 | Yedek hizmeti: sayfa ve bağlantı kodu | bitti (2027-01-01, 1.94.0) |
 | 246 | Yedek hizmeti: izleme | bitti (2027-01-01, 1.94.0) |
 | 247 | Yedek hizmeti: gerçek deneme ve belgeler | kod, belge ve gerçek Docker denemesi bitti (2027-01-01, 1.94.0); iki panel arasındaki canlı deneme sırada |
-| 248 | Yedeğe eksiksiz girme | bitti (2027-01-01) |
-| 249 | Veritabanı yedeğinin kapsamı | bitti (2027-01-01) |
-| 250 | Güvenlik duvarı, VPN ve sertifikalar | bitti (2027-01-01) |
-| 251 | Eski sürüme dönüş, komut satırından güncelleme, tam silme | bitti (2027-01-01) |
-| 252 | Yarıda kesilen ve aynı anda yapılan işler | bitti (2027-01-01) |
-| 253 | Bildirimler ve izleme | bitti (2027-01-01) |
-| 254 | API ve hesap güvenliği | bitti (2027-01-01) |
-| 255 | Mağaza uygulamaları ve uzak disk adresleri | bitti (2027-01-01) |
-| 256 | Arayüz ve belgeler | bitti (2027-01-01) |
-| 257 | Testlerin göremediği yerler | bitti (2027-01-01) |
+| 248 | Yedeğe eksiksiz girme | bitti (2027-01-01, 1.95.0) |
+| 249 | Veritabanı yedeğinin kapsamı | bitti (2027-01-01, 1.95.0) |
+| 250 | Güvenlik duvarı, VPN ve sertifikalar | bitti (2027-01-01, 1.95.0) |
+| 251 | Eski sürüme dönüş, komut satırından güncelleme, tam silme | bitti (2027-01-01, 1.95.0) |
+| 252 | Yarıda kesilen ve aynı anda yapılan işler | bitti (2027-01-01, 1.95.0) |
+| 253 | Bildirimler ve izleme | bitti (2027-01-01, 1.95.0) |
+| 254 | API ve hesap güvenliği | bitti (2027-01-01, 1.95.0) |
+| 255 | Mağaza uygulamaları ve uzak disk adresleri | bitti (2027-01-01, 1.95.0) |
+| 256 | Arayüz ve belgeler | bitti (2027-01-01, 1.95.0) |
+| 257 | Testlerin göremediği yerler | bitti (2027-01-01, 1.95.0) |

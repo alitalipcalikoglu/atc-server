@@ -2,23 +2,21 @@ services:
   matomo:
     image: matomo:5
     # Matomo knows itself by the address of its setup and warns at any other: after a change of the
-    # address the new one is added to its list
+    # address the new one is added to its list. There is no list before the setup in the browser is through
     entrypoint:
       - sh
       - -c
       - |
         cat > /tmp/address.php <<'EOF'
         <?php
-        $$file = '/var/www/html/config/.last-address';
+        $$file = '/var/www/html/config/config.ini.php';
         $$new = (string) getenv('SITE_ADDRESS');
-        $$old = is_file($$file) ? trim(file_get_contents($$file)) : '';
-        if ($$new === '' || $$old === $$new || !is_file('/var/www/html/config/config.ini.php')) exit;
-        if ($$old !== '') {
-          $$host = escapeshellarg('General.trusted_hosts[]="' . $$new . '"');
-          passthru("php /var/www/html/console config:set $$host", $$code);
-          if ($$code !== 0) exit;
-        }
-        file_put_contents($$file, $$new);
+        $$set = is_file($$file) ? parse_ini_file($$file, true, INI_SCANNER_RAW) : false;
+        $$hosts = $$set['General']['trusted_hosts'] ?? [];
+        if ($$new === '' || !$$hosts || in_array($$new, $$hosts, true)) exit;
+        $$host = escapeshellarg('General.trusted_hosts[]="' . $$new . '"');
+        // as the web server: what it leaves in the cache has to stay writable for it
+        passthru("runuser -u www-data -- php /var/www/html/console config:set $$host");
         EOF
         php /tmp/address.php
         exec /entrypoint.sh apache2-foreground

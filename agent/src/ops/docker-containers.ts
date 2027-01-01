@@ -5,7 +5,7 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { cleanup, currentSignal } from '../cancel.ts';
 import { log } from '../log.ts';
-import { onHalfRestart, startedAgain } from '../half-restart.ts';
+import { onHalfRestart, restartNotWanted, startedAgain } from '../half-restart.ts';
 import { lockResolvers } from '../resource-lock.ts';
 import {
 	api,
@@ -101,6 +101,7 @@ type RawInspect = {
 	HostConfig: {
 		LogConfig?: { Type?: string };
 		RestartPolicy?: { Name?: string };
+		AutoRemove?: boolean;
 		PortBindings?: Record<string, { HostIp?: string; HostPort?: string }[] | null>;
 		Memory?: number;
 		NanoCpus?: number;
@@ -218,6 +219,7 @@ defineOp('docker.container.inspect', async ({ id }) => {
 		exitCode: c.State.ExitCode ?? null,
 		oomKilled: c.State.OOMKilled === true,
 		restartPolicy: c.HostConfig.RestartPolicy?.Name || 'no',
+		...(c.HostConfig.AutoRemove && { autoRemove: true }),
 		env: c.Config.Env ?? [],
 		imageEnv: image?.Config?.Env ?? [],
 		cmd:
@@ -272,6 +274,16 @@ defineOp('docker.container.stopAsked', async ({ id }) => {
 	return { asked: r.body.includes('"Action"') };
 });
 
+/** What a container goes by: what was asked for, its id and its name. */
+const namesOf = (id: string): Promise<string[]> =>
+	api('GET', `/containers/${encodeURIComponent(id)}/json`, undefined, 20_000).then(
+		(r) => {
+			const { Id, Name } = json<{ Id?: string; Name?: string }>(r);
+			return [id, ...(Id ? [Id] : []), ...(Name ? [Name.replace(/^\//, '')] : [])];
+		},
+		() => [id]
+	);
+
 defineOp('docker.container.action', async ({ id, action, timeoutSec, comesBack }) => {
 	const cid = encodeURIComponent(id);
 	const step = (what: 'start' | 'stop' | 'restart') =>
@@ -286,8 +298,11 @@ defineOp('docker.container.action', async ({ id, action, timeoutSec, comesBack }
 				return null;
 			throw e;
 		});
+	if (action === 'stop' || action === 'kill' || action === 'remove')
+		await restartNotWanted('container', () => namesOf(id));
 	// what could not be started again is not stopped for a while either
-	if (action === 'start' || action === 'restart' || comesBack) await containerStaysIn(id);
+	if (action === 'start') await containerStaysIn(id);
+	else if (action === 'restart' || comesBack) await containerStaysIn(id, true);
 	if (action === 'remove')
 		await api('DELETE', `/containers/${cid}?${q({ v: false, force: true })}`, undefined, 120_000);
 	else if (action === 'kill') await api('POST', `/containers/${cid}/kill`);

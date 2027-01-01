@@ -28,7 +28,7 @@ No app keeps running on the server for this site. Caddy serves the files. Rollin
 
 ### Sites that are off or not responding
 
-- **A site that is turned off returns 503.** The name of a site you disabled does not fall to another site or to the panel. The visitor gets a 503 answer. No certificate is requested for a site that is off. If an HTTPS site has a valid certificate, the answer also comes over HTTPS. If it has none, the browser shows a connection error.
+- **A site that is turned off returns 503.** The name of a site you disabled does not fall to another site or to the panel. The visitor gets a 503 answer. No first certificate is requested for a site that is off, but one it already has is renewed. If an HTTPS site has a valid certificate, the answer also comes over HTTPS. If it has none, the browser shows a connection error.
 - **If the target does not answer.** When the app or the target server does not answer, the visitor sees a short page in Turkish and English (502, 503, 504) instead of an empty error. If the target is an app on this server, Caddy waits for the answer for at most 5 seconds. In the short moment when the app restarts, requests do not get an error.
 - **The target address.** The target is written as `127.0.0.1:3000` or `https://10.0.0.5:8443`. The port number must be from 1 to 65535. The site form and the path rules make the same check.
 

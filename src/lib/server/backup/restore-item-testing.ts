@@ -314,6 +314,8 @@ export async function call(op: string, params: unknown, opts?: unknown): Promise
 				put(`${target}${volumeDir(v)}/file`, 'volume of the backup');
 			return {};
 		}
+		case 'firewall.status':
+			return { sshPorts: [22] };
 		default:
 			return {};
 	}

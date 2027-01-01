@@ -28,7 +28,7 @@ Sunucuda bu site için sürekli çalışan bir uygulama kalmaz; dosyaları Caddy
 
 ### Kapalı ve yanıt vermeyen siteler
 
-- **Kapatılan site 503 döner.** Devre dışı bıraktığınız sitenin adı başka bir siteye ya da panele düşmez; ziyaretçi 503 yanıtı alır. Kapalı site için sertifika istenmez; HTTPS sitesinin geçerli bir sertifikası varsa yanıt HTTPS üzerinden de gelir, yoksa tarayıcı bağlantı hatası gösterir.
+- **Kapatılan site 503 döner.** Devre dışı bıraktığınız sitenin adı başka bir siteye ya da panele düşmez; ziyaretçi 503 yanıtı alır. Kapalı site için ilk kez sertifika istenmez, eldeki yenilenir; HTTPS sitesinin geçerli bir sertifikası varsa yanıt HTTPS üzerinden de gelir, yoksa tarayıcı bağlantı hatası gösterir.
 - **Hedef yanıt vermiyorsa.** Uygulama ya da hedef sunucu yanıt vermediğinde ziyaretçi boş bir hata yerine Türkçe ve İngilizce kısa bir sayfa görür (502, 503, 504). Hedef bu sunucudaki bir uygulamaysa Caddy yanıtı en çok 5 saniye bekler; uygulamanın yeniden başladığı kısa aralıkta istekler hata almaz.
 - **Hedef adresi.** Hedef `127.0.0.1:3000` ya da `https://10.0.0.5:8443` biçiminde yazılır; kapı numarası 1 ile 65535 arasında olmalıdır. Site formu ve yol kuralları aynı denetimi yapar.
 

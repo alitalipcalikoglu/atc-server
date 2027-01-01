@@ -111,7 +111,11 @@ describe('stopping apps for a backup', () => {
 
 	// security review of 1.68.11: a container whose start the agent refuses must not be stopped for
 	// the copy and then stay down
-	it('leaves one running that could not be started again, and says its copy is a live one', async () => {
+	// review: one started with --rm made the whole backup fail
+	it.each([
+		new AgentError('forbidden', 'a link out of the project'),
+		new AgentError('conflict', 'not stopped', { reason: 'auto_remove' })
+	])('leaves one running that could not be started again, and says so (%s)', async (refusal) => {
 		const db = testDb();
 		const calls: string[] = [];
 		const a = {
@@ -126,7 +130,7 @@ describe('stopping apps for a backup', () => {
 					});
 				calls.push(`${params.action} ${params.id}`);
 				return params.comesBack && params.id === 'shop-web'
-					? Promise.reject(new AgentError('forbidden', 'a link out of the project'))
+					? Promise.reject(refusal)
 					: Promise.resolve();
 			}
 		} as unknown as AgentLike;

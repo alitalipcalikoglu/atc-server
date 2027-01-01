@@ -10,7 +10,7 @@ import { provisionApp } from '#lib/server/apps/app-account.js';
 import { appInput } from '#lib/server/apps/app-input.js';
 import { uploadAndDeploy } from '#lib/server/apps/deploy-jobs.js';
 import { installEnded, noteInstall } from '#lib/server/apps/wordpress-note.js';
-import { undoInstall } from '#lib/server/apps/wordpress-unfinished.js';
+import { undoFailed } from '#lib/server/apps/wordpress-unfinished.js';
 import { WORDPRESS_DIR, wordpressArchive } from '#lib/server/apps/wordpress-files.js';
 import { provisionDatabase } from '#lib/server/databases/containers.js';
 import {
@@ -165,7 +165,7 @@ function installJob(
 			} catch (err) {
 				// half a WordPress is of no use to anybody: the form is sent again
 				emit(`!! ${errText(err)}`);
-				await undoInstall(app, made, emit);
+				await undoFailed(app, made, emit);
 				throw err;
 			}
 		},

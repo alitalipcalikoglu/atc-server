@@ -20,7 +20,7 @@ const BUDGETS: Record<string, { total: number; files: number }> = {
 	'/?open=files': { total: 295 * KB, files: 160 },
 	// 2026-12-25 (1.64.0): the mail page shares parts with it, which split into 3 more small files
 	// 2026-12-28 (1.85.0): the list of the job kinds and a form's revision are small files of their own
-	// 2027-01-01 (1.94.1): the log of a job says what it left out, a text in a file of its own: 201
+	// 2027-01-01 (1.95.0): the log of a job says what it left out, a text in a file of its own: 201
 	'/server': { total: 450 * KB, files: 205 },
 	// 2026-12-24 (1.62.20): the layout gained the gate on live reloads, the question about unsaved
 	// text and the windows that load on opening: 317.2 KB measured

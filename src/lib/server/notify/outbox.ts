@@ -5,6 +5,7 @@
 // in between sends it again; every attempt carries the same delivery id for the receiver to dedupe.
 import { digest } from './digest.js';
 import { MISSED_HOURS, readable, stillWanted, withoutOld, type OutboxRow } from './outbox-rows.js';
+import { youngerThan } from '#lib/shared/age.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { renderText, say, storeReason, type EventText } from './text.js';
 import { fire, getRules, resolve } from './events.js';
@@ -234,6 +235,33 @@ export async function processOutbox(
 	return stats;
 }
 
+/** A channel that delivered nothing for this long was down, and not only slow to take more. */
+const DOWN_MS = 5 * 60_000;
+
+/**
+ * A channel delivers again (called before that is written down): what waits for its next attempt
+ * need not sit out the hours. One that only slows the sender down lets some through all the time:
+ * pulled forward after each of them, the rest used up its attempts within minutes.
+ */
+export function hurryWaiting(db: Db, channelId: string, now: Date): void {
+	const lastOk = db
+		.select({ at: notificationChannel.lastOkAt })
+		.from(notificationChannel)
+		.where(eq(notificationChannel.id, channelId))
+		.get()?.at;
+	if (lastOk && youngerThan(Date.parse(lastOk), DOWN_MS, now.getTime())) return;
+	db.update(notificationOutbox)
+		.set({ nextAt: now.toISOString() })
+		.where(
+			and(
+				eq(notificationOutbox.channelId, channelId),
+				eq(notificationOutbox.status, 'pending'),
+				gt(notificationOutbox.attempts, 0)
+			)
+		)
+		.run();
+}
+
 /** Stores the outcome of one delivery on its rows and on the channel. */
 function record(
 	db: Db,
@@ -254,22 +282,12 @@ function record(
 				})
 				.where(eq(notificationOutbox.id, r.id))
 				.run();
+		hurryWaiting(db, channel.id, now);
 		db.update(notificationChannel)
 			.set({ lastOkAt: now.toISOString(), lastError: null })
 			.where(eq(notificationChannel.id, channel.id))
 			.run();
 		stats.sent += rows.length;
-		// it delivers again: what waits for its next attempt need not sit out the hours
-		db.update(notificationOutbox)
-			.set({ nextAt: now.toISOString() })
-			.where(
-				and(
-					eq(notificationOutbox.channelId, channel.id),
-					eq(notificationOutbox.status, 'pending'),
-					gt(notificationOutbox.attempts, 0)
-				)
-			)
-			.run();
 		// the channel is back: said, and what it missed lately is sent after all, as one summary
 		const back = resolve(
 			'notify.undelivered',

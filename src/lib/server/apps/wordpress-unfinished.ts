@@ -12,7 +12,11 @@ import { say } from '#lib/server/notify/text.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { follow, startJob } from '#lib/server/platform/jobs.js';
 
-/** Removes what was made; what stays is said, and true means that the app is gone. */
+/**
+ * Removes what was made; what stays is said, and false means that something did. Tried once: whoever
+ * was told that it stayed may have finished it by hand since, and a later start of the panel would
+ * take a blog in use away with its database.
+ */
 export async function undoInstall(
 	app: AppRow,
 	made: DatabaseRow | null,
@@ -24,12 +28,25 @@ export async function undoInstall(
 		whole = false;
 		emit(`!! ${what} stayed: ${errText(e)}`);
 	};
-	// the app last: as long as it is there, the next start of the panel knows what to take away
 	if (made) await remove.database(made, { removeVolume: true }).catch(left(`database ${made.id}`));
 	await remove.app(app).catch(left(`app ${app.id}`));
 	if (whole) emit('-- what was made is removed again');
-	if (!getApp(app.id)) installEnded(app.id);
+	installEnded(app.id);
 	return whole;
+}
+
+function tellCut(app: { id: string; name: string }, whole: boolean): void {
+	notify('deploy.recovery', {
+		key: app.id,
+		severity: whole ? 'warning' : 'critical',
+		title: say('wordpress_cut', { name: app.name }),
+		body: say(whole ? 'wordpress_cut_gone' : 'wordpress_cut_left')
+	});
+}
+
+/** After an installation that failed: what could not be taken away is the administrator's to delete. */
+export async function undoFailed(...of: Parameters<typeof undoInstall>): Promise<void> {
+	if (!(await undoInstall(...of))) tellCut(of[0], false);
 }
 
 /** The start of the panel: takes away the installations it ended in. Returns their names. */
@@ -56,12 +73,7 @@ export async function endCutInstalls(
 			() => true,
 			() => false
 		);
-		notify('deploy.recovery', {
-			key: id,
-			severity: whole ? 'warning' : 'critical',
-			title: say('wordpress_cut', { name: app.name }),
-			body: say(whole ? 'wordpress_cut_gone' : 'wordpress_cut_left')
-		});
+		tellCut(app, whole);
 	}
 	return names;
 }

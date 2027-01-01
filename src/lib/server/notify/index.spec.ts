@@ -12,6 +12,7 @@ vi.mock('../config.js', async () => {
 });
 
 import { createDb } from '../db/index.js';
+import { notificationOutbox } from '../db/schema.js';
 import {
 	createChannel,
 	deleteChannel,
@@ -83,6 +84,23 @@ describe('notification channels', () => {
 		expect(listChannels(db)[0].lastOkAt).toBeTruthy();
 		deleteChannel(ch.id, db);
 		expect(listChannels(db)).toHaveLength(0);
+	});
+
+	// review: the test wrote down that the channel works, and the messages that had waited for hours
+	// went on waiting: the next one found a channel that was not down
+	it('sends what waited at a channel that was down once its test goes through', async () => {
+		const config = { botToken: '123456789:ABCdefGHIjklMNOpqrSTUvwxYZ0123456789abc', chatId: '5' };
+		const ch = createChannel(
+			{ kind: 'telegram', name: 'T', config, events: ['*'], minSeverity: 'info' },
+			db
+		);
+		notify('test', { severity: 'info', title: 'waited' }, { db });
+		const later = new Date(Date.now() + 3 * 3_600_000).toISOString();
+		db.update(notificationOutbox).set({ attempts: 3, nextAt: later }).run();
+		await testChannel(ch.id, db);
+		fakeSent.length = 0;
+		await processOutbox(sender, { db });
+		expect(fakeSent.map((s) => s.title)).toEqual(['waited']);
 	});
 
 	it('routes real events through the outbox to the fake sender', async () => {

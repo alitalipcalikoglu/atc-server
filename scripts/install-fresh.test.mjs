@@ -446,6 +446,23 @@ test('the updater is told when the installer switched and went back by itself', 
 	);
 });
 
+// regression: the copy made before the switch pushed the oldest one out, which was the very one the
+// administrator had asked to go back to
+test('going back to a copy of the database deletes none of the copies', () => {
+	const line = install.split('\n').find((l) => l.includes('prune_snapshots /var/backups'));
+	const run = (database) =>
+		spawnSync(
+			'bash',
+			[
+				'-c',
+				`set -euo pipefail; DATABASE='${database}'; prune_snapshots() { echo pruned; }; ${line}`
+			],
+			{ encoding: 'utf8' }
+		);
+	assert.equal(run('/var/backups/atc-server/old.db').stdout, '');
+	assert.equal(run('').stdout, 'pruned\n');
+});
+
 // regression: an update from the command line never told the panel, and what was changed while it
 // could still go back was lost with the database
 test('the panel is closed to changes until the installer can no longer go back', () => {

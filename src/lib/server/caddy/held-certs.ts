@@ -1,6 +1,7 @@
 // The certificates of sites that are switched off. Such a site answers 503, over HTTPS too while a
 // certificate of it is still good: Caddy used to drop the name altogether, and a visitor got a
-// connection error that reads like a broken server. No new one is ordered for it.
+// connection error that reads like a broken server. No first one is ordered for
+// it; Caddy goes on renewing the one it has as long as the name still leads here.
 import type { agent } from '#lib/server/agent/client.js';
 import { type Db, type DbOrTx, getDb } from '#lib/server/db/index.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';

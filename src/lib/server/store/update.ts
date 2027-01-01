@@ -19,7 +19,7 @@ import {
 	JobConflictError,
 	startJob
 } from '#lib/server/platform/jobs.js';
-import { openAnswers, resolveAnswers } from '#lib/server/store/answers.js';
+import { newChoices, openAnswers, resolveAnswers } from '#lib/server/store/answers.js';
 import { notPinned } from '#lib/server/docker/compose-config.js';
 import { pinImages, type PinnedLine, unpinned } from '#lib/server/docker/compose-pins.js';
 import { type Answer, pageBack } from '#lib/server/store/page-answers.js';
@@ -265,11 +265,16 @@ export function updateInstall(
 	if (cut?.address) throw new StoreError('unfinished', row.stack);
 	// newer images of the installed version: the files stay as they are, edits included
 	const rewrite = newerVersion(t.version, row.version) || cut !== null;
-	const { values, generated } = resolveAnswers(t, opts.answers ?? {}, readValues(row));
+	const previous = readValues(row);
+	const { values, generated } = resolveAnswers(t, opts.answers ?? {}, previous);
 	// The old answers are asked of the new version before anything is touched. A password made up here
 	// would be shown to nobody.
 	const open = rewrite
-		? [...openAnswers(t, values, readShape(row)?.inAddress).map((f) => f.key), ...generated]
+		? [
+				...openAnswers(t, values, readShape(row)?.inAddress).map((f) => f.key),
+				...newChoices(t, { ...previous, ...opts.answers }),
+				...generated
+			]
 		: [];
 	if (open.length) throw new StoreError('answers', open.join(', '));
 	const set = (values: Partial<InstallRow>): void => {

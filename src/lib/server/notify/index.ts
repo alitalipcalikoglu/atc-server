@@ -14,7 +14,7 @@ import {
 	sender
 } from './channels/index.js';
 import { type ChannelRow } from './events.js';
-import { processOutbox, type SendResult } from './outbox.js';
+import { hurryWaiting, processOutbox, type SendResult } from './outbox.js';
 import { getRules, resolve } from './events.js';
 import { renderText, say, storeReason, type EventLanguage } from './text.js';
 import {
@@ -136,6 +136,7 @@ export async function testChannel(id: string, db: Db = getDb()): Promise<SendRes
 	const row = getChannel(id, db);
 	if (!row) throw new Error('channel not found');
 	const result = await sendTo(row.kind, row.configEnc, testMessage(getRules(db).language));
+	if (result.ok) hurryWaiting(db, id, new Date());
 	db.update(notificationChannel)
 		.set(
 			result.ok

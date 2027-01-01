@@ -47,6 +47,8 @@ export function errText(err: unknown): string {
 					? m.agent_error_unreachable()
 					: m.agent_error_internal({ detail });
 			case 'conflict': {
+				if ((err.detail as { reason?: unknown } | undefined)?.reason === 'auto_remove')
+					return m.docker_error_auto_remove();
 				const there = /^(.*?):? already exists$/.exec(detail);
 				return there ? m.agent_error_exists({ name: there[1] }) : detail;
 			}

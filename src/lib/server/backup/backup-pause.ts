@@ -312,7 +312,7 @@ export async function pause(
 							)
 							.catch((e: unknown) => {
 								// its start would be refused: it goes on running and is copied so
-								if (!(e instanceof AgentError) || e.code !== 'forbidden') throw e;
+								if (!staysUp(e)) throw e;
 								held.containers = held.containers.filter((n) => n !== c.name);
 								ran = true;
 								runsAgain(c.name, true);
@@ -337,6 +337,11 @@ export async function pause(
 	};
 }
 const SLOW = { timeoutMs: 60_000 };
+/** The agent did not stop it, as its start would be refused or Docker would delete it (`--rm`). */
+const staysUp = (e: unknown): e is AgentError =>
+	e instanceof AgentError &&
+	(e.code === 'forbidden' ||
+		(e.detail as { reason?: unknown } | undefined)?.reason === 'auto_remove');
 
 /** Panel start: what the last run had stopped and could not start again. */
 export async function endInterruptedPause(deps: Deps = {}): Promise<string[]> {

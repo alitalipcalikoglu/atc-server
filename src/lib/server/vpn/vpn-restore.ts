@@ -3,6 +3,7 @@ import { without } from '#lib/without.js';
 import type { PanelPartOf } from '#lib/server/backup/panel-part.js';
 import { and, eq, or } from 'drizzle-orm';
 import { storedList } from '#lib/server/platform/stored-list.js';
+import { wayBehind } from '#lib/server/vpn/access.js';
 import { applyVpnSaid } from '#lib/server/vpn/apply.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { Archive } from '#lib/server/backup/archive.js';
@@ -10,8 +11,16 @@ import type { DbOrTx } from '#lib/server/db/index.js';
 import { vpnDevice, vpnRule, app, site } from '#lib/server/db/schema.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 
-/** Rules that could shut the admin out of a server they reach without the VPN are not restored. */
-const SAFE_RULE = (r: { kind: string }) => r.kind !== 'panel' && r.kind !== 'ssh';
+/**
+ * The way into the server a rule closes, by its kind or by the port it names: one that could shut
+ * the admin out of a server they reach without the VPN is not restored.
+ */
+const wayOf = (r: { kind: string; target: string }, sshPorts: readonly number[]) =>
+	r.kind === 'panel' || r.kind === 'ssh'
+		? r.kind
+		: r.kind === 'port'
+			? wayBehind(r.target, sshPorts)
+			: null;
 /** What a rule is about, by the names of the backup. */
 const ruleName = (r: { kind: string; target: string }, archive: Archive): string => {
 	const named =
@@ -31,6 +40,7 @@ export const vpnPart: PanelPartOf = {
 	settings: ['vpn'],
 	countedSettings: ['vpn'],
 	copy: restoreVpn,
+	sshPorts: async (a) => (await a.call('firewall.status', {})).sshPorts,
 	follow: async (db, emit) => {
 		const problem = await applyVpnSaid(db);
 		if (problem) emit(`!! ${m.vpn_applied_warning({ problem })}`);
@@ -40,10 +50,10 @@ export const vpnPart: PanelPartOf = {
 /**
  * The VPN with its devices (they keep working: same server key, same pre-shared keys) and its rules
  * for sites, apps and ports. A VPN set up here keeps its address and port, devices of the backup
- * whose address is taken are left out. Rules for the panel and SSH are never restored: they could
- * shut out an admin who reaches the server without the VPN.
+ * whose address is taken are left out. Rules for the panel and SSH, and for a port either is reached
+ * at, are never restored: they could shut out an admin who reaches the server without the VPN.
  */
-function restoreVpn(archive: Archive, t: DbOrTx): string[] {
+function restoreVpn(archive: Archive, t: DbOrTx, sshPorts: readonly number[]): string[] {
 	const saved = getSetting('vpn', archive.db);
 	if (!saved) return [];
 	const lostDevices: string[] = [];
@@ -105,8 +115,14 @@ function restoreVpn(archive: Archive, t: DbOrTx): string[] {
 			.all()
 			.map((a) => a.id)
 	);
+	const saidOnly: string[] = [];
 	const rules = archive.db.select().from(vpnRule).all();
-	for (const row of rules.filter(SAFE_RULE)) {
+	for (const row of rules.filter((r) => wayOf(r, sshPorts) === null)) {
+		// which port SSH is at is not known: this could be it
+		if (row.kind === 'port' && sshPorts.length === 0) {
+			saidOnly.push(row.target);
+			continue;
+		}
 		if (
 			(row.kind === 'site' && !sites.has(row.target)) ||
 			(row.kind === 'app' && !apps.has(row.target))
@@ -131,11 +147,16 @@ function restoreVpn(archive: Archive, t: DbOrTx): string[] {
 			.run();
 	}
 	// the panel or SSH was behind the VPN and is open here: nothing else would say so
-	const open = rules.filter(
-		(r) =>
-			!SAFE_RULE(r) &&
-			!t.select({ id: vpnRule.id }).from(vpnRule).where(eq(vpnRule.kind, r.kind)).get()
+	const closedHere = new Set(
+		t
+			.select()
+			.from(vpnRule)
+			.all()
+			.map((r) => wayOf(r, sshPorts))
 	);
+	const open = rules
+		.map((r) => wayOf(r, sshPorts))
+		.filter((way) => way !== null && !closedHere.has(way));
 	return [
 		...(lostDevices.length > 0
 			? [
@@ -145,7 +166,8 @@ function restoreVpn(archive: Archive, t: DbOrTx): string[] {
 				]
 			: []),
 		...(lostRules.length > 0 ? [m.restore_missing_vpn_rules({ names: lostRules.join(', ') })] : []),
-		...(open.some((r) => r.kind === 'panel') ? [m.restore_missing_vpn_panel()] : []),
-		...(open.some((r) => r.kind === 'ssh') ? [m.restore_missing_vpn_ssh()] : [])
+		...(saidOnly.length > 0 ? [m.restore_missing_vpn_ports({ names: saidOnly.join(', ') })] : []),
+		...(open.includes('panel') ? [m.restore_missing_vpn_panel()] : []),
+		...(open.includes('ssh') ? [m.restore_missing_vpn_ssh()] : [])
 	];
 }

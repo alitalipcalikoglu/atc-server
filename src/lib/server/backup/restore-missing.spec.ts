@@ -1,6 +1,16 @@
 // What a restore could not bring back is part of its outcome, not a line in a log.
 // regression (analysis of 1.94.0): records were passed over and the restore ended as a full success
-import { OTHER_KEY, db, saved, NOW, place, mailOf, run } from './restore-item-testing.js';
+import {
+	OTHER_KEY,
+	call,
+	db,
+	saved,
+	state,
+	NOW,
+	place,
+	mailOf,
+	run
+} from './restore-item-testing.js';
 import { describe, expect, it } from 'vitest';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { pushSubscription, task, user, vpnDevice, vpnRule } from '#lib/server/db/schema.js';
@@ -35,6 +45,26 @@ const said = () => {
 };
 
 describe('what did not come back', () => {
+	// review: with the port of SSH unread the usual one was taken for it, and a rule for the real one
+	// came back and closed it
+	it('keeps back every port rule while it is not known where SSH listens', async () => {
+		setSetting('vpn', vpn('SAME', OTHER_KEY), saved);
+		setSetting('vpn', vpn('SAME'), db);
+		saved
+			.insert(vpnRule)
+			.values({ id: 'r1', kind: 'port', target: '2222/tcp', devices: null, createdAt: NOW })
+			.run();
+		state.call = (op, params, opts) =>
+			op === 'firewall.status' ? Promise.resolve({ sshPorts: [] }) : call(op, params, opts);
+		await place('panel', 'vpn');
+		expect(db.select().from(vpnRule).all()).toEqual([]);
+		expect(said().warnings).toEqual([m.restore_missing_vpn_ports({ names: '2222/tcp' })]);
+		state.call = (op, params, opts) =>
+			op === 'firewall.status' ? Promise.resolve({ sshPorts: [2222] }) : call(op, params, opts);
+		await place('panel', 'vpn');
+		expect(db.select().from(vpnRule).all()).toEqual([]);
+	});
+
 	it('names the devices of a VPN with another key, and the rules that are open now', async () => {
 		setSetting('vpn', vpn('OLD', OTHER_KEY), saved);
 		setSetting('vpn', vpn('NEW'), db);

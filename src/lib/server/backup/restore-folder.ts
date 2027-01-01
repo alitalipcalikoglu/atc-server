@@ -63,7 +63,7 @@ async function targetOf(
 			throw e;
 		});
 	if (!saved) return { blocked: m.restore_error_no_data() };
-	// made before 1.94.1: the link was saved and not what it leads to
+	// made before 1.95.0: the link was saved and not what it leads to
 	if (saved.type === 'symlink')
 		return { blocked: m.restore_folder_link({ target: saved.target ?? '?' }) };
 	const { at, loose } = await placeOf(a, path);
@@ -89,7 +89,10 @@ export async function folderBlocked(
 	return 'blocked' in target ? target.blocked : null;
 }
 
-/** The containers that have the folder, or a part of it, mounted while they run. */
+/**
+ * The containers that have the folder, or a part of it, mounted while they run. Refused with one
+ * that Docker deletes when it stops: it would not come back.
+ */
 async function usersOf(a: AgentLike, at: string): Promise<string[]> {
 	const running = (await listContainers(true)).filter((c) => c.state === 'running');
 	if (running.length === 0) return [];
@@ -111,7 +114,12 @@ async function usersOf(a: AgentLike, at: string): Promise<string[]> {
 		part.forEach((p, n) => real.set(p, found[n] ?? p));
 	}
 	const touches = (path: string) => inside(path, at) || (path !== '/' && inside(at, path));
-	return [...new Set(used.filter((u) => touches(real.get(u.path) ?? u.path)).map((u) => u.name))];
+	const users = [
+		...new Set(used.filter((u) => touches(real.get(u.path) ?? u.path)).map((u) => u.name))
+	];
+	const once = users.filter((name) => details.get(name)?.autoRemove);
+	if (once.length > 0) throw new Error(m.restore_folder_once({ names: once.join(', ') }));
+	return users;
 }
 
 const containerDo = (a: AgentLike, id: string, action: 'start' | 'stop' | 'restart') =>
@@ -139,6 +147,8 @@ export async function restoreFolder(ctx: RestoreContext, path: string): Promise<
 	const source = one && (await exists(a, `${archive.root}${copy}`)) ? copy : path;
 	const parent = at.slice(0, at.lastIndexOf('/')) || '/';
 	if (!(await exists(a, parent))) await a.call('fs.mkdir', { path: parent, mode: 0o755 });
+	// refused before the long copy, and looked at again after it
+	await usersOf(a, at);
 	const folder = await bringFolder(ctx, path, { to: at, source, real: true });
 	// A container holds on to the folder it was started with: moved aside under it, it would go on
 	// writing into the old one until that is deleted.

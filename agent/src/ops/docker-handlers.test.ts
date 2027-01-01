@@ -1,7 +1,15 @@
 // regression: the handlers of the containers, images, volumes and networks ran in no test of
 // their own; only their helpers did. Here each is called as the panel calls it, against an engine
 // that answers from a script and writes down what it was asked.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -174,6 +182,40 @@ describe('container actions', () => {
 			await expect(act('start')).resolves.toEqual({ ok: true });
 		} finally {
 			rmSync(top, { recursive: true, force: true });
+		}
+	});
+
+	// regression: a container run with --rm is deleted by its stop, and no start brought it back
+	it('does not stop for a while what Docker deletes when it ends', async () => {
+		const once = { body: { HostConfig: { AutoRemove: true }, State: { Running: true } } };
+		for (const more of [{ action: 'restart' }, { action: 'stop', comesBack: true }] as const) {
+			engine.asked = [];
+			answer('GET', /json$/, once);
+			await expect(
+				callOp('docker.container.action', { id: ID, timeoutSec: 10, ...more })
+			).rejects.toMatchObject({ code: 'conflict', detail: { reason: 'auto_remove' } });
+			expect(asked()).toEqual([`GET /containers/${ID}/json`]);
+		}
+		// nothing is stopped by a start of one that runs
+		answer('GET', /json$/, once);
+		await expect(
+			callOp('docker.container.action', { id: ID, action: 'start', timeoutSec: 10 })
+		).resolves.toEqual({ ok: true });
+	});
+
+	it('forgets the cut restart of what is stopped by its id and was restarted by its name', async () => {
+		const notes = mkdtempSync(join(tmpdir(), 'atc-notes-'));
+		vi.stubEnv('ATC_RESTART_NOTES', notes);
+		try {
+			const note = { kind: 'container', id: 'shop-db', at: Date.now() };
+			writeFileSync(join(notes, 'a'), JSON.stringify(note));
+			writeFileSync(join(notes, 'b'), JSON.stringify({ ...note, id: 'other' }));
+			answer('GET', /json$/, { body: { Id: ID, Name: '/shop-db' } });
+			await callOp('docker.container.action', { id: ID, action: 'stop', timeoutSec: 10 });
+			expect(readdirSync(notes)).toEqual(['b']);
+		} finally {
+			vi.unstubAllEnvs();
+			rmSync(notes, { recursive: true, force: true });
 		}
 	});
 

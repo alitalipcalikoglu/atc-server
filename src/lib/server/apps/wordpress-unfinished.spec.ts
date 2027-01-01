@@ -18,7 +18,7 @@ import { appInput } from '#lib/server/apps/app-input.js';
 import { createDatabase } from '#lib/server/databases/rows.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 import { installUnderWay, noteInstall } from './wordpress-note.js';
-import { endCutInstalls } from './wordpress-unfinished.js';
+import { endCutInstalls, undoFailed } from './wordpress-unfinished.js';
 
 const blog = () => createApp(appInput.parse({ name: 'Blog', source: { kind: 'archive' } }));
 let removed: string[] = [];
@@ -47,14 +47,27 @@ describe('an installation the panel ended in', () => {
 		expect(installUnderWay(row.id)).toBe(false);
 	});
 
-	it('waits for the next start when it could not be removed', async () => {
+	// regression: the next start tried again, and took a blog away that was finished by hand since
+	it('is the administrator’s to delete when it could not be removed', async () => {
 		const row = blog();
 		noteInstall(row.id, null);
 		const app = () => Promise.reject(new Error('no agent'));
 		await endCutInstalls({ ...remove, app });
 		expect(state.told).toEqual([`${row.id} critical`]);
+		expect(await endCutInstalls(remove)).toEqual([]);
+		expect(removed).toEqual([]);
 		expect(getApp(row.id)).toBeDefined();
-		expect(installUnderWay(row.id)).toBe(true);
+	});
+
+	it('is told the same way after an installation that failed', async () => {
+		const row = blog();
+		noteInstall(row.id, null);
+		const app = () => Promise.reject(new Error('no agent'));
+		await undoFailed(row, null, () => undefined, { ...remove, app });
+		expect(state.told).toEqual([`${row.id} critical`]);
+		expect(installUnderWay(row.id)).toBe(false);
+		await undoFailed(row, null, () => undefined, remove);
+		expect(state.told).toHaveLength(1);
 	});
 
 	it('is left alone once its app was deleted by hand', async () => {

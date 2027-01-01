@@ -6998,7 +6998,7 @@
 	"event_undone_body_gone": "Değişiklik deneme süresinde “Değişikliği koru” ile onaylanmadığı için geri alındı. Onunla birlikte kalkan kurallar: {rules}. Gerekenleri paneldeki Güvenlik sayfasında yeniden ekleyin.",
 	"event_wordpress_cut": "{name} kurulumu yarım kaldı",
 	"event_wordpress_cut_gone": "Panel WordPress kurulurken kapandı. Yarım uygulama ve onun için açılan veritabanı silindi; kurulumu yeniden başlatın.",
-	"event_wordpress_cut_left": "Panel WordPress kurulurken kapandı ve yarım kalanların tamamı silinemedi. Uygulamayı ve veritabanını kendi sayfalarından silin; o zamana kadar uygulamaya bir adres bağlamayın.",
+	"event_wordpress_cut_left": "WordPress kurulumu bitmedi ve yarım kalanların tamamı silinemedi. Uygulamayı ve veritabanını kendi sayfalarından silin; o zamana kadar uygulamaya bir adres bağlamayın.",
 	"event_push_keys": "tarayıcı bildirimlerinin anahtarları okunamadı; Bildirimler › Tarayıcı sekmesinden yenisini üretin",
 	"notif_push_keys_lost": "Tarayıcı bildirimlerinin anahtarları okunamadı",
 	"notif_push_keys_lost_desc": "Kayıt bozulmuş ya da panelin şifreleme anahtarı değişmiş. Yeni anahtar üretilene kadar hiçbir tarayıcıya bildirim gitmez.",
@@ -7022,5 +7022,8 @@
 	"backup_repos_service_link": "Yedek hizmeti",
 	"selfupdate_late_title": "Panel beş dakikadır yanıt vermiyor",
 	"selfupdate_late_desc": "Bağlantınızı denetleyin. Sorun sürerse sunucuya SSH ile bağlanıp panelin günlüğüne bakın:",
-	"docker_stack_unread": "Docker yanıt vermedi"
+	"docker_stack_unread": "Docker yanıt vermedi",
+	"restore_folder_once": "Bu klasörü kullanan şu kapsayıcılar durunca Docker tarafından silinir (--rm), bu yüzden klasör geri yüklenmedi: {names}. Önce onları kendiniz durdurun.",
+	"docker_error_auto_remove": "Bu kapsayıcı --rm ile açılmış: durunca Docker onu siler ve yeniden başlatılamaz. Bu yüzden durdurulmadı.",
+	"restore_missing_vpn_ports": "SSH'nin hangi portta olduğu okunamadı. Sizi dışarıda bırakmamak için şu portların VPN kuralları geri yüklenmedi: {names}. VPN sayfasından yeniden ekleyin."
 }

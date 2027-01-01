@@ -92,6 +92,20 @@ describe('a folder added to the plan', () => {
 		expect(actions).toEqual(['stopcurrent', 'startsaved']);
 	});
 
+	// regression: Docker deletes one that was started with --rm when it stops
+	it('leaves the folder alone while a container that would be deleted uses it', async () => {
+		withMount('/srv/media');
+		const before = state.call;
+		state.call = async (op, params, opts) => {
+			const r = await before(op, params, opts);
+			return op === 'docker.container.inspect' ? { ...(r as object), autoRemove: true } : r;
+		};
+		await expect(place('folder', '/srv/media')).rejects.toThrow('--rm');
+		expect(actions).toEqual([]);
+		expect(read('/srv/media/a.txt')).toBe('current');
+		expect(leftovers('/srv/media')).toEqual([]);
+	});
+
 	it('brings the old folder back, and the containers on it, when one does not start', async () => {
 		withMount('/srv/media');
 		world.fail = (op, params) =>

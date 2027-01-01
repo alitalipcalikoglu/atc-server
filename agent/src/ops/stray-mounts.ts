@@ -99,11 +99,25 @@ const isStack = (dir: string, project: string): boolean => dir.endsWith(`/stacks
 /**
  * The same look for one container of a stack, by the folder Compose wrote on it. A project started
  * outside the panel is not judged: its file never was either.
+ *
+ * `stops`: it is about to be stopped and started again, which one that Docker deletes when it ends
+ * (`--rm`) would not survive.
  */
-export async function containerStaysIn(id: string): Promise<void> {
-	const c = json<{ Mounts?: Mount[]; Config?: { Labels?: Record<string, string> | null } }>(
-		await api('GET', `/containers/${encodeURIComponent(id)}/json`, undefined, 20_000)
-	);
+export async function containerStaysIn(id: string, stops = false): Promise<void> {
+	const c = json<{
+		Mounts?: Mount[];
+		HostConfig?: { AutoRemove?: boolean };
+		State?: { Running?: boolean };
+		Config?: { Labels?: Record<string, string> | null };
+	}>(await api('GET', `/containers/${encodeURIComponent(id)}/json`, undefined, 20_000));
+	if (stops && c.HostConfig?.AutoRemove && c.State?.Running)
+		throw new AgentError(
+			'conflict',
+			'not stopped: Docker deletes this container when it ends (--rm)',
+			{
+				reason: 'auto_remove'
+			}
+		);
 	const labels = c.Config?.Labels ?? {};
 	const dir = labels['com.docker.compose.project.working_dir'];
 	const project = labels['com.docker.compose.project'];

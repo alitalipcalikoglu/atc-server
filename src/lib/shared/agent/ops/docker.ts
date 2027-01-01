@@ -75,6 +75,8 @@ export const dockerOps = {
 			/** The kernel ended it because memory ran out. */
 			oomKilled: z.boolean().optional(),
 			restartPolicy: z.string(),
+			/** Docker deletes it when it ends (`--rm`): stopped, it cannot be started again. */
+			autoRemove: z.boolean().optional(),
 			env: z.array(z.string()),
 			/** Environment defaults of the image the container was created from. */
 			imageEnv: z.array(z.string()),

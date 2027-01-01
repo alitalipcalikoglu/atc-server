@@ -5,7 +5,7 @@ import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { currentSignal, withSignal } from './cancel.ts';
-import { endHalfRestarts, onHalfRestart, startedAgain } from './half-restart.ts';
+import { endHalfRestarts, onHalfRestart, restartNotWanted, startedAgain } from './half-restart.ts';
 
 let dir = '';
 beforeEach(() => {
@@ -55,6 +55,22 @@ describe('the start of the agent', () => {
 		left('a', { ...web, at: Date.now() });
 		expect(await endHalfRestarts([0, 0])).toEqual(['web']);
 		expect(asked).toEqual(['web', 'web']);
+		expect(notes()).toEqual([]);
+	});
+
+	// regression: it was started again over the head of whoever had stopped it meanwhile
+	it('starts nothing that somebody stopped while it waited for Docker', async () => {
+		const asked: string[] = [];
+		onHalfRestart('container', async ({ id }) => {
+			asked.push(id);
+			await restartNotWanted('container', () => Promise.resolve(['a1b2', 'web']));
+			throw new Error('no Docker yet');
+		});
+		left('a', { ...web, at: Date.now() });
+		left('b', { ...web, kind: 'stack', at: Date.now() });
+		onHalfRestart('stack', () => Promise.resolve());
+		expect(await endHalfRestarts([0, 0])).toEqual(['web']);
+		expect(asked).toEqual(['web']);
 		expect(notes()).toEqual([]);
 	});
 

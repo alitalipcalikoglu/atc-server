@@ -372,7 +372,25 @@ describe('image updates', () => {
 			}
 		});
 
-		// regression: a password the new version wants was made up, written down and shown to nobody
+		// regression: the default of a new choice was taken unasked: it opened a sign-up that was closed
+		// by hand in the file
+		it('asks for a choice the new version brings', () => {
+			resetJobs();
+			const t = findTemplate('builtin/ghost', db)!.template;
+			const options = ['true', 'false'].map((value) => ({ value, label: value }));
+			const choice = { key: 'SIGNUPS', label: 'Sign-up', type: 'select', default: 'true' } as const;
+			t.fields.push({ ...choice, required: true, generate: false, options });
+			try {
+				const row = install();
+				expect(updateQuestions(row, db)?.fields.map((f) => f.key)).toEqual(['SIGNUPS']);
+				expect(() => updateInstall(row, false, db, steps().s)).toThrow('SIGNUPS');
+				const values = encryptSecret('{"DB_PASSWORD":"kept","SIGNUPS":"false"}');
+				expect(updateQuestions({ ...row, valuesEnc: values }, db)?.fields).toEqual([]);
+			} finally {
+				t.fields.pop();
+			}
+		});
+
 		// regression: a restart from the Docker page was still at work: the update wrote its files, could
 		// not start the stack, and its way back was refused for the same reason
 		it('does not begin while the stack is in other hands', async () => {
@@ -390,6 +408,7 @@ describe('image updates', () => {
 			await follow(other, () => undefined);
 		});
 
+		// regression: a password the new version wants was made up, written down and shown to nobody
 		it('does not begin with a password it would have to make up', () => {
 			resetJobs();
 			const t = findTemplate('builtin/ghost', db)!.template;

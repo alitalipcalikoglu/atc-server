@@ -2,7 +2,7 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
-## [Yayımlanmadı]
+## [1.95.0] - 2027-01-01
 
 ### Eklenenler
 
@@ -44,7 +44,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Büyük ev klasörü.** Hesapla birlikte silinen klasör iki dakika sonra yarım bırakılmaz.
 - **Mağaza güncellemesi.** Uygulama üzerinde Docker sayfasından başlatılan bir iş sürerken güncelleme başlamaz. Daha önce dosyayı yazıp yarım kalıyordu.
 - **Dağıtım öncesi veritabanı kopyası.** Yarım kalan kopya silinir. Daha önce diskte birikiyor ve sağlam kopyaların yerini alabiliyordu.
-- **Yarım kalan WordPress kurulumu.** Kurulum sürerken panel kapanırsa kalanlar açılışta silinir ve bildirim gelir.
+- **Yarım kalan WordPress kurulumu.** Kurulum sürerken panel kapanırsa kalanlar açılışta silinir ve bildirim gelir. Silinemeyen bir şey kalırsa bir kez bildirilir ve silmek size kalır.
 - **İptal edilen işlemler.** SSH portu, güvenlik filtreli Caddy, sertifika yenileme ve yedekten imaj yükleme iptal edilince geri alma adımları da çalışır.
 - **Dolu disk uyarısı.** Doluluk `df` komutundaki gibi hesaplanır. Uygulamaların artık yazamadığı disk daha önce "%95 dolu" görünüyor, kritik sayılmıyor ve yüksek bir eşikle hiç bildirilmiyordu.
 - **Geciken bildirimler.** Kapalı kalan bir kanal düzelince bekleyenler hemen gider. Bitmiş bir kesintinin "site kapandı" iletisi saatler sonra, yeni bir kesinti gibi gelmez. Telegram iletisinde olayın saati yazar.
@@ -55,13 +55,17 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Geri alınan sunucu saati.** Saat düzeltilince önbellekler, giriş kilitleri, bellek koruması ve yük uyarıları aradaki süre boyunca donmaz.
 - **Tarayıcı bildirimlerinin anahtarları.** Okunamayan anahtarlar sessizce yenilenmez. Daha önce hiçbir tarayıcıya bildirim gitmiyor ve panel bunu söylemiyordu.
 - **API.** Kapsayıcı listesi aynı anda soran herkes için bir kez okunur. İki adresten sırayla kullanılan anahtar her istekte veritabanına yazmaz.
-- **Adresi değişen mağaza uygulaması.** Nextcloud yeni adresi "güvenilmeyen alan adı" diye reddediyor, WordPress ziyaretçiyi eski adrese gönderiyor, BookStack sayfalarında eski bağlantılar kalıyor, Matomo uyarı veriyordu. Yeni adres artık uygulamanın içine de yazılır.
+- **Adresi değişen mağaza uygulaması.** Nextcloud yeni adresi "güvenilmeyen alan adı" diye reddediyor, WordPress ziyaretçiyi eski adrese gönderiyor, BookStack sayfalarında eski bağlantılar kalıyor, Matomo uyarı veriyordu. Yeni adres artık uygulamanın içine de yazılır. Adresi bu güncellemeden önce değişmiş WordPress ve BookStack kendiliğinden düzelmez; adresi uygulamanın kendi ayarından değiştirin.
 - **Firefly III.** Yinelenen işlemler, otomatik bütçeler ve abonelik uyarıları hiç çalışmıyordu; günde bir kez çalışır.
 - **Kayıt olma.** GlitchTip, NocoDB, HedgeDoc ve Vikunja kurulurken kaydın herkese açık olup olmayacağı sorulur. Memos ve Linkwarden'da kaydın açık kaldığı ve nasıl kapatılacağı uygulamanın notunda yazar.
 - **IPv6 adresli uzak disk.** S3 ve WebDAV sunucusu IPv6 adresiyle yazıldığında disk çalıştığı hâlde "ulaşılamıyor" görünüyordu. SMB, NFS ve SFTP için IPv4 adresi ya da alan adı istendiği alanda yazar.
 - **Güncelleme penceresi.** Panel beş dakika yanıt vermezse ne yapılacağı yazar.
 - **Yedek hizmeti sekmesi.** Yedeklerin gerçek klasörü, ölçülmemiş sunucunun da yer sınırı ve telefonda değerlerin adları görünür. Sunucu eklenemiyorsa nedeni yazar. Erken kapatılan iş penceresinden sonra ilgisiz bir bağlantı kodu açılmaz. Depolar sekmesinden buraya bağlantı vardır.
 - **Docker yığınları.** Docker yanıt vermediğinde bütün yığınlar "Durduruldu" görünmez.
+- **VPN kuralları ve geri yükleme.** SSH'nin ya da web'in portunu kapatan eski bir kural yedekten geri gelmez; gelmediği sonunda söylenir.
+- **Eski sürüme dönüş.** Kurucu, `--database` ile seçtiğiniz kopyayı ya da öteki kopyaları silmez.
+- **Kendini silen kapsayıcı.** `--rm` ile açılmış kapsayıcı yeniden başlatılmaz ve yedek için durdurulmaz; dururken Docker onu siler. Panel bunu söyler.
+- **Mağaza güncellemesindeki yeni seçimler.** Yeni sürümün getirdiği seçim, örneğin kayıt olmanın açık kalıp kalmayacağı, varsayılanla geçilmez, güncelleme penceresinde sorulur.
 - **Elektrik kesintisi.** İndirilen Node, Caddy, restic, rclone ve Composer adını almadan önce diske yazılır. Çalışmayan bir Node sürümü yeniden kurulur.
 
 ## [1.94.0] - 2027-01-01

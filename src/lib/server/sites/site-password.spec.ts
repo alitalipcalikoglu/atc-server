@@ -292,6 +292,17 @@ describe('the password of a site', () => {
 		expect(siteTries(now + 2000)).toEqual([]);
 	});
 
+	// regression: the sum since the last quiet made an alarm of a typo every ten minutes
+	it('counts what came in the last quarter of an hour', async () => {
+		vi.spyOn(argon2, 'verify').mockResolvedValue(false);
+		const at = (n: number) => 1_000_000 + n * 600_000;
+		for (let n = 0; n < 12; n++)
+			await checkSitePassword(rule, basic('bob', `typo ${n}`), `203.0.113.${n + 1}`, at(n));
+		const [found] = siteTries(at(11));
+		expect(found.count).toBe(2);
+		expect(found.top.map(([ip]) => ip).sort()).toEqual(['203.0.113.11', '203.0.113.12']);
+	});
+
 	// regression: an address that went on for six hours was told as "quiet again" and begun anew,
 	// some twenty times
 	it('keeps one row for somebody who goes on trying, also while shut out', async () => {

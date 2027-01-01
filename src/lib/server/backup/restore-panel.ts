@@ -113,10 +113,11 @@ async function applyPart(
  */
 export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Promise<void> {
 	const { archive, db } = ctx;
+	const sshPorts = (await PARTS[part].sshPorts?.(ctx.a)) ?? [];
 	const left = db.transaction((tx) => {
 		const t = tx;
 		const before = snapshotPart(part, t);
-		const left = PARTS[part].copy(archive, t);
+		const left = PARTS[part].copy(archive, t, sshPorts);
 		// a failure from here on (here or in a later step) puts these records back and the server
 		// with them. Written in the same transaction as the records: after a power cut both are there
 		// or neither is

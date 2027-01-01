@@ -73,8 +73,18 @@ export function resolveAnswers(
 }
 
 /**
+ * The choices a new version brings that nobody has made yet. Its default is a proposal for a new
+ * install: taken silently it opened the sign-up that an administrator had closed in the file.
+ */
+export const newChoices = (
+	t: Pick<StoreTemplate, 'fields'>,
+	previous: Record<string, string>
+): string[] =>
+	t.fields.filter((f) => f.type === 'select' && !(f.key in previous)).map((f) => f.key);
+
+/**
  * The questions of a new version the answers given so far do not settle: one that has none and needs
- * one, one whose answer is no choice or no such value any more, and a password that would be made up
+ * one, a choice it newly brings, one whose answer is no choice or no such value any more, and a password that would be made up
  * and shown to nobody. An answer that ran until now is not judged by its characters, unless the new
  * version puts it into an address where it did not stand before (`inAddress`; undefined: not known).
  * All of them are to be answered: what is left empty cannot be shown to anybody later.
@@ -91,9 +101,11 @@ export function openAnswers(
 	const newly = new Set(
 		inAddress ? [...addressKeys(t.compose)].filter((k) => !inAddress.includes(k)) : []
 	);
+	const choices = newChoices(t, previous);
 	return t.fields
 		.filter(
 			(f) =>
+				choices.includes(f.key) ||
 				problems[f.key] === 'required' ||
 				problems[f.key] === 'invalid' ||
 				(problems[f.key] === 'address' && newly.has(f.key)) ||

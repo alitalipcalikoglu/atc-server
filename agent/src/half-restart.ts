@@ -4,6 +4,7 @@
 // a note lies on the disk from before the stop until after the start, and the next start of the
 // agent does what it names. Audit 2027-01-01.
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -53,6 +54,26 @@ export async function startedAgain(
 	}
 }
 
+/**
+ * Somebody stopped or removed it since: its cut restart is not ended by a start any more. `names`:
+ * all it goes by, as the restart may have been asked for by another; asked only when there is a note.
+ */
+export async function restartNotWanted(
+	kind: Restarted['kind'],
+	names: () => Promise<readonly string[]>
+): Promise<void> {
+	const left = await readdir(notes()).catch(() => [] as string[]);
+	if (left.length === 0) return;
+	const known = await names();
+	for (const name of left) {
+		const file = join(notes(), name);
+		const note = await readFile(file, 'utf8')
+			.then((text) => JSON.parse(text) as Restarted)
+			.catch(() => null);
+		if (note?.kind === kind && known.includes(note.id)) await rm(file, { force: true });
+	}
+}
+
 /** A note older than this says nothing of what the administrator wants by now. */
 const NOTE_KEPT_MS = 24 * 3_600_000;
 const WAITS_MS = [0, 5_000, 15_000, 60_000, 180_000];
@@ -75,8 +96,9 @@ export async function endHalfRestarts(waits: readonly number[] = WAITS_MS): Prom
 					done.push(note.id);
 				}
 			} catch (err) {
-				// cut off while it was written: nothing had been stopped yet
-				if (!(err instanceof SyntaxError)) {
+				// taken away (`restartNotWanted`), or cut off while it was written: nothing had been
+				// stopped yet
+				if (!(err instanceof SyntaxError) && existsSync(file)) {
 					log.warn({ err }, 'a cut restart could not be ended yet');
 					again.push(name);
 					continue;

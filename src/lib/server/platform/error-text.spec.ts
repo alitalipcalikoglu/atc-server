@@ -24,6 +24,9 @@ describe('errText', () => {
 		expect(errText(new AgentError('conflict', '/srv/a.txt: already exists'))).toBe(
 			m.agent_error_exists({ name: '/srv/a.txt' })
 		);
+		expect(errText(new AgentError('conflict', 'not stopped', { reason: 'auto_remove' }))).toBe(
+			m.docker_error_auto_remove()
+		);
 		expect(errText(new AgentError('conflict', 'changed on disk'))).toBe('changed on disk');
 		expect(errText(new AgentError('internal', "ENAMETOOLONG: name too long, open 'x'"))).toBe(
 			m.agent_error_name_long()

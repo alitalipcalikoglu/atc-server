@@ -8599,7 +8599,7 @@
 	"event_undone_body_gone": "The change was undone because it was not confirmed with “Keep the change” while it was on trial. Rules that went with it: {rules}. Add the ones you need again on the Security page of the panel.",
 	"event_wordpress_cut": "The installation of {name} was cut short",
 	"event_wordpress_cut_gone": "The panel stopped while WordPress was being installed. The unfinished app and the database made for it were removed; start the installation again.",
-	"event_wordpress_cut_left": "The panel stopped while WordPress was being installed, and not everything left of it could be removed. Delete the app and its database on their pages; do not give the app an address until then.",
+	"event_wordpress_cut_left": "WordPress was not installed to the end, and not everything left of it could be removed. Delete the app and its database on their pages; do not give the app an address until then.",
 	"event_push_keys": "the keys of the browser notifications could not be read; make new ones on the Browser tab of Notifications",
 	"notif_push_keys_lost": "The keys of the browser notifications could not be read",
 	"notif_push_keys_lost_desc": "The record is damaged, or the encryption key of the panel changed. No browser gets a notification until new keys are made.",
@@ -8623,5 +8623,8 @@
 	"backup_repos_service_link": "Backup service",
 	"selfupdate_late_title": "The panel has not answered for five minutes",
 	"selfupdate_late_desc": "Check your connection. If it goes on, connect to the server with SSH and look at the journal of the panel:",
-	"docker_stack_unread": "Docker did not answer"
+	"docker_stack_unread": "Docker did not answer",
+	"restore_folder_once": "Docker deletes these containers that use the folder when they stop (--rm), so the folder was not restored: {names}. Stop them yourself first.",
+	"docker_error_auto_remove": "This container was started with --rm: Docker deletes it when it stops, and it could not be started again. So it was not stopped.",
+	"restore_missing_vpn_ports": "The port SSH listens on could not be read. To keep from locking you out, the VPN rules of these ports were not restored: {names}. Add them again on the VPN page."
 }

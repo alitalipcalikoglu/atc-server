@@ -43,7 +43,11 @@ export default defineConfig({
 					name: 'server',
 					environment: 'node',
 					include: ['src/**/*.{test,spec}.{js,ts}'],
-					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
+					exclude: [
+						'src/**/*.svelte.{test,spec}.{js,ts}',
+						// needs an ACME server (scripts/pebble.sh)
+						...(process.env.ATC_PEBBLE_URL ? [] : ['src/**/*.pebble.spec.ts'])
+					]
 				}
 			},
 			{

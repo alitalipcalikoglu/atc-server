@@ -771,7 +771,8 @@ if [ -n "$PREV" ] && [ -f "$DB" ]; then
 	changes_close
 	SNAPSHOT="/var/backups/atc-server/pre-update-cli-$(date -u +%Y%m%dT%H%M%SZ).db"
 	with_node_before db_snapshot "$PREV" "$DB" "$SNAPSHOT" || die "geri alma için veritabanı kopyası alınamadı; etkin sürüm değişmedi." "the copy of the database for the way back could not be made; the active release was not changed."
-	prune_snapshots /var/backups/atc-server 6
+	# not on the way back to one of them: making the copy above could push out the very one asked for
+	[ -n "$DATABASE" ] || prune_snapshots /var/backups/atc-server 6
 fi
 # From the switch on, any failure (units, configuration, services, Caddy, health) goes back to the
 # release that ran: its units, its Caddy override, the configuration from before and, when the new

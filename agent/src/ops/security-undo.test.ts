@@ -402,6 +402,17 @@ describe('firewall changes on trial', () => {
 		expect((await status()).undo).toBeUndefined();
 	});
 
+	// regression: the older rule about the same port goes first, and the new one was then refused:
+	// the port was left without any
+	it('puts the rules back when one that lets in could not be added', async () => {
+		host.firewall.addFails = true;
+		await expect(callOp('firewall.rule.add', { ...deny, action: 'allow' })).rejects.toThrow(
+			'ufw: bad rule'
+		);
+		expect(host.firewall.restored).toHaveLength(1);
+		expect((await status()).undo).toBeUndefined();
+	});
+
 	const ssh = (v6: boolean) => ({
 		num: v6 ? 2 : 1,
 		to: '22/tcp',

@@ -209,6 +209,24 @@ describe('outbox delivery', () => {
 			expect(await pass(91, true)).toEqual(['firing:down']);
 		});
 
+		// regression: every message that went through pulled the refused ones forward, and where the
+		// channel only slowed the sender down they used up their attempts within minutes
+		it('does not hurry what waits at a channel that takes other messages all the time', async () => {
+			notify('test', { severity: 'info', title: 'first' }, { db, now: () => at(0) });
+			await pass(0, true);
+			down(1);
+			await pass(1, false);
+			const waits = () => rows(db).find((r) => r.status === 'pending')!;
+			const until = waits().nextAt;
+			for (const [i, title] of ['a', 'b', 'c'].entries()) {
+				const now = () => new Date(at(1).getTime() + (i + 1) * 10_000);
+				notify('test', { severity: 'info', title }, { db, now });
+				await processOutbox(() => Promise.resolve({ ok: true }), { db, now });
+				expect(waits().nextAt).toBe(until);
+			}
+			expect(waits().attempts).toBe(1);
+		});
+
 		it('keeps the beginning with an end that waits for the quiet hours to be over', async () => {
 			down(0, 'warning');
 			await pass(0, false);
