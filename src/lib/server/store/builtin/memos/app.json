@@ -6,7 +6,7 @@
 		"tr": "Zaman akışında, Markdown ile hızlı notlar."
 	},
 	"category": "productivity",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#1f7a6d",
 	"website": "https://usememos.com",
 	"fields": [
@@ -31,7 +31,7 @@
 		"unclaimed": "first"
 	},
 	"notes": {
-		"en": "Open the site right away and create your account: the first one is the administrator.",
-		"tr": "Siteyi hemen açıp hesabınızı oluşturun: ilk hesap yönetici olur."
+		"en": "Open the site right away and create your account: the first one is the administrator. Sign-up stays open after that, and anyone who knows the address can sign up: turn on \"Disallow user registration\" in the settings of Memos.",
+		"tr": "Siteyi hemen açıp hesabınızı oluşturun: ilk hesap yönetici olur. Kayıt bundan sonra da açık kalır ve adresi bilen herkes hesap açabilir: Memos ayarlarında \"Disallow user registration\" seçeneğini açın."
 	}
 }

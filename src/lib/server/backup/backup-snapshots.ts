@@ -1,6 +1,6 @@
 // The snapshots of a repository and what is taken out of them: listing, restoring files, pulling
 // database dumps, forgetting and pruning.
-import { agentOf } from '#lib/server/agent/client.js';
+import { agentOf } from '#lib/server/agent/agent-of.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { type BackupRepo, keepsItself } from '#lib/server/backup/backup-repos.js';

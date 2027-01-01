@@ -11,7 +11,7 @@ Panelin her sayfasında **Ctrl+K** (Mac'te **⌘K**) aramayı açar: sayfalar, s
 - [Kurulum](KURULUM.md): sıfır sunucuya kurulum, güvenlik duvarı, güncelleme, sorun giderme, panele yeniden girme, kaldırma.
 - [Panelin güvenliği](panel-guvenligi.md): panelin yetkisi, giriş, kilitler, düz http'nin riskleri, gizli değerler ve istek sınırları.
 
-## Menüdeki sayfalar
+## Menüdeki sayfalar ve pencereler
 
 - [Terminal](terminal.md): sunucuda kabuk oturumları.
 - [Dosyalar](dosyalar.md): dosya yükleme, düzenleme, arşivleme ve izinler.

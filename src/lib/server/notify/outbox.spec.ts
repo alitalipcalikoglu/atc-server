@@ -244,7 +244,7 @@ describe('outbox delivery', () => {
 		it('sends a retried webhook with the X-ATC-Delivery of its first attempt', async () => {
 			channel(db, 'hook');
 			notify('test', { severity: 'info', title: 'one' }, { db, now: () => at(0) });
-			const cfg = channelConfigs.webhook.parse({ url, allowHttp: true, allowPrivate: true });
+			const cfg = channelConfigs.webhook.parse({ url, allowPrivate: true });
 			const send: Sender = (_c, m, d) => webhook.send(cfg, m, { ...ctx, deliveryId: d?.id });
 			expect(await processOutbox(send, { db, now: () => at(1) })).toMatchObject({ failed: 1 });
 			status = 200;

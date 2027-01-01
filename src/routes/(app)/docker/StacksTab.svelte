@@ -43,9 +43,11 @@
 	const tone = (s: StackSummary) =>
 		s.containers.length === 0 ? 'muted' : running(s) === s.containers.length ? 'ok' : 'warn';
 	const summary = (s: StackSummary): string =>
-		s.containers.length === 0
-			? m.docker_stack_down()
-			: m.docker_stack_running({ running: running(s), total: s.containers.length });
+		!s.read
+			? m.docker_stack_unread()
+			: s.containers.length === 0
+				? m.docker_stack_down()
+				: m.docker_stack_running({ running: running(s), total: s.containers.length });
 
 	let query = $state(addressQuery());
 </script>
@@ -74,7 +76,7 @@
 				<span class="wrap-anywhere">{c.name}</span>
 			</a>
 		{:else}
-			<Muted as="span">{m.docker_value_none()}</Muted>
+			<Muted as="span">{s.read ? m.docker_value_none() : m.docker_stack_unread()}</Muted>
 		{/each}
 	</div>
 {/snippet}

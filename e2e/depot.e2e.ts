@@ -50,15 +50,11 @@ ownTest(
 		await closeJob();
 		await expect(service).toContainText('https://depo.example.test');
 		await expect(service).toContainText('Çalışıyor');
+		await expect(service).toContainText('/atc-depot');
 		await page.getByRole('button', { name: 'Sunucu ekle…' }).click();
 		await dialog.getByLabel('Sunucu', { exact: true }).fill('Ofis Sunucusu');
-		await dialog.getByLabel('En çok yer').fill('500');
-		await dialog.getByLabel('Birim').click();
-		await page.getByRole('option', { name: 'MB' }).click();
-		await dialog.getByRole('button', { name: 'Ekle', exact: true }).click();
-		await expect(dialog).toContainText('En az 1 GB girin');
-		await dialog.getByLabel('Birim').click();
-		await page.getByRole('option', { name: 'GB' }).click();
+		// regression: megabytes were offered, and every number of them was refused
+		await expect(dialog.getByLabel('Birim')).toHaveCount(0);
 		await dialog.getByLabel('En çok yer').fill('5');
 		await dialog.getByRole('button', { name: 'Ekle', exact: true }).click();
 
@@ -69,6 +65,7 @@ ownTest(
 		await shown.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 		await expect(row('Ofis Sunucusu')).toContainText('ofis-sunucusu');
 		await expect(row('Ofis Sunucusu')).toContainText('90 gün');
+		await expect(row('Ofis Sunucusu')).toContainText('Henüz ölçülmedi (sınır 5');
 
 		await rowAction('Ofis Sunucusu', 'Düzenle…');
 		await expect(dialog.getByLabel('En çok yer')).toHaveValue('5');
@@ -77,6 +74,25 @@ ownTest(
 		await dialog.getByRole('button', { name: 'Kaydet', exact: true }).click();
 		await closeJob();
 		await expect(row('Ofis Sunucusu')).toContainText('30 gün');
+
+		// regression: a window closed before its job's end opened the code at the end of another job
+		const add = page.getByRole('button', { name: 'Sunucu ekle…' });
+		await add.click();
+		await dialog.getByLabel('Sunucu', { exact: true }).fill('Depo İki');
+		// (its end is not heard here: on this engine a job is over before anybody could close it)
+		await page.route('**/api/jobs/*/stream*', () => undefined);
+		await dialog.getByRole('button', { name: 'Ekle', exact: true }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).last().click();
+		await expect(job).toHaveCount(0);
+		await page.unroute('**/api/jobs/*/stream*');
+		await service.getByRole('button', { name: 'Yenile', exact: true }).click();
+		await expect(row('Depo İki')).toBeVisible();
+		await service.getByRole('switch').click();
+		await dialog.getByRole('button', { name: 'Kapat', exact: true }).first().click();
+		await expect(job).toContainText('Tamamlandı', { timeout: 20_000 });
+		await expect(shown).toHaveCount(0);
+		await closeJob();
+		await expect(add).toBeDisabled();
 
 		await rowAction('Ofis Sunucusu', 'Kaldır…');
 		await expect(dialog).toContainText('Yedekler diskte kalır');

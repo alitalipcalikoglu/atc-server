@@ -27,7 +27,7 @@ Bilmeniz gerekenler:
 - **Veritabanı ve uygulama verisi için kullanmayın.** Ağ kesildiğinde veri bozulabilir. Yedek deposu ve arşiv için uygundur.
 - **SFTP'de sunucunun kimliği sorulur.** İlk eklemede panel karşıdaki sunucunun parmak izini ve onu o sunucuda görmek için çalıştıracağınız komutu gösterir. Aynıysa yeniden gönderin; farklıysa eklemeyin, arada başka bir sunucu olabilir. Parmak izi sonradan değişirse disk bağlanmaz.
 - **SFTP, S3 ve WebDAV'a yazılan dosya önce bu sunucuya iner**, sonra yüklenir. Büyük kopyalarda sunucunun diskinde de yer gerekir. Yükleme hızı diskin ayarlarından sınırlanabilir.
-- **WebDAV ve S3 adresine** kullanıcı adı, parola ya da `?` ile başlayan bir ek yazılmaz: adres salt okunur hesaplara da görünür. Bunların kendi alanları vardır. Önceden böyle eklenmiş disk çalışmayı sürdürür, adresi gizli kısmı olmadan gösterilir.
+- **WebDAV ve S3 adresine** kullanıcı adı, parola ya da `?` ile başlayan bir ek yazılmaz: adres salt okunur hesaplara da görünür. Bunların kendi alanları vardır. Önceden böyle eklenmiş disk çalışmayı sürdürür, adresi gizli kısmı olmadan gösterilir. SMB, NFS ve SFTP sunucusu için IPv4 adresi ya da alan adı yazılır; IPv6 adresi yalnız S3 ve WebDAV adresinde köşeli ayraçla geçerlidir.
 - **Kaldırmak** yalnız bağlantıyı ve kayıtlı giriş bilgilerini siler; uzaktaki dosyalar durur.
 - Diski yedek deposu yapmak için: **Yedekler › Depolar**. Ayrıntılar: [Uzak diskteki depo](yedekleme.md#uzak-diskteki-depo).
 

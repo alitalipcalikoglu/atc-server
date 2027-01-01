@@ -10,7 +10,7 @@ Bildirimin gideceği yer bir kanaldır; **Kanal ekle…** ile kurulur. Kaydettik
 | --- | --- |
 | E-posta | SMTP sunucusu, port (465 baştan TLS, 587 STARTTLS), kullanıcı adı, parola, gönderen ve en çok 10 alıcı. Gmail ve benzerlerinde hesabın parolası değil, uygulama parolası gerekir. |
 | Telegram | Bot token'ı ve sohbet kimliği. Telegram'da `@BotFather` ile bot oluşturup token'ı alın, bota bir mesaj yazın, `https://api.telegram.org/bot<token>/getUpdates` yanıtındaki `chat.id` değerini girin. |
-| Webhook | `https` adresi; isteğe bağlı gizli değerle her istek [imzalanır](#i̇mza). |
+| Webhook | `https` adresi; isteğe bağlı gizli değerle her istek [imzalanır](#i̇mza). Panel kendi JSON biçimini gönderir; Slack, Discord, Teams ve Mattermost bu biçimi doğrudan kabul etmez, araya bir dönüştürücü (örneğin n8n) gerekir. |
 | ntfy | Sunucu adresi ve konu adı. Konu adını bilen herkes okuyup yazabildiği için tahmin edilemeyen bir ad seçin; korumalı konularda token girin. |
 | Tarayıcı | Önce **Tarayıcı** sekmesinde bu cihazın bildirimlerini açın, sonra Tarayıcı türünde bir kanal ekleyin. Panel HTTPS ile açılmalıdır; iPhone'da panel ana ekrana eklenmiş olmalıdır. |
 

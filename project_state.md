@@ -264,3 +264,6 @@
 | 252 | Yarıda kesilen ve aynı anda yapılan işler | bitti (2027-01-01) |
 | 253 | Bildirimler ve izleme | bitti (2027-01-01) |
 | 254 | API ve hesap güvenliği | bitti (2027-01-01) |
+| 255 | Mağaza uygulamaları ve uzak disk adresleri | bitti (2027-01-01) |
+| 256 | Arayüz ve belgeler | bitti (2027-01-01) |
+| 257 | Testlerin göremediği yerler | bitti (2027-01-01) |

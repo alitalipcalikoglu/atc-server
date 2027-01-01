@@ -7,7 +7,7 @@ const call = vi.hoisted(() =>
 		Promise.resolve({ usage: { rssBytes: 1, cpuPct: 0.1 } })
 	)
 );
-vi.mock('#lib/server/agent/client.js', () => ({ agent: { call }, agentOf: () => ({ call }) }));
+vi.mock('#lib/server/agent/client.js', () => ({ agent: { call } }));
 vi.mock('#lib/shared/node/self-usage.js', () => ({
 	selfUsage: () => ({ rssBytes: 1, cpuPct: 1 })
 }));

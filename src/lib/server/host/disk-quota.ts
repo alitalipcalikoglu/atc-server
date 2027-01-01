@@ -1,6 +1,7 @@
 // Disk limits of apps: the kernel's user quota on the file system that holds /srv/apps, one
 // hard limit per app user.
-import { agentOf, type AgentLike } from '#lib/server/agent/client.js';
+import { agentOf } from '#lib/server/agent/agent-of.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { startJob, type Job } from '#lib/server/platform/jobs.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 

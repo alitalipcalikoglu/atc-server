@@ -59,7 +59,42 @@ it('starts an app only when its database answers', () => {
 	}
 	expect(early).toEqual([]);
 });
+// regression: of some apps nobody learnt that whoever knew the address could make an account there
+it('says it, or asks, where sign-up stays open after the first account', () => {
+	// by the documentation and the source of each, for the version that is installed (2027-01-01)
+	const open = {
+		hedgedoc: 'CMD_ALLOW_EMAIL_REGISTER',
+		glitchtip: 'ENABLE_USER_REGISTRATION',
+		vikunja: 'VIKUNJA_SERVICE_ENABLEREGISTRATION',
+		vaultwarden: 'SIGNUPS_ALLOWED',
+		nocodb: 'NC_INVITE_ONLY_SIGNUP',
+		linkwarden: null,
+		memos: null
+	};
+	for (const [id, variable] of Object.entries(open)) {
+		const file = readFileSync(join(dir, id, 'compose.yaml'), 'utf8');
+		const app = JSON.parse(readFileSync(join(dir, id, 'app.json'), 'utf8')) as App;
+		if (variable) {
+			const key = new RegExp(`${variable}: \\$\\{(\\w+)\\}`).exec(file)?.[1];
+			expect(app.fields.find((f) => f.key === key)?.type, id).toBe('select');
+		} else {
+			expect(app.notes.en, id).toContain('anyone who knows the address can sign up');
+			expect(app.notes.tr, id).toContain('adresi bilen herkes hesap açabilir');
+		}
+	}
+});
+
+// regression: recurring transactions of Firefly III were never made, nothing called for them
+it('runs the daily work of Firefly III', () => {
+	const file = readFileSync(join(dir, 'firefly-iii', 'compose.yaml'), 'utf8');
+	const { services } = parse(file) as { services: Record<string, Service> };
+	expect(JSON.stringify(services.daily)).toContain('firefly-iii:cron');
+	expect(services.daily?.image).toBe(services.app?.image);
+	expect(services.daily?.environment).toEqual(services.app?.environment);
+});
+type App = { fields: { key: string; type: string }[]; notes: Record<'en' | 'tr', string> };
 type Service = {
+	environment?: Record<string, string>;
 	image?: string;
 	healthcheck?: object;
 	depends_on?: string[] | Record<string, { condition?: string }>;

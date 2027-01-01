@@ -1,5 +1,5 @@
 // The folders a restore writes its files to: made, measured and cleared.
-import { agentOf } from '#lib/server/agent/client.js';
+import { agentOf } from '#lib/server/agent/agent-of.js';
 import { formatBytes } from '#lib/format.js';
 import * as m from '#lib/paraglide/messages.js';
 import { closeArchive, forgetView } from '#lib/server/backup/archive-use.js';

@@ -7011,5 +7011,16 @@
 	"event_account_two_step_on": "{user} hesabında iki adımlı doğrulama açıldı",
 	"event_account_recovery_codes": "{user} hesabının kurtarma kodları yenilendi; eskileri artık geçmiyor",
 	"event_account_username": "{user} hesabının kullanıcı adı {name} oldu",
-	"settings_password_description_passkeys": "Parolayı değiştirmek için mevcut parola gerekir. Hesabın geçiş anahtarları parola değişince de geçerli kalır; tanımadığınızı Giriş güvenliği sekmesinden silin."
+	"settings_password_description_passkeys": "Parolayı değiştirmek için mevcut parola gerekir. Hesabın geçiş anahtarları parola değişince de geçerli kalır; tanımadığınızı Giriş güvenliği sekmesinden silin.",
+	"depot_not_looked_of": "Henüz ölçülmedi (sınır {max})",
+	"depot_line_used": "Kapladığı yer: {used}",
+	"depot_line_last": "Son yedekleme: {last}",
+	"depot_closed_off": "Hizmet kapalı. Sunucu eklemek için önce yukarıdan açın.",
+	"depot_closed_address": "Hizmetin sitesi yok. Sunucu eklemek için önce sitesini ekleyin.",
+	"depot_closed_leaving": "Hizmet kaldırılıyor; sunucu eklenemez.",
+	"backup_repos_service": "Bu sunucu, öteki sunucuların yedeklerini de saklayabilir:",
+	"backup_repos_service_link": "Yedek hizmeti",
+	"selfupdate_late_title": "Panel beş dakikadır yanıt vermiyor",
+	"selfupdate_late_desc": "Bağlantınızı denetleyin. Sorun sürerse sunucuya SSH ile bağlanıp panelin günlüğüne bakın:",
+	"docker_stack_unread": "Docker yanıt vermedi"
 }

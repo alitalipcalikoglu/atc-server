@@ -10,6 +10,7 @@ import {
 	isClient,
 	standInOps,
 	importers,
+	plan,
 	reach,
 	resolveImport,
 	routeOf,
@@ -26,6 +27,29 @@ describe('affected tests', () => {
 			FULL.filter((rule) => !files.some((f) => rule.test(f))),
 			[]
 		);
+	});
+
+	// regression: a change of the check of the origin, of the installer or of a unit chose no test
+	it('runs the tests of scripts/ for the server, the installer and their units', () => {
+		for (const f of [
+			'server/origin.mjs',
+			'install/cluster-runner.mjs',
+			'install/atc-panel.service',
+			'install.sh',
+			'scripts/doctor.mjs'
+		]) {
+			const p = plan('HEAD', [f]);
+			assert.equal(p.scripts, true, f);
+			assert.deepEqual(p.elsewhere, [], f);
+		}
+		assert.equal(plan('HEAD', ['docs/docker.md']).scripts, false);
+	});
+
+	it('says what it cannot test here', () => {
+		const files = ['caddy/main.go', 'e2e-real/depot.real.spec.ts'];
+		const p = plan('HEAD', files);
+		assert.deepEqual(p.elsewhere, files);
+		assert.deepEqual(p.unit, []);
 	});
 
 	it('names the route of a file under src/routes, groups dropped', () => {

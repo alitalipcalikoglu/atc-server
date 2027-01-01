@@ -43,13 +43,13 @@ export const telegram: ChannelAdapter<'telegram'> = {
 			// 400 bad chat/markup, 401/403 bad token or bot blocked: retrying will not help
 			return {
 				ok: false,
-				error: `Telegram ${code}: ${description}`.replace(config.botToken, '***'),
+				error: `Telegram ${code}: ${description}`.replaceAll(config.botToken, '***'),
 				permanent: code === 400 || code === 401 || code === 403 || code === 404
 			};
 		} catch (e) {
 			return {
 				ok: false,
-				error: errMessage(e).replace(config.botToken, '***')
+				error: errMessage(e).replaceAll(config.botToken, '***')
 			};
 		}
 	}

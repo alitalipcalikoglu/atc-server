@@ -11,6 +11,7 @@ import { shownContainers } from '#lib/server/docker/docker.js';
 import { needsDocker } from '#lib/server/docker/needs-docker.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
 import { parseForm } from '#lib/server/platform/forms.js';
+import { DEPOT_STACK } from '#lib/shared/depot-stack.js';
 import { isDomain } from '#lib/store.js';
 import {
 	addClient,
@@ -58,7 +59,8 @@ export async function depotView(event: Pick<RequestEvent, 'cookies'>): Promise<D
 						containersOf(rows.filter((c) => !leaves(c)).length)
 					),
 					enabled: s.enabled,
-					folder: s.folder,
+					// where they are, not the folder that was chosen for it
+					folder: `${s.folder}/${DEPOT_STACK}`,
 					address: depotAddress(),
 					siteId: depotSite()?.id ?? null,
 					leaving: s.leaving === true && !depotWorkRunning()

@@ -6,7 +6,7 @@
 		"tr": "Formlu, görünümlü ve API'li, tablo gibi kullanılan veritabanları."
 	},
 	"category": "productivity",
-	"version": "1.0.1",
+	"version": "1.1.0",
 	"color": "#3366ff",
 	"website": "https://nocodb.com",
 	"fields": [
@@ -22,6 +22,32 @@
 			},
 			"type": "password",
 			"generate": true
+		},
+		{
+			"key": "INVITE_ONLY",
+			"label": {
+				"en": "Sign-up",
+				"tr": "Kayıt olma"
+			},
+			"type": "select",
+			"required": true,
+			"default": "true",
+			"options": [
+				{
+					"value": "true",
+					"label": {
+						"en": "After the first account, by invitation only",
+						"tr": "İlk hesaptan sonra yalnız davetle"
+					}
+				},
+				{
+					"value": "false",
+					"label": {
+						"en": "Open: anyone who knows the address can sign up",
+						"tr": "Açık: adresi bilen herkes hesap açabilir"
+					}
+				}
+			]
 		}
 	],
 	"web": {

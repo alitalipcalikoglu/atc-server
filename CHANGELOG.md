@@ -55,6 +55,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Geri alınan sunucu saati.** Saat düzeltilince önbellekler, giriş kilitleri, bellek koruması ve yük uyarıları aradaki süre boyunca donmaz.
 - **Tarayıcı bildirimlerinin anahtarları.** Okunamayan anahtarlar sessizce yenilenmez. Daha önce hiçbir tarayıcıya bildirim gitmiyor ve panel bunu söylemiyordu.
 - **API.** Kapsayıcı listesi aynı anda soran herkes için bir kez okunur. İki adresten sırayla kullanılan anahtar her istekte veritabanına yazmaz.
+- **Adresi değişen mağaza uygulaması.** Nextcloud yeni adresi "güvenilmeyen alan adı" diye reddediyor, WordPress ziyaretçiyi eski adrese gönderiyor, BookStack sayfalarında eski bağlantılar kalıyor, Matomo uyarı veriyordu. Yeni adres artık uygulamanın içine de yazılır.
+- **Firefly III.** Yinelenen işlemler, otomatik bütçeler ve abonelik uyarıları hiç çalışmıyordu; günde bir kez çalışır.
+- **Kayıt olma.** GlitchTip, NocoDB, HedgeDoc ve Vikunja kurulurken kaydın herkese açık olup olmayacağı sorulur. Memos ve Linkwarden'da kaydın açık kaldığı ve nasıl kapatılacağı uygulamanın notunda yazar.
+- **IPv6 adresli uzak disk.** S3 ve WebDAV sunucusu IPv6 adresiyle yazıldığında disk çalıştığı hâlde "ulaşılamıyor" görünüyordu. SMB, NFS ve SFTP için IPv4 adresi ya da alan adı istendiği alanda yazar.
+- **Güncelleme penceresi.** Panel beş dakika yanıt vermezse ne yapılacağı yazar.
+- **Yedek hizmeti sekmesi.** Yedeklerin gerçek klasörü, ölçülmemiş sunucunun da yer sınırı ve telefonda değerlerin adları görünür. Sunucu eklenemiyorsa nedeni yazar. Erken kapatılan iş penceresinden sonra ilgisiz bir bağlantı kodu açılmaz. Depolar sekmesinden buraya bağlantı vardır.
+- **Docker yığınları.** Docker yanıt vermediğinde bütün yığınlar "Durduruldu" görünmez.
 - **Elektrik kesintisi.** İndirilen Node, Caddy, restic, rclone ve Composer adını almadan önce diske yazılır. Çalışmayan bir Node sürümü yeniden kurulur.
 
 ## [1.94.0] - 2027-01-01

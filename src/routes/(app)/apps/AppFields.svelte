@@ -383,6 +383,7 @@
 			warning={diskWarning}
 			bind:value={values.diskLimit}
 			bind:unit={values.diskLimitUnit}
+			minBytes={16 * 1024 ** 2}
 		/>
 		{#if quota?.state === 'off'}
 			<div class="flex min-w-0 flex-wrap items-center gap-3" data-testid="disk-limit-quota-off">

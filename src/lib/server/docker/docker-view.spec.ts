@@ -8,6 +8,7 @@ const rows = Array.from({ length: 30 }, (_, i) => ({
 	updatedAt: 'x'
 }));
 const readCompose = vi.fn();
+const down = { now: false };
 vi.mock('#lib/server/docker/stacks.js', async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	listStacks: () => rows,
@@ -17,7 +18,7 @@ vi.mock('#lib/server/docker/stacks.js', async (original) => ({
 vi.mock('#lib/server/sites/site-rows.js', () => ({ listSites: () => [] }));
 vi.mock('#lib/server/docker/docker.js', async (original) => ({
 	...(await original<Record<string, unknown>>()),
-	listContainers: () => Promise.resolve([])
+	shownContainers: () => (down.now ? Promise.reject(new Error('down')) : Promise.resolve([]))
 }));
 const db = testDb();
 vi.mock('#lib/server/db/index.js', async (original) => ({
@@ -45,6 +46,16 @@ describe('the list of stacks', () => {
 		});
 		const list = await stackSummaries();
 		expect(list.map((s) => s.services)).toEqual(rows.map((r) => [`web-${r.name}`]));
+	});
+
+	// regression: every stack looked stopped while Docker did not answer
+	it('says so when Docker does not answer', async () => {
+		readCompose.mockResolvedValue('');
+		expect((await stackSummaries()).every((s) => s.read)).toBe(true);
+		bustScope('docker');
+		down.now = true;
+		expect((await stackSummaries()).some((s) => s.read)).toBe(false);
+		down.now = false;
 	});
 
 	it('is still shown when a file cannot be read, and the editor is told', async () => {

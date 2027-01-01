@@ -29,6 +29,10 @@ Web access to the app is given only through a **site**: the site is connected to
 
 To give the domain name after installation, choose **Add a domain…** from the app's menu in the **Installed** tab. The panel opens the site (if you opened a site for that app by hand, it connects it), writes the address into the `.env` file and restarts the app. If you change the site's domain name or its HTTPS setting later, the row says **The app does not know its new address**. **Write the address into the app…** in the same menu restarts the app with the new address. If the app does not start with the new address, the old setting comes back. The DNS record of the domain is added only after the app has started with the new address.
 
+Some apps keep their address in their own database (Nextcloud, WordPress, BookStack, Matomo). The new address is written into those as well. A different address that you set by hand in the app stays as it is.
+
+In some apps anyone who knows the address can still sign up after the first account. The installation window asks about it with the **Sign-up** question; where it cannot be asked, the note of the app says how to close it. If only you use the app, choose closed sign-up or [protect the site with a password](sites.md).
+
 ### The site opens to you first
 
 In some apps the first person who comes becomes the administrator, some come with a password everyone knows, and some ask for no password at all. The site is open to the internet the moment you give a domain name, so somebody else can be there before you. For these apps the site opens to you alone at first:

@@ -6,7 +6,7 @@
 		"tr": "Kendi bulutunuzda dosya, takvim ve kişiler; PostgreSQL ve Redis ile."
 	},
 	"category": "files",
-	"version": "1.0.2",
+	"version": "1.0.3",
 	"color": "#0082c9",
 	"website": "https://nextcloud.com",
 	"fields": [

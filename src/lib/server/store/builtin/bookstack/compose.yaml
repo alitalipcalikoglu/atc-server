@@ -1,6 +1,24 @@
 services:
   app:
     image: lscr.io/linuxserver/bookstack:26.12.20261215
+    # its pages keep whole addresses in the database: after a change of the address they are written
+    # anew, by its own command. The file holds the address of the last start
+    entrypoint:
+      - sh
+      - -c
+      - |
+        mkdir -p /custom-cont-init.d
+        cat > /custom-cont-init.d/address.sh <<'EOF'
+        #!/usr/bin/with-contenv bash
+        last=/config/www/last-address
+        old=$$(cat $$last 2>/dev/null)
+        if [ -n "$$old" ] && [ "$$old" != "$$APP_URL" ]; then
+          php /app/www/artisan bookstack:update-url "$$old" "$$APP_URL" --force || exit 0
+        fi
+        echo "$$APP_URL" > $$last
+        EOF
+        chmod 755 /custom-cont-init.d/address.sh
+        exec /init
     restart: unless-stopped
     environment:
       APP_URL: ${ATC_URL}

@@ -4,6 +4,7 @@ services:
     restart: unless-stopped
     environment:
       NC_AUTH_JWT_SECRET: ${JWT_SECRET}
+      NC_INVITE_ONLY_SIGNUP: ${INVITE_ONLY}
     volumes:
       - data:/usr/app/data
     expose:

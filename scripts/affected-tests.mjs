@@ -279,10 +279,20 @@ function onlyVersion(base, f) {
 	return withoutVersion(f, before) === withoutVersion(f, readFileSync(f, 'utf8'));
 }
 
+/**
+ * What the tests in scripts/ are about: the scripts, the server around the panel, the installer and
+ * its units. A change of these chose no test at all, and the local gate was green over it.
+ */
+export const BY_SCRIPTS = /^(scripts|server|install)\/|^install\.sh$|^\.github\//;
+/** Nothing here runs these: they need a server, Docker or Go. CI does. */
+export const ELSEWHERE = /^(e2e-real|e2e-live|caddy)\//;
+
 export function plan(base, only) {
 	const changed = only ?? changedFiles(base);
 	const files = [...walk('src'), ...walk('agent/src')];
-	const sources = changed.filter((f) => SRC_EXT.test(f) && existsSync(f) && !f.startsWith('e2e/'));
+	const sources = changed.filter(
+		(f) => SRC_EXT.test(f) && existsSync(f) && !/^e2e(-\w+)?\//.test(f)
+	);
 	// the stand-in agent changed: the code that asks the agent for the operations it changed
 	const ops = changed
 		.filter((f) => STAND_IN.test(f) && existsSync(f))
@@ -395,7 +405,8 @@ export function plan(base, only) {
 			sweepAll: []
 		},
 		unit: [...new Set(sources)],
-		scripts: changed.some((f) => f.startsWith('scripts/') && f.endsWith('.mjs'))
+		scripts: changed.some((f) => BY_SCRIPTS.test(f)),
+		elsewhere: changed.filter((f) => ELSEWHERE.test(f))
 	};
 }
 
@@ -461,6 +472,7 @@ function main() {
 		if (!e2e.length && !sweep.length && !sweepAll.length)
 			console.log('\nno browser test is affected');
 	}
+	if (p.elsewhere.length) console.log(`\nonly CI tests these: ${p.elsewhere.join(', ')}`);
 	process.exit(ok ? 0 : 1);
 }
 

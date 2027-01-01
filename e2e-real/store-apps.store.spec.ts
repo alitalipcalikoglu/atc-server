@@ -4,6 +4,7 @@
 // tens of gigabytes. `ATC_STORE_APPS=memos,gotify` names the ones to try, `1/8` a part of them all:
 //   sudo env PATH="$PATH" ATC_STORE_APPS=1/8 npx vitest run --config vitest.real.config.ts
 import { randomBytes } from 'node:crypto';
+import { request } from 'node:http';
 import {
 	appendFileSync,
 	existsSync,
@@ -62,8 +63,9 @@ import { lastRun, listRestores } from '#lib/server/backup/backup-runs.js';
 import { restoreFiles } from '#lib/server/backup/restore-folders.js';
 import { restoreItem } from '#lib/server/backup/restore-item.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
-import { storeInstall } from '#lib/server/db/schema.js';
+import { site, storeInstall } from '#lib/server/db/schema.js';
 import { follow, type Job } from '#lib/server/platform/jobs.js';
+import { setInstallAddress, visitWait } from '#lib/server/store/address.js';
 import { getInstall, installTemplate, removeInstall } from '#lib/server/store/store.js';
 import { builtinTemplates } from '#lib/server/store/templates.js';
 import { updateInstall } from '#lib/server/store/update.js';
@@ -130,8 +132,9 @@ function sql(stack: string, statement: string): string | null {
 }
 const MARK = 'atc_store_test';
 
+type Page = { status: number; to: string };
 /** The answer of its page, asked as Caddy asks for it: under its own name, over https. */
-async function page(t: StoreTemplate, stack: string): Promise<number> {
+async function page(t: StoreTemplate, stack: string, domain: string): Promise<Page> {
 	const id = docker(
 		'ps',
 		'-q',
@@ -140,30 +143,48 @@ async function page(t: StoreTemplate, stack: string): Promise<number> {
 		'--filter',
 		`label=com.docker.compose.service=${t.web!.service}`
 	);
-	if (!id) return 0;
+	if (!id) return { status: 0, to: '' };
 	const ip = docker(
 		'inspect',
 		'-f',
 		'{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}',
 		id
 	).split(' ')[0];
-	const res = await fetch(`http://${ip}:${t.web!.port}/`, {
-		redirect: 'manual',
-		headers: {
-			'x-forwarded-host': `${t.id}.example.com`,
-			'x-forwarded-proto': 'https',
-			'x-forwarded-for': '203.0.113.9'
-		},
-		signal: AbortSignal.timeout(20_000)
-	});
-	await res.body?.cancel();
-	return res.status;
+	// (`fetch` writes a Host of its own)
+	return new Promise<Page>((done, fail) =>
+		request(
+			{
+				host: ip,
+				port: t.web!.port,
+				headers: {
+					host: domain,
+					'x-forwarded-host': domain,
+					'x-forwarded-proto': 'https',
+					'x-forwarded-for': '203.0.113.9'
+				},
+				timeout: 20_000
+			},
+			(res) => {
+				res.destroy();
+				done({ status: res.statusCode ?? 0, to: res.headers.location ?? '' });
+			}
+		)
+			.on('timeout', () => fail(new Error('no answer')))
+			.on('error', fail)
+			.end()
+	);
 }
 /** Its page opens, and no part of it is one that keeps falling over. */
-async function works(t: StoreTemplate, stack: string): Promise<void> {
+async function works(
+	t: StoreTemplate,
+	stack: string,
+	domain = `${t.id}.example.com`
+): Promise<void> {
 	await vi.waitFor(
 		async () => {
-			const status = await page(t, stack);
+			const { status, to } = await page(t, stack, domain);
+			// one that sends its visitors on sends them to where it is now
+			if (/^https?:/.test(to)) expect(to).toContain(domain);
 			// signing in first is an answer too
 			expect([200, 301, 302, 303, 307, 308, 401]).toContain(status);
 		},
@@ -187,7 +208,7 @@ async function works(t: StoreTemplate, stack: string): Promise<void> {
 	expect(before.filter((s) => !s.includes(' running '))).toEqual([]);
 }
 
-const STEPS = ['install', 'update', 'restore', 'remove'] as const;
+const STEPS = ['install', 'update', 'address', 'restore', 'remove'] as const;
 /** The version behind the name of an image; its digest where it has none. */
 const versionOf = (image: string): string => /[:@]([^:@/]+)$/.exec(image)?.[1] ?? image;
 const nameOf = (image: string): string =>
@@ -198,6 +219,8 @@ const nameOf = (image: string): string =>
 describe.skipIf(!ready)('the apps of the store', () => {
 	beforeAll(async () => {
 		base = mkdtempSync(join(tmpdir(), 'atc-real-test-store-'));
+		// no Caddy here: nothing answers at the address itself
+		visitWait.tries = 1;
 		state.dataDir = `${base}/data`;
 		state.appKey = randomBytes(32).toString('base64');
 		db = createDb(`${state.dataDir}/panel.db`);
@@ -310,6 +333,19 @@ describe.skipIf(!ready)('the apps of the store', () => {
 			expect(sql(stack, `select word from ${MARK}`)).toBe(t.id);
 			sql(stack, `drop table ${MARK}`);
 		}
+		// another address, and back again. regression: Nextcloud refused the one it was not installed with
+		if (/\$\{ATC_(URL|DOMAIN)\}/.test(t.compose)) {
+			for (const domain of [`moved-${t.id}.example.com`, `${t.id}.example.com`]) {
+				const row = getInstall(stack, db)!;
+				db.update(site)
+					.set({ domains: JSON.stringify([domain]) })
+					.where(eq(site.id, row.siteId!))
+					.run();
+				await run((await setInstallAddress(row, { domain, https: true }, db)).job);
+				await works(t, stack, domain);
+			}
+			came.address = 'ok';
+		} else came.address = 'asks for none';
 		if (of(stack, 'volume').length > 0) {
 			const saved = lastRun('files', db, repo.id)!;
 			await run(restoreFiles(repo, saved.snapshotId!, [], { db }));

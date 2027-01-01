@@ -70,6 +70,8 @@ export type StackSummary = {
 	/** Its image is made here from the Dockerfile of a repository: it has a page of its own. */
 	built: boolean;
 	services: readonly string[];
+	/** False when Docker did not answer: no containers then means unknown, not stopped. */
+	read: boolean;
 	containers: readonly Pick<
 		ContainerSummary,
 		'id' | 'name' | 'state' | 'target' | 'sites' | 'imageUpdate'

@@ -53,7 +53,7 @@
 	let removeData = $state(false);
 	let jobId = $state<string | null>(null);
 	/** The server just added: its code is shown once it runs. */
-	let added: string | null = null;
+	let added: { job: string; user: string } | null = null;
 	const follow = (id: string): void => void (jobId = id);
 	const verbs = new RowActions();
 
@@ -66,12 +66,22 @@
 		unknown: m.mail_state_unknown
 	};
 	const service = $derived(depot.service);
-	const usedText = (c: Client): string =>
-		c.usedBytes === null
-			? m.depot_not_looked()
-			: c.maxBytes === null
-				? formatBytes(c.usedBytes)
-				: m.depot_used_of({ used: formatBytes(c.usedBytes), max: formatBytes(c.maxBytes) });
+	const usedText = (c: Client): string => {
+		const used = c.usedBytes === null ? m.depot_not_looked() : formatBytes(c.usedBytes);
+		if (c.maxBytes === null) return used;
+		const max = formatBytes(c.maxBytes);
+		return c.usedBytes === null ? m.depot_not_looked_of({ max }) : m.depot_used_of({ used, max });
+	};
+	/** Why no server can be added now. */
+	const closed = $derived(
+		!service || service.leaving
+			? m.depot_closed_leaving()
+			: !service.enabled
+				? m.depot_closed_off()
+				: !service.address
+					? m.depot_closed_address()
+					: null
+	);
 	const lastText = (c: Client): string =>
 		c.lastBackupAt ? formatDateTime(c.lastBackupAt) : m.backup_stat_never();
 	const ask = (next: Active): void => {
@@ -84,7 +94,10 @@
 	<div class="font-medium break-words">{c.name}</div>
 	<code class="text-sm text-muted-foreground">{c.user}</code>
 	{#if c.leaving}<div class="pt-1 text-sm text-destructive">{m.depot_leaving()}</div>{/if}
-	<div class="pt-1 sm:hidden"><Muted as="span">{usedText(c)}, {lastText(c)}</Muted></div>
+	<div class="grid pt-1 sm:hidden">
+		<Muted as="span">{m.depot_line_used({ used: usedText(c) })}</Muted>
+		<Muted as="span">{m.depot_line_last({ last: lastText(c) })}</Muted>
+	</div>
 {/snippet}
 
 {#if depot.dockerReady === false}
@@ -176,9 +189,11 @@
 	>
 		{#snippet tools()}
 			<RefreshButton scope="backups" />
-			{#if service.enabled && service.address && !service.leaving}
-				<AddButton label={m.depot_add()} onclick={() => ask({ kind: 'client', client: null })} />
-			{/if}
+			<AddButton
+				label={m.depot_add()}
+				disabled={closed !== null}
+				onclick={() => ask({ kind: 'client', client: null })}
+			/>
 			{#if depot.clients.length}
 				<HeaderIconButton
 					label={m.depot_look()}
@@ -195,7 +210,7 @@
 			empty={{
 				icon: ServerIcon,
 				title: m.depot_clients_empty_title(),
-				description: m.depot_clients_empty_desc()
+				description: closed ?? m.depot_clients_empty_desc()
 			}}
 			rowKey={(c: Client) => c.user}
 			row={(c: Client) => ({ 'data-testid': 'depot-client', 'data-name': c.name })}
@@ -243,7 +258,7 @@
 		bind:open={dialogs.client.open}
 		client={active.client}
 		onjob={(id: string, user: string | null) => {
-			added = user;
+			added = user ? { job: id, user } : null;
 			follow(id);
 		}}
 	/>
@@ -290,10 +305,11 @@
 	bind:jobId
 	title={m.jobkind_depot()}
 	onend={(ok: boolean) => {
-		const c = ok && added ? depot.clients.find((x) => x.user === added) : undefined;
-		const user = added;
+		// its window may have been closed before its end: another job's end shows no code of it
+		const user = added?.job === jobId ? added.user : null;
 		added = null;
 		if (!ok || !user) return;
+		const c = depot.clients.find((x) => x.user === user);
 		jobId = null;
 		active = { kind: 'code', user, name: c?.name ?? user };
 	}}

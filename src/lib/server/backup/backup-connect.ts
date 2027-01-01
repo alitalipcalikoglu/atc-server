@@ -1,5 +1,5 @@
 // The repositories: restic itself, connecting, emptying and opening them.
-import { agentOf } from '#lib/server/agent/client.js';
+import { agentOf } from '#lib/server/agent/agent-of.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import * as m from '#lib/paraglide/messages.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';

@@ -1,7 +1,7 @@
 // Puts one item of an opened backup back where it belongs: checks first, the current one is set
 // aside, the one from the backup takes its place with its records and links, and only when it works
 // is the old one deleted. Anything that fails on the way brings the old state back.
-import { agentOf } from '#lib/server/agent/client.js';
+import { agentOf } from '#lib/server/agent/agent-of.js';
 import { besideNoBackup } from '#lib/server/backup/backup-gate.js';
 import { releaseList } from '#lib/server/backup/snapshot-list.js';
 import { errMessage } from '#lib/shared/error-message.js';

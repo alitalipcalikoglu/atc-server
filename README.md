@@ -29,6 +29,7 @@ Bütün sayfalar ve pencereler: [ekran görüntüleri](docs/ekran-goruntuleri/RE
 | **Uygulamalar** | Node ve PHP uygulamaları: GitHub, GitLab ya da Gitea hesabından, Git adresinden ya da arşivden dağıtım; monorepo alt klasörü, alt modüller ve Git LFS; push gelince otomatik dağıtım (GitHub, GitLab, Gitea); npm, pnpm, Yarn ve Bun; uygulama başına Node ya da PHP sürümü (7.4–8.6, Composer ve WordPress kurulumu ile), ortam değişkenleri, canlı günlük; işlemci ve bellek geçmişi, bellek sınırına yaklaşınca uyarı |
 | **Docker** | Kapsayıcılar, imajlar, birimler, ağlar ve Compose yığınları; Dockerfile'ı olan bir Git deposundan ya da Dockerfile'sız bir Python veya Go projesinden uygulama (sunucuda derleme, push ile dağıtım, önceki imaja dönme); imaj arama, konsol, günlük; kapsayıcı başına işlemci ve bellek geçmişi |
 | **Veritabanları** | PostgreSQL, MySQL, MariaDB, MongoDB, Redis ve Valkey: kurma, bağlantı bilgisi, kayıtları görüp düzenleme ve sorgu çalıştırma, yedek alma ve geri yükleme |
+| **Posta** | Kendi posta sunucunuz: kutular, takma adlar, alan adları ve DNS kayıtları (MX, SPF, DKIM, DMARC, MTA-STS), gönderim kuyruğu, teslim puanı, web posta; 25, 465, 587 ve 993 portları ile sabit bir IP adresi ister |
 | **Güvenlik** | Güvenlik duvarı, SSH ayarları, Fail2ban, kullanıcılar ve anahtarlar, bulgu listesi |
 | **VPN** | WireGuard (Sunucu › VPN): kurulum, cihaz ekleme (QR kodu ve yapılandırma dosyası), bağlantı durumu, son el sıkışma ve trafik; bir siteyi, uygulamayı, paneli, SSH'yi ya da bir portu yalnız seçili cihazlara açma (Caddy, güvenlik duvarı ve Docker portları birlikte kapanır, VPN kapalıyken kimseye açılmaz); VPN içi özel DNS |
 | **Yedekler** | Zamanlanmış yedek (restic), birden çok depo; öteki panellerin yedeklerini saklayan yedek hizmeti; bir siteyi, uygulamayı, veritabanını ya da Docker yığınını yedekten tek tıkla yerine geri yükleme |
@@ -42,7 +43,7 @@ Uzun işler (yedek, dağıtım, kopyalama) arka planda düşük öncelikle çal�
 ## Gereksinimler
 
 - [Desteklenen bir işletim sistemi](#desteklenen-işletim-sistemleri) (amd64 / arm64), root erişimi
-- En az 1 GB RAM, 10 GB disk
+- En az 1 GB RAM, 10 GB disk. Takas alanı açılamayan kapsayıcı sunucularda (LXC, OpenVZ) [panelin güncellenmesi](docs/KURULUM.md) 1,75 GB boş bellek ister
 - Dışarıdan erişim için 80 ve 443 portları açık. Bu iki port sunucuda boş olmalıdır: panel, çalışan bir nginx ya da Apache ile yan yana kurulmaz
 - İsteğe bağlı: sunucuya yönlendirilmiş bir alan adı (otomatik HTTPS için)
 

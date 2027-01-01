@@ -19,6 +19,7 @@
 		keptPrevious,
 		pollOutcome,
 		releaseVersion,
+		restartIsLate,
 		UPDATE_POLL_MS,
 		type UpdateRunView
 	} from '#lib/updates.js';
@@ -38,16 +39,21 @@
 		actions?: Snippet;
 	} = $props();
 
+	const LOOK = 'sudo journalctl -u atc-panel -n 50';
 	let run = $state<UpdateRunView | null>(null);
 	let restarting = $state(false);
+	/** It has not come back for so long that somebody has to look at the server. */
+	let late = $state(false);
 
 	$effect(() => {
 		const id = updateId;
 		untrack(() => {
 			run = null;
 			restarting = false;
+			late = false;
 		});
 		let stopped = false;
+		let since: number | null = null;
 		let cancel: (() => void) | undefined;
 		const poll = async (): Promise<void> => {
 			let outcome: ReturnType<typeof pollOutcome>;
@@ -65,8 +71,11 @@
 			}
 			if (outcome.kind === 'restarting') {
 				restarting = true;
+				since ??= Date.now();
+				late = restartIsLate(since);
 			} else {
-				restarting = false;
+				restarting = late = false;
+				since = null;
 				run = outcome.run;
 				if (isFinished(outcome.run.status)) {
 					onfinish?.();
@@ -104,6 +113,12 @@
 		<p class="text-sm" role="status" data-testid="update-restarting">
 			{m.selfupdate_restarting()}
 		</p>
+		{#if late}
+			<Notice tone="warn" title={m.selfupdate_late_title()} testid="update-late">
+				{m.selfupdate_late_desc()}
+				<code class="mt-1 block wrap-anywhere">{LOOK}</code>
+			</Notice>
+		{/if}
 	{/if}
 	{#if status === 'done'}
 		<Notice tone="ok" title={m.selfupdate_done_title()} testid="update-done">

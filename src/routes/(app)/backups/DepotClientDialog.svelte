@@ -76,6 +76,7 @@
 			error={errors.max}
 			bind:value={max}
 			bind:unit={maxUnit}
+			minBytes={GB}
 		/>
 		<SelectField
 			id="depot-quiet"

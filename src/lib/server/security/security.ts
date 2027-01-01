@@ -18,7 +18,8 @@ export type ShellUser = OpResult<'users.list'>['users'][number] & {
 	keys: number;
 	keyList: OpResult<'ssh.keys.list'>['keys'];
 };
-import { agentOf, type AgentLike } from '#lib/server/agent/client.js';
+import { agentOf } from '#lib/server/agent/agent-of.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 export type { AgentLike };
 export const FAIL2BAN_INSTALL_JOB = 'fail2ban.install';
 

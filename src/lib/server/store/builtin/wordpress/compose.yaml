@@ -1,6 +1,30 @@
 services:
   wordpress:
     image: wordpress:6-apache
+    # WordPress keeps its address in the database and sends every visitor there: after a change of
+    # the address here the old one is replaced, and only that one (an address set by hand stays)
+    entrypoint:
+      - sh
+      - -c
+      - |
+        cat > /tmp/address.php <<'EOF'
+        <?php
+        $$file = '/var/www/html/wp-content/.last-address';
+        $$new = (string) getenv('SITE_ADDRESS');
+        $$old = is_file($$file) ? trim(file_get_contents($$file)) : '';
+        if ($$new === '' || !is_dir(dirname($$file)) || $$old === $$new) exit;
+        if ($$old !== '') {
+          $$db = new mysqli(getenv('WORDPRESS_DB_HOST'), getenv('WORDPRESS_DB_USER'),
+            getenv('WORDPRESS_DB_PASSWORD'), getenv('WORDPRESS_DB_NAME'));
+          $$set = $$db->prepare("update wp_options set option_value = ?
+            where option_name in ('siteurl', 'home') and option_value = ?");
+          $$set->bind_param('ss', $$new, $$old);
+          $$set->execute();
+        }
+        file_put_contents($$file, $$new);
+        EOF
+        php /tmp/address.php || echo "the address was not written"
+        exec docker-entrypoint.sh apache2-foreground
     expose:
       - '80'
     restart: unless-stopped
@@ -9,6 +33,7 @@ services:
       WORDPRESS_DB_USER: wordpress
       WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
       WORDPRESS_DB_NAME: wordpress
+      SITE_ADDRESS: ${ATC_URL}
     volumes:
       - wordpress:/var/www/html
     depends_on:

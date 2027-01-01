@@ -139,7 +139,8 @@ export const stackCompose = (row: StackRow): Promise<string> =>
 export async function stackSummaries(): Promise<StackSummary[]> {
 	const rows = listStacks();
 	const sites = listSites();
-	const grouped = groupByProject(await shownContainers().catch(() => []));
+	const all = await shownContainers().catch(() => null);
+	const grouped = groupByProject(all ?? []);
 	return mapLimit(rows, COMPOSE_READS, async (row) => {
 		const built = isBuilt(row.name);
 		// the file of a built app names its one service, which has the name of the stack
@@ -149,6 +150,7 @@ export async function stackSummaries(): Promise<StackSummary[]> {
 			updatedAt: row.updatedAt,
 			built,
 			services: built ? [row.name] : composeServices(compose),
+			read: all !== null,
 			containers: (grouped.get(row.name) ?? []).map((c) => summarizeContainer(c, sites))
 		};
 	});
@@ -160,6 +162,7 @@ export async function builtSummary(name: string): Promise<StackSummary> {
 		name,
 		updatedAt: getStack(name).updatedAt,
 		built: true,
+		read: true,
 		services: [name],
 		containers: (await shownContainers())
 			.filter((c) => c.composeProject === name)

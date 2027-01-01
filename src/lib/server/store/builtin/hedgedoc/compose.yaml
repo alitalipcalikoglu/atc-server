@@ -9,6 +9,7 @@ services:
       CMD_URL_ADDPORT: 'false'
       CMD_SESSION_SECRET: ${SECRET_KEY}
       CMD_ALLOW_ANONYMOUS: 'false'
+      CMD_ALLOW_EMAIL_REGISTER: ${SIGNUPS}
     volumes:
       - uploads:/hedgedoc/public/uploads
     expose:

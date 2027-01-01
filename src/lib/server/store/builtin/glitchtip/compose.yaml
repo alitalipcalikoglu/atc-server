@@ -9,6 +9,7 @@ services:
       GLITCHTIP_DOMAIN: ${ATC_URL}
       PORT: '8000'
       SERVER_ROLE: all_in_one
+      ENABLE_USER_REGISTRATION: ${SIGNUPS}
     volumes:
       - uploads:/code/uploads
     expose:

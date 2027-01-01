@@ -1,6 +1,7 @@
 import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { describe, expect, it } from 'vitest';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { remoteDisk, type RemoteDisk } from '../../../src/lib/shared/agent/ops.ts';
 import { parseMountPoints } from '../mounts.ts';
@@ -20,7 +21,7 @@ import {
 	withMemoryCare,
 	withStartLimit
 } from './remote-disk-config.ts';
-import { pendingUploads, refuseWaitingUploads } from './remote-disks.ts';
+import { pendingUploads, reachable, refuseWaitingUploads } from './remote-disks.ts';
 
 type Of<K extends RemoteDisk['kind']> = Extract<RemoteDisk, { kind: K }>;
 const disk = <K extends RemoteDisk['kind']>(d: { kind: K } & Record<string, unknown>): Of<K> =>
@@ -32,6 +33,23 @@ const smb = disk({
 	user: 'ali',
 	password: 'se,cr%et',
 	uid: 999
+});
+
+// regression: an S3 or WebDAV disk with an IPv6 address was "unreachable" for good while it worked
+it('reaches a server with an IPv6 address', async () => {
+	const server = createServer((c) => c.destroy());
+	await new Promise<void>((up) => server.listen(0, '::1', up));
+	const { port } = server.address() as AddressInfo;
+	const d = disk({
+		kind: 's3',
+		endpoint: `http://[::1]:${port}`,
+		bucket: 'b1',
+		accessKey: 'a',
+		secretKey: 's'
+	});
+	const at = endpointOf(d);
+	expect(await reachable(at.host, at.port)).toBe(true);
+	server.close();
 });
 
 describe('remote disks', () => {

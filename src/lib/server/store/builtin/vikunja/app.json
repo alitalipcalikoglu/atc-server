@@ -6,7 +6,7 @@
 		"tr": "Liste, pano ve takvimle görev ve proje takibi."
 	},
 	"category": "productivity",
-	"version": "1.0.1",
+	"version": "1.1.0",
 	"color": "#1973ff",
 	"website": "https://vikunja.io",
 	"fields": [
@@ -49,6 +49,32 @@
 			"type": "text",
 			"required": true,
 			"default": "Europe/Istanbul"
+		},
+		{
+			"key": "SIGNUPS",
+			"label": {
+				"en": "Sign-up",
+				"tr": "Kayıt olma"
+			},
+			"type": "select",
+			"required": true,
+			"default": "true",
+			"options": [
+				{
+					"value": "true",
+					"label": {
+						"en": "Open: anyone who knows the address can sign up",
+						"tr": "Açık: adresi bilen herkes hesap açabilir"
+					}
+				},
+				{
+					"value": "false",
+					"label": {
+						"en": "Closed: accounts are added in the terminal",
+						"tr": "Kapalı: hesaplar terminalden eklenir"
+					}
+				}
+			]
 		}
 	],
 	"web": {
@@ -58,7 +84,7 @@
 		"unclaimed": "first"
 	},
 	"notes": {
-		"en": "Open the site and create your account. Afterwards sign-up can be closed with VIKUNJA_SERVICE_ENABLEREGISTRATION.",
-		"tr": "Siteyi açıp hesabınızı oluşturun. Sonra kayıt olmayı VIKUNJA_SERVICE_ENABLEREGISTRATION ile kapatabilirsiniz."
+		"en": "Open the site and create your account. While sign-up is open anyone who knows the address can sign up. With sign-up closed, add an account in the terminal: sudo docker exec ${ATC_STACK}-app-1 /app/vikunja/vikunja user create -u name -e name@example.com -p PASSWORD",
+		"tr": "Siteyi açıp hesabınızı oluşturun. Kayıt açıkken adresi bilen herkes hesap açabilir. Kayıt kapalıysa hesabı terminalden ekleyin: sudo docker exec ${ATC_STACK}-app-1 /app/vikunja/vikunja user create -u ad -e ad@ornek.com -p PAROLA"
 	}
 }

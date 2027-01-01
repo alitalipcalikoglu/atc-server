@@ -31,7 +31,15 @@ jobs:
       # the message functions are generated, not kept in the repository
       - run: npx @inlang/paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
       - run: npm run check
-      - run: npm run test:unit
+      # a test that leaves itself out (no gpgv, no systemd-analyze) must not count as one that passed;
+      # the one that needs an ACME server runs below
+      - name: Unit tests, none of them left out
+        run: |
+          set -o pipefail
+          npx vitest run --exclude '**/*.pebble.spec.ts' 2>&1 | tee "$RUNNER_TEMP/unit.log"
+          bash scripts/none-skipped.sh "$RUNNER_TEMP/unit.log"
+          node --test "scripts/*.test.mjs" 2>&1 | tee "$RUNNER_TEMP/scripts.log"
+          bash scripts/none-skipped.sh "$RUNNER_TEMP/scripts.log"
       - run: npm audit --omit=dev
       # a rollback starts an old stack with the images it ran, on the real engine
       - run: sudo bash scripts/docker-old-images-check.sh

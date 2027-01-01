@@ -2,7 +2,8 @@
 // run says about itself.
 import { type BackupGap, PARTIAL_TAG, type RunError } from '#lib/backups.js';
 import { formatBytes } from '#lib/format.js';
-import { type AgentLike, agentOf } from '#lib/server/agent/client.js';
+import { agentOf } from '#lib/server/agent/agent-of.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import type { DockerSource } from '#lib/server/backup/backup-docker.js';
 import { backupHooks } from '#lib/server/backup/backup-plan.js';
 import type { BackupPolicy, BackupScope } from '#lib/server/backup/backup-purpose.js';

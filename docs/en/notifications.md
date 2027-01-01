@@ -10,7 +10,7 @@ The place where a notification goes is a channel. You set it up with **Add chann
 | --- | --- |
 | Email | SMTP server, port (465 TLS from the start, 587 STARTTLS), user name, password, sender and at most 10 recipients. For Gmail and the like, you need an app password, not the account's password. |
 | Telegram | Bot token and chat ID. In Telegram create a bot with `@BotFather` and get the token, write a message to the bot, and enter the `chat.id` value in the answer of `https://api.telegram.org/bot<token>/getUpdates`. |
-| Webhook | An `https` address. If you give an optional secret, every request is [signed](#signature). |
+| Webhook | An `https` address. If you give an optional secret, every request is [signed](#signature). The panel sends its own JSON form; Slack, Discord, Teams and Mattermost do not take it directly, a converter between them (n8n, for example) is needed. |
 | ntfy | Server address and topic name. Because anyone who knows the topic name can read and write, choose a name that cannot be guessed. For protected topics, enter a token. |
 | Browser | First turn on this device's notifications in the **Browser** tab, then add a channel of the Browser type. The panel must be opened with HTTPS. On an iPhone, the panel must be added to the home screen. |
 

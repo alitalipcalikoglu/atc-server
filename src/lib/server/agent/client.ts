@@ -216,6 +216,3 @@ class AgentClient {
 }
 
 export const agent = new AgentClient();
-
-/** The agent of a call that a test may give its own. */
-export const agentOf = (deps: { agent?: AgentLike }): AgentLike => deps.agent ?? agent;

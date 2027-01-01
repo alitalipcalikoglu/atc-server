@@ -6,7 +6,7 @@
 		"tr": "Her sayfanın kopyasını da saklayan yer imi koleksiyonları."
 	},
 	"category": "productivity",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"color": "#0284c7",
 	"website": "https://linkwarden.app",
 	"fields": [
@@ -44,7 +44,7 @@
 		"unclaimed": "first"
 	},
 	"notes": {
-		"en": "Open the site right away and create your account: the first one is the administrator. Needs about 1.5 GB of memory.",
-		"tr": "Siteyi hemen açıp hesabınızı oluşturun: ilk hesap yönetici olur. Yaklaşık 1,5 GB bellek ister."
+		"en": "Open the site right away and create your account: the first one is the administrator. Sign-up stays open after that, and anyone who knows the address can sign up: to close it, add NEXT_PUBLIC_DISABLE_REGISTRATION: 'true' to the environment of the app in the stack's file. Needs about 1.5 GB of memory.",
+		"tr": "Siteyi hemen açıp hesabınızı oluşturun: ilk hesap yönetici olur. Kayıt bundan sonra da açık kalır ve adresi bilen herkes hesap açabilir: kapatmak için yığının dosyasında uygulamanın environment bölümüne NEXT_PUBLIC_DISABLE_REGISTRATION: 'true' ekleyin. Yaklaşık 1,5 GB bellek ister."
 	}
 }

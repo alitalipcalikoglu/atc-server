@@ -6,7 +6,7 @@
 		"tr": "Birkaç kişinin birlikte yazdığı Markdown notları."
 	},
 	"category": "productivity",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"color": "#b51f08",
 	"website": "https://hedgedoc.org",
 	"fields": [
@@ -35,6 +35,32 @@
 			},
 			"type": "password",
 			"generate": true
+		},
+		{
+			"key": "SIGNUPS",
+			"label": {
+				"en": "Sign-up",
+				"tr": "Kayıt olma"
+			},
+			"type": "select",
+			"required": true,
+			"default": "true",
+			"options": [
+				{
+					"value": "true",
+					"label": {
+						"en": "Open: anyone who knows the address can sign up",
+						"tr": "Açık: adresi bilen herkes hesap açabilir"
+					}
+				},
+				{
+					"value": "false",
+					"label": {
+						"en": "Closed: accounts are added in the terminal",
+						"tr": "Kapalı: hesaplar terminalden eklenir"
+					}
+				}
+			]
 		}
 	],
 	"web": {
@@ -43,7 +69,7 @@
 		"domain": "required"
 	},
 	"notes": {
-		"en": "Open the site and register with an email address and a password. Only signed-in people can write.",
-		"tr": "Siteyi açıp e-posta ve parolayla kayıt olun. Yalnız giriş yapanlar yazabilir."
+		"en": "Open the site and register with an email address and a password. Only signed-in people can write, and while sign-up is open anyone who knows the address can sign up. With sign-up closed, add an account in the terminal: sudo docker exec -it ${ATC_STACK}-app-1 bin/manage_users --add name@example.com",
+		"tr": "Siteyi açıp e-posta ve parolayla kayıt olun. Yalnız giriş yapanlar yazabilir; kayıt açıkken adresi bilen herkes hesap açabilir. Kayıt kapalıysa hesabı terminalden ekleyin: sudo docker exec -it ${ATC_STACK}-app-1 bin/manage_users --add ad@ornek.com"
 	}
 }

@@ -74,7 +74,7 @@ vi.mock('#lib/server/agent/client.js', () => {
 	const agent = {
 		call: (op: string, params: unknown, opts?: unknown) => state.call(op, params, opts)
 	};
-	return { agent, agentOf: (deps: { agent?: unknown }) => deps.agent ?? agent };
+	return { agent };
 });
 
 /** What the end of a restore asks of the mail server: switched on or off. */

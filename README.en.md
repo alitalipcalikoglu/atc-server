@@ -29,6 +29,7 @@ All pages and windows: [screenshots](docs/ekran-goruntuleri/README.md).
 | **Apps** | Node and PHP apps: deploy from a GitHub, GitLab or Gitea account, from a Git address or from an archive; monorepo subfolder, submodules and Git LFS; automatic deploy on push (GitHub, GitLab, Gitea); npm, pnpm, Yarn and Bun; a Node or PHP version for each app (7.4–8.6, with Composer and WordPress setup), environment variables, live log; CPU and memory history, a warning when memory nears its limit |
 | **Docker** | Containers, images, volumes, networks and Compose stacks; an app from a Git repository that has a Dockerfile, or from a Python or Go project without one (build on the server, deploy on push, roll back to the previous image); image search, console, log; CPU and memory history for each container |
 | **Databases** | PostgreSQL, MySQL, MariaDB, MongoDB, Redis and Valkey: install, connection details, view and edit records and run queries, back up and restore |
+| **Mail** | Your own mail server: mailboxes, aliases, domains and DNS records (MX, SPF, DKIM, DMARC, MTA-STS), the sending queue, a delivery score, webmail; it needs the ports 25, 465, 587 and 993 and a fixed IP address |
 | **Security** | Firewall, SSH settings, Fail2ban, users and keys, a list of findings |
 | **VPN** | WireGuard (Server › VPN): setup, adding devices (QR code and configuration file), connection status, last handshake and traffic; opening a site, an app, the panel, SSH or a port only to chosen devices (Caddy, the firewall and Docker ports close together, and nobody gets in while the VPN is off); private DNS inside the VPN |
 | **Backups** | Scheduled backups (restic), several repositories; a backup service that keeps the backups of other panels; restore a site, an app, a database or a Docker stack in place from a backup with one click |
@@ -42,7 +43,7 @@ Long jobs (backup, deploy, copy) run in the background at low priority. Your sit
 ## Requirements
 
 - [A supported operating system](#supported-operating-systems) (amd64 / arm64), root access
-- At least 1 GB RAM and 10 GB disk
+- At least 1 GB RAM and 10 GB disk. On container servers that cannot have swap space (LXC, OpenVZ), [updating the panel](docs/en/installation.md) needs 1.75 GB of free memory
 - Ports 80 and 443 open for outside access. These two ports must be free on the server: the panel does not install next to a running nginx or Apache
 - Optional: a domain name pointed to the server (for automatic HTTPS)
 

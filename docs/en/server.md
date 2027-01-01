@@ -27,7 +27,7 @@ What you need to know:
 - **Do not use it for database and app data.** Data can be damaged when the network drops. It is suitable for a backup repository and for archives.
 - **For SFTP, you are asked to confirm the server.** The first time you add it, the panel shows the fingerprint of the other server and the command that shows it on that server. If they are the same, send the form again. If they are different, do not add the disk: another server may be in between. If the fingerprint changes later, the disk is not mounted.
 - **A file written to SFTP, S3 and WebDAV first comes down to this server**, then it is uploaded. For big copies, the server's own disk also needs room. You can limit the upload speed in the disk's settings.
-- **In the address of WebDAV and S3**, do not write a user name, a password or anything that starts with `?`: read-only accounts see the address too. These have fields of their own. A disk that was added like this before goes on working, and its address is shown without the secret part.
+- **In the address of WebDAV and S3**, do not write a user name, a password or anything that starts with `?`: read-only accounts see the address too. These have fields of their own. A disk that was added like this before goes on working, and its address is shown without the secret part. For an SMB, NFS or SFTP server, write an IPv4 address or a host name; an IPv6 address is valid only in the address of S3 and WebDAV, in square brackets.
 - **Removing** deletes only the connection and the saved sign-in details. The remote files stay.
 - To make the disk a backup repository: **Backups › Repositories**. Details: [A repository on a remote disk](backups.md#a-repository-on-a-remote-disk).
 

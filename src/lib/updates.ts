@@ -83,6 +83,12 @@ export type PollOutcome =
 	/** The panel answers and refuses: the session ended. Asking again changes nothing. */
 	| { kind: 'refused' };
 
+/** A panel that restarts answers again well within this; its migrations run in it too. */
+const RESTART_MS = 5 * 60_000;
+/** Whether it has not answered for so long that somebody has to look. `since`: its first silence. */
+export const restartIsLate = (since: number | null, now = Date.now()): boolean =>
+	since !== null && now - since > RESTART_MS;
+
 /**
  * Maps a fetch result (or its failure) to a poll outcome. A panel that does not answer, or
  * answers with anything else than the run, is restarting. One that refuses the question is not:

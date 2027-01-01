@@ -2,7 +2,7 @@ services:
   app:
     image: fireflyiii/core:version-6.7.24
     restart: unless-stopped
-    environment:
+    environment: &settings
       APP_KEY: ${SECRET_KEY}
       APP_URL: ${ATC_URL}
       TRUSTED_PROXIES: '**'
@@ -20,6 +20,28 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  # recurring transactions, automatic budgets and the warnings of subscriptions are made by this
+  # command alone; it does nothing when it was there today already
+  daily:
+    image: fireflyiii/core:version-6.7.24
+    restart: unless-stopped
+    init: true
+    healthcheck:
+      disable: true
+    environment: *settings
+    entrypoint:
+      - sh
+      - -c
+      - |
+        sleep 180
+        while :; do
+          php artisan firefly-iii:cron
+          sleep $$(($$(date -d 'tomorrow 03:10' +%s) - $$(date +%s)))
+        done
+    volumes:
+      - uploads:/var/www/html/storage/upload
+    depends_on:
+      - app
   db:
     image: postgres:17.12-alpine
     restart: unless-stopped

@@ -29,6 +29,10 @@ Uygulamaya web erişimi yalnız bir **site** üzerinden verilir: site kapsayıc�
 
 Alan adını kurulumdan sonra vermek için **Kurulu** sekmesinde uygulamanın menüsünden **Alan adı bağla…** seçilir. Panel siteyi açar (o uygulama için elle açtığınız bir site varsa onu bağlar), adresi `.env` dosyasına yazar ve uygulamayı yeniden başlatır. Sitenin alan adını ya da HTTPS ayarını sonradan değiştirirseniz satırda **Uygulama yeni adresi bilmiyor** yazar; aynı menüdeki **Adresi uygulamaya yaz…** uygulamayı yeni adresle yeniden başlatır. Uygulama yeni adresle açılmazsa eski ayarı geri gelir. Alan adının DNS kaydı ancak uygulama yeni adresle açıldıktan sonra eklenir.
 
+Adresini kendi veritabanında tutan uygulamalarda (Nextcloud, WordPress, BookStack, Matomo) yeni adres uygulamanın içine de yazılır. Uygulamanın kendi ayarından elle verdiğiniz farklı bir adres olduğu gibi kalır.
+
+Bazı uygulamalarda ilk hesaptan sonra da adresi bilen herkes hesap açabilir. Kurulum penceresi bunu **Kayıt olma** sorusuyla sorar; sorulamayan uygulamada notta nasıl kapatılacağı yazar. Yalnız kendiniz kullanacaksanız kaydı kapalı seçin ya da siteyi [bir parolayla koruyun](siteler.md).
+
 ### Site önce size açılır
 
 Bazı uygulamalarda ilk gelen kişi yönetici olur, bazıları herkesin bildiği bir parolayla gelir, bazıları hiç parola sormaz. Alan adı verdiğiniz anda site internete açıldığı için başkası sizden önce davranabilir. Bu uygulamalarda site önce yalnız size açılır:

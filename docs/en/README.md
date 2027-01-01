@@ -11,7 +11,7 @@ On every page of the panel, **Ctrl+K** (**⌘K** on a Mac) opens the search: pag
 - [Installation](installation.md): installing on a new server, the firewall, updating, troubleshooting, signing in to the panel again, removal.
 - [Panel security](panel-security.md): the panel's privileges, sign-in, locks, the risks of plain http, secret values and rate limits.
 
-## Pages in the menu
+## Pages and windows in the menu
 
 - [Terminal](terminal.md): shell sessions on the server.
 - [Files](files.md): uploading, editing and archiving files, and permissions.

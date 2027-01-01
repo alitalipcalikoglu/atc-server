@@ -6,13 +6,16 @@
 		"tr": "Blog ve web sitesi aracı; kendi MariaDB veritabanıyla."
 	},
 	"category": "cms",
-	"version": "1.0.1",
+	"version": "1.0.2",
 	"color": "#21759b",
 	"website": "https://wordpress.org",
 	"fields": [
 		{
 			"key": "DB_PASSWORD",
-			"label": { "en": "Database password", "tr": "Veritabanı parolası" },
+			"label": {
+				"en": "Database password",
+				"tr": "Veritabanı parolası"
+			},
 			"help": {
 				"en": "Left empty, a strong one is made.",
 				"tr": "Boş bırakılırsa güçlü bir parola üretilir."
@@ -21,7 +24,11 @@
 			"generate": true
 		}
 	],
-	"web": { "service": "wordpress", "port": 80, "unclaimed": "first" },
+	"web": {
+		"service": "wordpress",
+		"port": 80,
+		"unclaimed": "first"
+	},
 	"notes": {
 		"en": "Open the site to finish the WordPress setup: site title and the first administrator.",
 		"tr": "WordPress kurulumunu bitirmek için siteyi açın: site başlığı ve ilk yönetici."

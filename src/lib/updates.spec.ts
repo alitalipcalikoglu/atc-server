@@ -9,6 +9,7 @@ import {
 	keptPrevious,
 	NOTES_MAX,
 	pollOutcome,
+	restartIsLate,
 	releaseVersion,
 	REPO_RE
 } from './updates.js';
@@ -52,6 +53,13 @@ describe('updates helpers', () => {
 		expect(pollOutcome(401, null)).toEqual({ kind: 'refused' });
 		expect(pollOutcome(403, { error: 'forbidden' })).toEqual({ kind: 'refused' });
 		expect(pollOutcome(503, { error: 'agent unavailable' })).toEqual({ kind: 'restarting' });
+	});
+
+	// regression: a panel that never came back was "restarting" for ever, with no next step
+	it('calls a restart late after five minutes without an answer', () => {
+		expect(restartIsLate(null, 1e12)).toBe(false);
+		expect(restartIsLate(0, 4 * 60_000)).toBe(false);
+		expect(restartIsLate(0, 6 * 60_000)).toBe(true);
 	});
 
 	it('treats a failed or malformed poll as a restarting panel', () => {

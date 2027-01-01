@@ -1,6 +1,27 @@
 services:
   matomo:
     image: matomo:5
+    # Matomo knows itself by the address of its setup and warns at any other: after a change of the
+    # address the new one is added to its list
+    entrypoint:
+      - sh
+      - -c
+      - |
+        cat > /tmp/address.php <<'EOF'
+        <?php
+        $$file = '/var/www/html/config/.last-address';
+        $$new = (string) getenv('SITE_ADDRESS');
+        $$old = is_file($$file) ? trim(file_get_contents($$file)) : '';
+        if ($$new === '' || $$old === $$new || !is_file('/var/www/html/config/config.ini.php')) exit;
+        if ($$old !== '') {
+          $$host = escapeshellarg('General.trusted_hosts[]="' . $$new . '"');
+          passthru("php /var/www/html/console config:set $$host", $$code);
+          if ($$code !== 0) exit;
+        }
+        file_put_contents($$file, $$new);
+        EOF
+        php /tmp/address.php
+        exec /entrypoint.sh apache2-foreground
     restart: unless-stopped
     environment:
       MATOMO_DATABASE_HOST: db
@@ -9,6 +30,7 @@ services:
       MATOMO_DATABASE_USERNAME: matomo
       MATOMO_DATABASE_PASSWORD: ${DB_PASSWORD}
       MATOMO_DATABASE_DBNAME: matomo
+      SITE_ADDRESS: ${ATC_DOMAIN}
     volumes:
       - matomo:/var/www/html
     expose:

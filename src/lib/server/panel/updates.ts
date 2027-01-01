@@ -32,7 +32,8 @@ import * as m from '#lib/paraglide/messages.js';
 export type UpdateSource = SettingValue<'update_source'>;
 export type UpdateStatus = OpResult<'panel.update.status'>;
 export type Releases = OpResult<'panel.releases'>;
-import { agentOf, type AgentLike } from '#lib/server/agent/client.js';
+import { agentOf } from '#lib/server/agent/agent-of.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 export type { AgentLike };
 export type ReleaseInfo = {
 	version: string;

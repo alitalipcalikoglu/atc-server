@@ -246,9 +246,10 @@ async function teardown(name: string): Promise<void> {
 	await rm(cacheDir(name), { recursive: true, force: true });
 }
 
-function reachable(host: string, port: number): Promise<boolean> {
+/** `host` as an address of a page has it: one of IPv6 in brackets, which is no name to look up. */
+export function reachable(host: string, port: number): Promise<boolean> {
 	return new Promise((done) => {
-		const socket = connect({ host, port });
+		const socket = connect({ host: host.replace(/^\[|\]$/g, ''), port });
 		const end = (ok: boolean) => {
 			socket.destroy();
 			done(ok);

@@ -40,6 +40,16 @@ test('a coloured summary is read like a plain one', () => {
 	assert.equal(verdict(left), 1);
 });
 
+// regression: the unit tests of CI could leave out the check of Node's signature and stay green
+test('the summary of node --test is read too, and CI has both read', () => {
+	assert.equal(verdict('ℹ tests 9\nℹ pass 9\nℹ fail 0\nℹ skipped 0\nℹ todo 0\n'), 0);
+	assert.equal(verdict('# tests 9\n# pass 8\n# skipped 1\n'), 1);
+	assert.equal(verdict('ℹ tests 0\nℹ pass 0\nℹ skipped 0\n'), 1);
+	const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
+	for (const log of ['unit', 'scripts'])
+		assert.ok(ci.includes(`bash scripts/none-skipped.sh "$RUNNER_TEMP/${log}.log"`), log);
+});
+
 test('the real tests of CI are read by it, in every part', () => {
 	const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
 	assert.match(ci, /npm run test:real -- "\$@" 2>&1 \| tee "\$RUNNER_TEMP\/real\.log"/);

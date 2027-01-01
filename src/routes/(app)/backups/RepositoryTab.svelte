@@ -104,6 +104,13 @@
 	</Notice>
 {/if}
 
+<Muted>
+	{m.backup_repos_service()}
+	<a class="underline underline-offset-4" href={href('/backups?tab=service')}>
+		{m.backup_repos_service_link()}
+	</a>
+</Muted>
+
 <SectionCard title={m.backup_repos_title()} description={m.backup_repos_desc()}>
 	{#snippet tools()}
 		<RefreshButton scope="backups" />

@@ -68,7 +68,7 @@ export const webhook: ChannelAdapter<'webhook'> = {
 				config.url,
 				{ method: 'POST', headers, body: raw, signal: ctx.signal },
 				{
-					allowHttp: config.allowHttp || (config.allowPrivate && 'private'),
+					allowHttp: config.allowPrivate && 'private',
 					allowPrivate: config.allowPrivate
 				}
 			);

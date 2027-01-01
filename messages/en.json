@@ -8612,5 +8612,16 @@
 	"event_account_two_step_on": "Two-step sign-in was switched on for {user}",
 	"event_account_recovery_codes": "The recovery codes of {user} were made anew; the old ones no longer work",
 	"event_account_username": "The account {user} is called {name} now",
-	"settings_password_description_passkeys": "Changing the password needs the current one. The passkeys of the account stay valid after that; remove any you do not know in the Sign-in security tab."
+	"settings_password_description_passkeys": "Changing the password needs the current one. The passkeys of the account stay valid after that; remove any you do not know in the Sign-in security tab.",
+	"depot_not_looked_of": "Not measured yet (limit {max})",
+	"depot_line_used": "Used space: {used}",
+	"depot_line_last": "Last backup: {last}",
+	"depot_closed_off": "The service is off. Turn it on above before you add a server.",
+	"depot_closed_address": "The service has no site. Add its site before you add a server.",
+	"depot_closed_leaving": "The service is being removed; no server can be added.",
+	"backup_repos_service": "This server can keep the backups of other servers too:",
+	"backup_repos_service_link": "Backup service",
+	"selfupdate_late_title": "The panel has not answered for five minutes",
+	"selfupdate_late_desc": "Check your connection. If it goes on, connect to the server with SSH and look at the journal of the panel:",
+	"docker_stack_unread": "Docker did not answer"
 }

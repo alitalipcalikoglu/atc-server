@@ -1,6 +1,21 @@
 services:
   app:
     image: nextcloud:32-apache
+    # the image writes the address while it installs and never again: one changed later was refused
+    # ("untrusted domain"). Its own hook writes it at every start
+    entrypoint:
+      - sh
+      - -c
+      - |
+        hook=/docker-entrypoint-hooks.d/before-starting
+        mkdir -p $$hook
+        cat > $$hook/address.sh <<'EOF'
+        #!/bin/sh
+        php /var/www/html/occ config:system:set trusted_domains 1 --value="$$NEXTCLOUD_TRUSTED_DOMAINS" ||
+          echo "the address was not written"
+        EOF
+        chmod 755 $$hook/address.sh
+        exec /entrypoint.sh apache2-foreground
     expose:
       - '80'
     restart: unless-stopped

@@ -25,7 +25,6 @@ export const channelConfigs = {
 	webhook: z.object({
 		url: z.url({ protocol: /^https?$/ }).max(2000),
 		secret: z.string().max(200).default(''),
-		allowHttp: z.boolean().default(false),
 		allowPrivate: z.boolean().default(false)
 	}),
 	ntfy: z.object({
@@ -35,9 +34,6 @@ export const channelConfigs = {
 			.default('https://ntfy.sh'),
 		topic: z.string().regex(/^[-_A-Za-z0-9]{1,64}$/, 'topic'),
 		token: z.string().max(200).default(''),
-		user: z.string().max(100).default(''),
-		password: z.string().max(200).default(''),
-		allowHttp: z.boolean().default(false),
 		allowPrivate: z.boolean().default(false)
 	})
 } as const satisfies Record<ChannelKind, z.ZodType>;
@@ -49,7 +45,7 @@ export const SECRET_FIELDS: Record<ChannelKind, string[]> = {
 	telegram: ['botToken'],
 	webpush: [],
 	webhook: ['secret'],
-	ntfy: ['token', 'password', 'topic']
+	ntfy: ['token', 'topic']
 };
 
 export type ChannelContext = {

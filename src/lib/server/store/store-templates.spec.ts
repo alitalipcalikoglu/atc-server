@@ -67,7 +67,7 @@ describe('built-in templates', () => {
 	it('says which built-in apps a stranger could take over', () => {
 		const said =
 			/right away|password password|password umami|MyPassword|no password at first|no sign-in|first account|first page|setup wizard|create the (administrator|owner)|create your account|WordPress setup|owner account|Anyone who knows/i;
-		const kept = new Set(['vaultwarden']); // everybody has a vault of their own, no one rules
+		const kept = new Set(['vaultwarden', 'hedgedoc']); // everybody has an account of their own, no one rules
 		for (const t of builtinTemplates().filter((x) => x.web && !kept.has(x.id)))
 			expect(Boolean(t.web?.unclaimed), t.id).toBe(said.test(JSON.stringify(t.notes)));
 	});
