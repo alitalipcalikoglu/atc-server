@@ -6989,5 +6989,6 @@
 	"restore_missing_push": "Gelmeyen tarayıcı bildirimi sayısı: {count}. O tarayıcılarda bildirimleri yeniden açın.",
 	"restore_all_missing": "Eksik kalanlar: {list}",
 	"restore_all_after_depot": "Yedek hizmetine ve panele eklediğiniz öteki sunucular ile verisi bırakılmış uygulamaların parolaları bu yolla gelmez. Aynı makineyi yeniden kuruyorsanız bunun yerine sunucuda “atc restore” ile panelin bütün veritabanını geri yükleyin.",
-	"restore_folder_open": "Dosyaları göster"
+	"restore_folder_open": "Dosyaları göster",
+	"restore_folder_loose": "Yolunda root dışındaki bir kullanıcının değiştirebildiği bir bağlantı var ({at}), bu yüzden panel yerine koymaz. Gereken dosyaları açılmış yedekten kopyalayın: {from}"
 }

@@ -96,6 +96,15 @@ describe('a folder added to the plan', () => {
 		mkdirSync(real(`${ROOT}/mnt`), { recursive: true });
 		symlinkSync('/big/files', real(`${ROOT}/mnt/files`));
 		expect(await at('/mnt/files')).toBe(m.restore_folder_link({ target: '/big/files' }));
+		// review: root replaced whatever a link led to, also one the owner of the folder had made
+		world.leads = { '/srv/media': '/etc/cron.d' };
+		world.loose = ['/srv/media'];
+		const from = `${ROOT}/srv/media`;
+		expect(await at('/srv/media')).toBe(m.restore_folder_loose({ at: '/etc/cron.d', from }));
+		world.loose = [];
+		expect(await at('/srv/media')).toBe(m.restore_folder_system({ from }));
+		world.leads = { '/srv/media': '/mnt/big' };
+		expect(await at('/srv/media')).toBeNull();
 		put(`${ROOT}/var/lib/docker/volumes/v/_data/f`, 'x');
 		expect(await at('/var/lib/docker/volumes/v/_data')).toBe(
 			m.restore_folder_volume({ from: `${ROOT}/var/lib/docker/volumes/v/_data` })

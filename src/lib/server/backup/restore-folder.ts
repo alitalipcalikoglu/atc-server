@@ -15,7 +15,7 @@ import { SITES_DIR } from '#lib/server/sites/sites.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
 import { notThere } from '#lib/shared/agent/protocol.js';
 import { mountsWithin } from '#lib/shared/node/disk-ask.js';
-import { isProtected } from '#lib/shared/node/protected-paths.js';
+import { isProtected, isSystem } from '#lib/shared/node/protected-paths.js';
 import * as m from '#lib/paraglide/messages.js';
 
 /** Folders of the panel that come back in another way: no folder that holds one is replaced. */
@@ -41,8 +41,10 @@ export function savedFolders(archive: Pick<Archive, 'db'>): string[] {
 }
 
 /** Where the folder is here: what it leads to when the path is a link, or goes through one. */
-const placeOf = async (a: AgentLike, path: string): Promise<string> =>
-	(await realPathsBy(a)([path]))[0] ?? path;
+const placeOf = async (a: AgentLike, path: string): Promise<{ at: string; loose: boolean }> => {
+	const { paths, loose = [] } = await a.call('fs.realpath', { paths: [path], ways: true });
+	return { at: paths[0] ?? path, loose: loose.includes(path) };
+};
 
 /** Why a folder of the backup cannot take its place by itself; its files are in the opened backup. */
 export async function folderBlocked(
@@ -60,7 +62,10 @@ export async function folderBlocked(
 	if (!saved) return m.restore_error_no_data();
 	// made before 1.94.1: the link was saved and not what it leads to
 	if (saved.type === 'symlink') return m.restore_folder_link({ target: saved.target ?? '?' });
-	const at = await placeOf(a, path);
+	const { at, loose } = await placeOf(a, path);
+	// whoever can change a link on the way would choose what root replaces
+	if (at !== path && loose) return m.restore_folder_loose({ at, from });
+	if (at !== path && isSystem(at)) return m.restore_folder_system({ from });
 	if (isProtected(at) || OWN().some((dir) => inside(dir, at)))
 		return m.restore_folder_system({ from });
 	const points = (await mountTable()).map((x) => x.point);
@@ -113,7 +118,7 @@ export async function restoreFolder(ctx: RestoreContext, path: string): Promise<
 	if (!savedFolders(archive).includes(path)) throw new Error(m.restore_error_gone());
 	const blocked = await folderBlocked(archive, path, a);
 	if (blocked) throw new Error(blocked);
-	const at = await placeOf(a, path);
+	const { at } = await placeOf(a, path);
 	if (at !== path) emit(`-- ${path} → ${at}`);
 	// a single file that is a database: the whole copy of it, not the one read while it was written to
 	const copy = `${SQLITE_COPIES()}${path}`;
@@ -121,7 +126,7 @@ export async function restoreFolder(ctx: RestoreContext, path: string): Promise<
 	const source = one && (await exists(a, `${archive.root}${copy}`)) ? copy : path;
 	const parent = at.slice(0, at.lastIndexOf('/')) || '/';
 	if (!(await exists(a, parent))) await a.call('fs.mkdir', { path: parent, mode: 0o755 });
-	const folder = await bringFolder(ctx, path, { to: at, source });
+	const folder = await bringFolder(ctx, path, { to: at, source, real: true });
 	// A container holds on to the folder it was started with: moved aside under it, it would go on
 	// writing into the old one until that is deleted.
 	const users = await usersOf(a, at);

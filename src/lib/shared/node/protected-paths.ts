@@ -24,6 +24,25 @@ const PROTECTED = new Set([
 	'/etc/atc-server',
 	'/var/lib/atc-server'
 ]);
+const SYSTEM = [
+	'/bin',
+	'/boot',
+	'/dev',
+	'/etc',
+	'/lib',
+	'/lib64',
+	'/proc',
+	'/root',
+	'/run',
+	'/sbin'
+];
+/** A folder of the system or anything in one: where a link of a backup is not followed to. */
+export const isSystem = (path: string): boolean =>
+	isProtected(path) ||
+	[...SYSTEM, '/sys', '/usr', '/opt/atc-server'].some((dir) =>
+		`${resolve(path)}/`.startsWith(`${dir}/`)
+	);
+
 /** System roots, and the default backup repository with everything in it and above it. */
 export function isProtected(path: string): boolean {
 	const p = resolve(path);

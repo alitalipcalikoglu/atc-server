@@ -51,8 +51,14 @@ export const filesOps = {
 	 * nearest existing parent's real path plus the rest. The panel's path claims compare these.
 	 */
 	'fs.realpath': {
-		params: z.object({ paths: z.array(absPath).min(1).max(FS_REALPATH_MAX) }).strict(),
-		result: z.object({ paths: z.array(z.string()) })
+		params: z
+			.object({
+				paths: z.array(absPath).min(1).max(FS_REALPATH_MAX),
+				/** Asks as well which of them somebody other than root can lead elsewhere. */
+				ways: z.boolean().optional()
+			})
+			.strict(),
+		result: z.object({ paths: z.array(z.string()), loose: z.array(z.string()).optional() })
 	},
 	/** The SHA-256 of each file, in the order asked; null: not there, not a file, or too large. */
 	'fs.hashes': {
@@ -130,13 +136,27 @@ export const filesOps = {
 	},
 	'fs.rename': {
 		params: z
-			.object({ from: absPath, to: absPath, overwrite: z.boolean().default(false) })
+			.object({
+				from: absPath,
+				to: absPath,
+				overwrite: z.boolean().default(false),
+				/** The folders on the way have to be themselves, none of them a link. */
+				real: z.boolean().optional()
+			})
 			.strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
 	'fs.transfer': {
 		// Job: streams `progress` { bytes, total }. Copies or moves to any disk; `to` is the new full path.
-		params: z.object({ from: absPath, to: absPath, move: z.boolean() }).strict(),
+		params: z
+			.object({
+				from: absPath,
+				to: absPath,
+				move: z.boolean(),
+				/** The folders on the way to `to` have to be themselves, none of them a link. */
+				real: z.boolean().optional()
+			})
+			.strict(),
 		result: z.object({
 			ok: z.literal(true),
 			bytes: nonNeg,

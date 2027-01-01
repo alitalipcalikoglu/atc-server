@@ -22,7 +22,16 @@ import { fsError } from '../fs-error.ts';
 import { reserveOf, roomAt, type Room } from '../../../src/lib/shared/disk-room.ts';
 import { noSpace } from '../disk-guard.ts';
 import { REMOTE_DISK_CACHE } from '../mounts.ts';
-import { createIn, held, HeldTree, makeDirIn, openSeen, pinDir, removeIn } from '../pinned.ts';
+import {
+	assertItself,
+	createIn,
+	held,
+	HeldTree,
+	makeDirIn,
+	openSeen,
+	pinDir,
+	removeIn
+} from '../pinned.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exec } from '../exec.ts';
 import { currentSignal } from '../cancel.ts';
@@ -40,6 +49,8 @@ type Options = {
 	/** Asked before anything is written; a move that is a rename does not ask. */
 	room?: (bytes: number) => Promise<void>;
 	onProgress?: (p: TransferProgress) => void;
+	/** The folders on the way to the target have to be themselves, none of them a link. */
+	real?: boolean;
 	/** Test hook: treat the target as another disk. */
 	forceCopy?: boolean;
 	/** Test hook: runs right before a listed file is opened to be read. */
@@ -164,7 +175,7 @@ export async function transfer(
 	from: string,
 	to: string,
 	move: boolean,
-	{ signal, room, onProgress, forceCopy = false, between, copied, settle }: Options = {}
+	{ signal, room, real, onProgress, forceCopy = false, between, copied, settle }: Options = {}
 ): Promise<Transferred> {
 	const source = resolve(from);
 	const target = resolve(to);
@@ -184,6 +195,7 @@ export async function transfer(
 			})
 		: null;
 	try {
+		if (real) await assertItself(into, dirname(target));
 		if (out) await assertMayGo(source, out);
 		if (await lstat(held(into, name)).catch(() => null))
 			throw new AgentError('conflict', `${target}: already exists`);
@@ -464,9 +476,10 @@ export async function copyInto(
 	return { bytes, files, ...(skipped.count > 0 ? { skipped } : {}) };
 }
 
-defineOp('fs.transfer', async ({ from, to, move }, ctx) => {
+defineOp('fs.transfer', async ({ from, to, move, real }, ctx) => {
 	let last = 0;
 	const r = await transfer(from, to, move, {
+		real,
 		signal: ctx.signal,
 		room: ctx.room,
 		onProgress: (p) => {

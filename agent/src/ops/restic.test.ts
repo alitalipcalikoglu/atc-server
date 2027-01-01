@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -14,7 +14,8 @@ import {
 	toSnapshot,
 	wipeRepoFolder,
 	resticProgress,
-	savedPaths
+	savedPaths,
+	excludesFor
 } from './restic.ts';
 import { assetFor } from './restic-install.ts';
 import {
@@ -250,7 +251,8 @@ describe('backupArgs', () => {
 			const plain = join(dir, 'disk');
 			expect(await savedPaths([plain, join(dir, 'none')])).toEqual({
 				paths: [plain, join(dir, 'none')],
-				lost: []
+				lost: [],
+				followed: []
 			});
 			const apps = await to('apps', 'disk');
 			const file = await to('file', 'disk/list.txt');
@@ -262,6 +264,25 @@ describe('backupArgs', () => {
 			expect(paths[3]).toMatch(/\/disk\/list\.txt$/);
 			expect(paths.slice(4)).toEqual([empty, gone]);
 			expect(lost).toEqual([`${gone}: a link that leads nowhere (ENOENT)`]);
+			// what is left out is left out under the link's name too: a repository on the same disk
+			const repo = `${join(await realpath(plain), 'repo')}`;
+			expect(await excludesFor([apps], [repo, `!${repo}/x`, '*.log'])).toEqual([
+				repo,
+				join(apps, 'repo'),
+				`!${repo}/x`,
+				`!${join(apps, 'repo/x')}`,
+				'*.log'
+			]);
+			// review: root followed a link somebody else could turn to any folder of the system
+			await chmod(dir, 0o777);
+			const theirs = await savedPaths([apps]);
+			expect(theirs.paths).toEqual([apps]);
+			expect(theirs.lost).toEqual([expect.stringContaining('others than root can change')]);
+			await chmod(dir, 0o700);
+			await symlink('/etc/ssl', join(dir, 'system'));
+			const system = await savedPaths([join(dir, 'system')]);
+			expect(system.paths).toEqual([join(dir, 'system')]);
+			expect(system.lost).toEqual([expect.stringContaining('a folder of the system')]);
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}

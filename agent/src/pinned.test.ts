@@ -7,6 +7,7 @@ import {
 	lstatSync,
 	mkdirSync,
 	readFileSync,
+	realpathSync,
 	renameSync,
 	statSync,
 	symlinkSync,
@@ -15,6 +16,7 @@ import {
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+	assertItself,
 	chmodTree,
 	createIn,
 	entryIn,
@@ -26,6 +28,7 @@ import {
 	pinDir,
 	removeIn
 } from './pinned.ts';
+import { looseWay } from './protected-paths.ts';
 
 let root: string;
 const at = (...p: string[]) => join(root, ...p);
@@ -221,6 +224,34 @@ describe('removing from a held folder', () => {
 			expect(readFileSync(at('system', 'shadow'), 'utf8')).toBe('secret');
 		} finally {
 			await dir.close();
+		}
+	});
+});
+
+describe('a way somebody else can change', () => {
+	// review: a restore followed a link the owner of its folder could turn to any place
+	it('is told from one only root can change', async () => {
+		const top = realpathSync(at('app'));
+		chmodSync(top, 0o700);
+		symlinkSync(realpathSync(at('system')), at('app', 'way'));
+		expect(await looseWay(join(top, 'way'))).toBe(false);
+		chmodSync(top, 0o777);
+		expect(await looseWay(join(top, 'way'))).toBe(true);
+		expect(await looseWay(join(top, 'not-there'))).toBe(true);
+		chmodSync(top, 0o700);
+	});
+
+	it('is refused when a folder on it is a link', async () => {
+		const top = realpathSync(at('app'));
+		symlinkSync(realpathSync(at('system')), at('app', 'way'));
+		const through = await pinDir(join(top, 'way'));
+		const itself = await pinDir(top);
+		try {
+			await expect(assertItself(through, join(top, 'way'))).rejects.toThrow('a link');
+			await expect(assertItself(itself, top)).resolves.toBeUndefined();
+		} finally {
+			await through.close();
+			await itself.close();
 		}
 	});
 });

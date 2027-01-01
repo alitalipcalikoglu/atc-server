@@ -35,8 +35,8 @@ import { ids, resolveGroup, resolveUser } from '../account-ids.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { exec } from '../exec.ts';
 import { fsError } from '../fs-error.ts';
-import { chmodTree, held, O_PATH, pinBelow, pinDir, removeIn } from '../pinned.ts';
-import { assertMayGo, entryIn, isProtected, realPathOf } from '../protected-paths.ts';
+import { assertItself, chmodTree, held, O_PATH, pinBelow, pinDir, removeIn } from '../pinned.ts';
+import { assertMayGo, entryIn, isProtected, looseWay, realPathOf } from '../protected-paths.ts';
 import { runInWorker } from '../worker-rpc.ts';
 import { openFile } from '../open-file.ts';
 import { fileVersion, placeNew } from './fs-write.ts';
@@ -77,9 +77,12 @@ defineOp('fs.stat', async ({ path }) => {
 
 const LIST_STAT_PARALLEL = 16;
 
-defineOp('fs.realpath', async ({ paths }) => ({
-	paths: await mapLimit(paths, LIST_STAT_PARALLEL, realPathOf)
-}));
+defineOp('fs.realpath', async ({ paths, ways }) => {
+	const real = await mapLimit(paths, LIST_STAT_PARALLEL, realPathOf);
+	if (!ways) return { paths: real };
+	const loose = await mapLimit(paths, LIST_STAT_PARALLEL, looseWay);
+	return { paths: real, loose: paths.filter((_, i) => loose[i]) };
+});
 
 /** Entries read between two looks at whether the caller gave up. */
 const CANCEL_EVERY = 4096;
@@ -237,13 +240,17 @@ const pinAbove = (path: string): Promise<FileHandle> =>
 		throw fsError(e, path);
 	});
 
-defineOp('fs.rename', async ({ from, to, overwrite }) => {
+defineOp('fs.rename', async ({ from, to, overwrite, real }) => {
 	const out = await pinAbove(from);
 	const into = await pinAbove(to).catch(async (e) => {
 		await out.close();
 		throw e;
 	});
 	try {
+		if (real) {
+			await assertItself(out, dirname(from));
+			await assertItself(into, dirname(to));
+		}
 		if (isProtected(to) || isProtected(await entryIn(into, to)))
 			throw new AgentError('forbidden', `${to}: protected path`);
 		// a rename takes a disk mounted below the folder along: it would be somewhere nobody looks

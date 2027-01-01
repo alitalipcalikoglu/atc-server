@@ -62,8 +62,13 @@ export const exists = (a: AgentLike, path: string): Promise<boolean> =>
 			throw e;
 		}
 	);
-export const remove = (a: AgentLike, path: string): Promise<unknown> =>
-	a.call('fs.delete', { paths: [path], recursive: true }, { timeoutMs: UNLIMITED_MS });
+/** `real`: the folders on the way have to be themselves, none of them a link. */
+export const remove = (a: AgentLike, path: string, real?: true): Promise<unknown> =>
+	a.call(
+		'fs.delete',
+		{ paths: [path], recursive: true, ...(real ? { below: '/' } : {}) },
+		{ timeoutMs: UNLIMITED_MS }
+	);
 
 /**
  * Puts the whole copies of SQLite files over the ones that were read while somebody wrote to them.
@@ -125,14 +130,14 @@ export async function assertNoMounts(
 }
 
 /** Moves a folder away under a name of its own until everything succeeded; an undo brings it back. */
-export async function setAside(ctx: RestoreContext, dir: string): Promise<void> {
+export async function setAside(ctx: RestoreContext, dir: string, real?: true): Promise<void> {
 	const { a, undo, emit } = ctx;
 	const aside = `${dir}${SET_ASIDE}${ctx.stamp}`;
 	emit(`-- set aside ${dir}`);
 	// written down before the move: a panel that ends right after it still brings the folder back
-	await undo.add(`bring back ${dir}`, { op: 'rename', from: aside, to: dir });
-	await a.call('fs.rename', { from: dir, to: aside, overwrite: false });
-	ctx.finish.push(() => remove(a, aside));
+	await undo.add(`bring back ${dir}`, { op: 'rename', from: aside, to: dir, real });
+	await a.call('fs.rename', { from: dir, to: aside, overwrite: false, real });
+	ctx.finish.push(() => remove(a, aside, real));
 }
 
 /**
@@ -144,7 +149,16 @@ export async function bringFolder(
 	ctx: RestoreContext,
 	dir: string,
 	/** Where it goes when that is not where it was (the path is a link here), or what is copied. */
-	{ to = dir, source = dir }: { to?: string; source?: string } = {}
+	{
+		to = dir,
+		source = dir,
+		real
+	}: {
+		to?: string;
+		source?: string;
+		/** `to` is where it really is, and somebody else may write there: no link on the way counts. */
+		real?: true;
+	} = {}
 ): Promise<{ found: boolean; at: string; put: () => Promise<void> }> {
 	const { a, undo, emit, archive, stamp } = ctx;
 	const from = `${archive.root}${source}`;
@@ -153,8 +167,12 @@ export async function bringFolder(
 	const found = await exists(a, from);
 	if (found) {
 		emit(`-- copy ${from}`);
-		await undo.add(`remove ${fresh}`, { op: 'remove', path: fresh });
-		await a.call('fs.transfer', { from, to: fresh, move: false }, { timeoutMs: UNLIMITED_MS });
+		await undo.add(`remove ${fresh}`, { op: 'remove', path: fresh, real });
+		await a.call(
+			'fs.transfer',
+			{ from, to: fresh, move: false, real },
+			{ timeoutMs: UNLIMITED_MS }
+		);
 		// what the copy is: only this folder goes when the restore is taken back
 		await undo.pin(`remove ${fresh}`, { id: await idOf(a, fresh) });
 		await wholeSqlite(ctx, archive.root, dir, fresh);
@@ -163,11 +181,11 @@ export async function bringFolder(
 		found,
 		at: fresh,
 		put: async () => {
-			if (await exists(a, to)) await setAside(ctx, to);
+			if (await exists(a, to)) await setAside(ctx, to, real);
 			// the copy keeps what it is when it moves in: the old folder, back in its place, never goes
 			const id = found ? await idOf(a, fresh) : undefined;
-			await undo.add(`remove ${to}`, { op: 'remove', path: to, ...(id ? { id } : {}) });
-			if (found) await a.call('fs.rename', { from: fresh, to, overwrite: false });
+			await undo.add(`remove ${to}`, { op: 'remove', path: to, real, ...(id ? { id } : {}) });
+			if (found) await a.call('fs.rename', { from: fresh, to, overwrite: false, real });
 		}
 	};
 }

@@ -144,6 +144,9 @@ export const world = {
 		size: number;
 		created: string;
 	}[],
+	/** Where a path really is, and the paths somebody else may lead elsewhere. */
+	leads: {} as Record<string, string>,
+	loose: [] as string[],
 	/** Looks at each call before it runs. */
 	seen: null as null | ((op: string, params: unknown) => void)
 };
@@ -164,7 +167,10 @@ export async function call(op: string, params: unknown, opts?: unknown): Promise
 	world.calls.push(op);
 	switch (op) {
 		case 'fs.realpath':
-			return { paths: (params as { paths: string[] }).paths };
+			return {
+				paths: (params as { paths: string[] }).paths.map((p) => world.leads[p] ?? p),
+				loose: world.loose
+			};
 		case 'fs.stat': {
 			const path = real((params as { path: string }).path);
 			const st = lstatSync(path, { bigint: true, throwIfNoEntry: false });
@@ -428,6 +434,8 @@ afterEach(() => {
 	world.dumps = {};
 	world.fail = null;
 	world.seen = null;
+	world.leads = {};
+	world.loose = [];
 	resetJobs();
 	rmSync(state.root, { recursive: true, force: true });
 });

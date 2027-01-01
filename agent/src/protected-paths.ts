@@ -1,5 +1,5 @@
 // Paths no operation deletes, moves or replaces, and a look at where a path really leads.
-import { readlink, realpath } from 'node:fs/promises';
+import { lstat, readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import { mountsWithin } from '../../src/lib/shared/node/disk-ask.ts';
@@ -29,6 +29,37 @@ export async function realPathOf(path: string): Promise<string> {
 			head = dirname(head);
 		}
 	}
+}
+
+const OWNER = process.getuid?.() ?? 0;
+/**
+ * Whether somebody other than root decides where `path` leads: a folder on the way, or on the way of
+ * a link it goes through, that they may write to, or a link of theirs. Root would work wherever such
+ * a name points at that moment. In a folder with the sticky bit an entry is its owner's alone.
+ */
+export async function looseWay(path: string): Promise<boolean> {
+	const ours = (uid: number) => uid === 0 || uid === OWNER;
+	let parts = resolve(path).split('/').filter(Boolean);
+	let at = '/';
+	for (let steps = 0; parts.length > 0; steps++) {
+		if (steps > 400) return true;
+		const dir = await lstat(at);
+		if (!ours(dir.uid) || ((dir.mode & 0o022) !== 0 && (dir.mode & 0o1000) === 0)) return true;
+		const [name = '', ...rest] = parts;
+		const entry = await lstat(join(at, name)).catch(() => null);
+		// not there (yet): only root can put something into this folder
+		if (!entry) return (dir.mode & 0o022) !== 0;
+		if (entry.isSymbolicLink()) {
+			if (!ours(entry.uid)) return true;
+			const to = resolve(at, await readlink(join(at, name)));
+			parts = [...to.split('/').filter(Boolean), ...rest];
+			at = '/';
+			continue;
+		}
+		parts = rest;
+		at = join(at, name);
+	}
+	return false;
 }
 
 /**

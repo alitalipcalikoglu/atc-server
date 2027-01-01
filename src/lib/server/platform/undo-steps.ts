@@ -8,7 +8,14 @@ const hashes = z.record(z.string(), z.string());
 const base = { label: z.string(), done: z.boolean().optional() };
 
 export const journalStep = z.discriminatedUnion('op', [
-	z.object({ ...base, op: z.literal('rename'), from: z.string(), to: z.string() }),
+	z.object({
+		...base,
+		op: z.literal('rename'),
+		from: z.string(),
+		to: z.string(),
+		/** The folders on the way are themselves: a link put there since is refused. */
+		real: z.literal(true).optional()
+	}),
 	z.object({
 		...base,
 		op: z.literal('remove'),
@@ -16,7 +23,8 @@ export const journalStep = z.discriminatedUnion('op', [
 		/** `dev:ino` of what the restore put there: anything else at the path is left alone. */
 		id: z.string().optional(),
 		/** Paths of data kept nowhere else: while one of them is there, nothing is removed. */
-		keepWhile: z.array(z.string()).optional()
+		keepWhile: z.array(z.string()).optional(),
+		real: z.literal(true).optional()
 	}),
 	z.object({
 		...base,

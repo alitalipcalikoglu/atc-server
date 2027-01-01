@@ -19,7 +19,7 @@ import {
 	type FileHandle
 } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { isProtected } from '../protected-paths.ts';
+import { isProtected, looseWay } from '../protected-paths.ts';
 import { mountPoints } from '../mounts.ts';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { defineOp } from './registry.ts';
@@ -230,7 +230,8 @@ defineOp('sqlite.copies', async ({ roots, exclude, keep, target }, ctx) => {
 	const again = madeAgain(exclude, keep);
 	for (const root of roots) {
 		// the folder of all apps may itself be a link to another disk
-		const real = await realpath(root).catch(() => root);
+		// (one somebody else may lead elsewhere is taken as it is: a link then holds nothing)
+		const real = (await looseWay(root)) ? root : await realpath(root).catch(() => root);
 		const named = (path: string) => join(root, relative(real, path));
 		const left = leftOut([...exclude, target], keep);
 		const scan = await findDatabases(real, (p) => left(named(p)) || again(named(p)), ctx.signal);

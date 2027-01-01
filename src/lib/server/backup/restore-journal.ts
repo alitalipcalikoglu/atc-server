@@ -37,12 +37,12 @@ import { composeRun } from '#lib/server/docker/compose-run.js';
 import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
-import { exists } from '#lib/server/backup/restore-context.js';
+import { exists, remove } from '#lib/server/backup/restore-context.js';
 import { startAgain } from '#lib/server/backup/restore-folder.js';
 import { applyCaddy } from '#lib/server/caddy/load.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 import type { JournalStep, UndoJournal } from '#lib/server/backup/undo.js';
-import { notThere, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 
 /** The journal of the restore that runs in this process: the start's recovery leaves it alone. */
 let live: string | null = null;
@@ -102,7 +102,7 @@ async function removeMade(
 	// before the panel ended): it stays
 	if (step.id && there.id && there.id !== step.id)
 		throw new Error(m.restore_error_not_ours({ path: step.path }));
-	await a.call('fs.delete', { paths: [step.path], recursive: true }, { timeoutMs: UNLIMITED_MS });
+	await remove(a, step.path, step.real);
 }
 
 /**
@@ -127,7 +127,12 @@ export async function takeBack(
 			if (!(await exists(a, step.from))) return;
 			// both there: something else took the place, and only a person can tell which one stays
 			if (await exists(a, step.to)) throw new Error(`${step.to} is there and so is ${step.from}`);
-			await a.call('fs.rename', { from: step.from, to: step.to, overwrite: false });
+			await a.call('fs.rename', {
+				from: step.from,
+				to: step.to,
+				overwrite: false,
+				real: step.real
+			});
 			return;
 		case 'remove':
 			return removeMade(step, a);

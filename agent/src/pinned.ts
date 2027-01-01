@@ -8,8 +8,9 @@
 // back still went by path.
 import { errMessage } from '../../src/lib/shared/error-message.ts';
 import { chmodSync, closeSync, constants, fstatSync, openSync, readdirSync } from 'node:fs';
-import { mkdir, open, type FileHandle } from 'node:fs/promises';
+import { mkdir, open, readlink, type FileHandle } from 'node:fs/promises';
 import { exec } from './exec.ts';
+import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import { UNLIMITED_MS } from '../../src/lib/shared/agent/protocol.ts';
 
 const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_DIRECTORY, O_NOFOLLOW } = constants;
@@ -50,6 +51,15 @@ export async function pinBelow(root: string, rel: string): Promise<FileHandle | 
 		dir = next;
 	}
 	return dir;
+}
+
+/**
+ * Refuses a held folder that is not at `path` itself: a folder on the way was a link, or is one since
+ * somebody looked. Asked of the handle, so what is judged is what is worked in.
+ */
+export async function assertItself(dir: { fd: number }, path: string): Promise<void> {
+	if ((await readlink(held(dir))) !== path)
+		throw new AgentError('forbidden', `${path}: a folder on the way is a link`);
 }
 
 /** A new file of that name in a held folder; fails when anything has that name, a link included. */

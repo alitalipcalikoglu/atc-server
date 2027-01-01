@@ -27,7 +27,9 @@ import { endMarked, EXEC_MARK } from '../marked.ts';
 import { mountOf, mountPoints, REMOTE_DISK_CACHE } from '../mounts.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
 import { partOf, putInPlace } from '../part-file.ts';
-import { isProtected } from '../protected-paths.ts';
+import { isProtected, looseWay, realPathOf } from '../protected-paths.ts';
+import { isSystem } from '../../../src/lib/shared/node/protected-paths.ts';
+import { SENSITIVE_PATHS } from '../../../src/lib/shared/sensitive-paths.ts';
 import { stalledFor, stallWatch } from '../stall.ts';
 import { defineOp, type OpContext } from './registry.ts';
 import { JsonArrayReader, Pager } from './restic-list.ts';
@@ -233,17 +235,47 @@ async function sameDisk(path: string): Promise<string[]> {
 	return names.filter((_, i) => own[i]);
 }
 
+/** Whether a link may be followed by root, and where to: not into the system, nor by another's will. */
+async function mayFollow(path: string): Promise<string | null> {
+	if (await looseWay(path))
+		return 'a link that others than root can change: only the link was saved';
+	const to = await realPathOf(path);
+	if (isSystem(to) || SENSITIVE_PATHS.some((s) => to === s || to.startsWith(`${s}/`)))
+		return 'a link into a folder of the system: only the link was saved';
+	return null;
+}
+
+/**
+ * The patterns of what to leave out, for the names a link is saved under: one written for the place
+ * it leads to (the folder of a repository, `/mnt/big/apps/tmp`) would match nothing there.
+ */
+export async function excludesFor(
+	links: readonly string[],
+	exclude: readonly string[]
+): Promise<string[]> {
+	const ways = await Promise.all(links.map(async (l) => [l, await realPathOf(l)] as const));
+	return exclude.flatMap((pattern) => {
+		const [not, path] = pattern.startsWith('!') ? ['!', pattern.slice(1)] : ['', pattern];
+		const also = ways.flatMap(([link, to]) =>
+			path.startsWith(`${to}/`) ? [`${not}${link}${path.slice(to.length)}`] : []
+		);
+		return [pattern, ...also];
+	});
+}
+
 /**
  * What restic is given for these paths. A path that is itself a link is saved as the link alone,
  * with no word of it: such a one is given by what lies in the folder it leads to, and its files are
  * in the backup under the name that was asked for. A link to a file goes as it is found: by its name
- * and by where it leads. `lost`: links that lead nowhere, or to a disk that does not answer.
+ * and by where it leads. `lost`: links that lead nowhere, to a disk that does not answer, or where
+ * root must not follow. `followed`: the links given by what they lead to.
  */
 export async function savedPaths(
 	paths: readonly string[]
-): Promise<{ paths: string[]; lost: string[] }> {
+): Promise<{ paths: string[]; lost: string[]; followed: string[] }> {
 	const out: string[] = [];
 	const lost: string[] = [];
+	const followed: string[] = [];
 	for (const path of paths) {
 		const link = await lstat(path).then(
 			(st) => st.isSymbolicLink(),
@@ -251,6 +283,12 @@ export async function savedPaths(
 		);
 		if (!link) {
 			out.push(path);
+			continue;
+		}
+		const refused = await mayFollow(path);
+		if (refused) {
+			out.push(path);
+			lost.push(`${path}: ${refused}`);
 			continue;
 		}
 		const names = await sameDisk(path).catch((e: NodeJS.ErrnoException) => {
@@ -261,9 +299,12 @@ export async function savedPaths(
 		});
 		if (names === null) out.push(path, await realpath(path));
 		else if (names.length === 0) out.push(path);
-		else out.push(...names.map((name) => join(path, name)));
+		else {
+			out.push(...names.map((name) => join(path, name)));
+			followed.push(path);
+		}
 	}
-	return { paths: out, lost };
+	return { paths: out, lost, followed };
 }
 
 /**
@@ -323,13 +364,18 @@ export function markedExec(command: string[] | undefined): { command?: string[];
 
 defineOp('restic.backup', async (p, ctx) => {
 	const { command, mark } = markedExec(p.stdinCommand);
-	const { paths, lost } = await savedPaths(
+	const { paths, lost, followed } = await savedPaths(
 		p.stdinCommand || p.stdinText !== undefined ? [] : p.paths
 	);
 	const listed = paths.join('\0') !== p.paths.join('\0');
 	const parent = p.parent ?? (listed ? await sameKind(p, ctx.signal) : null);
 	const args = backupArgs(
-		{ ...p, stdinCommand: command, ...(parent ? { parent } : {}) },
+		{
+			...p,
+			stdinCommand: command,
+			exclude: await excludesFor(followed, p.exclude),
+			...(parent ? { parent } : {})
+		},
 		listed && paths.length > 0
 	);
 	const warnings: string[] = [...lost];

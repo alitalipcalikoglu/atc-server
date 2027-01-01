@@ -8590,5 +8590,6 @@
 	"restore_missing_push": "Browser notifications that did not come back: {count}. Switch notifications on again in those browsers.",
 	"restore_all_missing": "Left out: {list}",
 	"restore_all_after_depot": "Servers added to the backup service or to the panel, and the passwords of removed apps whose data was kept, do not come back this way. If you are setting up the same machine again, restore the whole database of the panel on the server with “atc restore” instead.",
-	"restore_folder_open": "Show the files"
+	"restore_folder_open": "Show the files",
+	"restore_folder_loose": "A link on its way can be changed by a user other than root ({at}), so the panel does not replace it. Copy the files you need from the opened backup: {from}"
 }
