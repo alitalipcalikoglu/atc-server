@@ -65,7 +65,8 @@ export const test = base.extend<{ page: Page; requestsFail: boolean }>({
 		page.on('pageerror', (e) => {
 			// a part of the page (a chart, an editor) was still on its way when the test left it: WebKit
 			// reports that to the page that goes. On a page that stays the same words are a fault
-			if (leaving() && /Importing a module script failed/.test(e.message)) return;
+			const cutOff = /Importing a module script failed|Unable to preload CSS/;
+			if (leaving() && cutOff.test(e.message)) return;
 			problems.push(`pageerror: ${e.message}`);
 		});
 		page.on('console', (msg) => {
