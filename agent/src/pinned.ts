@@ -66,6 +66,20 @@ export async function assertItself(dir: { fd: number }, path: string): Promise<v
 export const createIn = (dir: { fd: number }, name: string, mode: number): Promise<FileHandle> =>
 	open(held(dir, name), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode);
 
+/** What a file system without modes of its own answers: a network disk, FAT. */
+const NO_MODES = ['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'ENOSYS'];
+/**
+ * The mode asked for, whole. What is made gets it less the bits of the process's umask (a file others
+ * of the group wrote became one they could only read), and a change of owner takes more away. To be
+ * called last, after the owner. A disk that keeps no modes keeps none.
+ */
+export async function giveMode(file: FileHandle, mode: number): Promise<void> {
+	if ((Number((await file.stat()).mode) & 0o7777) === mode) return;
+	await file.chmod(mode).catch((e: unknown) => {
+		if (!NO_MODES.includes(codeOf(e))) throw e;
+	});
+}
+
 /**
  * A new folder of that name in a held folder, opened. It is closed to everyone but its maker until
  * it is handed over.

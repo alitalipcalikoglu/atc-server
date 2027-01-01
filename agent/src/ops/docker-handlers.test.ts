@@ -66,6 +66,19 @@ describe('container actions', () => {
 		});
 	});
 
+	// regression: cancelled during the stop, the engine carried it through and nobody started it again
+	it('starts a container again whose restart was cancelled at the stop', async () => {
+		const notes = mkdtempSync(join(tmpdir(), 'atc-notes-'));
+		vi.stubEnv('ATC_RESTART_NOTES', notes);
+		answer('POST', /\/stop$/, new AgentError('cancelled', 'cancelled'));
+		await expect(
+			callOp('docker.container.action', { id: 'web', action: 'restart', timeoutSec: 1 })
+		).rejects.toMatchObject({ code: 'cancelled' });
+		expect(asked().slice(-1)).toEqual(['POST /containers/web/start']);
+		vi.unstubAllEnvs();
+		rmSync(notes, { recursive: true });
+	});
+
 	it('removes with force and keeps the volumes', async () => {
 		await expect(
 			callOp('docker.container.action', { id: ID, action: 'remove', timeoutSec: 10 })

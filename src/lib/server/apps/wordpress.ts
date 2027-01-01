@@ -6,11 +6,12 @@ import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { follow, startJob, type Job } from '#lib/server/platform/jobs.js';
 import { createApp, deleteAppRow, type AppRow } from '#lib/server/apps/apps.js';
-import { destroyApp, provisionApp } from '#lib/server/apps/app-account.js';
+import { provisionApp } from '#lib/server/apps/app-account.js';
 import { appInput } from '#lib/server/apps/app-input.js';
 import { uploadAndDeploy } from '#lib/server/apps/deploy-jobs.js';
+import { installEnded, noteInstall, undoInstall } from '#lib/server/apps/wordpress-unfinished.js';
 import { WORDPRESS_DIR, wordpressArchive } from '#lib/server/apps/wordpress-files.js';
-import { destroyDatabase, provisionDatabase } from '#lib/server/databases/containers.js';
+import { provisionDatabase } from '#lib/server/databases/containers.js';
 import {
 	busyDbPorts,
 	createDatabase,
@@ -98,6 +99,8 @@ export async function installWordpress(
 	input: WordpressInput,
 	actor: string
 ): Promise<{ id: string; job: Job }> {
+	// asked first: from the first record on nothing is waited for until the installation is noted
+	const busy = await busyPorts(appPorts());
 	const made = input.databaseId
 		? null
 		: createDatabase(
@@ -109,7 +112,6 @@ export async function installWordpress(
 	try {
 		const database = made ?? getDatabase(input.databaseId);
 		if (!database?.port) throw new Error(m.apps_wp_error_database());
-		const busy = await busyPorts(appPorts());
 		const settings = appInput.parse({
 			name: input.name,
 			source: { kind: 'archive' },
@@ -124,10 +126,14 @@ export async function installWordpress(
 			)
 		});
 		row = createApp(settings, undefined, [...appPorts(), ...busy]);
+		noteInstall(row.id, made?.id ?? null);
 		await provisionApp(row);
 		return { id: row.id, job: installJob(row, made, input, actor) };
 	} catch (err) {
-		if (row) deleteAppRow(row.id);
+		if (row) {
+			deleteAppRow(row.id);
+			installEnded(row.id);
+		}
 		if (made) deleteDatabaseRow(made.id);
 		throw err;
 	}
@@ -155,26 +161,16 @@ function installJob(
 				await follow(deploy, emit);
 				emit('-- wp-admin/install.php');
 				await runInstaller(app.port, input);
+				installEnded(app.id);
 				emit('== done');
 				return { id: app.id };
 			} catch (err) {
 				// half a WordPress is of no use to anybody: the form is sent again
 				emit(`!! ${errText(err)}`);
-				await undo(app, made, emit);
+				await undoInstall(app, made, emit);
 				throw err;
 			}
 		},
 		{ exclusive: true }
 	);
-}
-
-async function undo(
-	app: AppRow,
-	made: DatabaseRow | null,
-	emit: (line: string) => void
-): Promise<void> {
-	const left = (what: string) => (e: unknown) => emit(`!! ${what} stayed: ${errText(e)}`);
-	await destroyApp(app).catch(left(`app ${app.id}`));
-	if (made) await destroyDatabase(made, { removeVolume: true }).catch(left(`database ${made.id}`));
-	emit('-- what was made is removed again');
 }

@@ -57,7 +57,10 @@ const SWAP_MARGIN = 512 * 1024 ** 2;
 
 const mb = (bytes: number): string => `${Math.round(bytes / 1024 ** 2)} MB`;
 
-const swapOff = (file: string) => exec('swapoff', [file], { timeoutMs: 25 * 60_000 });
+const SWAP_OFF_MS = 25 * 60_000;
+const swapOff = (file: string) => exec('swapoff', [file], { timeoutMs: SWAP_OFF_MS });
+/** Turns a new file off again: with the time `swapoff` needs, not the one of a short step. */
+const backOff = (fn: () => Promise<void>) => cleanup(fn, SWAP_OFF_MS + 60_000);
 
 const removeFile = (file: string) => exec('rm', ['-f', file], { timeoutMs: 60_000 });
 
@@ -84,7 +87,7 @@ defineOp('system.setSwap', async ({ sizeBytes }) => {
 			await exec('swapon', [next], { timeoutMs: 120_000 });
 		} catch (e) {
 			// in use already when the failure came after `swapon` (a cancel right behind it)
-			await cleanup(async () => {
+			await backOff(async () => {
 				await swapOff(next).catch(() => undefined);
 				await removeFile(next);
 			});
@@ -103,7 +106,7 @@ defineOp('system.setSwap', async ({ sizeBytes }) => {
 			await swapOff(old);
 		} catch (e) {
 			if (next)
-				await cleanup(async () => {
+				await backOff(async () => {
 					await swapOff(next);
 					await removeFile(next);
 				});

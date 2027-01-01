@@ -34,7 +34,7 @@ import { ids, resolveGroup, resolveUser } from '../account-ids.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { exec } from '../exec.ts';
 import { fsError } from '../fs-error.ts';
-import { chmodTree, held, O_PATH, pinBelow, pinDir, removeIn } from '../pinned.ts';
+import { chmodTree, giveMode, held, O_PATH, pinBelow, pinDir, pinIn, removeIn } from '../pinned.ts';
 import { assertMayGo, isProtected, looseWay, realPathOf } from '../protected-paths.ts';
 import { runInWorker } from '../worker-rpc.ts';
 import { openFile } from '../open-file.ts';
@@ -208,9 +208,21 @@ defineOp('fs.read', async ({ path, maxBytes }) => {
 });
 
 defineOp('fs.mkdir', async ({ path, mode }) => {
-	await mkdir(path, { recursive: true, mode: mode ?? 0o755 }).catch((e) => {
+	try {
+		const first = await mkdir(path, { recursive: true, mode: mode ?? 0o755 });
+		// made now, with a mode the umask takes bits from: given whole, to the folder itself
+		if (first !== undefined && mode !== undefined && mode & 0o022) {
+			const above = await pinDir(dirname(path));
+			try {
+				const made = await pinIn(above, basename(path));
+				await giveMode(made, mode).finally(() => made.close());
+			} finally {
+				await above.close();
+			}
+		}
+	} catch (e) {
 		throw fsError(e, path);
-	});
+	}
 	return { ok: true as const };
 });
 

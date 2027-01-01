@@ -312,10 +312,13 @@ export async function updateStack(
 	row: StackRow,
 	yaml: string,
 	env?: string,
-	via: AgentLike = agent
+	via: AgentLike = agent,
+	/** Asked right before the running file is replaced: the judging before it takes seconds. */
+	free: () => void = () => undefined
 ): Promise<void> {
 	// validate against a temp copy so a broken edit never replaces the running file
 	await withNewFiles(row, yaml, env, via, () => Promise.resolve());
+	free();
 	await writeCompose(row.dir, yaml, env, via);
 	getDb()
 		.update(stack)

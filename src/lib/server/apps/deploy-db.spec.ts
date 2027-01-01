@@ -1,5 +1,5 @@
 import { tempDir } from '#lib/shared/temp-dir-testing.js';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -111,6 +111,41 @@ describe('saveDatabases', () => {
 			live.close();
 			rmSync(dir, { recursive: true, force: true });
 		}
+	});
+
+	// regression: what a full disk cut stayed for good, counted as a set and pushed whole ones out
+	it('leaves nothing of a copy that failed, nor of one that was killed', async () => {
+		const dir = tempDir('atc-save-');
+		const sets = join(dir, 'shared/.before-deploy');
+		for (const d of ['20260101', '20260102.part']) mkdirSync(join(sets, d), { recursive: true });
+		// set aside by an earlier restore: no database of the app any more
+		mkdirSync(join(dir, 'shared/.replaced/r1'), { recursive: true });
+		for (const f of ['shared/a.db', 'shared/.replaced/r1/old.db']) {
+			const db = new DatabaseSync(join(dir, f));
+			db.exec('CREATE TABLE t (n)');
+			db.close();
+		}
+		// the head of a database and nothing of the rest: its copy fails
+		writeFileSync(join(dir, 'shared/b.db'), 'SQLite format 3\0'.padEnd(5000, 'x'));
+		let out = '';
+		const agent: AgentLike = {
+			call: vi.fn((_op: string, p: never) => {
+				const { steps } = p as { steps: { cmd: string; args: string[] }[] };
+				const r = spawnSync(steps[0].cmd, steps[0].args, { encoding: 'utf8' });
+				out = r.stdout;
+				return Promise.resolve({ ok: r.status === 0 });
+			}) as never
+		};
+		const row = { dir, user: 'app-x', envEnc: encryptSecret('{}') } as unknown as AppRow;
+		const save = () =>
+			saveDatabases(row, { agent, db: testDb(), release: '20260109', emit: () => undefined });
+		await expect(save()).rejects.toThrow(/could not be copied/);
+		expect(readdirSync(sets)).toEqual(['20260101']);
+		rmSync(join(dir, 'shared/b.db'));
+		await save();
+		expect(out).toBe('a.db\n');
+		expect(readdirSync(sets).sort()).toEqual(['20260101', '20260109']);
+		rmSync(dir, { recursive: true, force: true });
 	});
 
 	it('fails when the copy failed, so the deploy stops before it changes anything', async () => {

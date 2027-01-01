@@ -168,6 +168,7 @@ Most of the bugs in the last releases came from two jobs done at the same time o
 | Firewall and VPN | `firewallTurn` (`security/security.ts`) | waits | **not called** |
 | Container registry accounts | `accountsTurn` (`docker/registry-accounts.ts`) | waits | **not called** |
 | Changing a scheduled task | `turns` (`host/task-actions.ts`) | waits | **not called** |
+| Writing the timers of the tasks | `turns` (`host/tasks.ts`, inside `syncTasks`) | waits | **not called** |
 | Reading task records | `collectTurn` (`host/task-runs.ts`) | waits | **not called** |
 
 **While the panel updates.** The moment it sees that no job is left running, the update closes the panel to new work (`platform/new-work.ts`). From that moment until the restart, new jobs, uploads and changes are refused. Scheduled tasks wait and run after the restart.

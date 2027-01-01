@@ -9,6 +9,7 @@ import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js'
 import { getApp, type AppRow } from '#lib/server/apps/apps.js';
 import { deleteProcess } from '#lib/server/apps/app-account.js';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
+import { installUnderWay } from '#lib/server/apps/wordpress-unfinished.js';
 import { standbyName, standbyPort } from '#lib/server/apps/standby.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy, deployRecovery } from '#lib/server/db/schema.js';
@@ -124,6 +125,8 @@ async function recoverOne(r: RecoveryRow, deps: Required<Deps>): Promise<boolean
 		dropRecovery(r.appId, db);
 		return true;
 	}
+	// half an installation: it is removed as a whole (wordpress-unfinished.ts)
+	if (installUnderWay(row.id, db)) return false;
 	const set = (patch: Partial<RecoveryRow>): void =>
 		void db.update(deployRecovery).set(patch).where(eq(deployRecovery.appId, r.appId)).run();
 	if (!(await agentThere(a, `${row.dir}/current`))) return false;

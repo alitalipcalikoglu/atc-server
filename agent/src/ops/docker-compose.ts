@@ -4,7 +4,9 @@ import { AgentError, MAX_FRAME_BYTES } from '../../../src/lib/shared/agent/proto
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
 import { composeDangers } from '../../../src/lib/shared/compose-risk.ts';
 import { wireBytes } from '../answer-fit.ts';
+import { currentSignal } from '../cancel.ts';
 import { exec } from '../exec.ts';
+import { onHalfRestart, startedAgain } from '../half-restart.ts';
 import { composeEnv } from '../registry-accounts.ts';
 import { HeldProject } from './compose-held.ts';
 import {
@@ -153,20 +155,33 @@ async function composeByName(
 		await projectStaysIn(project, dir);
 	}
 	const run = async (...args: string[]) => {
-		const code = await stream(DOCKER_BIN, [...byName, ...args], ctx, 30 * 60_000);
+		// the signal in force: the start after a cancelled stop has one of its own
+		const now = { ...ctx, signal: currentSignal() ?? ctx.signal };
+		const code = await stream(DOCKER_BIN, [...byName, ...args], now, 30 * 60_000);
 		if (code !== 0)
 			throw new AgentError('exec_failed', `docker compose ${verb} exited with ${code}`, { code });
 	};
 	if (verb === 'down') await run('down', ...(removeVolumes ? ['-v'] : []));
 	else {
-		await run('stop');
-		// and again with nothing of the project running: a container that has the folder could
-		// put a link there between the look and the start (security review of 1.68.11)
-		await projectStaysIn(project, dir);
-		await run('start');
+		await startedAgain(
+			{ kind: 'stack', id: project, dir },
+			() => run('stop'),
+			async () => {
+				// and again with nothing of the project running: a container that has the folder could
+				// put a link there between the look and the start (security review of 1.68.11)
+				await projectStaysIn(project, dir);
+				await run('start');
+			},
+			30 * 60_000
+		);
 	}
 	return { ok: true as const, output: '' };
 }
+
+onHalfRestart('stack', async ({ id, dir }) => {
+	await projectStaysIn(id, dir ?? '');
+	await exec(DOCKER_BIN, ['compose', '-p', id, 'start'], { timeoutMs: 10 * 60_000, cwd: '/' });
+});
 
 /** The file as Compose resolves it, judged: refused when it asks for what a stack may not have. */
 async function judgedCompose(

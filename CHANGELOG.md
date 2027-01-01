@@ -32,6 +32,14 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Yarıda kalan güncelleme.** Geri dönüş sunucu çalışırken yapılırsa panel önce durdurulur, sonra yeniden başlatılır; o andan sonra yazılanlar kaybolmaz. Geri dönüş ikinci bir Ctrl-C ile yarıda kesilmez.
 - **`atc update`.** Yeni sürüm kendi kurucusuyla, kendi Node'uyla kurulur ve paneldeki depo, belirteç ve "yalnız oturmuş sürümler" ayarı kullanılır.
 - **Dolu diskte güncelleme.** Sağlıklı açılan yeni sürüm, kaydı yazılamadı diye geri alınmaz.
+- **Yarıda kesilen yeniden başlatma.** Bir kapsayıcı ya da yığın yeniden başlatılırken panelin bağlantısı koparsa ya da ajan kapanırsa, durdurulan yine başlatılır. Daha önce durmuş kalıyor, sunucu açılışında da başlamıyordu.
+- **Zamanlanmış görev.** Uygulama ayarları kaydedilirken eklenen görevin zamanlayıcısı silinebiliyor, görev açık görünüp hiç çalışmıyordu. Eski sürüme dönülünce görevler de o sürümün Node'uyla çalışır.
+- **Dosya izinleri.** Dosya düzenleyicisi grubun ve diğerlerinin yazma iznini kaldırıyordu; artık izinler olduğu gibi kalır. Çok uzun adlı dosyalar da kaydedilir.
+- **Büyük ev klasörü.** Hesapla birlikte silinen klasör iki dakika sonra yarım bırakılmaz.
+- **Mağaza güncellemesi.** Uygulama üzerinde Docker sayfasından başlatılan bir iş sürerken güncelleme başlamaz. Daha önce dosyayı yazıp yarım kalıyordu.
+- **Dağıtım öncesi veritabanı kopyası.** Yarım kalan kopya silinir. Daha önce diskte birikiyor ve sağlam kopyaların yerini alabiliyordu.
+- **Yarım kalan WordPress kurulumu.** Kurulum sürerken panel kapanırsa kalanlar açılışta silinir ve bildirim gelir.
+- **İptal edilen işlemler.** SSH portu, güvenlik filtreli Caddy, sertifika yenileme ve yedekten imaj yükleme iptal edilince geri alma adımları da çalışır.
 - **Elektrik kesintisi.** İndirilen Node, Caddy, restic, rclone ve Composer adını almadan önce diske yazılır. Çalışmayan bir Node sürümü yeniden kurulur.
 
 ## [1.94.0] - 2027-01-01

@@ -1,4 +1,5 @@
 import { sweepHalf } from './half-work.ts';
+import { endHalfRestarts } from './half-restart.ts';
 import { sweepRuntimeLeftovers } from './ops/runtime.ts';
 import { within } from './disk-alive.ts';
 import { releaseHeldVolumes } from './volume-hold.ts';
@@ -117,6 +118,10 @@ void sweepUploads().then((n) => n > 0 && log.info({ files: n }, 'unfinished uplo
 void sweepHalf().then(
 	(paths) => paths.length > 0 && log.warn({ paths }, 'unfinished work of before removed'),
 	(err: unknown) => log.warn({ err }, 'unfinished work not looked at')
+);
+void endHalfRestarts().then(
+	(names) => names.length > 0 && log.warn({ names }, 'started again: an agent ended between'),
+	(err: unknown) => log.warn({ err }, 'cut restarts not looked at')
 );
 void sweepRuntimeLeftovers().then(
 	(names) => names.length > 0 && log.warn({ names }, 'unfinished Node installations removed'),

@@ -366,6 +366,30 @@ describe('what the agent is given to write', () => {
 		expect(env).toMatchObject({ PORT: String(row.port), NODE_ENV: row.nodeEnv, TOKEN: 'one' });
 	});
 
+	// regression: the list of a slow sync was read before a task was added; the agent removes the timer
+	// of every task that is not on the list, and the new one never ran
+	it('reads the tasks once its turn has come, so a new one keeps its timer', async () => {
+		createTask(input);
+		const lists: string[][] = [];
+		let go: () => void = () => undefined;
+		const call = ((_op: string, p: { keep: string[] }) => {
+			lists.push(p.keep);
+			return lists.length === 1
+				? new Promise((done) => (go = () => done({ problems: [] })))
+				: Promise.resolve({ problems: [] });
+		}) as never;
+		const first = syncTasks(state.db!, [], { call });
+		const second = syncTasks(state.db!, [], { call });
+		await new Promise((done) => setImmediate(done));
+		// one at a time: the second has not asked, and has not read anything either
+		expect(lists).toHaveLength(1);
+		const fresh = createTask({ ...input, name: 'Fresh' });
+		go();
+		await Promise.all([first, second]);
+		expect(lists).toHaveLength(2);
+		expect(lists[1]).toContain(fresh.id);
+	});
+
 	// regression: one task the agent refused kept every other task from being saved
 	it('fails only for the task being saved and keeps the reason of the others', async () => {
 		const a = createTask(input);

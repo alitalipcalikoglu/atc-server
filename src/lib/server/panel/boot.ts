@@ -1,5 +1,6 @@
 // The start of the panel: the database, the background work, and what an earlier panel left half done.
 import { endInterruptedPersists } from '#lib/server/apps/release-writes.js';
+import { endCutInstalls } from '#lib/server/apps/wordpress-unfinished.js';
 import { sweepSiteLeftovers } from '#lib/server/sites/site-leftovers.js';
 import { sweepDeployUploads } from '#lib/server/apps/deploy-jobs.js';
 import { log } from '#lib/server/log.js';
@@ -16,7 +17,7 @@ import { startContainerSites } from '#lib/server/sites/container-sites.js';
 import { applyCaddyOnBoot, applyVpnOnBoot, keepCaddyLoaded } from '#lib/server/caddy/load.js';
 import { syncRegistries } from '#lib/server/docker/registry-accounts.js';
 import { applyVpnSaid } from '#lib/server/vpn/apply.js';
-import { syncTasksOnBoot } from '#lib/server/host/tasks.js';
+import { syncTasksOnBoot, tasksAfterDeploy } from '#lib/server/host/tasks.js';
 import { checkSettings, getSetting, setSetting } from '#lib/server/settings.js';
 import { watchLoopDelay } from '#lib/shared/node/self-usage.js';
 import { startScheduler } from '#lib/server/platform/scheduler.js';
@@ -122,6 +123,10 @@ export const LEFTOVERS: readonly Step[] = [
 		'apps stopped for a kept path not started again',
 		'apps stopped for a kept path started again',
 		(apps) => (apps.length > 0 ? { apps } : null)
+	),
+	// a WordPress whose administrator was not made yet: whoever came first would have become it
+	step(endCutInstalls, 'apps: cut installations not removed', 'apps: cut installations', (apps) =>
+		apps.length > 0 ? { apps } : null
 	),
 	// an update of a store app the panel's end cut: back to the version from before it
 	step(
@@ -260,6 +265,9 @@ export function startPanel(): void {
 	registerImages();
 	const kept = resumeStandbys();
 	if (kept) log.warn({ apps: kept }, 'deploy: visitors stay with the stand-ins of these apps');
+	deployHooks.settled.push((target, id) => {
+		if (target === 'app') void tasksAfterDeploy(id);
+	});
 	deployHooks.finished.push((target, _name, outcome, id) => {
 		if (outcome.status === 'ok') void purgeAfterDeploy(target, id);
 		if (target !== 'app') return;

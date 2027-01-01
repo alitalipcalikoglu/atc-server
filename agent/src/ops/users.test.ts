@@ -9,6 +9,8 @@ const host = vi.hoisted(() => ({
 	/** The command that fails, and whether it was done all the same. */
 	fails: null as { cmd: string; arg?: string; done?: true } | null,
 	calls: [] as string[][],
+	/** How long each step that puts something right may take. */
+	allowed: [] as number[],
 	lastAdmin: null as string | null,
 	/** Two administrators: the second one to go is refused. */
 	onlyOneLeft: false,
@@ -47,6 +49,16 @@ vi.mock('../exec.ts', () => ({
 		return { code: cmd === 'pkill' ? 1 : 0, stdout: '', stderr: '' };
 	}
 }));
+vi.mock('../cancel.ts', async (actual) => {
+	const real = await actual<typeof import('../cancel.ts')>();
+	return {
+		...real,
+		cleanup: (fn: () => Promise<unknown>, ms = real.CLEANUP_MS) => {
+			host.allowed.push(ms);
+			return real.cleanup(fn, ms);
+		}
+	};
+});
 vi.mock('./quota.ts', () => ({
 	dropQuota: (user: string) => Promise.resolve(void host.calls.push(['dropQuota', user]))
 }));
@@ -61,6 +73,7 @@ vi.mock('./ssh.ts', () => ({
 import { callOp } from './op-call.ts';
 import './users.ts';
 import { parsePasswd } from '../passwd.ts';
+import { UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 
 beforeEach(() => {
 	host.calls = [];
@@ -144,6 +157,22 @@ describe('users', () => {
 		await callOp('users.delete', { name: 'ali', removeHome: true });
 		expect(host.calls).toContainEqual(['userdel', '--', 'ali']);
 		expect(host.calls.some((c) => c.includes('--remove'))).toBe(false);
+	});
+
+	// regression: the removal had two minutes; the rest of a large folder was left to a number the next
+	// account may get
+	it('gives the removal of the home folder all the time it needs', async () => {
+		const home = join(realpathSync(mkdtempSync(join(tmpdir(), 'atc-users-'))), 'ali');
+		mkdirSync(home);
+		const me = process.getuid!();
+		host.passwd = host.passwd.replace(
+			'ali:x:1000:1000:Ali,,,:/home/ali',
+			`ali:x:${me}:${me}::${home}`
+		);
+		host.allowed = [];
+		await callOp('users.delete', { name: 'ali', removeHome: true });
+		expect(host.calls.some((c) => c[0] === 'rm')).toBe(true);
+		expect(host.allowed).toEqual([UNLIMITED_MS]);
 	});
 
 	// regression: an account that could not be deleted stayed locked and expired, and nothing said so

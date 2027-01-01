@@ -15,6 +15,7 @@ import {
 	parseCert,
 	parseLoadError
 } from './caddy.ts';
+import { cleanup, currentSignal } from '../cancel.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 
@@ -139,7 +140,7 @@ export async function renewCertificate(
 				}))
 			);
 		} finally {
-			await load(config);
+			await cleanup(() => load(config));
 		}
 	});
 	d.emit(`Asking for a new certificate of ${domain}`);
@@ -150,7 +151,9 @@ export async function renewCertificate(
 		await sleep(d.pollMs);
 		const [issuer] = await issuersOf(root, name);
 		if (!issuer) {
-			failure = await d.lastError(domain, since);
+			// cancelled: nobody waits any more, and the certificate set aside comes back
+			if (currentSignal()?.aborted) failure = { error: 'cancelled', gaveUp: true };
+			else failure = await d.lastError(domain, since).catch(() => failure);
 			continue;
 		}
 		const cert = parseCert(await readFile(join(root, issuer, name, `${name}.crt`), 'utf8'), '');
@@ -162,7 +165,7 @@ export async function renewCertificate(
 	const refused = new AgentError('exec_failed', `no new certificate: ${reason}`);
 	if (moved.length > 0) {
 		// a site with its old certificate is better than a site without one
-		const back = await turn(async () => {
+		const putBack = async (): Promise<unknown> => {
 			const now = await current();
 			await load(withoutCertificate(now, domain));
 			try {
@@ -176,7 +179,8 @@ export async function renewCertificate(
 			} finally {
 				await load(now);
 			}
-		}).catch((err: unknown) =>
+		};
+		const back = await turn(() => cleanup(putBack)).catch((err: unknown) =>
 			notUndone(refused, [{ what: `the old certificate of ${domain} (still in ${keep})`, err }])
 		);
 		// what was set aside goes only when all of it is back in its place

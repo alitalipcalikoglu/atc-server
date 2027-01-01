@@ -1,5 +1,5 @@
 // Changes an installed application: a newer template or newer images, taken back when it does not start, and finished after a restart of the panel.
-import { STORE_JOB } from '#lib/server/docker/stack-turn.js';
+import { STORE_JOB, stackWork } from '#lib/server/docker/stack-turn.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -12,7 +12,13 @@ import { getStack } from '#lib/server/docker/stacks.js';
 import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
-import { cancelJob, follow, type Job, startJob } from '#lib/server/platform/jobs.js';
+import {
+	cancelJob,
+	follow,
+	type Job,
+	JobConflictError,
+	startJob
+} from '#lib/server/platform/jobs.js';
 import { openAnswers, resolveAnswers } from '#lib/server/store/answers.js';
 import { notPinned } from '#lib/server/docker/compose-config.js';
 import { pinImages, type PinnedLine, unpinned } from '#lib/server/docker/compose-pins.js';
@@ -244,6 +250,10 @@ export function updateInstall(
 	steps?: UpdateSteps,
 	opts: { overwrite?: boolean; answers?: Record<string, string> } = {}
 ): Job {
+	// a start, a stop or a deploy of it from another page: the update wrote its files and then could
+	// neither start the stack nor go back
+	const busy = stackWork(row.stack);
+	if (busy) throw new JobConflictError(busy.kind, busy.id);
 	const found = findTemplate(templateRef(row.source as StoreSource, row.templateId), db);
 	if (!found) throw new StoreError('not_found', 'template not found');
 	const t = found.template;

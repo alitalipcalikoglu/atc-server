@@ -176,8 +176,9 @@ export async function openSshPort(
 			throw new Error('a rule that comes before it still refuses the port');
 		return shut;
 	} catch (e) {
-		await restore();
-		await shut().catch((err: unknown) =>
+		// a cancelled change as well: no command starts any more under its signal
+		await cleanup(restore);
+		await cleanup(shut).catch((err: unknown) =>
 			log.error({ err, port }, 'the rule added for the new SSH port was not removed')
 		);
 		throw new AgentError(

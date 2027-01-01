@@ -16,7 +16,7 @@ import { accountNamed, parsePasswd } from '../passwd.ts';
 import { inAccountsTurn } from './accounts-turn.ts';
 import { keepSomebodyIn } from './ssh.ts';
 import { dropQuota } from './quota.ts';
-import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 import { GIT_USER, type OpParams } from '../../../src/lib/shared/agent/ops.ts';
 
 const PROTECTED_USERS = new Set([
@@ -122,7 +122,8 @@ defineOp('users.delete', async ({ name, removeHome }) => {
 			await removeHeld(home);
 			await rm(`/var/mail/${name}`, { force: true });
 			await rm(`/var/spool/mail/${name}`, { force: true });
-		}).then(
+			// as long as it takes: cut off, the rest would be left to whoever gets the number next
+		}, UNLIMITED_MS).then(
 			() => null,
 			(err: unknown) => errMessage(err)
 		);

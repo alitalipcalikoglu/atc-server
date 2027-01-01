@@ -23,6 +23,7 @@ import { ownStack } from '#lib/server/docker/own-stacks.js';
 import { STACK_NAME, STACK_VERBS } from '#lib/docker.js';
 import { getInstall, removeInstall } from '#lib/server/store/store.js';
 import { needHeavyPlace } from '#lib/server/platform/heavy-jobs.js';
+import { JobConflictError } from '#lib/server/platform/jobs.js';
 import { BusyError } from '#lib/server/platform/busy.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -39,6 +40,7 @@ function stackErrorOutcome(kind: string, e: unknown): Outcome {
 			compose: m.docker_stack_error_compose({ detail: e.message })
 		});
 	}
+	if (e instanceof JobConflictError) return invalid(kind, m.docker_stack_error_running());
 	if (e instanceof BusyError) return invalid(kind, e.message);
 	return invalid(kind, errMessage(e));
 }
@@ -102,7 +104,10 @@ export async function updateStackAction(event: RequestEvent): Promise<Outcome> {
 		// before the file is written: with the line full the page said it failed, and the new file was
 		// in place all the same for the next start
 		needHeavyPlace(`${STACK_JOB}:${name}`);
-		await updateStack(row, compose);
+		await updateStack(row, compose, undefined, undefined, () => {
+			const begun = stackWork(name);
+			if (begun) throw new JobConflictError(begun.kind, begun.id);
+		});
 		const outcome = startAudited(
 			event,
 			AREA,

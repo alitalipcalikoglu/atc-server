@@ -9,7 +9,9 @@ type State = {
 	calls: string[];
 	/** What the next call of that name throws. */
 	fail: Map<string, unknown>;
-	storeBusy: boolean;
+	storeBusy: boolean | { kind: string; id: string };
+	/** Another job takes the stack while its new file is judged. */
+	beginsMeanwhile?: boolean;
 	install: null | { id: string };
 	built: boolean;
 };
@@ -54,7 +56,17 @@ vi.mock('#lib/server/docker/stacks.js', async (actual) => {
 		...real,
 		isBuilt: () => state.built,
 		createStack: (name: string) => Promise.resolve(step(`createStack ${name}`, { name })),
-		updateStack: (row: { name: string }) => Promise.resolve(step(`updateStack ${row.name}`, row)),
+		updateStack: (
+			row: { name: string },
+			_y: string,
+			_e: unknown,
+			_v: unknown,
+			free: () => void
+		) => {
+			if (state.beginsMeanwhile) state.storeBusy = { kind: 'docker.stack:shop', id: 'j9' };
+			free();
+			return Promise.resolve(step(`updateStack ${row.name}`, row));
+		},
 		dropStack: (row: { name: string }) => Promise.resolve(step(`dropStack ${row.name}`, undefined)),
 		getStack: (name: string) => step(`getStack ${name}`, { name }),
 		stackJob: (row: { name: string }, verb: string, o?: { removeVolumes?: boolean }) =>
@@ -84,6 +96,7 @@ const event = (fields: Record<string, string>) =>
 const compose = 'services:\n  web:\n    image: nginx:1\n  db:\n    image: postgres:17\n';
 
 beforeEach(() => {
+	state.beginsMeanwhile = false;
 	state.audits = [];
 	state.calls = [];
 	state.fail = new Map();
@@ -170,6 +183,16 @@ describe('changing, running and removing a stack', () => {
 			ok: false,
 			error: m.docker_error_not_found()
 		});
+	});
+
+	// regression: the file was judged for seconds after the look, and written over running work
+	it('looks again right before it writes the file', async () => {
+		state.beginsMeanwhile = true;
+		expect(await updateStackAction(event({ name: 'shop', compose }))).toMatchObject({
+			ok: false,
+			error: m.docker_stack_error_running()
+		});
+		expect(state.calls).toEqual(['getStack shop']);
 	});
 
 	// regression: the page said it failed, and the new file was in place for the next start

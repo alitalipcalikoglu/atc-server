@@ -2,6 +2,7 @@
 // two reasons and the server was left in a state nobody had been told about
 import { describe, expect, it } from 'vitest';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
+import { currentSignal, withSignal } from './cancel.ts';
 import { notUndone, undoAll } from './undone.ts';
 
 describe('the way back of a change that failed', () => {
@@ -34,6 +35,25 @@ describe('the way back of a change that failed', () => {
 				{ what: 'the unit', error: 'read-only file system' }
 			]
 		});
+	});
+
+	// regression: after a cancel the way back ran under the cancelled signal, and no command of it began
+	it('goes back under a signal of its own when the change was cancelled', async () => {
+		const gone = new AbortController();
+		gone.abort();
+		let seen: boolean | undefined;
+		await withSignal(gone.signal, () =>
+			undoAll(first, [
+				{
+					what: 'the rule',
+					run: () => {
+						seen = currentSignal()?.aborted;
+						return Promise.resolve();
+					}
+				}
+			])
+		);
+		expect(seen).toBe(false);
 	});
 
 	it('makes an error of any failure', () => {

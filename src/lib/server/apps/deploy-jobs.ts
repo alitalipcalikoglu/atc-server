@@ -127,8 +127,10 @@ export const defaultRunners: Runners = {
 
 /** Hooks other modules (notifications) attach to; called after every finished deploy. */
 export const deployHooks: {
+	/** Called at the end of every one, whatever became of it, those that put a cut one right included. */
+	settled: ((target: DeployTarget, id: string) => void)[];
 	finished: ((target: DeployTarget, name: string, outcome: DeployOutcome, id: string) => void)[];
-} = { finished: [] };
+} = { settled: [], finished: [] };
 function announce(target: DeployTarget, name: string, outcome: DeployOutcome, id: string): void {
 	invalidateListings(); // a deploy wrote a release directory the file tabs may be showing
 	for (const fn of deployHooks.finished) {
@@ -170,6 +172,7 @@ export function startDeploy(
 				if (outcome.status !== 'ok') throw new DeployFailed(outcome);
 				return outcome;
 			} finally {
+				for (const fn of deployHooks.settled) fn(target, id);
 				// the archive has done its part, whatever became of the deploy
 				if (opts.archivePath) await dropArchive(opts.archivePath, a);
 			}

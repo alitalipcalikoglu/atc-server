@@ -8,6 +8,7 @@ import { settingsOfRelease } from '#lib/server/apps/release-settings.js';
 import { restartCurrent } from '#lib/server/apps/restart.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 import { app } from '#lib/server/db/schema.js';
+import { createTask, tasksAfterDeploy } from '#lib/server/host/tasks.js';
 
 // regression: a release gone back to was started with the Node version and the start file of the newer
 describe('the settings of a release', () => {
@@ -110,6 +111,27 @@ describe('the settings of a release', () => {
 		expect(back.started).toContain('old.js');
 		expect(getApp('shop', db)).toMatchObject({ nodeVersion: 'v22.1.0', script: 'old.js' });
 		expect(settingsOfRelease('shop', second, db)?.script).toBe('new.js');
+	});
+
+	// regression: the tasks went on with the folder of the Node version of the newer release
+	it('take the tasks of the app along to its Node version', async () => {
+		const { db, run, change, first } = await setup();
+		change();
+		createTask(
+			{
+				...{ name: 'Nightly', command: 'node x.js', appId: 'shop', user: 'shop', cwd: '/srv' },
+				...{ schedule: '0 3 * * *', timeoutMin: 60, persistent: 'off', notify: 'fail' }
+			},
+			db
+		);
+		await run(11);
+		await run(12, { releaseDir: first });
+		// what the end of every deploy calls (panel/boot.ts)
+		const { agent, calls } = fakeAgent({});
+		await tasksAfterDeploy('shop', db, agent);
+		const sent = JSON.stringify(calls.filter((c) => c.op === 'tasks.sync'));
+		expect(sent).toContain('node-v22.1.0-linux');
+		expect(sent).not.toContain('node-v24.2.0');
 	});
 
 	it('are used without a Node version that cannot be had any more', async () => {

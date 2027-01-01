@@ -14,6 +14,7 @@ vi.stubEnv('CADDY_LOG_DIR', join(dir, 'log'));
 vi.mock('../os/system-file.ts', () => ({
 	writeDurable: (path: string, text: string) => writeFile(path, text)
 }));
+const { currentSignal, withSignal } = await import('../cancel.ts');
 const { installFilter, removeFilter } = await import('./caddy-filter.ts');
 const { caddyBin, filterChosen, filterState } = await import('../caddy-bin.ts');
 afterAll(() => {
@@ -73,6 +74,24 @@ describe('the own build of Caddy', () => {
 		await expect(installFilter(ctx, s.deps)).rejects.toThrow('caddy.service failed');
 		expect(s.restarts).toEqual(['own', 'packaged']);
 		expect(await filterChosen()).toBeNull();
+	});
+
+	// regression: after a cancel the file was back and Caddy was not started with it again
+	it('is taken back as well when the change is cancelled in the middle', async () => {
+		const s = server();
+		const stop = new AbortController();
+		const restart = async () => {
+			if (currentSignal()?.aborted) throw new Error('cancelled');
+			await s.deps.restart();
+			if (s.restarts.at(-1) === 'own') {
+				stop.abort();
+				throw new Error('cancelled');
+			}
+		};
+		await withSignal(stop.signal, () =>
+			expect(installFilter(ctx, { ...s.deps, restart })).rejects.toThrow('cancelled')
+		);
+		expect(s.restarts).toEqual(['own', 'packaged']);
 	});
 
 	it('is not put in place when it fails its check', async () => {

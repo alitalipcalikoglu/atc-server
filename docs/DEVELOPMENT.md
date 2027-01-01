@@ -168,6 +168,7 @@ Son sürümlerdeki hataların çoğu, aynı şey üzerinde aynı anda yapılan i
 | Güvenlik duvarı ve VPN | `firewallTurn` (`security/security.ts`) | bekler | **çağrılmaz** |
 | Kapsayıcı kayıt hesapları | `accountsTurn` (`docker/registry-accounts.ts`) | bekler | **çağrılmaz** |
 | Zamanlanmış görevde değişiklik | `turns` (`host/task-actions.ts`) | bekler | **çağrılmaz** |
+| Görevlerin zamanlayıcılarının yazılması | `turns` (`host/tasks.ts`, `syncTasks` içinde) | bekler | **çağrılmaz** |
 | Görev kayıtlarını okuma | `collectTurn` (`host/task-runs.ts`) | bekler | **çağrılmaz** |
 
 **Panel güncellenirken.** Güncelleme, süren iş kalmadığını gördüğü anda paneli yeni işe kapatır (`platform/new-work.ts`). O andan yeniden başlamaya kadar yeni iş, yükleme ve değişiklik reddedilir; zamanlanmış görevler bekler ve yeniden başladıktan sonra çalışır.

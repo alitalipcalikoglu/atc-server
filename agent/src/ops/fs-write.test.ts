@@ -1,5 +1,5 @@
 import { tempDir } from '#lib/shared/temp-dir-testing.js';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import './fs.ts';
@@ -12,6 +12,34 @@ const call = (name: 'fs.read' | 'fs.write', params: Record<string, unknown>) => 
 };
 
 const dir = tempDir('atc-write-');
+
+const mode = (path: string) => statSync(path).mode & 0o7777;
+describe('the mode of what is written', () => {
+	// regression: the umask took the right to write from the group at every save
+	it('is that of the file before, or the one asked for, whole', async () => {
+		const path = join(dir, 'shared.txt');
+		writeFileSync(path, 'x');
+		for (const m of [0o664, 0o666, 0o2775]) {
+			chmodSync(path, m);
+			await call('fs.write', { path, content: 'y' });
+			expect(mode(path)).toBe(m);
+		}
+		const fresh = join(dir, 'fresh.txt');
+		await call('fs.write', { path: fresh, content: 'y', mode: 0o664 });
+		expect(mode(fresh)).toBe(0o664);
+		const folder = join(dir, 'a/b');
+		const mkdir = getOp('fs.mkdir')!;
+		await mkdir.handler(mkdir.params.parse({ path: folder, mode: 0o775 }) as never, ctx);
+		expect(mode(folder)).toBe(0o775);
+	});
+
+	// regression: the name of the file beside it was the file's own and 18 characters more
+	it('does not depend on how long the name is', async () => {
+		const path = join(dir, 'n'.repeat(250));
+		await call('fs.write', { path, content: 'y' });
+		expect(readFileSync(path, 'utf8')).toBe('y');
+	});
+});
 
 // regression: two tabs saving the same file; the last one won unseen
 describe('fs.write with the version that was read', () => {

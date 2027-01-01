@@ -13,6 +13,7 @@ import {
 	withoutCertificate,
 	type RenewDeps
 } from './certs.ts';
+import { withSignal } from '../cancel.ts';
 import { SAMPLE_PEM } from './cert-fixture.ts';
 
 const HOST = 'example.test';
@@ -123,6 +124,24 @@ describe('renewCertificate', () => {
 		);
 		expect(await readFile(join(dir(), `${HOST}.key`), 'utf8')).toBe('old');
 		expect(loads).toEqual([false, true, false, true]);
+		expect(await readdir(dataDir)).toEqual(['certificates']);
+	});
+	// regression: a cancel ended the wait with an error of the log reader, and the site stayed without
+	// the certificate it had until the next start of the agent
+	it('puts the old certificate back when nobody waits any more', async () => {
+		await put('old');
+		const gone = new AbortController();
+		const d = {
+			...deps(false),
+			lastError: () => {
+				gone.abort();
+				return Promise.reject(new Error('cancelled'));
+			}
+		};
+		await withSignal(gone.signal, () =>
+			expect(renewCertificate(HOST, d)).rejects.toThrow('cancelled')
+		);
+		expect(await readFile(join(dir(), `${HOST}.key`), 'utf8')).toBe('old');
 		expect(await readdir(dataDir)).toEqual(['certificates']);
 	});
 	// regression: the renewal put back the config it had read at its start; a site the panel

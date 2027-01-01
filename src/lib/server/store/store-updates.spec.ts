@@ -29,11 +29,13 @@ import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import {
 	cancelJob,
 	follow,
+	JobConflictError,
 	listJobs,
 	resetJobs,
 	startAnyJob as startJob,
 	type Job
 } from '#lib/server/platform/jobs.js';
+import { entered } from '#lib/server/platform/jobs-testing.js';
 import { pinImages } from '#lib/server/docker/compose-pins.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
@@ -371,6 +373,23 @@ describe('image updates', () => {
 		});
 
 		// regression: a password the new version wants was made up, written down and shown to nobody
+		// regression: a restart from the Docker page was still at work: the update wrote its files, could
+		// not start the stack, and its way back was refused for the same reason
+		it('does not begin while the stack is in other hands', async () => {
+			resetJobs();
+			const row = install();
+			const { s, did } = steps();
+			let free: () => void = () => undefined;
+			const work = vi.fn(() => new Promise<void>((ok) => (free = ok)));
+			const other = startJob(`docker.stack:${row.stack}`, work);
+			await entered(work);
+			expect(() => updateInstall(row, false, db, s)).toThrow(JobConflictError);
+			expect(did).toEqual([]);
+			expect(saved().pendingUpdate).toBeNull();
+			free();
+			await follow(other, () => undefined);
+		});
+
 		it('does not begin with a password it would have to make up', () => {
 			resetJobs();
 			const t = findTemplate('builtin/ghost', db)!.template;

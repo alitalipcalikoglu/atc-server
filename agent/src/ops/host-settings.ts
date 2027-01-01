@@ -104,9 +104,7 @@ defineOp('system.setDns', async ({ servers }) => {
 		if (await systemResolves()) return { ok: true, silent: [] };
 	} catch (e) {
 		// cancelled as well: the resolver must not go on with servers nobody has seen answer
-		throw await undoAll(e, [
-			{ what: 'the name servers of before', run: () => cleanup(() => apply(before)) }
-		]);
+		throw await undoAll(e, [{ what: 'the name servers of before', run: () => apply(before) }]);
 	}
 	// the new ones resolve nothing: back to those of before, and when that fails too it is said,
 	// or the answer "they do not work" leaves a server that resolves no name at all

@@ -24,6 +24,7 @@ const host = vi.hoisted(() => ({
 	brings: null as [string, object] | null,
 	refuses: '',
 	code: 0,
+	onLoad: undefined as (() => void) | undefined,
 	ran: [] as string[][],
 	says: [] as string[]
 }));
@@ -32,6 +33,7 @@ vi.mock('../exec.ts', async (actual) => ({
 	exec: (_bin: string, args: string[]) => {
 		const ok = (stdout = '') => Promise.resolve({ stdout, stderr: '' });
 		const no = (text: string) => Promise.reject(new Error(text));
+		if (currentSignal()?.aborted) return no('cancelled');
 		if (args[0] === 'buildx') return host.kit ? ok('v0.39') : no("unknown command 'buildx'");
 		const [what, verb, ...rest] = args;
 		if (verb !== 'inspect') host.ran.push(args);
@@ -51,10 +53,12 @@ vi.mock('./stream.ts', async (actual) => ({
 		host.ran.push(args);
 		for (const line of host.says) ctx.emit('log', { line });
 		if (args[0] === 'load' && host.code === 0 && host.brings) host.images.set(...host.brings);
+		if (args[0] === 'load') host.onLoad?.();
 		return Promise.resolve(host.code);
 	}
 }));
 
+const { currentSignal, withSignal } = await import('../cancel.ts');
 const { callOp } = await import('./op-call.ts');
 await import('./docker-build.ts');
 
@@ -69,7 +73,15 @@ beforeEach(() => {
 	rmSync(context, { recursive: true, force: true });
 	mkdirSync(join(context, 'docker'), { recursive: true });
 	writeFileSync(join(context, 'Dockerfile'), 'FROM scratch\n');
-	Object.assign(host, { kit: true, brings: null, refuses: '', code: 0, ran: [], says: [] });
+	Object.assign(host, {
+		onLoad: undefined,
+		kit: true,
+		brings: null,
+		refuses: '',
+		code: 0,
+		ran: [],
+		says: []
+	});
 	host.images.clear();
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -287,6 +299,18 @@ describe('docker.image.load', () => {
 		host.images.set(tag, mine.facts);
 		await expect(loadAs({ as: AS })).resolves.toEqual({ ok: true, image: AS });
 		expect(Object.fromEntries(host.images)).toEqual({ [tag]: theirs, [AS]: mine.facts });
+	});
+
+	// regression: after a cancel the way back ran no command: the image of before kept the name it waited
+	// under, and nothing had its own
+	it('gives the image of before its name back when the load is cancelled', async () => {
+		saved([[tag]], [tag]);
+		host.images.set(tag, theirs);
+		host.brings = [tag, mine.facts];
+		const gone = new AbortController();
+		host.onLoad = () => gone.abort();
+		await withSignal(gone.signal, () => expect(loadAs({ as: AS })).rejects.toThrow());
+		expect(Object.fromEntries(host.images)).toEqual({ [tag]: theirs });
 	});
 
 	it('loads only what the backup was made of', async () => {

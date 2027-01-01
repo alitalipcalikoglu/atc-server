@@ -8596,5 +8596,8 @@
 	"vpn_error_port_ssh": "SSH runs on port {port}. To open it to the VPN only, choose the \"SSH\" kind: that kind is not saved when the rule would lock you out.",
 	"vpn_error_port_web": "The panel and every site are reached at port {port}. To open the panel to the VPN only, choose the \"Panel\" kind; for a site, choose the \"Site\" kind.",
 	"security_rule_in_front": "The rule for port {port} was added, but the rule \"{rule}\" before it still decides for its own port. If you do not want that, delete that rule.",
-	"event_undone_body_gone": "The change was undone because it was not confirmed with “Keep the change” while it was on trial. Rules that went with it: {rules}. Add the ones you need again on the Security page of the panel."
+	"event_undone_body_gone": "The change was undone because it was not confirmed with “Keep the change” while it was on trial. Rules that went with it: {rules}. Add the ones you need again on the Security page of the panel.",
+	"event_wordpress_cut": "The installation of {name} was cut short",
+	"event_wordpress_cut_gone": "The panel stopped while WordPress was being installed. The unfinished app and the database made for it were removed; start the installation again.",
+	"event_wordpress_cut_left": "The panel stopped while WordPress was being installed, and not everything left of it could be removed. Delete the app and its database on their pages; do not give the app an address until then."
 }

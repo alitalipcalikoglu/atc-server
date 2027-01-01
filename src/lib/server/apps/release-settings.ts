@@ -82,6 +82,41 @@ export function saveSettings(appId: string, settings: ReleaseSettings, db: Db): 
 		.run();
 }
 
+/**
+ * An app nobody chose a Node version for ran with the panel's own Node file, which a panel update
+ * replaces: the next start or deploy moved the app to another major version unannounced, and
+ * modules built for the old one no longer loaded. Such an app is given the
+ * panel's version of this moment as its own, from the copies under runtimes/, and keeps it until
+ * someone picks another. Where the copy cannot be had (no way out to the download host) nothing
+ * is written and the deploy goes on as it always did.
+ */
+export async function pinnedNode(
+	row: AppRow,
+	d: DeployDeps,
+	emit: (line: string) => void,
+	signal?: AbortSignal
+): Promise<AppRow> {
+	const version = d.pinNode;
+	// a PHP app has Node for its build steps only
+	if (row.php || row.nodeVersion || !version || !/^v\d+\.\d+\.\d+$/.test(version)) return row;
+	const pinned = { ...row, nodeVersion: version };
+	try {
+		const bin = nodeBinFor(pinned, d.arch, d.nodeExec);
+		if (!(await d.agent.call('fs.stat', { path: bin }).catch(() => null))) {
+			emit(`-- no Node version is chosen: installing ${version}, the one this app keeps`);
+			await d.agent.call('runtime.install', { version }, { timeoutMs: 15 * 60_000, signal });
+		}
+		d.db.update(app).set({ nodeVersion: version }).where(eq(app.id, row.id)).run();
+		emit(`-- Node ${version} is this app's version from now on; panel updates do not change it`);
+		return pinned;
+	} catch (e) {
+		emit(
+			`-- Node ${version} could not be installed (${errMessage(e)}): the panel's own Node is used`
+		);
+		return row;
+	}
+}
+
 /** Downloads the Node version of the app when this server does not have it. */
 export async function haveNode(
 	version: string | null,

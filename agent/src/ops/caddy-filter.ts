@@ -17,6 +17,7 @@ import {
 } from '../caddy-bin.ts';
 import { downloadVerified, goArch } from '../download.ts';
 import { putInPlace } from '../part-file.ts';
+import { cleanup } from '../cancel.ts';
 import { exec } from '../exec.ts';
 import { forgetStarts } from '../os/units.ts';
 import { writeDurable } from '../os/system-file.ts';
@@ -103,8 +104,11 @@ async function switchTo(dropin: string | null, d: Pick<Deps, 'restart' | 'up'>):
 	} catch (err) {
 		why = errMessage(err);
 	}
-	await put(before);
-	await d.restart();
+	// also after a cancel: the file was back and Caddy was not started again, or stayed stopped
+	await cleanup(async () => {
+		await put(before);
+		await d.restart();
+	});
 	throw new AgentError('exec_failed', `Caddy did not start with the other build: ${why}`);
 }
 

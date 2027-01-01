@@ -9,6 +9,7 @@ import { slugify } from '#lib/server/platform/slug.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { app, task } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
+import { keyedTurns } from '#lib/server/platform/turns.js';
 import { type Cron, type CronField, parseCron } from '#lib/server/platform/cron.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { unixName } from '#lib/shared/agent/ops/schemas.js';
@@ -161,10 +162,23 @@ export const taskProblem = (id: string): string | null => refused.get(id) ?? nul
  * the answer lists the refused ones. Only a problem of `changed` (the tasks being saved) throws,
  * so a task whose user was removed does not keep every other task from being saved.
  */
-export async function syncTasks(
+export const syncTasks = (
 	db: Db = getDb(),
 	changed: readonly string[] = [],
-	deps: { call: typeof agent.call } = agent
+	deps: Pick<typeof agent, 'call'> = agent
+): Promise<TaskProblem[]> => turns.inTurn('sync', () => syncNow(db, changed, deps));
+
+/**
+ * One at a time, whoever asks (a page, an app that changed, the start of the panel), and the tasks are
+ * read once the turn has come: the agent removes the timer of every task that is not on the list it
+ * gets, and a list from before a task was added took that task's timer away.
+ */
+const turns = keyedTurns();
+
+async function syncNow(
+	db: Db,
+	changed: readonly string[],
+	deps: Pick<typeof agent, 'call'>
 ): Promise<TaskProblem[]> {
 	const rows = listTasks(db);
 	const apps = new Map(
@@ -231,17 +245,34 @@ export function pieces<T>(list: readonly T[], max = SYNC_PIECE_BYTES): T[][] {
  * account): the scripts are written again, or a task went on with the old password until some
  * task was saved or the panel started. Nothing to do for an app without tasks.
  */
-export async function syncAppTasks(appId: string, db: Db = getDb()): Promise<void> {
+export async function syncAppTasks(
+	appId: string,
+	db: Db = getDb(),
+	deps: Pick<typeof agent, 'call'> = agent
+): Promise<void> {
 	const ids = listTasks(db)
 		.filter((t) => t.appId === appId)
 		.map((t) => t.id);
 	if (ids.length === 0) return;
 	try {
-		await syncTasks(db, ids);
+		await syncTasks(db, ids, deps);
 	} catch (err) {
 		throw err instanceof TaskError ? err : new TaskError(errText(err));
 	}
 }
+
+/**
+ * After a deploy, which may have given the app another Node version (a way back brings that of its
+ * release): the tasks carry the folder of it, and went on with one that could be removed meanwhile.
+ */
+export const tasksAfterDeploy = (
+	appId: string,
+	db: Db = getDb(),
+	deps: Pick<typeof agent, 'call'> = agent
+): Promise<void> =>
+	syncAppTasks(appId, db, deps).catch((err: unknown) =>
+		log.warn({ err, app: appId }, 'the tasks of a deployed app were not written again')
+	);
 
 const BOOT_RETRY_MS = [3_000, 10_000, 30_000, 60_000];
 

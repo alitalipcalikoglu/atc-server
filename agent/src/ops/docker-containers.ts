@@ -5,6 +5,7 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { cleanup, currentSignal } from '../cancel.ts';
 import { log } from '../log.ts';
+import { onHalfRestart, startedAgain } from '../half-restart.ts';
 import { lockResolvers } from '../resource-lock.ts';
 import {
 	api,
@@ -274,12 +275,27 @@ defineOp('docker.container.action', async ({ id, action, timeoutSec, comesBack }
 		await api('DELETE', `/containers/${cid}?${q({ v: false, force: true })}`, undefined, 120_000);
 	else if (action === 'kill') await api('POST', `/containers/${cid}/kill`);
 	else if (action === 'restart') {
-		await step('stop');
-		// and again once it no longer runs: it may have put a link there in between
-		await containerStaysIn(id);
-		await step('start');
+		await startedAgain(
+			{ kind: 'container', id },
+			() => step('stop'),
+			async () => {
+				// and again once it no longer runs: it may have put a link there in between
+				await containerStaysIn(id);
+				await step('start');
+			},
+			(2 * timeoutSec + 60) * 1000
+		);
 	} else await step(action);
 	return { ok: true as const };
+});
+
+onHalfRestart('container', async ({ id }) => {
+	await containerStaysIn(id);
+	await api('POST', `/containers/${encodeURIComponent(id)}/start`, undefined, 60_000).catch(
+		(e: unknown) => {
+			if ((e as { detail?: { status?: number } }).detail?.status !== 304) throw e;
+		}
+	);
 });
 
 defineOp('docker.container.rename', async ({ id, name }) => {

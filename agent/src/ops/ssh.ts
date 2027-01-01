@@ -6,6 +6,7 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { locksOut, type SshChange } from '../../../src/lib/shared/ssh-access.ts';
 import { sshTightens } from '../../../src/lib/shared/undo.ts';
+import { cleanup } from '../cancel.ts';
 import { exec } from '../exec.ts';
 import { log } from '../log.ts';
 import { hasProgram } from '../os/files.ts';
@@ -235,7 +236,7 @@ async function setConfig(p: OpParams<'ssh.config.set'>) {
 		// back to the settings that worked
 		await restartSshOrGoBack(portChanged, restore, portChanged ? next.port : undefined);
 	} catch (e) {
-		await trial?.cancel();
+		if (trial) await cleanup(() => trial.cancel());
 		// SSH is back on its port: the door opened for the new one is of no use to it, and stayed
 		// open to everybody. Only the rule added here goes.
 		throw shut

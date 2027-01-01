@@ -6,6 +6,8 @@ import { writeDurable } from '../os/system-file.ts';
 import { chmod, chown, mkdir, open, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
+import type { OpParams, OpResult } from '../../../src/lib/shared/agent/ops.ts';
+import { oneAtATime } from '../one-at-a-time.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exists } from '../os/files.ts';
 import { TASK_SLICE } from '../worker.ts';
@@ -238,7 +240,10 @@ async function badCalendar(calendars: string[]): Promise<string | null> {
 	return r.code === 0 ? null : (r.stderr.trim().split('\n')[0] ?? 'invalid schedule');
 }
 
-defineOp('tasks.sync', async (p) => {
+/** One at a time: two would write the same files and each remove what the other just made. */
+defineOp('tasks.sync', (p) => oneAtATime('tasks.sync', () => syncUnits(p)));
+
+async function syncUnits(p: OpParams<'tasks.sync'>): Promise<OpResult<'tasks.sync'>> {
 	await writeIfChanged(RECORDER, RECORDER_SCRIPT, 0o755);
 	// each user opens its own script by name; which tasks there are is nobody's to list
 	await mkdir(SCRIPT_DIR, { recursive: true });
@@ -325,7 +330,7 @@ defineOp('tasks.sync', async (p) => {
 			error: 'its timer could not be stopped: the task still runs at its times'
 		});
 	return { problems };
-});
+}
 
 /** The tasks among `ids` whose timer waits for its time or is set to start with the server. */
 export function timersOnOf(units: readonly Record<string, string>[]): string[] {

@@ -23,7 +23,7 @@ import { fsError } from '../fs-error.ts';
 import { log } from '../log.ts';
 import { type FileSystem, fileSystemAt, sameFileSystem } from '../mounts.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
-import { createIn, entryIn, held, makeDirIn, pinDir, pinIn } from '../pinned.ts';
+import { createIn, entryIn, giveMode, held, makeDirIn, pinDir, pinIn } from '../pinned.ts';
 import { placeNew } from './fs-write.ts';
 import { defineOp } from './registry.ts';
 
@@ -280,6 +280,7 @@ async function makeStage(
 	let file: FileHandle | undefined;
 	try {
 		file = await createIn(dir, part, mode);
+		await giveMode(file, mode);
 		return [{ name, dir, part, mark: await entryIn(dir, part) }, file];
 	} catch (e) {
 		await file?.close().catch(() => undefined);

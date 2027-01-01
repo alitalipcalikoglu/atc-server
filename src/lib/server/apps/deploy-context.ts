@@ -5,12 +5,9 @@ import type { AppRow } from '#lib/server/apps/apps.js';
 import { saveDatabases } from '#lib/server/apps/deploy-db.js';
 import type { StepRunner } from '#lib/server/apps/deploy-steps.js';
 import type { Db } from '#lib/server/db/index.js';
-import { app } from '#lib/server/db/schema.js';
-import { errMessage } from '#lib/shared/error-message.js';
 import { notThere } from '#lib/shared/agent/protocol.js';
 import { phpOf } from '#lib/server/apps/php-settings.js';
 import { INSTALL_DIR, PROGRAM_DIR } from '#lib/shared/paths.js';
-import { eq } from 'drizzle-orm';
 
 /** How much of the log of a deploy its record keeps. */
 const LOG_CAP = 512 * 1024;
@@ -70,41 +67,6 @@ export type DeployDeps = {
 	/** Saves the app's databases before the steps run (deploy-db.ts). */
 	saveDatabases: typeof saveDatabases;
 };
-/**
- * An app nobody chose a Node version for ran with the panel's own Node file, which a panel update
- * replaces: the next start or deploy moved the app to another major version unannounced, and
- * modules built for the old one no longer loaded. Such an app is given the
- * panel's version of this moment as its own, from the copies under runtimes/, and keeps it until
- * someone picks another. Where the copy cannot be had (no way out to the download host) nothing
- * is written and the deploy goes on as it always did.
- */
-export async function pinnedNode(
-	row: AppRow,
-	d: DeployDeps,
-	emit: (line: string) => void,
-	signal?: AbortSignal
-): Promise<AppRow> {
-	const version = d.pinNode;
-	// a PHP app has Node for its build steps only
-	if (row.php || row.nodeVersion || !version || !/^v\d+\.\d+\.\d+$/.test(version)) return row;
-	const pinned = { ...row, nodeVersion: version };
-	try {
-		const bin = nodeBinFor(pinned, d.arch, d.nodeExec);
-		if (!(await d.agent.call('fs.stat', { path: bin }).catch(() => null))) {
-			emit(`-- no Node version is chosen: installing ${version}, the one this app keeps`);
-			await d.agent.call('runtime.install', { version }, { timeoutMs: 15 * 60_000, signal });
-		}
-		d.db.update(app).set({ nodeVersion: version }).where(eq(app.id, row.id)).run();
-		emit(`-- Node ${version} is this app's version from now on; panel updates do not change it`);
-		return pinned;
-	} catch (e) {
-		emit(
-			`-- Node ${version} could not be installed (${errMessage(e)}): the panel's own Node is used`
-		);
-		return row;
-	}
-}
-
 /**
  * `restore`: the files of `releaseDir` came out of a backup; everything else runs as in a deploy.
  * `resume`: the files are ready, only the start was missing (see deploy-recovery.ts).

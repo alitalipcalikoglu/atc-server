@@ -4,6 +4,7 @@
 // third state, or heard only of the way back and never why the change failed.
 import { errMessage } from '../../src/lib/shared/error-message.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
+import { cleanup } from './cancel.ts';
 
 const text = (err: unknown): string => errMessage(err);
 
@@ -32,6 +33,7 @@ export function notUndone(
 /**
  * Runs every step of a way back, whatever the ones before it did, and gives the error to throw:
  * the first failure as it is when all of them worked, else that failure with what stayed undone.
+ * Under `cleanup`: after a cancel no command starts any more, and each caller had to remember it.
  */
 export async function undoAll(
 	first: unknown,
@@ -40,7 +42,7 @@ export async function undoAll(
 	const left: { what: string; err: unknown }[] = [];
 	for (const s of steps) {
 		try {
-			await s.run();
+			await cleanup(s.run);
 		} catch (err) {
 			left.push({ what: s.what, err });
 		}

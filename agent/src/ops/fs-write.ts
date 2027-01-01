@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { fsError } from '../fs-error.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
-import { createIn, held, pinDir } from '../pinned.ts';
+import { createIn, giveMode, held, pinDir } from '../pinned.ts';
 import { defineOp } from './registry.ts';
 
 /**
@@ -109,20 +109,19 @@ export async function writeChecked(
 		stillAsRead(path, existing, opts);
 		if (existing && !existing.isFile())
 			throw new AgentError('bad_request', `${path}: not a regular file`);
-		const tmp = `.${name}.atc-${randomUUID().slice(0, 8)}.tmp`;
+		// without the file's own name: a long one left no room for anything beside it
+		const tmp = `.atc-${randomUUID()}.tmp`;
+		const mode = opts.mode ?? (existing ? Number(existing.mode) & 0o7777 : 0o644);
 		let made = false;
 		try {
-			const file = await createIn(
-				dir,
-				tmp,
-				opts.mode ?? (existing ? Number(existing.mode) & 0o7777 : 0o644)
-			);
+			const file = await createIn(dir, tmp, mode);
 			made = true;
 			let ours: BigIntStats;
 			try {
 				await file.writeFile(data);
 				await between?.(join(dirname(path), tmp));
 				if (existing) await file.chown(Number(existing.uid), Number(existing.gid));
+				await giveMode(file, mode);
 				// on the disk before it gets the name: a power cut must not leave the name on an
 				// empty file
 				await file.sync();

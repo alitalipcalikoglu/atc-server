@@ -116,20 +116,25 @@ const KEPT_SETS = 5;
 /**
  * Copies every SQLite file under shared/ with SQLite's own backup, so a database in use is copied
  * whole (its write-ahead log included). Runs as the app's account with the panel's Node; prints the
- * name of each file.
+ * name of each file. They are gathered under a name that says they are not whole yet: a full disk, a
+ * deploy that was stopped or a kill leaves no set behind that looks like one and pushes a whole one
+ * out of the sets kept; what an earlier run was cut in goes first.
  */
 const COPY = `
 const fs=require('node:fs'),path=require('node:path'),{DatabaseSync,backup}=require('node:sqlite');
 const [dir,to,keep]=process.argv.slice(1);const root=path.join(dir,'shared');const found=[];
 const walk=(d,depth)=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);
-if(e.isDirectory()){if(depth<6&&!['.ssh','.before-deploy','node_modules'].includes(e.name))walk(p,depth+1);continue}
+if(e.isDirectory()){if(depth<6&&!['.ssh','.before-deploy','.replaced','node_modules'].includes(e.name))walk(p,depth+1);continue}
 if(!e.isFile()||!/\\.(db|db3|sqlite|sqlite3|s3db)$/i.test(e.name))continue;
 const fd=fs.openSync(p,'r'),b=Buffer.alloc(16);fs.readSync(fd,b,0,16,0);fs.closeSync(fd);
 if(b.toString('latin1',0,15)==='SQLite format 3')found.push(path.relative(root,p))}};
-(async()=>{walk(root,0);for(const f of found){const t=path.join(dir,to,f);fs.mkdirSync(path.dirname(t),{recursive:true,mode:0o700});
-const db=new DatabaseSync(path.join(root,f),{readOnly:true,timeout:15000});await backup(db,t);db.close();console.log(f)}
-const base=path.dirname(path.join(dir,to));if(fs.existsSync(base))for(const old of fs.readdirSync(base).sort().slice(0,-Number(keep)))fs.rmSync(path.join(base,old),{recursive:true,force:true})
-})().catch((e)=>{console.error(e.message);process.exit(1)})`;
+const end=path.join(dir,to),part=end+'.part',base=path.dirname(end);const away=(p)=>fs.rmSync(p,{recursive:true,force:true});
+(async()=>{if(fs.existsSync(base))for(const n of fs.readdirSync(base))if(n.endsWith('.part'))away(path.join(base,n));
+walk(root,0);for(const f of found){const t=path.join(part,f);fs.mkdirSync(path.dirname(t),{recursive:true,mode:0o700});
+const db=new DatabaseSync(path.join(root,f),{readOnly:true,timeout:15000});await backup(db,t);db.close()}
+if(found.length){away(end);fs.renameSync(part,end);for(const f of found)console.log(f)}
+if(fs.existsSync(base))for(const old of fs.readdirSync(base).sort().slice(0,-Number(keep)))away(path.join(base,old))
+})().catch((e)=>{try{away(part)}catch{}console.error(e.message);process.exit(1)})`;
 
 export type SaveContext = {
 	agent: AgentLike;

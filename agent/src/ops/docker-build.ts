@@ -4,6 +4,7 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { cleanup } from '../cancel.ts';
 import { exec } from '../exec.ts';
 import { BUILT_PREFIX } from '../../../src/lib/shared/built-image.ts';
 import { contentOf, type ImageFacts } from '../image-content.ts';
@@ -148,7 +149,7 @@ async function tryContainer(tag: string): Promise<void> {
 			{ timeoutMs: 10 * 60_000 }
 		);
 	} finally {
-		await away();
+		await cleanup(away);
 	}
 }
 
@@ -185,9 +186,12 @@ defineOp('docker.image.load', async ({ path, tag, as, content, trial }, ctx) => 
 		else if (other) await image('tag', tag, as!);
 		stays = !trial;
 	} finally {
-		// under its name nothing would be built for this processor any more
-		if (!same && (other || !stays)) await image('rm', '--force', tag).catch(() => null);
-		if (other) await putBack();
+		// cancelled as well: the image that was there waited on under another name
+		await cleanup(async () => {
+			// under its name nothing would be built for this processor any more
+			if (!same && (other || !stays)) await image('rm', '--force', tag).catch(() => null);
+			if (other) await putBack();
+		}, 5 * 60_000);
 	}
 	return { ok: true as const, image: other ? as! : tag };
 });

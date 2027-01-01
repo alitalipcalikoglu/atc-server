@@ -27,7 +27,6 @@ import {
 	type DeployOptions,
 	type DeployOutcome,
 	nodeBinFor,
-	pinnedNode,
 	type StepContext,
 	type Unfinished
 } from '#lib/server/apps/deploy-context.js';
@@ -47,6 +46,7 @@ import {
 	builtWith,
 	haveNode,
 	havePhp,
+	pinnedNode,
 	type ReleaseSettings,
 	rememberSettings,
 	saveSettings,

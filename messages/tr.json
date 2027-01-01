@@ -6995,5 +6995,8 @@
 	"vpn_error_port_ssh": "SSH {port} portunda çalışıyor. Onu yalnız VPN'e açmak için \"SSH\" türünü seçin: o tür, kural sizi dışarıda bırakacaksa kaydetmez.",
 	"vpn_error_port_web": "Panel ve bütün siteler {port} portundan açılır. Paneli yalnız VPN'e açmak için \"Panel\", bir siteyi açmak için \"Site\" türünü seçin.",
 	"security_rule_in_front": "{port} portu için kural eklendi, ama önündeki \"{rule}\" kuralı kendi portunda geçerli kalır. Bunu istemiyorsanız o kuralı silin.",
-	"event_undone_body_gone": "Değişiklik deneme süresinde “Değişikliği koru” ile onaylanmadığı için geri alındı. Onunla birlikte kalkan kurallar: {rules}. Gerekenleri paneldeki Güvenlik sayfasında yeniden ekleyin."
+	"event_undone_body_gone": "Değişiklik deneme süresinde “Değişikliği koru” ile onaylanmadığı için geri alındı. Onunla birlikte kalkan kurallar: {rules}. Gerekenleri paneldeki Güvenlik sayfasında yeniden ekleyin.",
+	"event_wordpress_cut": "{name} kurulumu yarım kaldı",
+	"event_wordpress_cut_gone": "Panel WordPress kurulurken kapandı. Yarım uygulama ve onun için açılan veritabanı silindi; kurulumu yeniden başlatın.",
+	"event_wordpress_cut_left": "Panel WordPress kurulurken kapandı ve yarım kalanların tamamı silinemedi. Uygulamayı ve veritabanını kendi sayfalarından silin; o zamana kadar uygulamaya bir adres bağlamayın."
 }

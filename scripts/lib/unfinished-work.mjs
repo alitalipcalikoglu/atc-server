@@ -13,6 +13,7 @@ export const UNFINISHED_SETTINGS = [
 	'site_leftovers',
 	'persist_restart',
 	'persist_moves',
+	'wordpress_installs',
 	'mail_dns_undo',
 	'retention_pending',
 	'vpn_reapply'
