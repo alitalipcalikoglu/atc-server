@@ -3,7 +3,14 @@ import { notUndone } from '../undone.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { defineOp } from './registry.ts';
-import { json, api, MANAGED_LABEL, DEFAULT_NETWORK } from './docker-engine.ts';
+import {
+	json,
+	api,
+	MANAGED_LABEL,
+	DEFAULT_NETWORK,
+	toContainer,
+	type RawContainer
+} from './docker-engine.ts';
 import { log } from '../log.ts';
 import { cleanup } from '../cancel.ts';
 
@@ -21,7 +28,6 @@ export type RawNetwork = {
 		Driver?: string;
 		Config?: { Subnet?: string; Gateway?: string; IPRange?: string }[] | null;
 	};
-	Containers?: Record<string, { Name: string }> | null;
 };
 
 /** The create body that makes `n` again as it was (its subnet too). */
@@ -52,29 +58,37 @@ export const networkChanged = (n: RawNetwork, name: string, internal: boolean) =
 	Options: { ...(n.Options ?? {}), 'com.docker.network.bridge.host_binding_ipv4': '127.0.0.1' },
 	Labels: { ...(n.Labels ?? {}), [MANAGED_LABEL]: 'true' }
 });
+/**
+ * The containers of each network, stopped ones too. A network names those that run and no others:
+ * one that only a stopped container used was shown as empty and could be removed, and the container
+ * never started again (it keeps the id, so a new network of that name does not help either).
+ */
+async function networkUsers(): Promise<Map<string, string[]>> {
+	const users = new Map<string, string[]>();
+	for (const c of json<RawContainer[]>(await api('GET', '/containers/json?all=true')))
+		for (const network of Object.keys(c.NetworkSettings?.Networks ?? {}))
+			users.set(network, [...(users.get(network) ?? []), toContainer(c).name]);
+	return users;
+}
+async function refuseUsed(network: string): Promise<void> {
+	const users = (await networkUsers()).get(network);
+	if (users)
+		throw new AgentError('conflict', `${network} has containers attached: ${users.join(', ')}`);
+}
 const BUILTIN_NETWORKS = new Set(['bridge', 'host', 'none']);
 
 defineOp('docker.networks', async ({ containers }) => {
 	const list = json<RawNetwork[]>(await api('GET', '/networks'));
-	// the list call leaves Containers empty; one inspect per network fills it, all at once, and
 	// only when the caller shows the attached containers (a name picker does not)
-	const full = containers
-		? await Promise.all(
-				list.map((n) =>
-					api('GET', `/networks/${n.Id}`)
-						.then((r) => json<RawNetwork>(r))
-						.catch(() => n)
-				)
-			)
-		: list;
-	const networks: OpResult<'docker.networks'>['networks'] = list.map((n, i) => ({
+	const users = containers ? await networkUsers() : new Map<string, string[]>();
+	const networks: OpResult<'docker.networks'>['networks'] = list.map((n) => ({
 		id: n.Id.slice(0, 12),
 		name: n.Name,
 		driver: n.Driver,
 		scope: n.Scope,
 		internal: n.Internal ?? false,
 		subnet: n.IPAM?.Config?.[0]?.Subnet ?? null,
-		containers: Object.values(full[i]?.Containers ?? {}).map((c) => c.Name),
+		containers: users.get(n.Name) ?? [],
 		builtin: BUILTIN_NETWORKS.has(n.Name),
 		managed: (n.Labels ?? {})[MANAGED_LABEL] === 'true' || n.Name === DEFAULT_NETWORK
 	}));
@@ -100,6 +114,7 @@ defineOp('docker.network.create', async ({ name, internal }) => {
 defineOp('docker.network.remove', async ({ name }) => {
 	if (BUILTIN_NETWORKS.has(name) || name === DEFAULT_NETWORK)
 		throw new AgentError('forbidden', `${name} cannot be removed`);
+	await refuseUsed(name);
 	await api('DELETE', `/networks/${encodeURIComponent(name)}`, undefined, 60_000);
 	return { ok: true as const };
 });
@@ -111,8 +126,7 @@ defineOp('docker.network.update', async ({ name, newName, internal }) => {
 	if (target !== name && (BUILTIN_NETWORKS.has(target) || target === DEFAULT_NETWORK))
 		throw new AgentError('conflict', `${target} is reserved`);
 	const full = json<RawNetwork>(await api('GET', `/networks/${encodeURIComponent(name)}`));
-	if (Object.keys(full.Containers ?? {}).length > 0)
-		throw new AgentError('conflict', `${name} has containers attached`);
+	await refuseUsed(name);
 	// the new name must be free before the old network goes, or the rename loses the network
 	if (target !== name) {
 		const taken = await api('GET', `/networks/${encodeURIComponent(target)}`).then(

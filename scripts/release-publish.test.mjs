@@ -2,7 +2,7 @@
 import { tempDir } from './lib/temp-dir.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -109,6 +109,7 @@ test('install.sh takes a build only when it was made for this Node and processor
 		).status === 0;
 	for (const f of ['build/handler.js', 'build-agent/agent.mjs']) put(f, '');
 	for (const f of ['argon2', 'node-pty']) put(`node_modules/${f}/index.js`, '');
+	put('node_modules/better-sqlite3/index.js', 'module.exports = class {}');
 	assert.equal(taken(), false);
 	put('.prebuilt', '2.0.0 v26.1.0 x64\n');
 	assert.equal(taken(), true);
@@ -119,4 +120,48 @@ test('install.sh takes a build only when it was made for this Node and processor
 	// made with a newer C library than the one here
 	put('node_modules/node-pty/index.js', 'throw new Error("GLIBC_2.99 not found")');
 	assert.equal(taken(), false);
+	// the part in C of this one is read when a database is opened, not when it is required
+	put('node_modules/node-pty/index.js', '');
+	put(
+		'node_modules/better-sqlite3/index.js',
+		'module.exports = class { constructor() { throw new Error("no such file"); } }'
+	);
+	assert.equal(taken(), false);
+});
+
+// regression: the modules for other systems and the sources of SQLite went into every release, ten
+// times what runs
+test('a release keeps of its modules with a part in C only what Linux loads', () => {
+	const steps = /npm run build --silent[^\n]*? && (for f in .*? done)'/.exec(
+		readFileSync(join(root, 'install.sh'), 'utf8')
+	)?.[1];
+	assert.ok(steps);
+	const dir = tempDir('atc-modules-');
+	for (const f of [
+		'node-pty/prebuilds/win32-x64/a.exe',
+		'node-pty/prebuilds/linux-x64/pty.node',
+		'node-pty/third_party/conpty/a',
+		'node-pty/deps/winpty/a',
+		'node-pty/build/Release/pty.node',
+		'better-sqlite3/prebuilds/darwin-arm64/a',
+		'better-sqlite3/prebuilds/linux-arm64/b.node',
+		'better-sqlite3/deps/sqlite3.c',
+		'better-sqlite3/lib/index.js',
+		'argon2/prebuilds/darwin-x64/a'
+	]) {
+		mkdirSync(dirname(join(dir, 'node_modules', f)), { recursive: true });
+		writeFileSync(join(dir, 'node_modules', f), '');
+	}
+	assert.equal(spawnSync('bash', ['-euc', steps], { cwd: dir }).status, 0);
+	const left = readdirSync(join(dir, 'node_modules'), { recursive: true, withFileTypes: true })
+		.filter((e) => e.isFile())
+		.map((e) => join(e.parentPath, e.name).slice(dir.length + '/node_modules/'.length))
+		.sort();
+	assert.deepEqual(left, [
+		'argon2/prebuilds/darwin-x64/a',
+		'better-sqlite3/lib/index.js',
+		'better-sqlite3/prebuilds/linux-arm64/b.node',
+		'node-pty/build/Release/pty.node',
+		'node-pty/prebuilds/linux-x64/pty.node'
+	]);
 });

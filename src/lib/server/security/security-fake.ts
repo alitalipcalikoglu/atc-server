@@ -102,7 +102,7 @@ function fakeSshConfig(f = fakeState): SshConfig {
 /** Like the agent: a change that can shut somebody out is on trial, with the state from before. */
 function fakeArm(area: UndoArea, f = fakeState): void {
 	const now = Date.now();
-	const wait = (Number(process.env.ATC_FAKE_UNDO_SECONDS) || UNDO_MINUTES[area] * 60) * 1000;
+	const wait = UNDO_MINUTES[area] * 60_000;
 	const had = f.undo[area];
 	const waiting = {
 		armedAt: had?.armedAt ?? new Date(now).toISOString(),

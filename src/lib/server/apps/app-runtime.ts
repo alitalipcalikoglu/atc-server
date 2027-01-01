@@ -47,11 +47,22 @@ const rank = (status: string) => {
 export const entryName = (id: string, processName: string): string | null =>
 	processName.startsWith(`${pm2Name(id)}:`) ? processName.slice(pm2Name(id).length + 1) : null;
 
+/** Without the nightly jobs: one that has finished does not make the app stopped. */
+function steadyOf(all: readonly AppProcess[]): readonly AppProcess[] {
+	const steady = all.filter((p) => !p.scheduled || p.status === 'errored');
+	return steady.length ? steady : all;
+}
+
+/**
+ * Whether anything of the app runs. Not the status of its summary, which is the worst one: an app
+ * whose web process answered beside a broken worker was taken for stopped, and left so.
+ */
+export const isServing = (all: readonly AppProcess[]): boolean =>
+	steadyOf(all).some((p) => ['online', 'launching', 'waiting restart'].includes(p.status));
+
 /** One summary for an app that runs several pm2 processes (ecosystem entries): sums and the worst status. */
 export function aggregateProcesses(all: readonly AppProcess[]): AppProcess | null {
-	// a nightly job that has finished does not make the app stopped
-	const steady = all.filter((p) => !p.scheduled || p.status === 'errored');
-	const list = steady.length ? steady : all;
+	const list = steadyOf(all);
 	if (list.length === 0) return null;
 	if (list.length === 1) return list[0];
 	const worst = [...list].sort((a, b) => rank(a.status) - rank(b.status))[0];

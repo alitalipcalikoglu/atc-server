@@ -60,7 +60,10 @@ function network(n: { Name: string }): Route[] {
 			there = false;
 			reply(res, 204, {});
 			return true;
-		}
+		},
+		// no container uses it
+		(req, _b, res) =>
+			req.url?.startsWith('/containers/json') ? (reply(res, 200, []), true) : false
 	];
 }
 const bodyOf = (call: string): Record<string, unknown> =>
@@ -194,9 +197,10 @@ describe('docker ops that are cancelled half way', () => {
 	it('a network deleted for a change that was cancelled comes back as it was', async () => {
 		calls.length = 0;
 		const ac = new AbortController();
-		const [get, del] = network(tuned) as [Route, Route];
+		const [get, del, unused] = network(tuned) as [Route, Route, Route];
 		routes = [
 			get,
+			unused,
 			(req, b, res) => {
 				const hit = del(req, b, res);
 				// the panel gave up right after the old network went

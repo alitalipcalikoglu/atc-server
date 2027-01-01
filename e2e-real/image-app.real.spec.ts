@@ -371,6 +371,26 @@ def home():
 				'from fastapi import FastAPI\napp = FastAPI()\n@app.get("/")\ndef home():\n    open("/data/seen", "w").write("x")\n    return "fastapi"\n'
 		}
 	],
+	// regression: with the server named only in a group that is left out, or a Pipfile without its lock,
+	// the image was built and the container ended at its start
+	[
+		'pipfile',
+		{
+			Pipfile:
+				'[[source]]\nurl = "https://pypi.org/simple"\nverify_ssl = true\nname = "pypi"\n[packages]\nflask = "*"\n',
+			'app.py':
+				"import os\nfrom flask import Flask\nsite = Flask(__name__)\n@site.get('/')\ndef home():\n    open('/data/seen', 'w').write('x')\n    return 'pipfile'\n"
+		}
+	],
+	[
+		'extra',
+		{
+			'pyproject.toml':
+				'[project]\nname = "x"\nversion = "1"\ndependencies = ["flask"]\n[project.optional-dependencies]\nprod = ["gunicorn"]\n',
+			'app.py':
+				"import os\nfrom flask import Flask\nsite = Flask(__name__)\n@site.get('/')\ndef home():\n    open('/data/seen', 'w').write('x')\n    return 'extra'\n"
+		}
+	],
 	[
 		'django',
 		{

@@ -152,6 +152,23 @@ test('work the copy was made in the middle of does not come back with it', async
 	}
 });
 
+// regression: the table of the store apps is older than the column that is emptied: `atc restore`
+// refused every copy made in between
+test('a copy from before the column of unfinished store updates is restored', async () => {
+	const m = machine();
+	try {
+		const b = new Database(join(m.archive, 'panel.db'));
+		b.exec("create table store_install (stack text); insert into store_install values ('wiki')");
+		b.close();
+		await restorePanel(m.archive, m.deps);
+		const d = new Database(m.deps.db, { readonly: true });
+		assert.equal(d.prepare('select stack from store_install').pluck().get(), 'wiki');
+		d.close();
+	} finally {
+		rmSync(m.root, { recursive: true, force: true });
+	}
+});
+
 // the old restore deleted the database first: a copy that failed left the panel with nothing
 test('the disk filling up while the database is written leaves the old state', async () => {
 	const m = machine();

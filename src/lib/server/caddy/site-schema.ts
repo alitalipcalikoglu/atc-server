@@ -8,14 +8,20 @@ import { z } from 'zod';
  * A name as it is kept and served: `çiçek.com` becomes `xn--iek-1lab.com`. A name with such
  * letters used to be refused as written, with nothing said about the form that would be taken.
  */
-export const asciiDomain = (name: string): string => domainToASCII(name.trim()).toLowerCase();
+const asciiDomain = (name: string): string => domainToASCII(name.trim()).toLowerCase();
+/**
+ * What was typed, in the form it is kept in; as it is where it has none, for the check to refuse.
+ * An address is none: of `a.com/x` the conversion would keep `a.com` without a word.
+ */
+export const typedDomain = (name: string): string =>
+	(/[/\\?#%]/.test(name) ? '' : asciiDomain(name)) || name.trim().toLowerCase();
 /** The same name as people read it; the name itself when it has no other form. */
 export const readableDomain = (name: string): string => domainToUnicode(name) || name;
 
 export const domainSchema = z
 	.string()
 	.max(253)
-	.transform(asciiDomain)
+	.transform(typedDomain)
 	.pipe(z.string().min(1).max(253).regex(DOMAIN, 'invalid domain'));
 
 /**

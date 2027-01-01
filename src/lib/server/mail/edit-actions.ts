@@ -15,6 +15,7 @@ import {
 	mailDomainOf
 } from '#lib/mail.js';
 import { diskLimitMb } from '#lib/apps.js';
+import { typedDomain } from '#lib/server/caddy/site-schema.js';
 import { isDomain } from '#lib/store.js';
 import * as m from '#lib/paraglide/messages.js';
 import {
@@ -38,6 +39,7 @@ import { boxesLeft, getMail, listAccounts, listAliases, listDomains } from './st
 
 const AREA = 'mail';
 const name = z.string().trim().toLowerCase().max(254);
+const domainName = z.string().max(253).transform(typedDomain);
 const password = z.string().max(1000);
 type Errors = Record<string, string>;
 
@@ -82,7 +84,7 @@ const accountThere = (address: string): boolean =>
 
 export async function mailDomainAddAction(event: RequestEvent): Promise<Outcome> {
 	const kind = 'domainAdd';
-	const { data, refused } = await mailForm(event, kind, { domain: name });
+	const { data, refused } = await mailForm(event, kind, { domain: domainName });
 	if (refused) return refused;
 	const { domain } = data;
 	const errors: Errors = {};
@@ -95,7 +97,7 @@ export async function mailDomainAddAction(event: RequestEvent): Promise<Outcome>
 
 export async function mailDomainRemoveAction(event: RequestEvent): Promise<Outcome> {
 	const kind = 'domainRemove';
-	const { data, refused } = await mailForm(event, kind, { domain: name });
+	const { data, refused } = await mailForm(event, kind, { domain: domainName });
 	if (refused) return refused;
 	const { domain } = data;
 	if (!listDomains().some((d) => d.domain === domain))
@@ -109,7 +111,7 @@ export async function mailAccountAddAction(event: RequestEvent): Promise<Outcome
 	const kind = 'accountAdd';
 	const { data, refused } = await mailForm(event, kind, {
 		name,
-		domain: name,
+		domain: domainName,
 		...passwordShape,
 		...quotaShape
 	});
@@ -175,7 +177,7 @@ export async function mailAliasSaveAction(event: RequestEvent): Promise<Outcome>
 	const kind = 'aliasSave';
 	const { data, refused } = await mailForm(event, kind, {
 		name,
-		domain: name,
+		domain: domainName,
 		targets: z.string().toLowerCase().max(6000),
 		edit: z.enum(['true', 'false'])
 	});
@@ -211,7 +213,7 @@ export async function mailAliasRemoveAction(event: RequestEvent): Promise<Outcom
 export async function mailDnsWriteAction(event: RequestEvent): Promise<Outcome> {
 	const kind = 'dnsWrite';
 	const { data, refused } = await mailForm(event, kind, {
-		domain: name,
+		domain: domainName,
 		stamp: z.string().regex(/^[0-9a-f]{32}$/)
 	});
 	if (refused) return refused;
@@ -226,7 +228,7 @@ export async function mailRelayAction(event: RequestEvent): Promise<Outcome> {
 	const kind = 'relay';
 	const { data, refused } = await mailForm(event, kind, {
 		mode: z.enum(['direct', 'relay']),
-		host: name.optional(),
+		host: domainName.optional(),
 		port: z.coerce.number().int().optional(),
 		user: z.string().trim().max(256).optional(),
 		password: z.string().max(1000).optional()

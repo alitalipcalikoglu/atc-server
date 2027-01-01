@@ -4,7 +4,7 @@
 
 ## Kurulum ve bağlantı
 
-**Yeni veritabanı…** motoru, sürümü, veritabanı adını ve kullanıcı adını sorar. Parolayı panel üretir.
+**Yeni veritabanı…** motoru, sürümü, veritabanı adını ve kullanıcı adını sorar. Parolayı panel üretir. Boş bırakılan adlar veritabanına verdiğiniz addan türetilir. Adlar küçük harfle başlar, harf, rakam ve alt çizgi içerir; MySQL kullanıcı adı en çok 32, öteki adlar en çok 63 karakterdir. Kurulum, uygulamanın kullanıcısıyla giriş denenmeden bitti sayılmaz.
 
 - **Aynı sunucudaki uygulama** `127.0.0.1` ve veritabanının portuyla bağlanır. Bunun için **Sunucudan erişim** açık olmalıdır.
 - **Docker'daki uygulama** kapsayıcının adıyla bağlanır; port açılması gerekmez.

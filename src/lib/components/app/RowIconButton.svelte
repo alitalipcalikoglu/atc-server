@@ -13,8 +13,7 @@
 		external = false,
 		disabled = false,
 		reason,
-		title,
-		testid
+		title
 	}: {
 		label: string;
 		icon: Component<{ class?: string }>;
@@ -27,7 +26,6 @@
 		reason?: string;
 		/** Tooltip when it should say more than the label (a URL). */
 		title?: string;
-		testid?: string;
 	} = $props();
 </script>
 
@@ -41,7 +39,6 @@
 		class="tap"
 		aria-label={label}
 		title={title ?? label}
-		data-testid={testid}
 	>
 		<Icon />
 	</Button>
@@ -54,7 +51,6 @@
 		{disabled}
 		aria-label={label}
 		title={disabled && reason ? reason : (title ?? label)}
-		data-testid={testid}
 		{onclick}
 	>
 		<Icon />

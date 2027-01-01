@@ -12,6 +12,7 @@ import { needsDocker } from '#lib/server/docker/needs-docker.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { DEPOT_STACK } from '#lib/shared/depot-stack.js';
+import { typedDomain } from '#lib/server/caddy/site-schema.js';
 import { isDomain } from '#lib/store.js';
 import {
 	addClient,
@@ -89,7 +90,7 @@ export async function depotInstallAction(event: RequestEvent): Promise<Outcome> 
 		z
 			.object({
 				folder: z.string().trim().max(400),
-				domain: z.string().trim().toLowerCase().max(253),
+				domain: z.string().max(253).transform(typedDomain),
 				https: flag,
 				dns: flag.default('false')
 			})

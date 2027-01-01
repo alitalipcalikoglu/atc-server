@@ -33,7 +33,7 @@ import {
 } from '../pm2-client.ts';
 import { inTurn, restDeps, restPm2, wake } from '../pm2-rest.ts';
 import { type Monitored, saveList } from '../pm2-saved.ts';
-import { LIMITS_LOOP, watchLoop } from '../watch-loop.ts';
+import { watchLoop } from '../watch-loop.ts';
 import { errLogStart } from './pm2-logs.ts';
 import { defineOp } from './registry.ts';
 import { readFile, stat } from 'node:fs/promises';
@@ -267,7 +267,7 @@ export async function eachHeld(
  * Armed when the agent starts, after pm2 was renewed and when an app is started with a limit.
  */
 const limits = watchLoop({
-	name: LIMITS_LOOP,
+	name: 'pm2-limits',
 	look: enforceLimits,
 	everyMs: WATCH_MS,
 	idleRounds: 10,

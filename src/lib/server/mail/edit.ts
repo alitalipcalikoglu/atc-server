@@ -131,7 +131,11 @@ export async function removeDomain(
 			await via
 				.call(
 					'fs.delete',
-					{ paths: [`${configDir()}/${dkimFile(domain)}`], recursive: false },
+					{
+						paths: [`${configDir()}/${dkimFile(domain)}`],
+						recursive: false,
+						below: configDir()
+					},
 					{ timeoutMs: 20_000 }
 				)
 				.catch((e: unknown) => log.warn({ err: errMessage(e) }, 'a DKIM key was left behind'));
@@ -204,10 +208,11 @@ async function removeBox(address: string, via: AgentLike): Promise<void> {
 	const domain = mailDomainOf(address);
 	const box = `${root}/${domain}/${address.slice(0, -domain.length - 1)}`;
 	const { paths } = await via.call('fs.realpath', { paths: [box] }, { timeoutMs: 20_000 });
-	// the container writes there: a link it made must not lead the deletion elsewhere
+	// the container writes there: a link it made must not lead the deletion elsewhere (said here, and
+	// held by `below` against one made in between)
 	if (paths[0] !== box) throw new Error(`${box}: leads elsewhere`);
 	await via
-		.call('fs.delete', { paths: [box], recursive: true }, { timeoutMs: 10 * 60_000 })
+		.call('fs.delete', { paths: [box], recursive: true, below: root }, { timeoutMs: 10 * 60_000 })
 		.catch((e: unknown) => {
 			// no mail ever came to it
 			if (!notThere(e)) throw e;

@@ -4,6 +4,7 @@
 // `.env`. The panel adds ATC_DOMAIN and ATC_URL (empty without a site) and ATC_HTTPS (true or false).
 import { z } from 'zod';
 import * as m from '#lib/paraglide/messages.js';
+import { HOST_NAME } from '#lib/shared/domain.js';
 
 export const STORE_CATEGORIES = [
 	'cms',
@@ -21,7 +22,6 @@ export const STORE_CATEGORIES = [
 export type StoreCategory = (typeof STORE_CATEGORIES)[number];
 
 export const FIELD_TYPES = ['text', 'password', 'email', 'domain', 'port', 'select'] as const;
-export type FieldType = (typeof FIELD_TYPES)[number];
 
 /** Keys the panel sets itself; a template may read them but not ask for them. */
 export const PANEL_KEYS = ['ATC_DOMAIN', 'ATC_URL', 'ATC_HTTPS', 'ATC_STACK'] as const;
@@ -163,12 +163,20 @@ export function answerProblems(
 	return out;
 }
 
-export const isDomain = (v: string): boolean =>
-	v.length <= 253 && /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(v);
+/** In the form it is kept in (`typedDomain` of the server makes that of what was typed). */
+export const isDomain = (v: string): boolean => HOST_NAME.test(v.toLowerCase());
 
 /** `${KEY}` in text with the given values; unknown keys stay as they are. */
 export const fillIn = (s: string, values: Record<string, string>): string =>
 	s.replace(/\$\{([A-Za-z_]\w*)\}/g, (all, k: string) => values[k] ?? all);
+
+/** The next version of an own template: 1.2 becomes 1.2.1. */
+export const nextVersion = (v: string): string => {
+	const p = v.split('.').map(Number);
+	while (p.length < 3) p.push(0);
+	p[2] += 1;
+	return p.join('.');
+};
 
 /** A larger dotted version, numerically: 1.10 > 1.9. */
 export function newerVersion(a: string, b: string): boolean {

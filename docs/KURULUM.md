@@ -237,7 +237,7 @@ sudo bash /opt/atc-server/current/install/update.sh --id elle --switch /opt/atc-
 tail -n 30 /var/log/atc-server/update-elle.log
 ```
 
-Geçişten sonra sağlık denetimi yapılır; geçmezse bıraktığınız sürüme dönülür. Veritabanı olduğu gibi kalır: eski sürümün okuyamayacağı bir değişiklik varsa geçiş hiçbir şeye dokunmadan reddedilir; günlük nedenini ve çalıştırılacak komutu yazar. Komut aynıdır, sonunda güncellemeden önceki kopya da vardır:
+Geçişten sonra sağlık denetimi yapılır; geçmezse bıraktığınız sürüme dönülür. Daha yeni bir sürüme geçerken panel durdurulur ve veritabanının kopyası alınır; geri dönülürse veritabanı da o hâline döner. Eski bir sürüme geçerken veritabanı olduğu gibi kalır: eski sürümün okuyamayacağı bir değişiklik varsa geçiş hiçbir şeye dokunmadan reddedilir; günlük nedenini ve çalıştırılacak komutu yazar. Komut aynıdır, sonunda güncellemeden önceki kopya da vardır:
 
 ```bash
 sudo bash /opt/atc-server/current/install/update.sh --id elle --switch /opt/atc-server/releases/<klasör> \

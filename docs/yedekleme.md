@@ -131,7 +131,8 @@ Mimari ya da sürüm değiştiren geri yükleme otomatik testlerde denenmiyor; y
 | Güvenlik duvarı kuralları, SSH ayarları, fail2ban ayarları | **Sunucu ayarları**, ayrı onayla |
 | Linux kullanıcıları: ad, sudo yetkisi, açık SSH anahtarları, disk kotası | **Sunucu ayarları**, ayrı onayla; kullanıcılar parolasız oluşturulur |
 | Saat dilimi, takas alanının boyutu, otomatik güvenlik güncellemesi | **Sunucu ayarları**, ayrı onayla; takas yalnızca hiç yoksa oluşturulur |
-| Yüklediğiniz ve DNS ile alınan sertifikalar | Panel verileriyle birlikte |
+| Yüklediğiniz ve DNS ile alınan sertifikalar, web sunucusunun e-posta adresi ve geçirdiği başlıklar | **Panel verileri**, “DNS ve sertifikalar” |
+| Panel adı, oturum süresi, yedek planı, uyarı kuralları, denetim günlüğünün gönderildiği yer | **Panel verileri**, “Ayarlar” |
 
 | Yedekte yok | Ne yapmalı |
 | --- | --- |
@@ -141,6 +142,8 @@ Mimari ya da sürüm değiştiren geri yükleme otomatik testlerde denenmiyor; y
 | Uzak disklerin ve imaj depolarının sunucudaki açık parola dosyaları | Panel bunları kendi veritabanında şifreli tutar; uzak diski yeniden bağladığınızda dosyalar yeniden yazılır |
 | Panel kullanıcıları ve API anahtarları | Yeniden açın ve oluşturun |
 | Yedek hizmetine ve panele eklenen öteki sunucular, verisi bırakılarak kaldırılan uygulamaların parolaları | Kayıtları yedekteki panel veritabanındadır ama bu sayfadan gelmez. Aynı makineyi yeniden kuruyorsanız [`atc restore`](#komut-satırından-geri-yükleme-atc-restore) ile bütün veritabanını geri yükleyin |
+
+> Bir yedeği geri yüklemek, onu hazırlayabilen kişiye güvenmektir: içindeki uygulamalar, görevler ve ayarlar bu sunucuda çalışır. Kaydı kendi klasörü ya da hesabı dışında bir yer gösteren uygulama ve site geri yüklenmez; yine de başkasının yazabildiği bir depodan geri yükleme yapmayın.
 
 ### Panel verilerini geri yükleme
 

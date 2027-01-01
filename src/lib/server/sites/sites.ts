@@ -2,9 +2,9 @@
 // the agent. The panel's own route comes from ORIGIN. Pure helpers are exported for tests.
 import { revisionOf } from '#lib/server/platform/revision.js';
 import { CONTAINER_REF } from '#lib/docker.js';
-import { slugify } from '#lib/server/platform/slug.js';
+import { freeSlug, slugify } from '#lib/server/platform/slug.js';
 import {
-	asciiDomain,
+	typedDomain,
 	domainSchema,
 	isUpstream,
 	readableDomain
@@ -47,7 +47,7 @@ export const domainsField = z
 			v
 				.split(/[\s,]+/)
 				// the kept form here already: `Çiçek.com` and `xn--iek-1lab.com` are one name
-				.map((d) => asciiDomain(d) || d.trim().toLowerCase())
+				.map(typedDomain)
 				.filter(Boolean)
 		)
 	])
@@ -153,23 +153,20 @@ const columnsOf = (id: string, input: SiteInput, root: string | null = null) => 
 	upstreamVerify: upstreamVerifyOf(input)
 });
 
-function uniqueId(base: string, rows: SiteRow[]): string {
+function uniqueId(name: string, rows: SiteRow[]): string {
 	const ids = new Set(rows.map((r) => r.id));
-	if (!ids.has(base)) return base;
-	for (let i = 2; ; i++) if (!ids.has(`${base}-${i}`)) return `${base}-${i}`;
+	return freeSlug(slugify(name) || 'site', (id) => ids.has(id));
 }
 
 /** The id a site of this name would get now. */
-export const siteIdFor = (name: string, db: Db = getDb()): string =>
-	uniqueId(slugify(name) || 'site', listSites(db));
+export const siteIdFor = (name: string, db: Db = getDb()): string => uniqueId(name, listSites(db));
 
 export function createSite(input: SiteInput, db: Db = getDb()): SiteRow {
 	const rows = listSites(db);
 	const conflicts = domainConflicts(input.domains, rows, undefined, panelSite(), db);
 	if (conflicts.length) throw new SiteError('domains', conflicts.join(', '));
 	checkApp(input, db);
-	const base = slugify(input.name) || 'site';
-	const id = uniqueId(base, rows);
+	const id = uniqueId(input.name, rows);
 	const now = new Date().toISOString();
 	const row: typeof site.$inferInsert = {
 		id,

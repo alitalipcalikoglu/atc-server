@@ -42,6 +42,7 @@ import { fire, getRules, openEvents } from './events.js';
 import { saveSubscription } from '#lib/server/notify/channels/webpush.js';
 import { loadNotifications, openAlertCount } from './notification-view.js';
 import { setSetting, settingSchemas } from '#lib/server/settings.js';
+import { EVENT_KINDS } from '#lib/shared/notify.js';
 import { RULE_LIMITS } from '#lib/notifications.js';
 import { notificationOutbox } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
@@ -98,6 +99,13 @@ describe('notification actions', () => {
 		expect(ch).toMatchObject({ kind: 'webhook', name: 'Hook', enabled: true });
 		expect(state.audits.map((a) => a.action)).toContain('notify.channel.create');
 		expect(JSON.stringify(state.audits)).not.toContain('topsecret');
+	});
+
+	// regression: the list of events outgrew the length the form took: a channel for all but one of them
+	// could not be saved, and nothing said why
+	it('takes every choice of events there is', async () => {
+		const events = EVENT_KINDS.slice(1).join(',');
+		expect(await ok(webhook({ events }))).toMatchObject({ kind: 'webhook' });
 	});
 
 	it('never lets a mail channel that logs in send unencrypted; stores the opt-out without a login', async () => {

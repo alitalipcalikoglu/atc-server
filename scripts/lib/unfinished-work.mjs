@@ -42,7 +42,9 @@ export function dropUnfinishedWork(Database, file) {
 				for (const key of UNFINISHED_SETTINGS) run(key, 'delete from setting where key = ?', key);
 			for (const table of UNFINISHED_TABLES) if (has.get(table)) run(table, `delete from ${table}`);
 			// the way back of an update of a store app: taken, it put the old version over newer data
-			if (has.get('store_install'))
+			// (the copy is as old as it is: the table is older than its column)
+			const column = 'select 1 from pragma_table_info(?) where name = ?';
+			if (db.prepare(column).get('store_install', 'pending_update'))
 				run(
 					'store_install',
 					'update store_install set pending_update = null where pending_update is not null'

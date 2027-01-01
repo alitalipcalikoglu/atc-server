@@ -688,9 +688,7 @@ const handlers: Handlers = {
 	},
 	'docker.network.remove': ({ name }) => {
 		if (kept(name)) throw new AgentError('forbidden', `${name} cannot be removed`);
-		// (a network with containers is "403 has active endpoints" to the engine)
-		if (network(name).containers.length > 0)
-			throw new AgentError('exec_failed', `network ${name} has active endpoints`);
+		if (network(name).containers.length > 0) throw inUse(`network ${name}`);
 		fakeState.networks = fakeState.networks.filter((n) => n.name !== name);
 		return OK;
 	},

@@ -123,3 +123,28 @@ export function withPanelValues(env: string, values: Record<string, string>): st
 		.trimEnd();
 	return `${others}${others ? '\n' : ''}${envFile(values)}`;
 }
+
+/**
+ * The `.env` of the new version: the present one, with the panel's own keys, what was answered now
+ * (`told`) and the keys it does not have yet. Written from the recorded answers alone, a sign-up
+ * that was closed in the file, or a password changed there, went back to the day of the install.
+ */
+export function envOfVersion(
+	env: string,
+	t: Pick<StoreTemplate, 'compose'>,
+	answers: { values: Record<string, string>; recorded: Record<string, string>; told: string[] },
+	own: Record<string, string>
+): string {
+	const { values, recorded, told } = answers;
+	// a question left open is no answer: the new version may bring one, or its own default
+	const open = Object.keys(values).filter((k) => !(recorded[k] ?? '').trim());
+	const kept = env
+		.split('\n')
+		.filter((l) => !open.some((k) => l === `${k}=''`))
+		.join('\n');
+	const has = (key: string) => new RegExp(`^\\s*(export\\s+)?${key}\\s*=`, 'm').test(kept);
+	const written = Object.entries(setInFile(t.compose, values)).filter(
+		([k]) => told.includes(k) || !has(k)
+	);
+	return withPanelValues(kept, { ...Object.fromEntries(written), ...own });
+}

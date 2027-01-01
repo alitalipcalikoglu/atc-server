@@ -3,6 +3,7 @@
 // (`bitnami/postgresql`, an image of one's own) or with its data elsewhere (`/config`) was copied
 // file by file while it wrote, and the backup said "ok". The files do not
 // depend on either.
+import type { Holds } from '../../src/lib/shared/volume-data.ts';
 import { constants, type Dirent } from 'node:fs';
 import { open, opendir, readdir } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -109,7 +110,6 @@ async function storeInside(path: string): Promise<boolean | null> {
 	}
 }
 
-export type Holds = 'database' | 'unknown' | null;
 /** How long the volumes of one question are looked into, all of them together. */
 export const HOLDS_MS = 45_000;
 /** Files opened at once: a header is a wait for the disk, not work. */
@@ -199,6 +199,3 @@ export async function volumeHolds(
 		late.abort();
 	}
 }
-/** One nobody gave a name says nothing of itself: any store in it stays. Of the others, the unread. */
-export const staysBehind = (name: string, holds: Holds): boolean =>
-	holds === 'unknown' || (holds === 'database' && /^[0-9a-f]{64}$/.test(name));

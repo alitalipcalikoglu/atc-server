@@ -125,8 +125,30 @@ export const MONGO_LOADER = 'atc_load';
  * Names the server keeps for itself: a MariaDB called "MySQL" got its own schema `mysql` as the
  * app's database, account tables included. PostgreSQL refuses `pg_…` as a role.
  */
-export const isReservedName = (engine: Engine, field: 'dbName' | 'dbUser', name: string): boolean =>
+const isReservedName = (engine: Engine, field: 'dbName' | 'dbUser', name: string): boolean =>
 	RESERVED[engine](field, name);
+/** MySQL takes 32 characters in the name of an account and no more; the others at least 63. */
+const nameMax = (engine: Engine, field: 'dbName' | 'dbUser'): number =>
+	engine === 'mysql' && field === 'dbUser' ? 32 : 63;
+/** What every engine takes unquoted. */
+export const NAME_FORM = /^[a-z][a-z0-9_]*$/;
+/** Why a name cannot be used for a database or its account; null when it can. */
+export function nameProblem(
+	engine: Engine,
+	field: 'dbName' | 'dbUser',
+	name: string
+): 'form' | 'long' | 'reserved' | null {
+	if (!NAME_FORM.test(name)) return 'form';
+	if (name.length > nameMax(engine, field)) return 'long';
+	return isReservedName(engine, field, name) ? 'reserved' : null;
+}
+/** One name for a database and its account, out of its id: always one `nameProblem` lets through. */
+export function nameFromId(engine: Engine, id: string): string {
+	const name = id.replace(/-/g, '_');
+	const own = (['dbName', 'dbUser'] as const).some((field) => isReservedName(engine, field, name));
+	// in front: PostgreSQL refuses `pg_…` whatever comes behind it
+	return (own || !/^[a-z]/.test(name) ? `db_${name}` : name).slice(0, nameMax(engine, 'dbUser'));
+}
 const RESERVED: Record<Engine, (field: 'dbName' | 'dbUser', name: string) => boolean> = {
 	postgres: (field, name) =>
 		name.startsWith('pg_') ||

@@ -6,7 +6,6 @@ import { watchdogEnds, withWatchdog } from '../watchdog-units.ts';
 import { parseJournalLines } from './journal.ts';
 import { defineOp } from './registry.ts';
 import { readFile } from 'node:fs/promises';
-import { uptime } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 type ListedUnit = { unit: string; load: string; active: string; sub: string; description: string };
@@ -112,7 +111,7 @@ export function cpuMsOf(nanoseconds: string | undefined): number | null {
 
 /**
  * When the main process started, as ISO time; null when it never did. Read from the monotonic
- * microseconds since boot: the text form depends on the server's time zone ("CET" is no date to
+ * microseconds of systemd's clock (not `os.uptime()`, which a container may have of its own): the text form depends on the server's time zone ("CET" is no date to
  * JavaScript) and is "n/a" for a unit that never ran, which used to fail the whole page.
  */
 export function startedAt(
@@ -139,7 +138,7 @@ async function getService(name: string) {
 		sub: p.SubState ?? '',
 		enabled: p.UnitFileState ?? 'unknown',
 		mainPid: Number(p.MainPID ?? 0),
-		startedAt: startedAt(p, uptime()),
+		startedAt: startedAt(p, Number(process.hrtime.bigint()) / 1e9),
 		memoryBytes: numOrNull(p.MemoryCurrent),
 		cpuMs: cpuMsOf(p.CPUUsageNSec),
 		restarts: Number(p.NRestarts ?? 0),

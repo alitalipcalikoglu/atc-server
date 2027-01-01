@@ -139,8 +139,8 @@ esac`
 		db: () => new Database(at('var/lib/atc-server/panel.db'), { readonly: true })
 	};
 }
-const SWITCH = (s, id = 'hand') =>
-	`bash ${s.at('opt/atc-server/current/install/update.sh')} --id ${id} --switch ${s.at('opt/atc-server/releases/1.0.0')}`;
+const SWITCH = (s, id = 'hand', to = '1.0.0') =>
+	`bash ${s.at('opt/atc-server/releases/1.1.0/install/update.sh')} --id ${id} --switch ${s.at(`opt/atc-server/releases/${to}`)}`;
 
 // regression: the documented way was to restore the copy and to switch after it. The release in use
 // started in between and changed the copy the same way again: the switch was refused for ever, and
@@ -186,6 +186,38 @@ test('a release that does not start with the copy is left, and its database with
 	]);
 	db.close();
 	assert.ok(!existsSync(s.at('var/lib/atc-server/.update')));
+});
+
+// regression: a switch to a newer release took no copy. Its migration changed the database before the
+// release failed, and the release it went back to could not read it any more: neither ran
+test('a newer release that does not start leaves the database as it was before it', () => {
+	const s = server();
+	const copy = s.at('var/backups/atc-server/pre-update-x.db');
+	assert.equal(s.run(`${SWITCH(s)} --database ${copy}`).status, 0, s.log('hand'));
+	writeFileSync(s.at('broken'), '1.1.0');
+	assert.equal(s.run(SWITCH(s, 'up', '1.1.0')).status, 1);
+	assert.equal(s.state('up').status, 'rolled_back', s.log('up'));
+	assert.equal(s.current(), '1.0.0');
+	const db = s.db();
+	assert.deepEqual(columns(db, 'app'), ['id', 'note']);
+	assert.equal(db.prepare('SELECT note FROM app').pluck().get(), 'x');
+	db.close();
+	assert.ok(!existsSync(s.at('var/lib/atc-server/.update')));
+});
+
+test('a newer release that starts keeps the copy of the database from before it', () => {
+	const s = server();
+	const copy = s.at('var/backups/atc-server/pre-update-x.db');
+	assert.equal(s.run(`${SWITCH(s)} --database ${copy}`).status, 0, s.log('hand'));
+	assert.equal(s.run(SWITCH(s, 'up', '1.1.0')).status, 0, s.log('up'));
+	const db = s.db();
+	assert.deepEqual(columns(db, 'app'), ['id']);
+	db.close();
+	const kept = readdirSync(s.at('var/backups/atc-server')).find((f) => f.includes('up-1.1.0'));
+	assert.ok(kept);
+	const old = new Database(s.at(`var/backups/atc-server/${kept}`), { readonly: true });
+	assert.deepEqual(columns(old, 'app'), ['id', 'note']);
+	old.close();
 });
 
 test('a copy that is missing, damaged or too new changes nothing', () => {

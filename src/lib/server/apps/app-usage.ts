@@ -89,8 +89,8 @@ export async function sampleApps(db: Db = getDb(), now = new Date()): Promise<nu
 	const samples: Sample[] = [];
 	for (const a of apps) {
 		const p = procs.get(a.id);
-		if (p?.status === 'online')
-			samples.push({ target: a.id, cpuPct: p.cpuPct ?? 0, memBytes: p.memoryBytes ?? 0 });
+		// (the sums of an app count what runs of it, whatever its worst process does)
+		if (p?.pid) samples.push({ target: a.id, cpuPct: p.cpuPct ?? 0, memBytes: p.memoryBytes ?? 0 });
 	}
 	storeSamples('app', samples, now, db);
 	evaluateMemory(apps, db, now);

@@ -2,6 +2,7 @@
 import * as m from '#lib/paraglide/messages.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ownsProcess } from '#lib/server/apps/app-names.js';
+import { isServing } from '#lib/server/apps/app-runtime.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { HEALTH_STATUSES_DEFAULT, parseStatusList, statusAccepted } from '#lib/apps.js';
 import { type AppRow } from '#lib/server/apps/apps.js';
@@ -94,13 +95,7 @@ export function releaseChecks(row: AppRow, d: DeployDeps, emit: (line: string) =
 	const isRunning = (): Promise<boolean> =>
 		d.agent
 			.call('pm2.list', {}, { timeoutMs: 15_000 })
-			.then((r) =>
-				r.processes.some(
-					(p) =>
-						ownsProcess(row.id, p.name) &&
-						['online', 'launching', 'waiting restart'].includes(p.status)
-				)
-			)
+			.then((r) => isServing(r.processes.filter((p) => ownsProcess(row.id, p.name))))
 			.catch(() => true);
 	/** A process that died or restarted within the settle window fails the deploy with its error log. */
 	const verifyStarted = async (names: string[]): Promise<void> => {

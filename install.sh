@@ -679,7 +679,7 @@ build_release() {
 	cd "$stage" && "${quiet[@]}" nice -n 10 timeout -k 30 "$BUILD_SECONDS" \
 		env NODE_OPTIONS="--max-old-space-size=$BUILD_HEAP_MB" BUILD_GROUP="$BUILD_GROUP" bash -c \
 		'read -r _ _ _ _ group _ < /proc/self/stat; echo "$group" > "$BUILD_GROUP"; "$@"' build "${as[@]}" bash -c \
-		'npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm_config_nodedir="$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")" npm rebuild argon2 node-pty --loglevel=error && npm run build --silent && npm prune --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error'
+		'npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm_config_nodedir="$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")" npm rebuild argon2 node-pty --loglevel=error && npm run build --silent && npm prune --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error && for f in node_modules/{node-pty,better-sqlite3}/{deps,third_party,prebuilds/*}; do case "${f##*/}" in linux-*) ;; *) rm -rf "$f" ;; esac; done'
 }
 # A release that came built is taken as it is when it was built for this Node and this processor and
 # its modules load here; anything else is built from the source in the same archive. ATC_BUILD=1
@@ -687,7 +687,7 @@ build_release() {
 came_built() { # came_built <release dir>
 	[ -z "${ATC_BUILD:-}" ] && [ "$(cat "$1/.prebuilt" 2>/dev/null)" = "$version $NODE_VERSION $NODE_ARCH" ] &&
 		[ -f "$1/build/handler.js" ] && [ -f "$1/build-agent/agent.mjs" ] &&
-		(cd "$1" && node -e 'require("argon2"); require("node-pty")') >/dev/null 2>&1
+		(cd "$1" && node -e 'require("argon2"); require("node-pty"); new (require("better-sqlite3"))(":memory:")') >/dev/null 2>&1
 }
 if came_built "$stage"; then
 	log "Sürüm derlenmiş geldi ($version)" "The release came built ($version)"

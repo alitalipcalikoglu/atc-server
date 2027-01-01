@@ -8,7 +8,6 @@
 		href,
 		external = false,
 		icon: Icon,
-		testid,
 		children
 	}: {
 		name: string;
@@ -16,7 +15,6 @@
 		/** Open the link in a new tab (an external site such as GitHub). */
 		external?: boolean;
 		icon?: Component<{ class?: string }>;
-		testid?: string;
 		children?: Snippet;
 	} = $props();
 </script>
@@ -30,16 +28,12 @@
 			class="relative flex min-w-0 items-center gap-2 font-medium wrap-anywhere whitespace-normal before:absolute before:inset-x-0 before:-inset-y-2 hover:underline"
 			target={external ? '_blank' : undefined}
 			rel={external ? 'noopener' : undefined}
-			data-testid={testid}
 		>
 			{#if Icon}<Icon class="size-4 shrink-0" />{/if}{name}
 		</a>
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	{:else}
-		<span
-			class="flex min-w-0 items-center gap-2 font-medium wrap-anywhere whitespace-normal"
-			data-testid={testid}
-		>
+		<span class="flex min-w-0 items-center gap-2 font-medium wrap-anywhere whitespace-normal">
 			{#if Icon}<Icon class="size-4 shrink-0" />{/if}{name}
 		</span>
 	{/if}

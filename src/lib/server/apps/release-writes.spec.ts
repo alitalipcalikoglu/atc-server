@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentLike } from '#lib/server/agent/client.js';
+import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
+import { agentHooks } from '#lib/server/agent/hooks.js';
+import { pm2Name } from '#lib/server/apps/app-names.js';
 import { createApp, getApp, setCurrentRelease, type AppRow } from '#lib/server/apps/apps.js';
 import { appInput } from '#lib/server/apps/app-input.js';
 import { type Db } from '#lib/server/db/index.js';
@@ -255,6 +257,34 @@ describe('what the running release holds', () => {
 			});
 			expect(still.done).toEqual(['stop']);
 			expect(owed()).toEqual([]);
+		});
+
+		// regression: the worst process answered for the app: beside a broken worker the web process was
+		// stopped and not started again, and the page said done
+		it('starts an app again of which a part ran', async () => {
+			const processes = [
+				{ name: pm2Name(row.id), status: 'online' },
+				{ name: `${pm2Name(row.id)}:worker`, status: 'errored' }
+			];
+			const asked = vi.spyOn(realAgent, 'call').mockResolvedValue({ processes } as never);
+			const ran = acts();
+			await persistWrite(row, 'uploads', { db, agent: quiet, action: ran.action });
+			expect(ran.done).toEqual(['stop', 'restart']);
+			asked.mockRestore();
+		});
+
+		// regression: "not known" counted as running: an app stopped by hand was started again
+		it('changes nothing when nobody can say whether the app runs', async () => {
+			// (the list is kept for some seconds: as after a change)
+			agentHooks.done.forEach((h) => h('pm2.action'));
+			const asked = vi.spyOn(realAgent, 'call').mockRejectedValue(new Error('pm2 is silent'));
+			const ran = acts();
+			await expect(
+				persistWrite(row, 'uploads', { db, agent: quiet, action: ran.action })
+			).rejects.toThrow('pm2 is silent');
+			expect(ran.done).toEqual([]);
+			expect(owed()).toEqual([]);
+			asked.mockRestore();
 		});
 
 		// regression: moved and linked, but not on the list: the next release had no link

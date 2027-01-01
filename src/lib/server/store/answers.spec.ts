@@ -8,7 +8,13 @@ import {
 	templateSchema,
 	type StoreTemplate
 } from '#lib/store.js';
-import { generateSecret, envFile, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
+import {
+	generateSecret,
+	envFile,
+	envOfVersion,
+	panelValues,
+	resolveAnswers
+} from '#lib/server/store/answers.js';
 
 const tpl = (over: Partial<StoreTemplate> = {}): StoreTemplate =>
 	templateSchema.parse({
@@ -133,5 +139,52 @@ describe('answers', () => {
 		expect(() =>
 			tpl({ fields: [{ key: 'X', label: 'x', type: 'text', generate: true }] as never })
 		).toThrow();
+	});
+
+	// regression: the file was written anew from the answers of the install: a sign-up closed in it by
+	// hand was open again after the next version, and a changed password was the old one
+	it('keeps the .env as it is for a new version, and adds what that brings', () => {
+		const file = [
+			'# mine',
+			"SIGNUP='false'",
+			'export SMTP_PASS="a$b"',
+			"NOTE=''",
+			"CLEARED=''",
+			"EXTRA='1'",
+			"ATC_URL='http://old.test'",
+			''
+		].join('\n');
+		const values = {
+			SIGNUP: 'true',
+			SMTP_PASS: 'old',
+			NOTE: 'new default',
+			CLEARED: 'x',
+			ADDED: 'y',
+			TOLD: 'z'
+		};
+		const recorded = { SIGNUP: 'true', SMTP_PASS: 'old', NOTE: '', CLEARED: 'x' };
+		const own = { ATC_URL: 'https://new.test' };
+		const env = envOfVersion(file, { compose: '' }, { values, recorded, told: ['TOLD'] }, own);
+		expect(env.trim().split('\n')).toEqual([
+			'# mine',
+			"SIGNUP='false'",
+			'export SMTP_PASS="a$b"',
+			"CLEARED=''",
+			"EXTRA='1'",
+			"NOTE='new default'",
+			"ADDED='y'",
+			"TOLD='z'",
+			"ATC_URL='https://new.test'"
+		]);
+		// what is answered now stands over the file
+		const again = envOfVersion(env, { compose: '' }, { values, recorded, told: ['SIGNUP'] }, own);
+		expect(again).toContain("SIGNUP='true'");
+		expect(again).not.toContain("SIGNUP='false'");
+	});
+
+	it('leaves the line of an open question out where the file makes that difference', () => {
+		const t = { compose: 'x: ${NOTE-default}' };
+		const answers = { values: { NOTE: '' }, recorded: {}, told: [] };
+		expect(envOfVersion("NOTE=''\nA='1'\n", t, answers, {}).trim()).toBe("A='1'");
 	});
 });

@@ -135,10 +135,11 @@ const run = (cmd, args) =>
 /**
  * Whether the unit runs, and for how long.
  * @param {string} unit
+ * @param {typeof run} ask
  * @returns {Promise<UnitLook>}
  */
-export async function unitLook(unit) {
-	const shown = await run('systemctl', [
+export async function unitLook(unit, ask = run) {
+	const shown = await ask('systemctl', [
 		'show',
 		'-p',
 		'ActiveState,SubState,ActiveEnterTimestampMonotonic',
@@ -149,7 +150,9 @@ export async function unitLook(unit) {
 	const field = (name) => new RegExp(`^${name}=(.*)$`, 'm').exec(shown.stdout)?.[1] ?? '';
 	const active = field('ActiveState') === 'active' && field('SubState') === 'running';
 	const since = Number(field('ActiveEnterTimestampMonotonic')) / 1e6;
-	const up = Number((await readFile('/proc/uptime', 'utf8').catch(() => '0')).split(' ')[0]);
+	// the clock systemd stamps with: in a container `/proc/uptime` can be the container's own, and a
+	// unit then counted as just started for as long as the machine had run before it
+	const up = Number(process.hrtime.bigint()) / 1e9;
 	return { active, uptimeSec: active && since > 0 ? Math.max(0, up - since) : 0 };
 }
 

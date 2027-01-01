@@ -54,6 +54,33 @@ describe('agent client', () => {
 		expect(frames[1]).toMatchObject({ op: 'agent.cancel', params: { id: frames[0].id } });
 	});
 
+	// regression: where the caller named no limit a whole tree had the fifteen seconds of a single file
+	it('gives work on a whole tree more time than work on one file', async () => {
+		const timers = vi.spyOn(globalThis, 'setTimeout');
+		const given = async (recursive: boolean) => {
+			const ac = new AbortController();
+			timers.mockClear();
+			const before = frames.length;
+			const call = agent.call(
+				'fs.chown',
+				{ path: '/srv/apps/shop', user: 'app-shop', recursive },
+				{ signal: ac.signal }
+			);
+			await vi.waitFor(() => expect(frames.length).toBeGreaterThan(before));
+			const limits = timers.mock.calls.map(([, ms]) => ms);
+			ac.abort();
+			await expect(call).rejects.toMatchObject({ code: 'cancelled' });
+			// the question and the word that nobody waits for it any more
+			await vi.waitFor(() => expect(frames).toHaveLength(before + 2));
+			return limits;
+		};
+		expect(await given(true)).toContain(600_000);
+		const one = await given(false);
+		expect(one).toContain(15_000);
+		expect(one).not.toContain(600_000);
+		timers.mockRestore();
+	});
+
 	// review (whole-project analysis): the agent ends the shared connection over a line past its limit,
 	// and every other request on it with it
 	it('does not send a request the agent would hang up on', async () => {

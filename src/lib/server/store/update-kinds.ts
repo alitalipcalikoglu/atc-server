@@ -4,10 +4,11 @@ import * as m from '#lib/paraglide/messages.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import type { Db } from '#lib/server/db/index.js';
 import { follow, noStopFromHere } from '#lib/server/platform/jobs.js';
-import { envFile, panelValues, setInFile } from '#lib/server/store/answers.js';
+import { envOfVersion, panelValues } from '#lib/server/store/answers.js';
 import {
 	fileHash,
 	type InstallRow,
+	readValues,
 	siteAddress,
 	siteDomain,
 	siteHttps
@@ -24,6 +25,8 @@ export type Update = {
 	s: UpdateSteps;
 	db: Db;
 	values: Record<string, string>;
+	/** The keys that were answered for this update. */
+	told: string[];
 	/** The files on the server now, and the compose file without the pins of a failed update. */
 	current: { compose: string; env: string };
 	bare: string;
@@ -55,10 +58,13 @@ export type UpdateKind = {
 /** Other files. They change right after `prepare`, so nothing is given up from its end on. */
 export const newVersion = (u: Update): UpdateKind => {
 	const { row, t, s, db, emit, signal } = u;
-	const env = envFile({
-		...setInFile(t.compose, u.values),
-		...panelValues(row.stack, siteDomain(row, db), siteHttps(row, db))
-	});
+	// (the file of before an update that did not end, not the one that update wrote)
+	const env = envOfVersion(
+		u.journal.env,
+		t,
+		{ values: u.values, recorded: readValues(row), told: u.told },
+		panelValues(row.stack, siteDomain(row, db), siteHttps(row, db))
+	);
 	return {
 		prepare: async () => {
 			if (u.edited && !u.overwrite) throw new Error(m.store_error_edited());

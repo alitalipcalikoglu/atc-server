@@ -1,5 +1,6 @@
 // What the Docker pages show: engine data shaped into plain summaries (stats joined, managed
 // database containers recognised, image/volume usage resolved) and the impact of a prune.
+import { staysBehind } from '#lib/shared/volume-data.js';
 import { createHash } from 'node:crypto';
 import {
 	containerStats,
@@ -234,8 +235,7 @@ async function looseVolumes(names: string[], signal?: AbortSignal): Promise<stri
 	const holds = new Map(volumes.map((v) => [v.name, v.holds]));
 	return names.filter((name) => {
 		// one it says nothing of was not looked into
-		const h = holds.has(name) ? holds.get(name) : 'unknown';
-		return h !== 'unknown' && !(h === 'database' && /^[0-9a-f]{64}$/.test(name));
+		return !staysBehind(name, holds.has(name) ? holds.get(name)! : 'unknown');
 	});
 }
 

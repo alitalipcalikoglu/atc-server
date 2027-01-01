@@ -50,7 +50,6 @@ describe('a Python project', () => {
 			'requirements.txt': 'fastapi\nuvicorn[standard]>=0.30\n',
 			'main.py': 'api = fastapi.FastAPI()\n'
 		});
-		expect(named.text).not.toContain('ensurepip');
 		expect(command(named.text)).toContain(' main:api');
 	});
 	it('starts Flask, also one that is made by a function', () => {
@@ -97,6 +96,28 @@ describe('a Python project', () => {
 		expect(has({ Pipfile: '', 'Pipfile.lock': '' })).toContain('pipenv requirements');
 		expect(has({ 'pyproject.toml': '[project]\nname = "x"' })).toContain('-r pyproject.toml');
 		expect(command(has({ 'requirements.txt': '' }))).toBe('exec python main.py');
+	});
+	// regression: a name anywhere in the files counted as installed, also in a group the installation
+	// leaves out, and a Pipfile without its lock installed nothing: the container ended at its start
+	it.each([
+		[
+			'gunicorn',
+			{ 'pyproject.toml': '[project]\n[project.optional-dependencies]\nprod = ["gunicorn"]' }
+		],
+		[
+			'uvicorn',
+			{ 'pyproject.toml': '[dependency-groups]\ndev = ["uvicorn"]', 'uv.lock': 'uvicorn' }
+		],
+		[
+			'uvicorn',
+			{ 'pyproject.toml': '[tool.poetry]', 'poetry.lock': 'all = ["uvicorn[standard]"]' }
+		],
+		['gunicorn', { Pipfile: '[packages]\nflask = "*"' }]
+	])('asks the image whether %s is there', (server, files) => {
+		const app = server === 'gunicorn' ? 'app = Flask(__name__)' : 'app = FastAPI()';
+		const { text } = made({ ...files, 'main.py': app });
+		expect(text).toContain(`RUN command -v ${server} || {`);
+		if ('Pipfile' in files) expect(text).toContain('pipenv lock && ');
 	});
 	it('says so when it does not know how to start it', () => {
 		expect(() => made({ 'requirements.txt': 'requests' })).toThrow(NoStartError);

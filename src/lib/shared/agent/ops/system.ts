@@ -29,8 +29,6 @@ export const systemOps = {
 			usage: selfUsageSchema.optional(),
 			/** How heavy work runs: with its limits, without them, or held back for old workers. */
 			workers: z.enum(['limited', 'unlimited', 'waiting']).optional(),
-			/** Whether the loop that holds the memory limits of hosted apps is running. */
-			limitsWatched: z.boolean().optional(),
 			/** The limits hosted apps run without, because the system does not hold them. */
 			appLimitsMissing: z.array(z.enum(['cpu', 'memory', 'pids'])).optional(),
 			/** Commands the agent started since its own start (the idle budget reads the difference). */

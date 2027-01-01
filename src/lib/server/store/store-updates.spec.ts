@@ -372,6 +372,30 @@ describe('image updates', () => {
 			}
 		});
 
+		// regression: a value changed in the file by hand went back to the one of the install
+		it('keeps what was changed in the .env by hand, also after an update that was cut', async () => {
+			resetJobs();
+			const now = (env: string) => ({ current: () => Promise.resolve({ compose: NOW, env }) });
+			const first = steps(now("DB_PASSWORD='by hand'\n"));
+			await end(updateInstall(install(), false, db, first.s));
+			expect(first.did.join('\n')).toContain("DB_PASSWORD='by hand'");
+			expect(first.did.join('\n')).not.toContain("DB_PASSWORD='kept'");
+			db.delete(storeInstall).run();
+			db.delete(stack).run();
+			resetJobs();
+			const cut = {
+				version: '0.1.0',
+				compose: NOW,
+				env: "DB_PASSWORD='before'\n",
+				pins: {},
+				at: ''
+			};
+			const row = install({ pendingUpdate: encryptSecret(JSON.stringify(cut)) });
+			const again = steps(now("DB_PASSWORD='half done'\n"));
+			await end(updateInstall(row, false, db, again.s, { overwrite: true }));
+			expect(again.did.join('\n')).toContain("DB_PASSWORD='before'");
+		});
+
 		// regression: the default of a new choice was taken unasked: it opened a sign-up that was closed
 		// by hand in the file
 		it('asks for a choice the new version brings', () => {

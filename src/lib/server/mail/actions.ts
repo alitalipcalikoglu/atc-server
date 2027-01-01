@@ -17,6 +17,7 @@ import {
 	mailDomainOf,
 	type MailView
 } from '#lib/mail.js';
+import { typedDomain } from '#lib/server/caddy/site-schema.js';
 import { isDomain } from '#lib/store.js';
 import { dnsSettings, zoneOf } from '#lib/server/dns/provider.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -94,7 +95,7 @@ export async function mailInstallAction(event: RequestEvent): Promise<Outcome> {
 		event.request,
 		z
 			.object({
-				hostname: z.string().trim().toLowerCase().max(253),
+				hostname: z.string().max(253).transform(typedDomain),
 				address: z.string().trim().toLowerCase().max(254).optional(),
 				password: z.string().max(1000).optional(),
 				confirm: z.string().max(1000).optional()

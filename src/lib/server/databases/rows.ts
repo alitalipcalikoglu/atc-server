@@ -4,10 +4,18 @@
 // This file: their records, names, ports and secrets.
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { randomBytes } from 'node:crypto';
-import { engineRepo, ENGINE_IDS, ENGINES, IMAGE_TAG, isReservedName } from '#lib/databases.js';
-import { slugify } from '#lib/server/platform/slug.js';
+import {
+	engineRepo,
+	ENGINE_IDS,
+	ENGINES,
+	IMAGE_TAG,
+	NAME_FORM,
+	nameFromId,
+	nameProblem
+} from '#lib/databases.js';
+import { freeSlug, slugify } from '#lib/server/platform/slug.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import type { DatabaseRow, Engine } from '#lib/server/databases/types.js';
+import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { type Db, type DbOrTx, getDb } from '#lib/server/db/index.js';
 import { database } from '#lib/server/db/schema.js';
 import { fake } from '#lib/server/fake.js';
@@ -17,16 +25,21 @@ import { z } from 'zod';
 
 export const DB_PORT_RANGE = { min: 5000, max: 5999 } as const;
 
-/** The name of a database or of its account: what every engine takes unquoted. */
-export const dbIdent = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/, 'identifier');
-/** What `databaseInput` says of a name the server keeps for itself. */
-export const RESERVED_NAME = 'reserved';
+/** A name that was typed; `nameProblem` judges it. Empty: made from the label. */
+export const typedName = z
+	.string()
+	.trim()
+	.max(200)
+	.transform((v) => v || undefined)
+	.optional();
+/** Judged with the other fields: the rest of `nameProblem` waits until the engine is known. */
+const wellFormed = (name: string | undefined) => name === undefined || NAME_FORM.test(name);
 export const databaseInput = z
 	.object({
 		name: z.string().trim().min(1).max(80),
 		engine: z.enum(ENGINE_IDS),
-		dbName: dbIdent.optional().or(z.literal('').transform(() => undefined)),
-		dbUser: dbIdent.optional().or(z.literal('').transform(() => undefined)),
+		dbName: typedName.refine(wellFormed, 'form'),
+		dbUser: typedName.refine(wellFormed, 'form'),
 		/** Image version tag of the engine's official repository; empty = the pinned default. */
 		version: z
 			.string()
@@ -38,9 +51,10 @@ export const databaseInput = z
 		expose: z.boolean().default(true)
 	})
 	.superRefine((v, ctx) => {
-		for (const key of ['dbName', 'dbUser'] as const)
-			if (v[key] !== undefined && isReservedName(v.engine, key, v[key]))
-				ctx.addIssue({ code: 'custom', path: [key], message: RESERVED_NAME });
+		for (const key of ['dbName', 'dbUser'] as const) {
+			const problem = v[key] !== undefined && nameProblem(v.engine, key, v[key]);
+			if (problem) ctx.addIssue({ code: 'custom', path: [key], message: problem });
+		}
 	});
 export type DatabaseInput = z.infer<typeof databaseInput>;
 
@@ -118,11 +132,8 @@ export function secretsOf(row: Pick<DatabaseRow, 'passwordEnc' | 'rootPasswordEn
 	};
 }
 
-/** The name derived from the label, with an ending when the server keeps it for itself. */
-const freeName = (engine: Engine, name: string): string =>
-	isReservedName(engine, 'dbName', name) || isReservedName(engine, 'dbUser', name)
-		? `${name}_db`
-		: name;
+/** The longest id whose container (`atc-db-<id>`) still has a name other containers can look up. */
+const ID_MAX = 63 - containerNameFor('').length;
 
 export function createDatabase(
 	input: DatabaseInput,
@@ -130,17 +141,15 @@ export function createDatabase(
 	/** Ports something else on the server listens on (`busyDbPorts`). */
 	busy: readonly number[] = []
 ): DatabaseRow {
-	const base = slugify(input.name) || 'db';
-	const existing = new Set(listDatabases(db).map((r) => r.id));
-	let id = base;
-	for (let n = 2; existing.has(id); n++) id = `${base}-${n}`;
+	const rows = listDatabases(db);
+	const existing = new Set(rows.map((r) => r.id));
+	const id = freeSlug(slugify(input.name) || 'db', (v) => existing.has(v), ID_MAX);
 	const engine = ENGINES[input.engine];
 	const now = new Date().toISOString();
-	const rows = listDatabases(db);
 	const port = input.expose
 		? allocateDbPort([...rows.map((r) => r.port).filter((p): p is number => p !== null), ...busy])
 		: null;
-	const inner = freeName(input.engine, id.replace(/-/g, '_'));
+	const inner = nameFromId(input.engine, id);
 	const password = generatePassword();
 	const rootPassword = engineOf(input).rootAccount ? generatePassword() : null;
 	const row: DatabaseRow = {

@@ -82,6 +82,10 @@ const steps: AgentStep[] = [
 	['docker.container.action', { id: `${P}-one`, action: 'stop', timeoutSec: 1 }],
 	['docker.container.action', { id: `${P}-one`, action: 'stop', timeoutSec: 1 }],
 	['docker.container.action', { id: `${P}-one`, action: 'kill' }],
+	// a stopped container still needs its network: without it, it never starts again
+	['docker.networks', { containers: true }, networks],
+	['docker.network.remove', { name: `${P}-net` }],
+	['docker.network.update', { name: `${P}-net`, internal: true }],
 	['docker.containers', all, containers],
 	['docker.volumes', {}, volumes],
 	['docker.volume.remove', { name: `${P}-data` }],

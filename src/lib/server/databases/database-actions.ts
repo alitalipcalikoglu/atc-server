@@ -17,11 +17,10 @@ import { connectionInfo } from '#lib/server/databases/connection.js';
 import {
 	createDatabase,
 	databaseInput,
-	dbIdent,
 	deleteDatabaseRow,
 	busyDbPorts,
 	getDatabase,
-	RESERVED_NAME,
+	typedName,
 	renameDatabase,
 	secretsOf
 } from '#lib/server/databases/rows.js';
@@ -48,7 +47,7 @@ import { containerAction } from '#lib/server/docker/docker.js';
 import { needsDocker } from '#lib/server/docker/needs-docker.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { runningJob } from '#lib/server/platform/jobs.js';
-import { ENGINES, IMAGE_TAG, imageVersion, isReservedName } from '#lib/databases.js';
+import { ENGINES, IMAGE_TAG, imageVersion, nameProblem } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'databases';
@@ -81,6 +80,13 @@ const fieldMessage: Record<string, () => string> = {
 	memoryMb: m.db_error_invalid
 };
 
+/** What `nameProblem` says. */
+const nameMessage = {
+	form: m.db_error_ident,
+	long: m.db_error_ident_long,
+	reserved: m.db_error_ident_reserved
+};
+
 const createForm = z
 	.object({
 		name: z.string(),
@@ -105,9 +111,11 @@ export async function createDatabaseAction(event: RequestEvent): Promise<Outcome
 		for (const issue of result.error.issues) {
 			const key = String(issue.path[0] ?? '_form');
 			fieldErrors[key] ??=
-				issue.message === RESERVED_NAME
-					? m.db_error_ident_reserved()
-					: (fieldMessage[key]?.() ?? m.db_error_invalid());
+				(issue.message in nameMessage
+					? nameMessage[issue.message as keyof typeof nameMessage]()
+					: undefined) ??
+				fieldMessage[key]?.() ??
+				m.db_error_invalid();
 		}
 		return invalid('create', m.db_error_invalid(), fieldErrors);
 	}
@@ -320,20 +328,14 @@ export async function deleteDatabaseAction(event: RequestEvent): Promise<Outcome
 	);
 }
 
-const identField = z
-	.string()
-	.trim()
-	.pipe(dbIdent)
-	.optional()
-	.or(z.literal('').transform(() => undefined));
 /** No server the panel runs on has more: a typing mistake is caught, not a real size. */
 const DB_MEMORY_MAX_MB = 4 * 1024 * 1024;
 const updateForm = z
 	.object({
 		id: idSchema,
 		name: z.string().trim().min(1).max(80),
-		dbName: identField,
-		dbUser: identField,
+		dbName: typedName,
+		dbUser: typedName,
 		expose: z.enum(['true', 'false']).default('true'),
 		// empty: no limit
 		memoryMb: z
@@ -369,11 +371,11 @@ export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome
 		return invalid('update', m.db_error_invalid(), {
 			dbName: m.db_error_dbname_fixed({ engine: label })
 		});
-	// a name it has already stays usable
+	// a name it has already stays usable, whatever is asked of a new one
 	for (const key of ['dbName', 'dbUser'] as const) {
 		const name = f[key];
-		if (hasUsers && name && name !== row[key] && isReservedName(row.engine, key, name))
-			return invalid('update', m.db_error_invalid(), { [key]: m.db_error_ident_reserved() });
+		const problem = hasUsers && name && name !== row[key] && nameProblem(row.engine, key, name);
+		if (problem) return invalid('update', m.db_error_invalid(), { [key]: nameMessage[problem]() });
 	}
 	const patch = {
 		name: f.name,

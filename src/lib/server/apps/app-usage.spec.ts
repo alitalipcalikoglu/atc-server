@@ -21,7 +21,8 @@ vi.mock('#lib/server/notify/events.js', () => ({
 
 import { app, usageSample } from '#lib/server/db/schema.js';
 import { deleteAppRow } from '#lib/server/apps/apps.js';
-import { evaluateMemory, memoryLimit } from './app-usage.js';
+import { agent } from '#lib/server/agent/client.js';
+import { evaluateMemory, memoryLimit, sampleApps } from './app-usage.js';
 import { pruneUsage, rollup, storeSamples, usageHistory } from '#lib/server/host/usage.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
@@ -54,6 +55,22 @@ beforeEach(() => {
 });
 
 describe('app usage', () => {
+	// regression: the status of an app is that of its worst process: with a worker that had failed beside
+	// the web process nothing of the app was recorded, and its memory limit was watched no more
+	it('samples what runs of an app, whatever another process of it does', async () => {
+		const call = vi.spyOn(agent, 'call').mockResolvedValue({
+			processes: [
+				{ name: 'app-shop', pid: 41, status: 'online', cpuPct: 7, memoryBytes: 90 * MB },
+				{ name: 'app-shop:worker', pid: null, status: 'errored', cpuPct: null, memoryBytes: null }
+			]
+		} as never);
+		expect(await sampleApps(state.db!, minute(0))).toBe(1);
+		expect(state.db!.select().from(usageSample).all()).toMatchObject([
+			{ target: 'shop', memBytes: 90 * MB }
+		]);
+		call.mockRestore();
+	});
+
 	it('reads the restart limit', () => {
 		expect(memoryLimit({ maxMemory: '100M' })).toBe(100 * MB);
 		expect(memoryLimit({ maxMemory: '1G' })).toBe(1024 * MB);

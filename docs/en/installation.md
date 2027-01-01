@@ -237,7 +237,7 @@ sudo bash /opt/atc-server/current/install/update.sh --id elle --switch /opt/atc-
 tail -n 30 /var/log/atc-server/update-elle.log
 ```
 
-After the switch, a health check is made. If it does not pass, it goes back to the release you left. The database stays as it is. If there is a change that the old release cannot read, the switch is refused without touching anything, and the log writes the reason and the command to run. The command is the same, with the copy from before the update at its end:
+After the switch, a health check is made. If it does not pass, it goes back to the release you left. When you switch to a newer release, the panel is stopped and the database is copied; if the switch goes back, the database goes back too. When you switch to an older release, the database stays as it is. If there is a change that the old release cannot read, the switch is refused without touching anything, and the log writes the reason and the command to run. The command is the same, with the copy from before the update at its end:
 
 ```bash
 sudo bash /opt/atc-server/current/install/update.sh --id elle --switch /opt/atc-server/releases/<folder> \

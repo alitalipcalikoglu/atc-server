@@ -3,6 +3,7 @@
 // back. The timer runs this program a second time (`--undo <area>`), so it needs no agent that is
 // up: one that crashed, hangs or is being updated does not leave the server shut. After a restart
 // of the server the timer is gone and the agent, as it starts, does what is due or sets it again.
+import { youngerThan } from '../../src/lib/shared/age.ts';
 import { errMessage } from '../../src/lib/shared/error-message.ts';
 import { writeDurable } from './os/system-file.ts';
 import { mkdir, readFile, rename, rm, stat, utimes } from 'node:fs/promises';
@@ -131,6 +132,10 @@ async function setTimers(record: Waiting): Promise<void> {
 	);
 }
 
+/** Whoever took the record may still be at it; not one dated ahead by a clock that was wrong. */
+const atWork = (taken: { mtimeMs: number }): boolean =>
+	youngerThan(Math.floor(taken.mtimeMs), TAKEN_MS);
+
 /**
  * Puts a change on trial BEFORE it is made. `restore` is the state from before it, as the area's
  * `onUndo` takes it. When an earlier change still waits, its state stays the one to go back to: the
@@ -143,7 +148,7 @@ export async function arm(
 	// a change made while the earlier settings are on their way back would be lost in them, and the
 	// state "from before it" would be half of each
 	const taken = await stat(file(area, 'undoing')).catch(() => null);
-	if (taken && Date.now() - taken.mtimeMs <= TAKEN_MS)
+	if (taken && atWork(taken))
 		throw new AgentError('busy', `the earlier ${area} settings are being put back`, {
 			reason: 'undoing'
 		});
@@ -316,11 +321,13 @@ export async function ackUndone(area: UndoArea): Promise<void> {
 export async function resumeUndo(): Promise<void> {
 	for (const area of UNDO_AREAS) {
 		const taken = await stat(file(area, 'undoing')).catch(() => null);
-		const age = taken ? Date.now() - taken.mtimeMs : 0;
-		if (taken && age <= TAKEN_MS) {
+		if (taken && atWork(taken)) {
 			// whoever took it may still be at it, or ended with the server a moment ago: looked at again
 			// once it had its time, or nobody would ever finish it
-			setTimeout(() => void resumeArea(area), TAKEN_MS - age + 1000).unref();
+			setTimeout(
+				() => void resumeArea(area),
+				TAKEN_MS - (Date.now() - taken.mtimeMs) + 1000
+			).unref();
 			continue;
 		}
 		await resumeArea(area);

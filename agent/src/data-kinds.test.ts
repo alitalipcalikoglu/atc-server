@@ -2,7 +2,8 @@ import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { dataKind, KIND_DEPTH, kindOfEntries, staysBehind, volumeHolds } from './data-kinds.ts';
+import { dataKind, KIND_DEPTH, kindOfEntries, volumeHolds } from './data-kinds.ts';
+import { staysBehind } from '../../src/lib/shared/volume-data.ts';
 
 let dir: string;
 beforeEach(() => {

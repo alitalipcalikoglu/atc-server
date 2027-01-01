@@ -56,7 +56,6 @@ export type LogKind = (typeof LOG_KINDS)[number];
  * cache of restic.
  */
 export const DISK_KINDS = [...LOG_KINDS, 'restores', 'cache'] as const;
-export type DiskKind = (typeof DISK_KINDS)[number];
 
 export type LogField =
 	'appLogsMaxMb' | 'appLogsKeep' | 'dockerLogsMaxMb' | 'journalDays' | 'journalMaxMb';

@@ -24,7 +24,7 @@ import { platform } from '../os/index.ts';
 import { UPDATE_CUT, UPDATE_STOPPED } from '../../../src/lib/shared/update-errors.ts';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
 
-export const PANEL_ENV_FILE = process.env.PANEL_ENV_FILE ?? '/etc/atc-server/panel.env';
+export const PANEL_ENV_FILE = '/etc/atc-server/panel.env';
 export const PANEL_UNIT = 'atc-panel.service';
 
 /** Replaces the values of `keys` where they occur, appends the ones that are missing. */

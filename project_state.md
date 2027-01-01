@@ -114,7 +114,7 @@
 | 99 | Ön yüz hızı ve tarayıcı tarafı | bitti (2026-12-24, 1.62.20) |
 | 100 | Arayüz kuralları | bitti (2026-12-24, 1.62.20) |
 | 101 | Test boşlukları | 32 bulgunun 26'sı bitti (1.62.21–1.62.27); kalan 6'sı kapalı duran beş sistem ve gece testlerini ya da uzun koşuları bekliyor |
-| 102 | Kod temizliği ve mimari | bitti (2026-12-25; 1.62.28, 1.62.29; acik-isler-12 bir sonraki sürümle) |
+| 102 | Kod temizliği ve mimari | bitti (2026-12-25; 1.62.28, 1.62.29; acik-isler-12 bir 1.95.1le) |
 | 103 | Belgeler | bitti (2026-12-25, 1.62.29) |
 | 104 | Kesintisiz uygulama dağıtımı | bitti (2026-12-25) |
 | 105 | Derlenen statik siteler | bitti (2026-12-25) |
@@ -267,3 +267,7 @@
 | 255 | Mağaza uygulamaları ve uzak disk adresleri | bitti (2027-01-01, 1.95.0) |
 | 256 | Arayüz ve belgeler | bitti (2027-01-01, 1.95.0) |
 | 257 | Testlerin göremediği yerler | bitti (2027-01-01, 1.95.0) |
+| 258 | Bağlantılar ve yedekten dönen kayıtlar | bitti (2027-01-01, 1.95.1) |
+| 259 | Adlar, sürüm geçişi ve Docker ağları | bitti (2027-01-01, 1.95.1) |
+| 260 | Küçük hatalar | bitti (2027-01-01, 1.95.1) |
+| 261 | Kullanılmayan kod ve sürüm boyutu | bitti (2027-01-01, 1.95.1) |

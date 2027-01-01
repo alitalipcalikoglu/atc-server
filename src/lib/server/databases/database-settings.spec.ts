@@ -1,10 +1,11 @@
 import * as m from '#lib/paraglide/messages.js';
 import { describe, expect, it, vi } from 'vitest';
-import { suggestedDbMemoryMb } from '#lib/databases.js';
+import { ENGINE_IDS, nameProblem, suggestedDbMemoryMb } from '#lib/databases.js';
 import {
 	createDatabase,
 	databaseInput,
 	getDatabase,
+	listDatabases,
 	secretsOf,
 	busyDbPorts
 } from '#lib/server/databases/rows.js';
@@ -353,7 +354,7 @@ describe('the port of a database', () => {
 				if (op === 'docker.container.inspect')
 					return Promise.resolve({ state: 'running', health: 'healthy' });
 				if (op === 'docker.volumes') return Promise.resolve({ volumes: [] });
-				if (op !== 'docker.container.create') return Promise.resolve({ id: 'x' });
+				if (op !== 'docker.container.create') return Promise.resolve({ id: 'x', exitCode: 0 });
 				ports.push(params.ports?.[0]?.host);
 				return ports.length === 1
 					? Promise.reject(new Error('Bind for 127.0.0.1:5000 failed: port is already allocated'))
@@ -432,7 +433,7 @@ describe('the memory limit of a database', () => {
 
 // regression: a MariaDB called "MySQL" got the server's own schema as the app's database
 describe('names the database server keeps for itself', () => {
-	it('are refused when they are typed, and get an ending when they come from the label', () => {
+	it('are refused when they are typed, and not made from the label', () => {
 		const typed = (engine: string, over: object) =>
 			databaseInput.safeParse({ name: 'x', engine, ...over }).success;
 		expect(typed('mariadb', { dbName: 'mysql' })).toBe(false);
@@ -442,6 +443,38 @@ describe('names the database server keeps for itself', () => {
 		expect(typed('postgres', { dbName: 'mysql', dbUser: 'root' })).toBe(true);
 		const db = testDb();
 		const made = createDatabase(databaseInput.parse({ name: 'MySQL', engine: 'mariadb' }), db);
-		expect(made).toMatchObject({ id: 'mysql', dbName: 'mysql_db', dbUser: 'mysql_db' });
+		expect(made).toMatchObject({ id: 'mysql', dbName: 'db_mysql', dbUser: 'db_mysql' });
+	});
+
+	// regression: "PG Test" and a long label gave names the server refuses, one that begins with a
+	// digit a name the settings form refused ever after
+	it.each(ENGINE_IDS)('gives %s names it takes, whatever the label', (engine) => {
+		const db = testDb();
+		for (const name of [
+			'PG Test',
+			'2024 Arşiv',
+			'MySQL',
+			'Root',
+			'…',
+			'ş'.repeat(80),
+			'ş'.repeat(80)
+		]) {
+			const row = createDatabase(databaseInput.parse({ name, engine, expose: false }), db);
+			// the name of a container is looked up as one label of an address
+			expect(row.containerName.length).toBeLessThanOrEqual(63);
+			for (const field of ['dbName', 'dbUser'] as const)
+				if (row[field] !== null)
+					expect([name, row[field], nameProblem(engine, field, row[field])]).toEqual([
+						name,
+						row[field],
+						null
+					]);
+		}
+		expect(new Set(listDatabases(db).map((r) => r.id)).size).toBe(7);
+	});
+	it('takes no longer user name than MySQL does', () => {
+		expect(nameProblem('mysql', 'dbUser', 'a'.repeat(33))).toBe('long');
+		expect(nameProblem('mysql', 'dbName', 'a'.repeat(63))).toBeNull();
+		expect(nameProblem('mariadb', 'dbUser', 'a'.repeat(33))).toBeNull();
 	});
 });

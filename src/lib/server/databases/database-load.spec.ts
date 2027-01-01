@@ -113,7 +113,9 @@ describe('restoring into a new database', () => {
 		expect(row.port).not.toBe(source.port);
 		expect(row.volume).not.toBe(source.volume);
 		expect(row.passwordEnc).not.toBe(source.passwordEnc);
+		// the sign-in of the new one, then the dump
 		expect(touched.filter((t) => t.op === 'docker.exec')).toEqual([
+			{ op: 'docker.exec', target: row.containerName },
 			{ op: 'docker.exec', target: row.containerName }
 		]);
 		expect(touched.some((t) => t.target === source.containerName)).toBe(false);

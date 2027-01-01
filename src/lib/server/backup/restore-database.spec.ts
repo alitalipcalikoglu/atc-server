@@ -108,7 +108,7 @@ const agent = {
 				return Promise.resolve({ id: name });
 			}
 			default:
-				return Promise.resolve({ ok: true });
+				return Promise.resolve({ ok: true, exitCode: 0 });
 		}
 	}
 } as unknown as AgentLike;

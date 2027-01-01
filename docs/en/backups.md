@@ -131,7 +131,8 @@ A restore that changes architecture or version is not tried in the automatic tes
 | Firewall rules, SSH settings, fail2ban settings | **Server settings**, with a separate confirmation |
 | Linux users: name, sudo rights, SSH public keys, disk quota | **Server settings**, with a separate confirmation. Users are created without a password |
 | Time zone, size of the swap space, automatic security updates | **Server settings**, with a separate confirmation. Swap is created only if there is none at all |
-| Certificates that you uploaded and that were obtained with DNS | Together with the panel data |
+| Certificates that you uploaded and that were obtained with DNS, the web server's e-mail address and the headers it passes | **Panel data**, "DNS and certificates" |
+| Panel name, session length, backup plan, alert rules, where the audit log is sent | **Panel data**, "Settings" |
 
 | Not in the backup | What to do |
 | --- | --- |
@@ -141,6 +142,8 @@ A restore that changes architecture or version is not tried in the automatic tes
 | The plain password files of remote disks and image registries on the server | The panel keeps them encrypted in its own database. When you mount the remote disk again, the files are written again |
 | Panel users and API keys | Open and create them again |
 | Other servers added to the backup service or to the panel, and the passwords of apps that were removed with their data kept | Their records are in the panel database in the backup but do not come back from this page. If you are setting up the same machine again, restore the whole database with [`atc restore`](#command-line-restore-atc-restore) |
+
+> Restoring a backup means trusting whoever could make it: the apps, tasks and settings in it run on this server. An app or site whose record names a place other than its own folder or account is not restored. Even so, do not restore from a repository that somebody else can write to.
 
 ### Restoring panel data
 

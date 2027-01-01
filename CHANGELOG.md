@@ -2,6 +2,32 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.95.1] - 2027-01-01
+
+### Güvenlik
+
+- **Uygulama klasöründeki bağlantılar.** Dağıtım arşivi açılırken ve posta sunucusunun dosyaları yazılır ya da silinirken, uygulamanın kendi klasörüne koyduğu bir bağlantı izlenebiliyordu: kendi sunucusunda kod çalıştırabilen bir uygulama, sonraki dağıtımda başka bir klasöre root olarak dosya yazdırabilirdi. Artık bu yollardaki bağlantılar izlenmez. Güncelleyin.
+- **Değiştirilmiş yedek.** Kaydı kendi klasörü ya da hesabı dışında bir yer gösteren uygulama ve site geri yüklenmez. Güncelleyin.
+
+### Düzeltmeler
+
+- **Başka sunucudan gelen site.** Derleme ayarları olan bir site, başka bir sunucunun yedeğinden geri yüklenince dağıtım sekmesi açılmıyor ve yeni dağıtım yapılamıyordu.
+- **Yedekten gelmeyen ayarlar.** Web sunucusunun e-posta adresi ile geçirdiği başlıklar, denetim günlüğünün gönderildiği yer ve oturum süresi de panel verileriyle geri gelir.
+- **Yarım kalmış mağaza güncellemesi.** Güncelleme sürerken alınmış bir yedek geri yüklenince panel açılışta eski sürümü yeni verinin üstüne koymaz.
+- **Veritabanı adları.** Rakamla başlayan, çok uzun ya da sunucunun kendine ayırdığı bir addan (“2024 Arşiv”, “PG Test”) türetilen veritabanı ve kullanıcı adları her motorda geçerlidir. Daha önce MySQL'de kullanılamayan bir veritabanı “hazır” görünebiliyor, ayar formu kendi verdiği adı reddedebiliyordu. Yeni veritabanının kurulumu, uygulamanın kullanıcısı giriş yapabilince biter; yapamazsa iş nedenini ve ne yapılacağını yazar.
+- **Uzun adlar.** Aynı uzun adı taşıyan ikinci site ya da veritabanı, panelin sonradan kabul etmediği bir kimlik alıyordu.
+- **Yeni sürüme elle geçiş.** `update.sh --switch` veritabanını değiştirecek bir sürüme geçerken önce kopyasını alır. Yeni sürüm açılmazsa veritabanı da geri döner; daha önce eski sürüm onu okuyamaz hâlde kalabiliyordu.
+- **Durmuş kapsayıcının ağı.** Yalnız durmuş kapsayıcıların kullandığı ağ boş görünüyor ve silinebiliyordu; o kapsayıcı bir daha başlamıyordu. Artık kullanan kapsayıcılar yazar, ağ silinmez ve değiştirilmez.
+- **Birden çok süreçli uygulama.** Süreçlerinden biri bozukken **Kalıcı yap…** çalışan süreci de durduruyor ve yeniden başlatmıyordu. Böyle bir uygulamanın işlemci ve bellek kullanımı da kaydedilmiyordu.
+- **Dockerfile'ı olmayan Python projesi.** `gunicorn` ya da `uvicorn` yalnız isteğe bağlı bir grupta yazıyorsa da kurulur. Kilit dosyası olmayan `Pipfile` projesinin paketleri kurulur.
+- **Mağaza uygulamasının `.env` dosyası.** Elle değiştirdiğiniz değerler yeni sürüme geçerken kurulum günündeki cevaplara dönmez; kapattığınız bir kayıt yeniden açılmaz.
+- **Uluslararası alan adları.** Mağaza, posta ve yedek hizmeti formları da `çiçek.com` ya da `.рф` gibi adları kabul eder. Posta adresinin içinde alan adı yine `xn--…` biçiminde yazılır.
+- **Bildirim kanalı.** Olayların çoğu seçilince kanal kaydedilebilir.
+- **LXC'de bekçi.** Kapsayıcı, makineden çok sonra açılmışsa donan panel ya da ajan uzun süre yeniden başlatılmıyordu. Servislerin başlama saati de orada doğru görünür.
+- **Saati ileri kalmış sunucu.** SSH ya da güvenlik duvarı ayarı, ileri tarihli bir kayıt yüzünden saatlerce “meşgul” diye reddedilmez.
+- **Büyük klasörler.** Çok dosyalı bir klasörün sahibi değiştirilirken ya da klasör silinirken iş 15 saniyede bırakılmaz.
+- **Kurulum boyutu.** Terminal ve SQLite modüllerinin başka işletim sistemlerine ait dosyaları ile `deps` ve `third_party` klasörleri sürümde durmaz.
+
 ## [1.95.0] - 2027-01-01
 
 ### Eklenenler

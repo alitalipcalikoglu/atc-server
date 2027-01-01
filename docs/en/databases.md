@@ -4,7 +4,7 @@ The **Databases** page installs and manages PostgreSQL, MySQL, MariaDB, MongoDB,
 
 ## Installation and connection
 
-**New database…** asks for the engine, the version, the database name and the user name. The panel generates the password.
+**New database…** asks for the engine, the version, the database name and the user name. The panel generates the password. Names left empty are made from the name you give the database. A name starts with a lowercase letter and holds letters, digits and underscores. A MySQL user name has at most 32 characters, every other name 63. The setup does not count as done before the app's user has signed in.
 
 - **An app on the same server** connects with `127.0.0.1` and the database's port. For this, **Access from the server** must be on.
 - **An app in Docker** connects with the container's name. No port needs to be opened.

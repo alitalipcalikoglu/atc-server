@@ -15,7 +15,7 @@ import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { app, deploy, site } from '#lib/server/db/schema.js';
 import { removeUsage } from '#lib/server/host/usage.js';
-import { slugify } from '#lib/server/platform/slug.js';
+import { freeSlug, slugify } from '#lib/server/platform/slug.js';
 import { storedJson } from '#lib/server/platform/stored-list.js';
 import { removeRule } from '#lib/server/vpn/store.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
@@ -182,14 +182,8 @@ const ID_MAX = 28;
  * two apps with one long name would end up with one account and could read each other's files.
  */
 export function uniqueId(name: string, rows: readonly Pick<AppRow, 'id' | 'user'>[]): string {
-	const base = (slugify(name) || 'app').slice(0, ID_MAX).replace(/-+$/, '');
 	const taken = new Set(rows.flatMap((r) => [r.id, r.user]));
-	const free = (id: string) => !taken.has(id) && !taken.has(appUser(id));
-	for (let i = 1; ; i++) {
-		const end = i === 1 ? '' : `-${i}`;
-		const id = base.slice(0, ID_MAX - end.length) + end;
-		if (free(id)) return id;
-	}
+	return freeSlug(slugify(name) || 'app', (id) => taken.has(id) || taken.has(appUser(id)), ID_MAX);
 }
 
 /** What is asked of an application, as its record keeps it: a new setting is added here alone. */

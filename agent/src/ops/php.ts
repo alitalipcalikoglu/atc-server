@@ -26,7 +26,7 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { PROGRAM_DIR } from '../../../src/lib/shared/paths.ts';
 import { PHP_VERSION_IDS, type PhpVersion } from '../../../src/lib/shared/php.ts';
 
-export const PHP_DIR = process.env.ATC_PHP_DIR ?? `${PROGRAM_DIR}/php`;
+export const PHP_DIR = `${PROGRAM_DIR}/php`;
 export const COMPOSER_VERSION = '2.11.4';
 /** getcomposer.org/download/<version>/composer.phar */
 const COMPOSER_SHA256 = '564e8ef1c09f08d3e3244b652e61379ee5153a8ea014debce0490ac9f81ec8de';

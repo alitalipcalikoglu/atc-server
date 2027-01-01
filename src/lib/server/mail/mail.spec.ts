@@ -561,6 +561,8 @@ describe('domains, mailboxes and aliases', () => {
 		);
 		expect(await removeAccount('b.c@example.test', state.db!, a.via)).toEqual({});
 		expect(deleted(a)).toEqual([`${BOX}/example.test/b.c`]);
+		// regression: a link made between the question and the deletion led root elsewhere
+		expect(a.calls.find((c) => c.op === 'fs.delete')!.p.below).toBe(BOX);
 		expect(a.file('postfix-accounts.cf')).not.toContain('b.c@');
 	});
 

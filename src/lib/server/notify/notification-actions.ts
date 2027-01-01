@@ -60,7 +60,8 @@ const channelForm = z
 		name: z.string().trim().min(1).max(60),
 		minSeverity: z.enum(SEVERITIES),
 		enabled: bool,
-		events: z.string().max(600),
+		// all of them but one is the longest choice: a fixed limit was outgrown by the list
+		events: z.string().max(EVENT_KINDS.join(',').length),
 		...fieldShape
 	})
 	.strict();

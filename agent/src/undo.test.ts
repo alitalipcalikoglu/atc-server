@@ -162,6 +162,13 @@ describe('a change on trial', () => {
 		const long = new Date(Date.now() - 10 * 60_000);
 		await utimes(join(dir, 'ssh.undoing.json'), long, long);
 		await expect(arm('ssh', { port: 2222 })).resolves.toMatchObject({});
+		// regression: taken while the clock was hours ahead, it was "a moment ago" until the clock had
+		// caught up, and no change was possible until then
+		await keep('ssh');
+		await writeFile(join(dir, 'ssh.undoing.json'), '{}');
+		const ahead = new Date(Date.now() + 5 * 3600_000);
+		await utimes(join(dir, 'ssh.undoing.json'), ahead, ahead);
+		await expect(arm('ssh', { port: 2222 })).resolves.toMatchObject({});
 	});
 
 	it('goes back to the last state somebody kept, not to one that was on trial itself', async () => {

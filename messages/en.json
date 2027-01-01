@@ -8463,7 +8463,7 @@
 	"depot_folder": "Folder of the backups",
 	"depot_folder_help": "Choose a folder on the disk you want; a folder named atc-depot is made in it. It cannot be changed later.",
 	"depot_domain": "Domain name",
-	"depot_domain_help": "A name that points to this server and that no other site uses. For example backup.example.com",
+	"depot_domain_help": "A new name that points to this server. It cannot be the panel's address or the name of another site. For example backup.example.com",
 	"depot_https": "HTTPS",
 	"depot_https_on": "The certificate is obtained automatically. Leave it on for servers that connect over the internet.",
 	"depot_https_off": "The account password travels unencrypted. Turn it off only on your own internal network or over the VPN.",
@@ -8627,5 +8627,8 @@
 	"restore_folder_once": "Docker deletes these containers that use the folder when they stop (--rm), so the folder was not restored: {names}. Stop them yourself first.",
 	"docker_error_auto_remove": "This container was started with --rm: Docker deletes it when it stops, and it could not be started again. So it was not stopped.",
 	"restore_missing_vpn_ports": "The port SSH listens on could not be read. To keep from locking you out, the VPN rules of these ports were not restored: {names}. Add them again on the VPN page.",
-	"restore_error_other_place": "The record in the backup names a folder or an account that does not belong to this name, so it is not restored. Somebody may have changed the backup."
+	"restore_error_other_place": "The record in the backup names a folder or an account that does not belong to this name, so it is not restored. Somebody may have changed the backup.",
+	"db_error_ident_long": "The name is too long: a MySQL user name takes at most 32 characters, every other name 63.",
+	"db_error_first_sign_in": "The database runs, but the user of the app could not sign in: {error}. The setup is incomplete: delete this database and create it again.",
+	"db_note_sign_in": "The database runs, but the recorded password was refused: {error}. The data was not touched. If the password was changed outside the panel, renew it in the Settings tab."
 }

@@ -469,11 +469,40 @@ describe('networks', () => {
 	});
 
 	it('changes no network that has containers, and takes no name that is in use', async () => {
-		answer('GET', /^\/networks\/shop$/, { body: { Name: 'shop', Containers: { [ID]: {} } } });
+		// regression: the engine names no stopped container as a user of a network. One that only such
+		// a container used was removed, and the container never started again
+		answer('GET', /^\/networks$/, {
+			body: [
+				{ Id: 'e'.repeat(64), Name: 'shop', Driver: 'bridge', Scope: 'local', Containers: {} },
+				{ Id: 'f'.repeat(64), Name: 'free', Driver: 'bridge', Scope: 'local' }
+			]
+		});
+		const used = {
+			body: [
+				{
+					...{ Id: ID, Names: ['/web'], Image: 'x', State: 'exited', Status: 'Exited', Created: 1 },
+					NetworkSettings: { Networks: { shop: { IPAddress: '' } } }
+				}
+			]
+		};
+		answer('GET', /^\/containers\/json$/, used);
+		answer('GET', /^\/networks\/shop$/, { body: { Name: 'shop', Containers: {} } });
+		await expect(callOp('docker.networks', { containers: true })).resolves.toMatchObject({
+			networks: [
+				{ name: 'free', containers: [] },
+				{ name: 'shop', containers: ['web'] }
+			]
+		});
+		expect(engine.asked.at(-1)?.query.all).toBe('true');
+		const taken = { code: 'conflict', message: 'shop has containers attached: web' };
+		answer('GET', /^\/containers\/json$/, used);
 		await expect(
 			callOp('docker.network.update', { name: 'shop', internal: true })
-		).rejects.toMatchObject({ code: 'conflict' });
+		).rejects.toMatchObject(taken);
+		answer('GET', /^\/containers\/json$/, used);
+		await expect(callOp('docker.network.remove', { name: 'shop' })).rejects.toMatchObject(taken);
 		answer('GET', /^\/networks\/shop$/, { body: { Name: 'shop', Containers: {} } });
+		answer('GET', /^\/containers\/json$/, { body: [] });
 		answer('GET', /^\/networks\/store$/, { body: { Name: 'store' } });
 		await expect(
 			callOp('docker.network.update', { name: 'shop', newName: 'store', internal: false })
@@ -482,6 +511,7 @@ describe('networks', () => {
 	});
 
 	it('puts the old network back when the new one is refused', async () => {
+		answer('GET', /^\/containers\/json$/, { body: [] });
 		answer('GET', /^\/networks\/shop$/, {
 			body: { Name: 'shop', Driver: 'bridge', Containers: {} }
 		});

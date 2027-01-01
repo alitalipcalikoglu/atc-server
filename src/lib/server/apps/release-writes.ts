@@ -6,7 +6,7 @@ import { inAppTurn } from '#lib/server/apps/app-turn.js';
 import { basename } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { agent as defaultAgent } from '#lib/server/agent/client.js';
-import { appAction, appProcesses } from '#lib/server/apps/app-runtime.js';
+import { appAction, appProcessList, isServing } from '#lib/server/apps/app-runtime.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { isAgentDown } from '#lib/server/platform/failure.js';
 import { log } from '#lib/server/log.js';
@@ -119,8 +119,8 @@ type Deps = {
 	/** Whether the app runs now. */
 	running?: (row: AppRow) => Promise<boolean>;
 };
-const runsNow = (row: AppRow): Promise<boolean> =>
-	appProcesses([row.id]).then((m) => m.get(row.id)?.status === 'online');
+/** Not known is an error, before anything changed: a guess could start an app stopped on purpose. */
+const runsNow = (row: AppRow): Promise<boolean> => appProcessList(row).then(isServing);
 
 /** Apps "keep this path" stopped and still owes a start, by id. */
 const owed = (db: Db): string[] => getSetting('persist_restart', db) ?? [];

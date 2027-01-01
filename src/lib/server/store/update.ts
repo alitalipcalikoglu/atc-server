@@ -293,6 +293,7 @@ export function updateInstall(
 			const { current, bare, edited, journal } = await planWayBack(s, row, t, cut, emit);
 			const u: Update = {
 				...{ row, t, s, db, values, current, bare, edited, journal, cut, emit, signal, stopped },
+				told: Object.keys(opts.answers ?? {}).filter((k) => opts.answers?.[k].trim()),
 				overwrite: opts.overwrite === true
 			};
 			const kind = rewrite ? newVersion(u) : newImages(u, old);

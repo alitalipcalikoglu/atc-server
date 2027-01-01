@@ -480,9 +480,11 @@ if [ -n "$SWITCH" ]; then
 	# settings as the other release had written them.
 	RECORDED=0
 	trap '' INT TERM HUP
-	if [ -n "$DATABASE" ]; then
-		# the way back of this switch: the database as it is now, with nobody writing to it any more
+	if [ -n "$DATABASE" ] || { [ -n "$PREV" ] && [ -f "$DB" ] && schema_changed "$PREV" "$RELEASE"; }; then
+		# the way back of this switch: the database as it is now, with nobody writing to it any more (a
+		# newer release changes it at its start, and the one of before may not read it then)
 		systemctl stop atc-panel
+		install -d -m 0750 /var/backups/atc-server
 		SNAPSHOT="/var/backups/atc-server/pre-update-$ID-$wanted-$(date -u +%Y%m%dT%H%M%SZ).db"
 		SCHEMA_CHANGED=1
 		if ! db_snapshot "$PREV" "$DB" "$SNAPSHOT"; then
@@ -494,7 +496,7 @@ if [ -n "$SWITCH" ]; then
 	if [ -n "$PREV" ] && [ "$PREV" != "$RELEASE" ] && [ -f "$APP_DIR/bin/atc-update-recover" ]; then
 		ATC_TXN_LIB=1 . "$APP_DIR/bin/atc-update-recover"
 		txn_begin "$PREV" "$RELEASE" "$wanted" "$SNAPSHOT" "$SCHEMA_CHANGED" "$NODE_BEFORE" || {
-			[ -z "$DATABASE" ] || systemctl start atc-panel
+			[ -z "$SNAPSHOT" ] || systemctl start atc-panel
 			fail "geçiş kaydı diske yazılamadı; etkin sürüm değişmedi" "the record of the switch could not be written to the disk; the active release was not changed"
 		}
 		RECORDED=1

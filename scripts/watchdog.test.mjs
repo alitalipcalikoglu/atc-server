@@ -7,7 +7,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { askAgent, askPanel, decide, MISSES, round, SETTLE_SEC } from '../install/watchdog.mjs';
+import {
+	askAgent,
+	askPanel,
+	decide,
+	MISSES,
+	round,
+	SETTLE_SEC,
+	unitLook
+} from '../install/watchdog.mjs';
 
 const running = { active: true, uptimeSec: SETTLE_SEC + 60 };
 const listen = (server, where) => new Promise((done) => server.listen(where, () => done(server)));
@@ -22,6 +30,23 @@ test('a unit is ended after minutes in a row without an answer, not before', () 
 		misses = d.misses;
 	}
 	assert.deepEqual(decide(misses, { ...running, answer: 'silent' }), { misses: 0, restart: true });
+});
+
+// regression: counted from /proc/uptime, which a container has of its own: started a month after the
+// machine, every unit in it was "just started" for a month, and one that hung was left hanging
+test('the age of a unit is counted on the clock systemd stamps with', async () => {
+	const now = Number(process.hrtime.bigint() / 1000n);
+	const shown = (since) => async () => ({
+		ok: true,
+		stdout: `ActiveState=active\nSubState=running\nActiveEnterTimestampMonotonic=${since}\n`
+	});
+	const look = await unitLook('atc-panel', shown(now - 500_000_000));
+	assert.equal(look.active, true);
+	assert.ok(Math.abs(look.uptimeSec - 500) < 5, String(look.uptimeSec));
+	assert.doesNotMatch(
+		readFileSync(new URL('../install/watchdog.mjs', import.meta.url), 'utf8'),
+		/readFile\('\/proc\/uptime'/
+	);
 });
 
 test('one answer in between, and the count starts again', () => {

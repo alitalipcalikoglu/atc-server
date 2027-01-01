@@ -23,7 +23,7 @@ Kapsayıcıların kalıcı verileri birimlerdedir. Birim silmek içindeki veriyi
 
 ## Ağlar
 
-Aynı ağdaki kapsayıcılar birbirine adlarıyla ulaşır. Dışarıya çıkışı kapalı bir ağ da açılabilir. Docker bir ağı yerinde değiştiremez: düzenlemek, ağı silip yeni ayarlarla yeniden oluşturur ve bağlı kapsayıcı varken yapılamaz. Yerleşik ağlar ve panelin `atc` ağı silinemez.
+Aynı ağdaki kapsayıcılar birbirine adlarıyla ulaşır. Dışarıya çıkışı kapalı bir ağ da açılabilir. Docker bir ağı yerinde değiştiremez: düzenlemek, ağı silip yeni ayarlarla yeniden oluşturur ve bağlı kapsayıcı varken yapılamaz. Durmuş kapsayıcı da bağlı sayılır: ağı silinirse bir daha başlayamaz. Yerleşik ağlar ve panelin `atc` ağı silinemez.
 
 Her yığının ve mağaza uygulamasının kendi ağı vardır. Docker kendi ayarıyla yaklaşık otuz ağa yer verir; panelin kurduğu Docker'da beş yüzden çok ağa yer vardır. 1.93.10 ve öncesiyle kurulmuş bir sunucuda bu, Docker bir kez yeniden başlatılınca geçerli olur. Docker panelden önce kurulduysa ya da ayar dosyasını siz değiştirdiyseniz aralıkları `/etc/docker/daemon.json` dosyasına `default-address-pools` ile siz eklersiniz.
 

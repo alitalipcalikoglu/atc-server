@@ -31,6 +31,10 @@ type Pending = {
 };
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+/** A whole tree: a big one on a slow disk was given up half way, and a restore with it. */
+const TREE_TIMEOUT_MS = 10 * 60_000;
+const defaultTimeout = (params: unknown): number =>
+	(params as { recursive?: unknown }).recursive === true ? TREE_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
 
 class AgentClient {
 	private socket: Socket | null = null;
@@ -185,7 +189,7 @@ class AgentClient {
 				resolve,
 				reject,
 				onEvent: opts.onEvent,
-				timer: setTimeout(giveUp, opts.idleMs ?? opts.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+				timer: setTimeout(giveUp, opts.idleMs ?? opts.timeoutMs ?? defaultTimeout(params))
 			};
 			const { idleMs } = opts;
 			if (idleMs !== undefined)

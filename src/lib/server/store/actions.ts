@@ -1,5 +1,6 @@
 // Form actions of the app store page. Every change is audited under `store.*`; answers and
 // generated passwords never reach the audit log.
+import { typedDomain } from '#lib/server/caddy/site-schema.js';
 import { stackWork } from '#lib/server/docker/stack-turn.js';
 import { fake } from '#lib/server/fake.js';
 import type { RequestEvent } from '@sveltejs/kit';
@@ -78,7 +79,12 @@ function readAnswers(
 	t: Pick<StoreTemplate, 'fields' | 'compose'>,
 	sent: Record<string, string | undefined>
 ): { answers: Record<string, string>; errors: Record<string, string> } {
-	const answers = Object.fromEntries(t.fields.map((f) => [f.key, sent[`field_${f.key}`] ?? '']));
+	const answers = Object.fromEntries(
+		t.fields.map((f) => {
+			const v = sent[`field_${f.key}`] ?? '';
+			return [f.key, f.type === 'domain' ? typedDomain(v) : v];
+		})
+	);
 	const errors: Record<string, string> = {};
 	for (const [k, code] of Object.entries(answerProblems(t, answers)))
 		errors[`field_${k}`] = ANSWER_PROBLEMS[code]();
@@ -119,7 +125,7 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 	const get = (k: string): string => sent[k] ?? '';
 	const ref = get('ref');
 	const stack = get('stack').trim();
-	const domain = get('domain').trim().toLowerCase();
+	const domain = typedDomain(get('domain'));
 	const fieldErrors: Record<string, string> = {};
 	if (!STACK_NAME.test(stack)) fieldErrors.stack = m.docker_stack_error_name();
 	if (domain && !isDomain(domain)) fieldErrors.domain = m.store_error_domain();
@@ -215,7 +221,7 @@ export async function storeAddressAction(event: RequestEvent): Promise<Outcome> 
 	const t = findTemplate(templateRef(row.source as StoreSource, row.templateId))?.template;
 	const web = t && webOf(row, t, getDb());
 	const own = siteDomain(row, getDb());
-	const domain = own ?? p.data.domain.trim().toLowerCase();
+	const domain = own ?? typedDomain(p.data.domain);
 	const https = p.data.https === 'on';
 	const wrong = !isDomain(domain)
 		? m.store_error_domain()

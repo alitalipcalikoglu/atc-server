@@ -6862,7 +6862,7 @@
 	"depot_folder": "Yedeklerin klasörü",
 	"depot_folder_help": "İstediğiniz diskte bir klasör seçin; içinde atc-depot adlı bir klasör açılır. Sonradan değiştirilemez.",
 	"depot_domain": "Alan adı",
-	"depot_domain_help": "Bu sunucuyu gösteren, başka bir sitede kullanılmayan bir ad. Ör. yedek.example.com",
+	"depot_domain_help": "Bu sunucuyu gösteren yeni bir ad. Panelin adresi ya da başka bir sitenin adı olamaz. Ör. yedek.example.com",
 	"depot_https": "HTTPS",
 	"depot_https_on": "Sertifika kendiliğinden alınır. İnternet üzerinden bağlanan sunucular için açık bırakın.",
 	"depot_https_off": "Hesap parolası ağda şifresiz gider. Yalnızca kendi iç ağınızda veya VPN üzerinde kapatın.",
@@ -7026,5 +7026,8 @@
 	"restore_folder_once": "Bu klasörü kullanan şu kapsayıcılar durunca Docker tarafından silinir (--rm), bu yüzden klasör geri yüklenmedi: {names}. Önce onları kendiniz durdurun.",
 	"docker_error_auto_remove": "Bu kapsayıcı --rm ile açılmış: durunca Docker onu siler ve yeniden başlatılamaz. Bu yüzden durdurulmadı.",
 	"restore_missing_vpn_ports": "SSH'nin hangi portta olduğu okunamadı. Sizi dışarıda bırakmamak için şu portların VPN kuralları geri yüklenmedi: {names}. VPN sayfasından yeniden ekleyin.",
-	"restore_error_other_place": "Yedekteki kayıt, bu adın klasörü ve hesabı dışında bir yer gösteriyor; bu yüzden geri yüklenmez. Yedeği başka biri değiştirmiş olabilir."
+	"restore_error_other_place": "Yedekteki kayıt, bu adın klasörü ve hesabı dışında bir yer gösteriyor; bu yüzden geri yüklenmez. Yedeği başka biri değiştirmiş olabilir.",
+	"db_error_ident_long": "Ad çok uzun: MySQL kullanıcı adı en çok 32, öteki adlar en çok 63 karakter olabilir.",
+	"db_error_first_sign_in": "Veritabanı çalışıyor ama uygulamanın kullanıcısıyla giriş yapılamadı: {error}. Kurulum eksik kaldı; bu veritabanını silip yeniden oluşturun.",
+	"db_note_sign_in": "Veritabanı çalışıyor ama kayıtlı parolayla giriş yapılamadı: {error}. Verilere dokunulmadı. Parola panel dışında değiştirildiyse Ayarlar sekmesinden yenileyin."
 }

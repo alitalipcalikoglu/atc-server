@@ -1,3 +1,4 @@
+import * as m from '#lib/paraglide/messages.js';
 import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import { ANSWER_MS } from './standstill.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
@@ -21,7 +22,7 @@ import { showsPassword } from './engines/key-value.js';
 import { connectionInfo, portAnswers } from './connection.js';
 import { dumpDatabase, getDump, pruneAutoDumps, listDumps } from '#lib/server/databases/dumps.js';
 import { processorMissing, provisionDatabase } from '#lib/server/databases/containers.js';
-import { getJob, resetJobs } from '#lib/server/platform/jobs.js';
+import { follow, getJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('managed databases', () => {
@@ -430,13 +431,39 @@ describe('managed databases', () => {
 			'docker.image.config',
 			'docker.container.create',
 			'docker.container.inspect',
-			'docker.container.inspect'
+			'docker.container.inspect',
+			// the app's own login
+			'docker.exec'
 		]);
 		const dump = dumpDatabase(row, { db, agent, now: () => new Date('2026-12-14T18:00:00Z') });
 		await vi.waitFor(() => expect(getJob(dump.id)?.status).toBe('ok'));
 		const rows = listDumps(row.id, 10, db);
 		expect(rows[0]).toMatchObject({ status: 'ok', size: 777 });
 		expect(rows[0].path).toMatch(/\/dumps\/shop\/20261214T180000Z\.dump$/);
+	});
+
+	// regression: the health check takes a refused login for an answer. A first start that stopped half
+	// way (a user name too long for MySQL) left no account for the app, and the job said done
+	it('is not done while the app cannot sign in, when it was set up just now', async () => {
+		const db = testDb();
+		const made = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'mysql' }), db);
+		const agent = {
+			call: (op: OpName, _: unknown, o?: { onEvent?: (e: string, d: unknown) => void }) => {
+				if (op === 'docker.volumes') return Promise.resolve({ volumes: [] });
+				if (op === 'docker.container.inspect') return Promise.resolve({ health: 'healthy' });
+				if (op === 'docker.exec') o?.onEvent?.('log', { line: 'ERROR 1130' });
+				return Promise.resolve({ ok: true, id: 'abc', exitCode: op === 'docker.exec' ? 1 : 0 });
+			}
+		} as never;
+		const job = provisionDatabase(made, { db, agent, waitMs: 0 });
+		await vi.waitFor(() => expect(getJob(job.id)?.status).toBe('failed'));
+		expect(getJob(job.id)?.error).toBe(m.db_error_first_sign_in({ error: 'ERROR 1130' }));
+		// one with data of before: its password may have been changed by hand
+		const again = provisionDatabase({ ...made, made: true }, { db, agent, waitMs: 0 });
+		const said: string[] = [];
+		await follow(again, (line) => said.push(line));
+		// (its log must not send anyone to delete it)
+		expect(said).toContain(`-- ${m.db_note_sign_in({ error: 'ERROR 1130' })}`);
 	});
 
 	// regression: a database that took the connection and never answered held its dump for good

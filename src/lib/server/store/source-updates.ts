@@ -13,7 +13,8 @@ import {
 	type PendingSource,
 	type StoreField,
 	type TemplateSourceState,
-	type StoreTemplate
+	type StoreTemplate,
+	nextVersion
 } from '#lib/store.js';
 import { composeFields, importCompose, listsPort } from './compose-import.js';
 import { readSource, type SourceFile } from './source.js';
@@ -29,13 +30,6 @@ import {
 
 /** Questions of one template, as `templateSchema` takes them. */
 const FIELDS_MAX = 30;
-
-const bump = (v: string): string => {
-	const p = v.split('.').map(Number);
-	while (p.length < 3) p.push(0);
-	p[2] += 1;
-	return p.join('.');
-};
 
 type SourceCheck = 'same' | 'pending' | 'error' | 'skipped';
 /** The nightly look and "check now" at one template are one look, whose answer both get. */
@@ -223,7 +217,7 @@ export function applyPending(id: string, revision: string, db: Db = getDb()): St
 	}
 	const next = templateSchema.parse({
 		...t,
-		version: bump(t.version),
+		version: nextVersion(t.version),
 		fields,
 		...(web ? { web } : { web: undefined }),
 		compose: pending.compose

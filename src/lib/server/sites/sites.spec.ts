@@ -40,7 +40,9 @@ import {
 } from '#lib/server/sites/sites.js';
 import { domainConflicts, panelSite, servedNames } from '#lib/server/sites/names.js';
 import { listSites } from '#lib/server/sites/site-rows.js';
-import { slugify } from '#lib/server/platform/slug.js';
+import { isDomain } from '#lib/store.js';
+import { domainSchema, typedDomain } from '#lib/server/caddy/site-schema.js';
+import { freeSlug, slugify } from '#lib/server/platform/slug.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 // the pauses between two tries follow the clock of the test
@@ -57,6 +59,30 @@ describe('sites', () => {
 		expect(slugify('Blog Sitesi')).toBe('blog-sitesi');
 		expect(slugify('Çağrı Şöyle Üç')).toBe('cagri-soyle-uc');
 		expect(slugify('--x--')).toBe('x');
+	});
+
+	// regression: the store, the mail server and the backup service refused names the sites took
+	it('takes a name with letters of other languages in every form', () => {
+		expect(typedDomain(' Çiçek.com ')).toBe('xn--iek-1lab.com');
+		expect(isDomain(typedDomain('çiçek.com'))).toBe(true);
+		expect(isDomain('shop.xn--p1ai')).toBe(true);
+		// no name at all stays as typed, for the check to refuse it
+		expect(typedDomain('a b.com')).toBe('a b.com');
+		for (const address of ['a.com/x', 'a.com?x', 'a.com#x', 'a%2eb.com', 'a.com\\x']) {
+			expect(isDomain(typedDomain(address))).toBe(false);
+			expect(domainSchema.safeParse(address).success).toBe(false);
+		}
+		for (const wrong of ['', 'a b.com', 'localhost', '-x.com', '*.x.com'])
+			expect(isDomain(wrong)).toBe(false);
+	});
+
+	// regression: the number went behind a name of full length: an id no form took afterwards
+	it('keeps an id with a number behind it as short as one without', () => {
+		const long = 'a'.repeat(63);
+		const second = freeSlug(long, (id) => id === long);
+		expect(second).toBe(`${'a'.repeat(61)}-2`);
+		expect(freeSlug(long, (id) => id === long || id === second)).toBe(`${'a'.repeat(61)}-3`);
+		expect(freeSlug('blog', () => false)).toBe('blog');
 	});
 	it('parses a domains textarea', () => {
 		expect(

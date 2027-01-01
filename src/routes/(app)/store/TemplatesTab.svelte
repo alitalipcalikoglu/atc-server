@@ -37,7 +37,8 @@
 		TEMPLATE_STARTER,
 		templateSchema,
 		type OwnTemplateView,
-		type TemplateSource
+		type TemplateSource,
+		nextVersion
 	} from '#lib/store.js';
 
 	let { templates }: { templates: OwnTemplateView[] } = $props();
@@ -89,12 +90,6 @@
 		image: m.store_source_kind_image,
 		git: m.store_source_kind_git,
 		url: m.store_source_kind_url
-	};
-	const nextVersion = (v: string): string => {
-		const p = v.split('.').map(Number);
-		while (p.length < 3) p.push(0);
-		p[2] += 1;
-		return p.join('.');
 	};
 
 	/** The template as the editor holds it now, or why it is not one. */

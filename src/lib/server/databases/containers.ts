@@ -6,6 +6,7 @@ import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { removeGone } from '#lib/server/platform/remove-files.js';
+import { testConnection } from '#lib/server/databases/connection.js';
 import { deleteDump, dumpDatabase, DUMPS_DIR, listDumps } from '#lib/server/databases/dumps.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { databaseJob, provisionJobKind, updateJobKind } from '#lib/server/databases/holds.js';
@@ -170,11 +171,33 @@ export function provisionDatabase(
 			emit('== waiting until it answers');
 			if (!(await answers(row, a, deps.waitMs)))
 				throw new Error(`${row.name} started but does not answer; see the log of its container`);
+			// The health check takes a refused login for an answer: a first start that stopped half way
+			// left a database without the app's account, called done. Data that was there before may
+			// have another password by now, which is said and no more.
+			const refused = await signInRefused(row, a, deps.waitMs);
+			if (refused !== null) {
+				if (!row.made) throw new Error(m.db_error_first_sign_in({ error: refused }));
+				emit(`-- ${m.db_note_sign_in({ error: refused })}`);
+			}
 			emit('== done');
 			return { ok: true, id: r.id };
 		},
 		{ exclusive: true }
 	);
+}
+
+/** What the database says to the app's own login; null when it is let in. Asked a few times. */
+async function signInRefused(
+	row: DatabaseRow,
+	a: AgentLike,
+	waitMs = 1000
+): Promise<string | null> {
+	for (let i = 1; ; i++) {
+		const { login, detail } = await testConnection(row, a);
+		if (login) return null;
+		if (i === 5) return detail ?? '-';
+		await sleep(waitMs);
+	}
 }
 
 /** A container by its name; null when there is none. */

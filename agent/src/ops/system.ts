@@ -15,7 +15,6 @@ import { rewriteSystemFile } from '../os/system-file.ts';
 import { parseShow } from '../os/units.ts';
 import { undoneNow } from '../undo.ts';
 import { AGENT_VERSION } from '../version.ts';
-import { LIMITS_LOOP, loopArmed } from '../watch-loop.ts';
 import { workerState } from '../worker.ts';
 import { DEFAULT_DOCKER_ROOT, dockerRoot } from './docker.ts';
 import { hostSettings } from './host-settings.ts';
@@ -39,7 +38,6 @@ defineOp('agent.ping', async () => {
 		uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
 		usage: selfUsage(),
 		workers: workerState(),
-		limitsWatched: loopArmed(LIMITS_LOOP),
 		appLimitsMissing: appLimitsMissing(),
 		spawned: spawnCount(),
 		...(unsecured.length ? { unsecured } : {}),

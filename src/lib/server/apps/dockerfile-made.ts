@@ -104,6 +104,13 @@ function pythonPackages({ list, texts }: Inside): string[] {
 			'COPY . .',
 			'RUN /opt/tools/bin/uv pip install --no-cache -r pyproject.toml'
 		];
+	// without a lock: what the Pipfile allows today
+	if (list.has('Pipfile'))
+		return [
+			tool('pipenv'),
+			'COPY . .',
+			'RUN /opt/tools/bin/pipenv lock && /opt/tools/bin/pipenv requirements > /tmp/requirements.txt && pip install -r /tmp/requirements.txt'
+		];
 	return ['COPY . .'];
 }
 
@@ -190,10 +197,6 @@ function pythonFile(inside: Inside, folders: readonly string[]): MadeFile {
 	if (!start) throw new NoStartError(m.images_error_start_python());
 	const { texts } = inside;
 	const version = pythonVersion(texts);
-	const asked = ['requirements.txt', 'pyproject.toml', 'Pipfile', 'uv.lock', 'poetry.lock']
-		.map((f) => texts[f] ?? '')
-		.join('\n');
-	const has = (name: string): boolean => new RegExp(`(^|["'\\s])${name}\\b`, 'im').test(asked);
 	const paths = [...inside.list].some((p) => p.startsWith('src/') && p.endsWith('.py'))
 		? '/app:/app/src'
 		: '/app';
@@ -207,8 +210,11 @@ function pythonFile(inside: Inside, folders: readonly string[]): MadeFile {
 			'ENV VIRTUAL_ENV=/opt/venv PATH=/opt/venv/bin:$PATH',
 			'WORKDIR /app',
 			...pythonPackages(inside),
-			...(start.needs && !has(start.needs)
-				? [`RUN python -m ensurepip && python -m pip install ${start.needs}`]
+			// asked of what was installed: a project can name it in a group that is left out here
+			...(start.needs
+				? [
+						`RUN command -v ${start.needs} || { python -m ensurepip && python -m pip install ${start.needs}; }`
+					]
 				: []),
 			...(start.build ? [start.build] : []),
 			...asApp(folders),
