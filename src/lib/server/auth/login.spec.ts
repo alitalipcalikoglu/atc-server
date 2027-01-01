@@ -17,6 +17,7 @@ import {
 	pendingLogin,
 	setPendingLogin
 } from './login.js';
+import { renameUser } from './account.js';
 import { recentEvents, testDb } from '#lib/server/db/db-testing.js';
 
 const NOW = new Date().toISOString();
@@ -39,12 +40,27 @@ afterEach(() => {
 	loginByUsername.clear();
 });
 
+const jar = () => {
+	const kept = new Map<string, string>();
+	return {
+		get: (n: string) => kept.get(n),
+		set: (n: string, v: string) => void kept.set(n, v),
+		delete: (n: string) => void kept.delete(n)
+	} as unknown as Cookies;
+};
+const admin = () => getUserByUsername('admin', db)!;
+const request = new Request('http://panel');
+/** The whole way in: the password, and the session after it. */
+async function signIn(ip: string, name = 'admin') {
+	const r = await attemptPassword(name, PASSWORD, ip, db);
+	if (r.ok) completeLogin(r.user, { cookies: jar(), request, ip }, db);
+	return r;
+}
+
 describe('the locks of the sign-in', () => {
 	// regression: five wrong passwords from anywhere kept the only administrator out
 	it('keeps a stranger from locking out an address the account signs in from', async () => {
-		expect(await attemptPassword('admin', PASSWORD, '198.51.100.1', db)).toMatchObject({
-			ok: true
-		});
+		expect(await signIn('198.51.100.1')).toMatchObject({ ok: true });
 		for (let i = 0; i < 5; i++) await attemptPassword('admin', 'wrong', `203.0.113.${i}`, db);
 		expect(await attemptPassword('admin', PASSWORD, '198.51.100.1', db)).toMatchObject({
 			ok: true
@@ -53,7 +69,7 @@ describe('the locks of the sign-in', () => {
 
 	// regression: a device on IPv6 has another address every day, and was no known one then
 	it('knows an IPv6 network again by its /64', async () => {
-		await attemptPassword('admin', PASSWORD, '2001:db8:1:2:a::1', db);
+		await signIn('2001:db8:1:2:a::1');
 		for (let i = 0; i < 5; i++) await attemptPassword('admin', 'wrong', `203.0.113.${i}`, db);
 		expect((await attemptPassword('admin', PASSWORD, '2001:db8:1:3:a::1', db)).ok).toBe(false);
 		expect((await attemptPassword('admin', PASSWORD, '2001:db8:1:2:b::9', db)).ok).toBe(true);
@@ -98,7 +114,7 @@ describe('the locks of the sign-in', () => {
 	});
 
 	it('locks a known address that guesses itself', async () => {
-		await attemptPassword('admin', PASSWORD, '198.51.100.1', db);
+		await signIn('198.51.100.1');
 		for (let i = 0; i < 10; i++) await attemptPassword('admin', 'wrong', '198.51.100.1', db);
 		expect((await attemptPassword('admin', PASSWORD, '198.51.100.1', db)).ok).toBe(false);
 	}, 30_000);
@@ -119,7 +135,7 @@ describe('what is kept of an attempt', () => {
 	it('is not the name that was typed when it is no account', async () => {
 		await attemptPassword('hunter2-my-password', 'x', '203.0.113.5', db);
 		await attemptPassword('admin', 'wrong', '203.0.113.5', db);
-		await attemptPassword('admin', PASSWORD, '203.0.113.5', db);
+		await signIn('203.0.113.5');
 		expect(kept()).toEqual([`${NOT_AN_ACCOUNT} failed`, 'admin failed', 'admin ok']);
 		expect(JSON.stringify(db.select().from(loginAttempt).all())).not.toContain('hunter2');
 		// no account can have the mark as its name
@@ -151,17 +167,7 @@ describe('what is kept of an attempt', () => {
 });
 
 describe('a sign-in under way when the account changes', () => {
-	const jar = () => {
-		const kept = new Map<string, string>();
-		return {
-			get: (n: string) => kept.get(n),
-			set: (n: string, v: string) => void kept.set(n, v),
-			delete: (n: string) => void kept.delete(n)
-		} as unknown as Cookies;
-	};
 	const change = () => db.update(user).set({ authVersion: nextAuthVersion }).run();
-	const admin = () => getUserByUsername('admin', db)!;
-	const request = new Request('http://panel');
 
 	it('ends at the pending cookie', () => {
 		db.update(user).set({ totpEnabled: true }).run();
@@ -190,6 +196,34 @@ describe('a sign-in under way when the account changes', () => {
 		db.delete(session).run();
 		go('198.51.100.1');
 		expect(told()).toBe(1);
+	});
+
+	// regression: after a new name nothing was known of the account: a stranger's sign-in was not told,
+	// and a stranger's wrong passwords locked the owner out of an address that was always let in
+	it('knows the places of an account that got another name', async () => {
+		await signIn('198.51.100.1');
+		// an account that had this name once
+		db.insert(loginAttempt)
+			.values({ at: NOW, ip: '203.0.113.50', username: 'ayse', ok: true })
+			.run();
+		expect(renameUser(admin().id, 'ayse', db)).toBeNull();
+		db.delete(session).run();
+		for (let i = 0; i < 5; i++) await attemptPassword('ayse', 'wrong', `203.0.113.${i}`, db);
+		expect((await signIn('198.51.100.1', 'ayse')).ok).toBe(true);
+		db.delete(session).run();
+		loginByUsername.clear();
+		const told = () => recentEvents(10, db).filter((e) => e.kind === 'account.signin').length;
+		expect(told()).toBe(0);
+		await signIn('203.0.113.50', 'ayse');
+		expect(told()).toBe(1);
+	});
+
+	it('does not know a place by the password alone: the code of the account is still missing', async () => {
+		await signIn('198.51.100.1');
+		const row = admin();
+		await attemptPassword('admin', PASSWORD, '203.0.113.9', db);
+		completeLogin(row, { cookies: jar(), request, ip: '203.0.113.9' }, db);
+		expect(recentEvents(10, db).filter((e) => e.kind === 'account.signin')).toHaveLength(1);
 	});
 
 	it('gets no session at the last step', () => {

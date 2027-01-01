@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Db } from '#lib/server/db/index.js';
 import { apiKey, user } from '#lib/server/db/schema.js';
 import { isApiScope, scopeAllows } from '#lib/api.js';
@@ -74,7 +74,7 @@ describe('api keys', () => {
 		expect(authenticate(`Bearer ${old.token}`, '10.1.1.1', db)).toMatchObject({ error: 'expired' });
 	});
 
-	it('writes the last use at most once a minute per address', () => {
+	it('writes the last use at most once a minute, from however many addresses', () => {
 		const { token, row } = make();
 		const t0 = Date.parse('2026-12-19T10:00:00Z');
 		authenticate(`Bearer ${token}`, '10.0.0.1', db, t0);
@@ -86,7 +86,12 @@ describe('api keys', () => {
 				.all()
 				.find((k) => k.id === row.id)!;
 		expect(read().lastUsedAt).toBe(new Date(t0).toISOString());
-		authenticate(`Bearer ${token}`, '10.0.0.2', db, t0 + 31_000);
+		// regression: a key used from two addresses in turn wrote with every request
+		const wrote = vi.spyOn(db, 'update');
+		for (let i = 0; i < 100; i++)
+			authenticate(`Bearer ${token}`, `10.0.0.${1 + (i % 2)}`, db, t0 + 31_000 + i * 1000);
+		expect(wrote.mock.calls.length).toBeLessThanOrEqual(2);
+		authenticate(`Bearer ${token}`, '10.0.0.2', db, t0 + 300_000);
 		expect(read().lastUsedIp).toBe('10.0.0.2');
 	});
 

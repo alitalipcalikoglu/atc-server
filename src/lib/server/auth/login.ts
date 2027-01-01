@@ -37,7 +37,7 @@ export type PasswordResult =
  */
 export const NOT_AN_ACCOUNT = '?';
 
-export function recordAttempt(
+function recordAttempt(
 	database: Db,
 	ip: string,
 	account: string | null,
@@ -78,7 +78,7 @@ function blockedFor(database: Db, username: string, ip: string): number {
 
 /**
  * Check a username and password with identical timing for unknown users, rate limits per IP and
- * per username, and an audit trail in `login_attempt`. Every attempt holds a place in its limits
+ * per username, and a trail of what failed in `login_attempt` (`completeLogin` writes what did not). Every attempt holds a place in its limits
  * while its hash waits and runs; with none left it is refused as busy, not checked and not counted.
  */
 export async function attemptPassword(
@@ -105,8 +105,8 @@ export async function attemptPassword(
 		// the account as it is now: the password may have been changed while the hash was in line
 		const current = row && getUserByUsername(username, database);
 		if (current?.id !== row?.id || current?.authVersion !== row?.authVersion) ok = false;
-		recordAttempt(database, ip, row?.username ?? null, ok, now);
 		if (!ok || !row || !current) {
+			recordAttempt(database, ip, row?.username ?? null, false, now);
 			loginByIp.fail(networkOf(ip));
 			loginByUsername.fail(username);
 			const after = blockedFor(database, username, ip);
@@ -187,6 +187,9 @@ export function completeLogin(
 	if (!created) return false;
 	clearSessionCookie(ctx.cookies);
 	setSessionCookie(ctx.cookies, created.token, created.expiresAt);
+	// a place is known from the sign-in on, with a password or a passkey; the right password alone,
+	// without the code that belongs to it, makes none known
+	recordAttempt(database, ctx.ip, row.username, true, Date.now());
 	audit(row.username, SIGNED_IN, undefined, undefined, ctx.ip, database);
 	if (elsewhere) tellSignIn(row.username, ctx.ip, ctx.request.headers.get('user-agent'), database);
 	return true;

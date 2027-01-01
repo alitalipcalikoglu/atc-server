@@ -132,7 +132,10 @@ export const load: PageServerLoad = async (event) => {
 					}
 				}
 			: null,
-		account: { username: current.username },
+		account: {
+			username: current.username,
+			passkeys: tab === 'account' ? listPasskeys(current.id).length : 0
+		},
 		security: twoFactorSummary(row),
 		passkeys: tab === 'security' ? listPasskeys(current.id) : [],
 		passkeyHost: passkeyPlace(event.request, event.url),

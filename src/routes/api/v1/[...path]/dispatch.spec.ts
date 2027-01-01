@@ -4,7 +4,13 @@ import type { Db } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 const state = vi.hoisted(
-	(): { db: Db | null; agent: Error | null; answers: Record<string, unknown> } => ({
+	(): {
+		db: Db | null;
+		agent: Error | null;
+		answers: Record<string, unknown>;
+		asked: string[];
+	} => ({
+		asked: [],
 		db: null,
 		agent: null,
 		answers: {}
@@ -21,14 +27,17 @@ vi.mock('#lib/server/agent/client.js', async (orig) => {
 		...real,
 		agent: {
 			...real.agent,
-			call: (op: string) =>
-				op in state.answers
+			call: (op: string) => {
+				state.asked.push(op);
+				return op in state.answers
 					? Promise.resolve(state.answers[op])
-					: Promise.reject(state.agent ?? new Error(`no agent in this test: ${op}`))
+					: Promise.reject(state.agent ?? new Error(`no agent in this test: ${op}`));
+			}
 		}
 	};
 });
 
+const { agentHooks } = await import('#lib/server/agent/hooks.js');
 const { AgentError } = await import('#lib/shared/agent/protocol.js');
 const { appInput } = await import('#lib/server/apps/app-input.js');
 const { createApp } = await import('#lib/server/apps/apps.js');
@@ -112,6 +121,15 @@ describe('REST API v1: what it answers', () => {
 				expect(body.length, path).toBeGreaterThan(0);
 		}
 	});
+});
+
+// regression: every call asked the engine about every container; a program that looked often kept it busy
+it('reads the containers once for everyone who asks at the same time', async () => {
+	agentHooks.done.forEach((done) => done('docker.container.action'));
+	state.answers['docker.containers'] = { containers: [] };
+	state.asked = [];
+	await Promise.all(Array.from({ length: 20 }, () => ask('GET', 'containers')));
+	expect(state.asked).toEqual(['docker.containers']);
 });
 
 describe('REST API v1: what an address names', () => {

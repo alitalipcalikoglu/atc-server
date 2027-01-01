@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { diskTarget, diskToForm } from './remote-disks.js';
+import type { RemoteDisk } from '#lib/shared/agent/ops.js';
 import { diskFromForm } from '#lib/server/host/remote-disk-form.js';
 
 const dav = { kind: 'webdav', name: 'bulut', url: 'https://h/dav', user: 'u', password: 'p' };
@@ -71,5 +72,30 @@ describe('remote disk form', () => {
 				})
 			)
 		).toBe('https://s/bkt');
+	});
+	// regression: a password or key inside the address was shown to read-only accounts
+	it('takes no secret in an address, and shows none of a disk from before', () => {
+		const url = 'https://a:GIZLI@ornek.test/x/me@mail.test?k=GIZLI';
+		expect(diskFromForm({ ...dav, url }, null)).toEqual({ wrong: ['url'] });
+		const s3 = { kind: 's3', name: 'a', bucket: 'bkt', accessKey: 'a', secretKey: 's' };
+		for (const endpoint of ['https://a:GIZLI@s.test', 'https://s.test?k=GIZLI'])
+			expect(diskFromForm({ ...s3, endpoint }, null)).toEqual({ wrong: ['endpoint'] });
+
+		const stored = { ...ok(dav), url } as RemoteDisk;
+		const shown = diskToForm(stored).form;
+		expect(shown.url).toBe('https://ornek.test/x/me@mail.test');
+		expect(JSON.stringify([shown, diskTarget(stored)])).not.toContain('GIZLI');
+		const old = {
+			...ok({ ...s3, endpoint: 'https://s.test' }),
+			endpoint: 'https://a:GIZLI@s.test'
+		};
+		expect(diskTarget(old as RemoteDisk)).toBe('https://s.test/bkt');
+		// it goes on working while its address is left alone
+		expect(ok({ ...dav, url: shown.url, readOnly: 'true' }, stored as never)).toMatchObject({
+			url
+		});
+		expect(ok({ ...dav, url: 'https://new.test' }, stored as never)).toMatchObject({
+			url: 'https://new.test'
+		});
 	});
 });

@@ -48,7 +48,12 @@
 			</div>
 		</form>
 	</SectionCard>
-	<SectionCard title={m.settings_password_title()} description={m.settings_password_description()}>
+	<SectionCard
+		title={m.settings_password_title()}
+		description={data.account.passkeys
+			? m.settings_password_description_passkeys()
+			: m.settings_password_description()}
+	>
 		<form
 			method="POST"
 			action="?tab=account&/changePassword"

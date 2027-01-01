@@ -3,12 +3,19 @@
 // knows it. Every rule that keeps the panel from losing its last administrator is checked inside the
 // transaction that writes, so two administrators at once cannot remove each other.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { and, count, eq, gt, isNull, lte, max, or } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, isNull, lte, max, or } from 'drizzle-orm';
 import type { Role } from '#lib/access.js';
 import type { AccountView, InviteView } from '#lib/accounts.js';
 import { nameProblem, type NameProblem } from '#lib/server/auth/users.js';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
-import { apiKey, pushSubscription, session, user, userInvite } from '#lib/server/db/schema.js';
+import {
+	apiKey,
+	loginAttempt,
+	pushSubscription,
+	session,
+	user,
+	userInvite
+} from '#lib/server/db/schema.js';
 import { checkPasswordPolicy, hashPassword, type PasswordProblem } from '../security/password.js';
 
 export const INVITE_HOURS = 72;
@@ -178,5 +185,8 @@ export const endSessionsOf = (by: number, id: number, db: Db = getDb()): Changed
 export const deleteAccount = (by: number, id: number, db: Db = getDb()): Changed =>
 	onOther(by, id, db, (tx) => {
 		dropPushOf(id, tx);
+		// the next account of this name signed in nowhere yet
+		const name = tx.select({ name: user.username }).from(user).where(eq(user.id, id));
+		tx.delete(loginAttempt).where(inArray(loginAttempt.username, name)).run();
 		tx.delete(user).where(eq(user.id, id)).run();
 	});

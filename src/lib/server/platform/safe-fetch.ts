@@ -26,8 +26,9 @@ for (const [net, prefix] of [
 ] as const)
 	blocked.addSubnet(net, prefix, 'ipv4');
 for (const [net, prefix] of [
-	['::', 128],
-	['::1', 128],
+	// with an IPv4 address in the last four bytes (`::127.0.0.1`): out of use, and `::` and `::1`
+	['::', 96],
+	['::ffff:0:0:0', 96],
 	['64:ff9b:1::', 48],
 	['100::', 64],
 	['2001::', 23],

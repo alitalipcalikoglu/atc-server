@@ -21,7 +21,8 @@ export const noteInstall = (appId: string, database: Made | null, db: Db = getDb
 		db
 	);
 export function installEnded(appId: string, db: Db = getDb()): void {
-	if (installUnderWay(appId, db)) setSetting('wordpress_installs', without(installs(db), appId), db);
+	if (installUnderWay(appId, db))
+		setSetting('wordpress_installs', without(installs(db), appId), db);
 }
 /** Whether the app is one whose installation has not ended: nothing else puts it right meanwhile. */
 export const installUnderWay = (appId: string, db: Db = getDb()): boolean => appId in installs(db);

@@ -1,12 +1,12 @@
 // Writing a file: in one step, never over a change nobody saw, never through a link.
 import { randomUUID } from 'node:crypto';
 import type { BigIntStats } from 'node:fs';
-import { link, lstat, rename, rm, unlink } from 'node:fs/promises';
+import { link, lstat, mkdir, rename, rm, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { fsError } from '../fs-error.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
-import { createIn, giveMode, held, pinDir } from '../pinned.ts';
+import { createIn, giveMode, held, makeDirIn, pinDir } from '../pinned.ts';
 import { defineOp } from './registry.ts';
 
 /**
@@ -163,3 +163,29 @@ defineOp(
 		return { ok: true as const, ...r };
 	}
 );
+
+/**
+ * A folder others may write to: the umask takes those bits, so the mode is given to it afterwards.
+ * It is made and opened through the folder above it, and only what was made here gets the mode: by
+ * its path, another folder put there in between would have been opened to everyone.
+ */
+export async function mkdirOpen(path: string, mode: number): Promise<void> {
+	await mkdir(dirname(path), { recursive: true, mode: 0o755 });
+	const above = await pinDir(dirname(path));
+	try {
+		const made = await makeDirIn(above, basename(path));
+		try {
+			const st = await made.stat();
+			// (a disk that keeps no modes shows others, and would not take this one either)
+			if (st.uid === process.getuid?.() && (st.mode & 0o777) === 0o700) await giveMode(made, mode);
+		} finally {
+			await made.close();
+		}
+	} catch (e) {
+		// there already: it stays as it is
+		if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || !(await stat(path)).isDirectory())
+			throw e;
+	} finally {
+		await above.close();
+	}
+}

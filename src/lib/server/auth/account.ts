@@ -10,8 +10,8 @@ import {
 } from '#lib/server/auth/users.js';
 import { revokeOtherSessions } from '#lib/server/auth/sessions.js';
 import { encryptSecret } from '#lib/server/crypto.js';
-import { getDb } from '#lib/server/db/index.js';
-import { user } from '#lib/server/db/schema.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { loginAttempt, user } from '#lib/server/db/schema.js';
 import {
 	checkPasswordPolicy,
 	hashPassword,
@@ -38,15 +38,29 @@ const writeOver = (row: UserRow, values: Partial<UserRow>): boolean =>
 		.run().changes > 0;
 
 /** Null when it is done, else why the account cannot be called that. */
-export function renameUser(id: number, username: string): NameProblem | null {
-	const problem = nameProblem(username, getDb(), id);
-	if (problem) return problem;
-	getDb()
-		.update(user)
-		.set({ username, updatedAt: new Date().toISOString() })
-		.where(eq(user.id, id))
-		.run();
-	return null;
+export function renameUser(id: number, username: string, db: Db = getDb()): NameProblem | null {
+	return db.transaction(
+		(tx) => {
+			const problem = nameProblem(username, tx, id);
+			if (problem) return problem;
+			const before = tx.select({ name: user.username }).from(user).where(eq(user.id, id)).get();
+			tx.update(user)
+				.set({ username, updatedAt: new Date().toISOString() })
+				.where(eq(user.id, id))
+				.run();
+			if (before && before.name !== username) {
+				// where it signed in from goes along: its own places stay out of the lock of its name, and
+				// one never seen is told of. Those of an account that had the new name once are not its own
+				tx.delete(loginAttempt).where(eq(loginAttempt.username, username)).run();
+				tx.update(loginAttempt)
+					.set({ username })
+					.where(eq(loginAttempt.username, before.name))
+					.run();
+			}
+			return null;
+		},
+		{ behavior: 'immediate' }
+	);
 }
 
 export type PasswordChange =

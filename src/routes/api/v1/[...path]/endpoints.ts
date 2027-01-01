@@ -20,7 +20,7 @@ import { runAction } from '#lib/server/backup/backup-actions.js';
 import { describeRepo, listRepos } from '#lib/server/backup/backup-repos.js';
 import { listRuns } from '#lib/server/backup/backup-runs.js';
 import { containerActionAction } from '#lib/server/docker/docker-actions.js';
-import { listContainers } from '#lib/server/docker/docker.js';
+import { shownContainers } from '#lib/server/docker/docker.js';
 import { getJob, JOB_MAX_LINES } from '#lib/server/platform/jobs.js';
 import { alertsOut, figuresOut, ownAlerts, ownFigures } from '#lib/server/servers/figures.js';
 import { getSite, sitesPage } from '#lib/server/sites/sites.js';
@@ -363,7 +363,7 @@ export const ENDPOINTS: Endpoint[] = [
 		summary: 'Every Docker container',
 		response: z.array(containerOut),
 		handle: async () =>
-			(await listContainers(true)).map((c) => ({
+			(await shownContainers()).map((c) => ({
 				id: c.id,
 				name: c.name,
 				image: c.image,

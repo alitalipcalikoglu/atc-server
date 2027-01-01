@@ -263,3 +263,4 @@
 | 251 | Eski sürüme dönüş, komut satırından güncelleme, tam silme | bitti (2027-01-01) |
 | 252 | Yarıda kesilen ve aynı anda yapılan işler | bitti (2027-01-01) |
 | 253 | Bildirimler ve izleme | bitti (2027-01-01) |
+| 254 | API ve hesap güvenliği | bitti (2027-01-01) |

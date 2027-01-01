@@ -2,7 +2,7 @@
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import * as m from '#lib/paraglide/messages.js';
-import { completeLogin, recordAttempt } from '#lib/server/auth/login.js';
+import { completeLogin } from '#lib/server/auth/login.js';
 import { nextPage } from '#lib/server/auth/next-page.js';
 import {
 	askForPasskey,
@@ -11,7 +11,6 @@ import {
 	passkeyHost,
 	passkeysAt
 } from '#lib/server/auth/passkeys.js';
-import { getDb } from '#lib/server/db/index.js';
 import { audit } from '#lib/server/platform/audit.js';
 import { auditGuest, countGuest } from '#lib/server/platform/audit-guest.js';
 import { networkOf } from '#lib/server/platform/network.js';
@@ -44,8 +43,6 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 	}
 	const to = await nextPage(given.data.next);
 	if (!completeLogin(found.row, { cookies, request, ip })) return no(m.passkey_refused());
-	// the place is known from now on, as after a password (login.ts)
-	recordAttempt(getDb(), ip, found.row.username, true, Date.now());
 	audit(found.row.username, 'auth.passkey.ok', found.name, undefined, ip);
 	return json({ to });
 };

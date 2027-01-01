@@ -9,6 +9,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Klasörlerin geri yüklenmesi.** Yedek planına eklediğiniz klasörler açılmış yedekte **Klasörler** sekmesinde durur ve panelden geri yüklenir; **Hepsini geri yükle** de onları getirir. Daha önce yalnız dosyalarını elle kopyalayabiliyordunuz.
 - **Eksik biten geri yükleme.** Yerine gelmeyen bir şey varsa iş **Bitti, eksik var** diye biter ve adlarıyla sayar: posta yönlendirmesi, görev, VPN cihazı ve kuralı, tarayıcı bildirimi, SQLite veritabanı, klasör. Daha önce bunlar hiç yazılmıyor ya da yalnız günlükte kalıyordu.
 
+### Güvenlik
+
+- **Uzak diskin adresi.** WebDAV ya da S3 adresinin içine yazılmış parola ve anahtar, salt okunur hesaplara da görünüyordu. Artık gösterilmez ve forma böyle bir adres yazılamaz. Güncelleyin; adresinde parola olan bir diskiniz ve salt okunur hesabınız varsa o parolayı değiştirin.
+- **Hesap bildirimleri.** İki adımlı doğrulamanın açılması, kurtarma kodlarının yenilenmesi ve kullanıcı adının değişmesi de bildirilir; bildirimler geçiş anahtarlarını denetlemenizi söyler. Adı değişen hesaba yeni bir yerden girilince uyarı artık gelir. Güncelleyin.
+- **Dışarıya giden istekler.** Sonunda yerel bir IPv4 adresi taşıyan eski biçimli IPv6 adresleri de özel adres sayılır. Güncelleyin.
+
 ### Düzeltmeler
 
 - **Bağlantı olan klasörler yedeğe giriyor.** Uygulamaların ya da eklediğiniz bir klasörün yerinde başka bir diske giden bir bağlantı varsa yedekte yalnız bağlantı duruyor, dosyalar durmuyordu. Böyle bir kurulumunuz varsa güncelledikten sonra hemen yeni bir yedek alın.
@@ -48,6 +54,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Uzun posta kuyruğu.** Yirmi binden çok posta bekleyince kuyruk okunamıyor, "kuyruk birikti" uyarısı açılmıyor ve boşaltma düğmesi kayboluyordu.
 - **Geri alınan sunucu saati.** Saat düzeltilince önbellekler, giriş kilitleri, bellek koruması ve yük uyarıları aradaki süre boyunca donmaz.
 - **Tarayıcı bildirimlerinin anahtarları.** Okunamayan anahtarlar sessizce yenilenmez. Daha önce hiçbir tarayıcıya bildirim gitmiyor ve panel bunu söylemiyordu.
+- **API.** Kapsayıcı listesi aynı anda soran herkes için bir kez okunur. İki adresten sırayla kullanılan anahtar her istekte veritabanına yazmaz.
 - **Elektrik kesintisi.** İndirilen Node, Caddy, restic, rclone ve Composer adını almadan önce diske yazılır. Çalışmayan bir Node sürümü yeniden kurulur.
 
 ## [1.94.0] - 2027-01-01

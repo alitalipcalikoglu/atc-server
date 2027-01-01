@@ -89,6 +89,7 @@ export const accountActions = {
 					values: { username }
 				};
 			auditBy(event, 'account.username.update', undefined, { to: username });
+			tellAccountChange('username', before.username, event.getClientAddress(), username);
 		}
 		return { kind: 'username' as const, saved: true as const, values: { username } };
 	},
@@ -141,6 +142,7 @@ export const accountActions = {
 		// a session somebody opened with the password alone would go on without the code
 		revokeOtherSessions(row.id, event.locals.session!.id);
 		auditBy(event, 'account.totp.enable');
+		tellAccountChange('twoStepOn', row.username, event.getClientAddress());
 		return {
 			kind: 'codes' as const,
 			codes: done.codes,
@@ -164,9 +166,11 @@ export const accountActions = {
 		requireSudo(event);
 		const parsed = await parseForm(event.request, emptySchema);
 		if (!parsed.data) return { kind: 'codes' as const, error: m.error_form_invalid() };
-		const codes = await regenerateCodes(own(event));
+		const row = own(event);
+		const codes = await regenerateCodes(row);
 		if (!codes) return { kind: 'codes' as const, error: m.settings_security_changed() };
 		auditBy(event, 'account.recovery_codes.regenerate');
+		tellAccountChange('recoveryCodes', row.username, event.getClientAddress());
 		return { kind: 'codes' as const, codes, ok: true as const };
 	},
 

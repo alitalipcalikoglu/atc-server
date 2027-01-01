@@ -1,10 +1,10 @@
 // Tells the administrator what somebody else in their account would do first: sign in from a place
 // never seen, change the password, switch two-step sign-in off, make a key for the API. The audit
 // log had all of it, and nobody reads that until something is wrong.
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, gte, isNotNull } from 'drizzle-orm';
 import { describeUserAgent } from '#lib/server/auth/sessions.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { auditLog, session } from '#lib/server/db/schema.js';
+import { auditLog, loginAttempt, session, user } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say, type EventText } from '#lib/server/notify/text.js';
@@ -22,7 +22,9 @@ function tell(work: () => void): void {
 }
 
 /**
- * Whether the account was never signed in to from there, by the audit log and the open sessions.
+ * Whether the account was never signed in to from there, by its sign-ins, the audit log and the open
+ * sessions. The sign-ins go along when the account gets another name (the log does not, and after a
+ * new name nothing was known: no notice went out); the log remembers longer.
  * Asked before the new session is made. False when nothing is known yet: the first sign-in of all.
  */
 export function newPlace(
@@ -30,7 +32,21 @@ export function newPlace(
 	ip: string,
 	db: Db = getDb()
 ): boolean {
+	// what an account of the same name did before this one was made says nothing of it
+	const made = db.select({ at: user.createdAt }).from(user).where(eq(user.id, who.id)).get();
+	const since = made?.at ?? '';
 	const seen = [
+		...db
+			.selectDistinct({ ip: loginAttempt.ip })
+			.from(loginAttempt)
+			.where(
+				and(
+					eq(loginAttempt.username, who.username),
+					eq(loginAttempt.ok, true),
+					gte(loginAttempt.at, since)
+				)
+			)
+			.all(),
 		...db
 			.selectDistinct({ ip: auditLog.ip })
 			.from(auditLog)
@@ -38,7 +54,8 @@ export function newPlace(
 				and(
 					eq(auditLog.action, SIGNED_IN),
 					eq(auditLog.actor, who.username),
-					isNotNull(auditLog.ip)
+					isNotNull(auditLog.ip),
+					gte(auditLog.at, since)
 				)
 			)
 			.all(),
@@ -70,6 +87,9 @@ export function tellSignIn(
 
 const CHANGES = {
 	password: (user: string) => say('account_password', { user }),
+	username: (user: string, name: string) => say('account_username', { user, name }),
+	twoStepOn: (user: string) => say('account_two_step_on', { user }),
+	recoveryCodes: (user: string) => say('account_recovery_codes', { user }),
 	twoStepOff: (user: string) => say('account_two_step_off', { user }),
 	passkey: (user: string, name: string) => say('account_passkey', { user, name }),
 	invited: (user: string, name: string) => say('account_invited', { user, name }),

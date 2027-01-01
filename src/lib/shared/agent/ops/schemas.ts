@@ -175,20 +175,22 @@ export const repoPassword = z
 	.string()
 	.max(512)
 	.refine((p) => p === '' || p.length >= 8, 'empty or at least 8 characters');
+/** An http address that holds no secret: no user, no password and no query. */
+export function plainHttpAddress(text: string): boolean {
+	const u = URL.parse(text);
+	return (
+		u !== null &&
+		(u.protocol === 'https:' || u.protocol === 'http:') &&
+		!u.username &&
+		!u.password &&
+		!/[?#\s]/.test(text)
+	);
+}
 /** The address of a backup server, without a slash at the end; user and password go beside it. */
 const backupServerUrl = z
 	.string()
 	.max(500)
-	.refine((text) => {
-		const u = URL.parse(text);
-		return (
-			u !== null &&
-			(u.protocol === 'https:' || u.protocol === 'http:') &&
-			!u.username &&
-			!u.password &&
-			!/[?#\s]/.test(text)
-		);
-	}, 'an http or https address')
+	.refine(plainHttpAddress, 'an http or https address')
 	.transform((text) => text.replace(/\/+$/, ''));
 export const resticRepo = z.discriminatedUnion('kind', [
 	z.object({

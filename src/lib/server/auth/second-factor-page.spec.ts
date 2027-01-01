@@ -76,5 +76,5 @@ it('says "try again" when the hashes are busy, and counts nothing', async () => 
 	await expect(send(codes[0])).rejects.toMatchObject({ status: 303 });
 	expect(db.select().from(session).all()).toHaveLength(1);
 	expect(db.select().from(secondFactorLock).all()).toEqual([]);
-	expect(db.select().from(loginAttempt).all()).toEqual([]);
+	expect(db.select().from(loginAttempt).all()).toMatchObject([{ username: 'admin', ok: true }]);
 });

@@ -1,7 +1,7 @@
 // The remote disk form as the agent's specification. On the server: it checks against the agent's
 // schema, and a page that imported it had the whole op table sent to the browser.
-import { SECRET_FIELDS, type DiskForm, type SecretField } from '#lib/remote-disks.js';
-import { remoteDisk, type RemoteDisk } from '#lib/shared/agent/ops.js';
+import { SECRET_FIELDS, shownAddress, type DiskForm, type SecretField } from '#lib/remote-disks.js';
+import { plainHttpAddress, remoteDisk, type RemoteDisk } from '#lib/shared/agent/ops.js';
 
 const NUMBERS = ['port', 'uid', 'gid', 'uploadLimit'];
 const isSecret = (key: string): key is SecretField =>
@@ -27,6 +27,15 @@ export function diskFromForm(
 	if (stored && stored.kind === raw.kind)
 		for (const key of SECRET_FIELDS)
 			if (raw[key] === undefined && key in stored) raw[key] = (stored as unknown as DiskForm)[key];
+	// an address is shown to read-only accounts: what is secret has fields of its own. One from before
+	// this was asked stays as it is while nobody changes it
+	for (const key of ['url', 'endpoint']) {
+		const given = raw[key];
+		if (typeof given !== 'string') continue;
+		const before = stored?.kind === raw.kind ? (stored as unknown as DiskForm)[key] : undefined;
+		if (before !== undefined && given === shownAddress(before)) raw[key] = before;
+		else if (!plainHttpAddress(given)) return { wrong: [key] };
+	}
 	// SFTP signs in with one of the two
 	if (raw.kind === 'sftp') {
 		delete raw[auth === 'key' ? 'password' : 'privateKey'];

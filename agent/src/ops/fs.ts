@@ -34,20 +34,11 @@ import { ids, resolveGroup, resolveUser } from '../account-ids.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { exec } from '../exec.ts';
 import { fsError } from '../fs-error.ts';
-import {
-	chmodTree,
-	giveMode,
-	held,
-	makeDirIn,
-	O_PATH,
-	pinBelow,
-	pinDir,
-	removeIn
-} from '../pinned.ts';
+import { chmodTree, held, O_PATH, pinBelow, pinDir, removeIn } from '../pinned.ts';
 import { assertMayGo, isProtected, looseWay, realPathOf } from '../protected-paths.ts';
 import { runInWorker } from '../worker-rpc.ts';
 import { openFile } from '../open-file.ts';
-import { fileVersion } from './fs-write.ts';
+import { fileVersion, mkdirOpen } from './fs-write.ts';
 import { defineOp, type OpContext } from './registry.ts';
 
 async function entry(path: string): Promise<FsEntry> {
@@ -215,31 +206,6 @@ defineOp('fs.read', async ({ path, maxBytes }) => {
 		await fh.close();
 	}
 });
-
-/**
- * A folder others may write to: the umask takes those bits, so the mode is given to it afterwards.
- * It is made and opened through the folder above it, and only what was made here gets the mode: by
- * its path, another folder put there in between would have been opened to everyone.
- */
-async function mkdirOpen(path: string, mode: number): Promise<void> {
-	await mkdir(dirname(path), { recursive: true, mode: 0o755 });
-	const above = await pinDir(dirname(path));
-	try {
-		const made = await makeDirIn(above, basename(path));
-		try {
-			const st = await made.stat();
-			// (a disk that keeps no modes shows others, and would not take this one either)
-			if (st.uid === process.getuid?.() && (st.mode & 0o777) === 0o700) await giveMode(made, mode);
-		} finally {
-			await made.close();
-		}
-	} catch (e) {
-		// there already: it stays as it is
-		if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || !(await stat(path)).isDirectory()) throw e;
-	} finally {
-		await above.close();
-	}
-}
 
 defineOp('fs.mkdir', async ({ path, mode }) => {
 	try {

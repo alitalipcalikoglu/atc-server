@@ -23,6 +23,13 @@ export type RemoteDiskView = Omit<RemoteDiskStatus, 'state'> & {
 
 export const diskMount = (name: string): string => `/mnt/${name}`;
 
+/**
+ * An address as it may be shown: a disk added before the form refused them may hold a user, a
+ * password or a key in its address, and a read-only account sees this.
+ */
+export const shownAddress = (url: string): string =>
+	url.replace(/^(https?:\/\/)[^/?#]*@/i, '$1').replace(/[?#].*$/, '');
+
 const isSecret = (key: string): key is SecretField =>
 	(SECRET_FIELDS as readonly string[]).includes(key);
 
@@ -32,7 +39,8 @@ export function diskToForm(d: RemoteDisk): { form: DiskForm; secrets: SecretFiel
 	for (const [key, value] of Object.entries(d)) {
 		// confirmed for one address: a changed one is asked again
 		if (key === 'hostKeys') continue;
-		if (!isSecret(key)) form[key] = String(value);
+		if (key === 'url' || key === 'endpoint') form[key] = shownAddress(String(value));
+		else if (!isSecret(key)) form[key] = String(value);
 		else if (value) secrets.push(key);
 	}
 	if (d.kind === 'sftp') form.auth = d.privateKey ? 'key' : 'password';
@@ -49,8 +57,8 @@ export function diskTarget(d: RemoteDisk): string {
 		case 'sftp':
 			return `${d.user}@${d.host}${d.port === 22 ? '' : `:${d.port}`}:${d.path || '~'}`;
 		case 's3':
-			return `${d.endpoint.replace(/\/$/, '')}/${d.bucket}${d.prefix ? `/${d.prefix}` : ''}`;
+			return `${shownAddress(d.endpoint).replace(/\/$/, '')}/${d.bucket}${d.prefix ? `/${d.prefix}` : ''}`;
 		case 'webdav':
-			return d.url;
+			return shownAddress(d.url);
 	}
 }

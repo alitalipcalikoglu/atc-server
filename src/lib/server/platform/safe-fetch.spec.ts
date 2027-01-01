@@ -9,7 +9,12 @@ vi.mock('#lib/server/platform/names.js', async (actual) => ({
 	resolveName: names.resolveName
 }));
 
-import { checkTarget, safeFetch, UnsafeTargetError } from '#lib/server/platform/safe-fetch.js';
+import {
+	checkTarget,
+	isPublicAddress,
+	safeFetch,
+	UnsafeTargetError
+} from '#lib/server/platform/safe-fetch.js';
 
 const LOCAL = { allowHttp: true, allowPrivate: true };
 
@@ -22,6 +27,23 @@ it('a name that does not resolve is a passing failure, not a forbidden target', 
 	expect(e).not.toBeInstanceOf(UnsafeTargetError);
 	names.resolveName.mockResolvedValue(['10.0.0.5']);
 	await expect(checkTarget('https://hook.example/')).rejects.toBeInstanceOf(UnsafeTargetError);
+});
+
+// regression: an IPv6 address with a local IPv4 one in its last bytes passed as public
+it('takes no IPv6 address that stands for a local IPv4 one', () => {
+	for (const ip of [
+		'::127.0.0.1',
+		'::7f00:1',
+		'0:0:0:0:0:0:7f00:1',
+		'::ffff:0:7f00:1',
+		'::ffff:127.0.0.1',
+		'64:ff9b::7f00:1',
+		'::',
+		'::1'
+	])
+		expect(isPublicAddress(ip), ip).toBe(false);
+	for (const ip of ['2606:4700:4700::1111', '::ffff:1.1.1.1', '1.1.1.1'])
+		expect(isPublicAddress(ip), ip).toBe(true);
 });
 
 describe('ending a request', () => {

@@ -154,11 +154,8 @@ export function authenticate(
 	if (!key) return { ok: false, status: 401, error: 'invalid_token' };
 	if (isExpired(key, now)) return { ok: false, status: 401, error: 'expired' };
 	if (!addressAllowed(ip, keyAllowIps(key))) return { ok: false, status: 403, error: 'address' };
-	if (
-		key.lastUsedAt === null ||
-		key.lastUsedIp !== ip ||
-		!youngerThan(Date.parse(key.lastUsedAt), LAST_USED_EVERY_MS, now)
-	)
+	// another address neither: a key used from two places at once wrote with every request
+	if (key.lastUsedAt === null || !youngerThan(Date.parse(key.lastUsedAt), LAST_USED_EVERY_MS, now))
 		db.update(apiKey)
 			.set({ lastUsedAt: new Date(now).toISOString(), lastUsedIp: ip })
 			.where(eq(apiKey.id, key.id))
