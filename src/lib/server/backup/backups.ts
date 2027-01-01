@@ -322,7 +322,7 @@ export function runBackup(
 					const pruned = pruneRuns(db);
 					if (pruned > 0) emit(`run history: removed ${pruned} old records`);
 				}
-				return { repos: repos.length };
+				return { repos: repos.length, repoIds: repos.map((r) => r.id) };
 			}),
 		{ exclusive: true, cancellable: true }
 	);

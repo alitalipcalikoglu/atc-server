@@ -1,8 +1,8 @@
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { errMessage } from '#lib/shared/error-message.js';
-import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
+import { goneTo } from '#lib/server/platform/gone.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { restoreAll, restoreItem } from '#lib/server/backup/restore-item.js';
@@ -18,7 +18,7 @@ export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.backups);
 	requireSudo(event);
 	const run = runOf(event.params.id);
-	if (!run) error(404);
+	if (!run) goneTo('/backups?tab=snapshots');
 	const tab = z
 		.enum(RESTORE_TABS)
 		.catch('all')

@@ -11,6 +11,8 @@ describe('where a job that ended leads', () => {
 		});
 		expect(path('backup.restore', { runId: 12 })).toBe('/backups/restores/12');
 		expect(path('backup.run')).toBe('/backups?tab=snapshots');
+		expect(path('backup.run', { repoIds: ['a1'] })).toBe('/backups?tab=snapshots&repo=a1');
+		expect(path('backup.run', { repoIds: ['a1', 'b2'] })).toBe('/backups?tab=snapshots');
 		expect(path('db.copy:shop-2', { ok: true })).toBe('/databases/shop-2');
 		expect(path('deploy:app:blog')).toBe('/apps/blog');
 		expect(path('deploy:stack:api')).toBe('/docker/apps/api');

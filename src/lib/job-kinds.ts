@@ -33,6 +33,13 @@ const toFolder = (path: string | null): JobNext | null =>
 	path ? { label: m.job_next_folder(), path: `/files?path=${encodeURIComponent(path)}` } : null;
 /** The folder a file of the result lies in. */
 const toFolderOf = (path: string | null) => toFolder(path && parentPath(path));
+/** The snapshots, of the one repository the backup went to. */
+const toSnapshots = (_: string, r: Result): JobNext => {
+	const ids: unknown[] = Array.isArray(r.repoIds) ? r.repoIds : [];
+	const one = ids.length === 1 ? textOf(ids[0]) : null;
+	const path = `/backups?tab=snapshots${one ? `&repo=${encodeURIComponent(one)}` : ''}`;
+	return { label: m.backup_pull_open(), path };
+};
 /** What came back out of a backup; a whole backup has no single page. */
 const toRestored = (_: string, r: Result): JobNext | null => {
 	const id = textOf(r.id);
@@ -156,7 +163,7 @@ export const JOB_KINDS = {
 		label: () => m.jobkind_backup_run(),
 		area: 'backups',
 		heavy: true,
-		next: () => ({ label: m.backup_pull_open(), path: '/backups?tab=snapshots' })
+		next: toSnapshots
 	},
 	'backup.check': { label: () => m.jobkind_backup_check(), area: 'backups', heavy: true },
 	'backup.restore': {
