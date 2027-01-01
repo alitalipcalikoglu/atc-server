@@ -601,3 +601,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 259 | Adlar, sürüm geçişi ve Docker ağları | Türetilen her ad geçerlidir; yeni veritabanı uygulamanın girişiyle hazır sayılır; elle yapılan yükseltme veritabanını kopyalar; durmuş kapsayıcının ağı silinmez; `.env` düzenlemeleri güncellemede kalır. |
 | 260 | Küçük hatalar | Çok süreçli uygulama, üretilen Dockerfile, uluslararası alan adları, bildirim kanalı, LXC’de bekçi ve ileri tarihli deneme kaydı doğru çalışır. |
 | 261 | Kullanılmayan kod ve sürüm boyutu | Kimsenin okumadığı alanlar ve ayarlar silinir, iki kopya tek yere iner; sürümde yalnız Linux’un yüklediği modüller kalır; saklama kuralı rastgele geçmişlerle sınanır. |
+| 262 | Uzun yük testinin ve canlı yedeğin bulguları | MySQL veritabanları yeniden yedeğe girer; donan sunucuda çalışan disk, yanıtı gelince yeniden kullanılır; testlerin sahte ajanı yedek isteklerini gerçek şemayla denetler. |

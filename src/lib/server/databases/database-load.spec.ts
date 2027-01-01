@@ -1,6 +1,7 @@
 import { settledNow } from '#lib/server/platform/turns-testing.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type OpName } from '#lib/shared/agent/ops.js';
+import { type OpName, ops } from '#lib/shared/agent/ops.js';
+import { ENGINE_IDS } from '#lib/databases.js';
 import { createDatabase } from '#lib/server/databases/rows.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { rdbRestoreScript } from './engines/key-value.js';
@@ -9,6 +10,23 @@ import { restoreToNewDatabase } from '#lib/server/databases/load.js';
 import { claimDatabase, DatabaseBusyError, shareDatabase } from '#lib/server/databases/holds.js';
 import { getJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { testDb } from '#lib/server/db/db-testing.js';
+
+// regression: the script that dumps MySQL grew past what the agent takes as one argument of a
+// backup's command, so no backup of 1.95.0 and 1.95.1 held a MySQL database of the panel
+it('has a dump of every engine that the agent takes, by hand and in a backup', () => {
+	for (const engine of ENGINE_IDS) {
+		const { cmd, env } = engineOf({ engine }).dump(
+			{ dbName: 'app', dbUser: 'app' },
+			{ password: 'pw', rootPassword: 'pw' }
+		);
+		const repo = { kind: 'local', path: '/var/backups/x', password: '' };
+		const taken = [
+			ops['docker.exec'].params.safeParse({ id: 'atc-db-app', cmd, env }),
+			ops['restic.backup'].params.safeParse({ repo, stdinCommand: ['docker', 'exec', ...cmd] })
+		];
+		expect(taken.map((r) => r.error?.issues ?? [])).toEqual([[], []]);
+	}
+});
 
 describe('uploaded dumps', () => {
 	it('accepts only the engine extensions and names the file under the dumps dir', () => {

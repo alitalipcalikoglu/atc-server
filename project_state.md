@@ -251,7 +251,7 @@
 | 239 | İzleme hesabı ve grafik | bitti (2026-12-31, 1.93.11) |
 | 240 | Arayüz dosyaları | bitti (2026-12-31, 1.93.11) |
 | 241 | Test araçları | bitti (2026-12-31, 1.93.11) |
-| 242 | Ölçümler | yüzlerce uygulama ölçüldü (2026-12-31, 1.93.11); 24 saatlik yük denemesi sürümden sonra |
+| 242 | Ölçümler | yüzlerce uygulama ölçüldü (2026-12-31, 1.93.11); 25 saatlik yük denemesi bitti (2027-01-02, 1.93.11): bellek düz, gecikme sınırı aşıldı; `docs/research/eszamanlilik-raporu.md` 8.4 |
 | 243 | İkonlar | bitti (2026-12-31, 1.93.11) |
 | 244 | Yedek hizmeti: sunucu tarafı | bitti (2027-01-01, 1.94.0) |
 | 245 | Yedek hizmeti: sayfa ve bağlantı kodu | bitti (2027-01-01, 1.94.0) |
@@ -271,3 +271,4 @@
 | 259 | Adlar, sürüm geçişi ve Docker ağları | bitti (2027-01-01, 1.95.1) |
 | 260 | Küçük hatalar | bitti (2027-01-01, 1.95.1) |
 | 261 | Kullanılmayan kod ve sürüm boyutu | bitti (2027-01-01, 1.95.1) |
+| 262 | Uzun yük testinin ve canlı yedeğin bulguları | bitti (2027-01-02, 1.95.2) |

@@ -1,6 +1,7 @@
 // In-memory restic for the E2E runs (ATC_E2E_FAKE_STATS=1): repositories that remember their password
 // and snapshots, instant jobs.
 import { setTimeout as sleep } from 'node:timers/promises';
+import { checked } from '#lib/server/agent/checked.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { agent } from '#lib/server/agent/client.js';
 import { describeRepo } from '#lib/server/backup/backup-repos.js';
@@ -49,7 +50,7 @@ function fakeSnapshot(tags: string[], paths: string[]): ResticSnapshot {
 		}
 	};
 }
-export const fakeAgent: AgentLike = {
+export const fakeAgent: AgentLike = checked({
 	async call(op, params, opts) {
 		await sleep(20);
 		if (fakeState.failNext) {
@@ -202,4 +203,4 @@ export const fakeAgent: AgentLike = {
 				throw new AgentError('unknown_op', `no stand-in for ${op}`);
 		}
 	}
-};
+});

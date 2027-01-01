@@ -169,3 +169,42 @@ it('names the disk a link leads to when a process asks', async () => {
 	expect(await ask('/srv/nas/x')).toEqual({ ...answer, disk: '0:50' });
 	expect(remote).toHaveBeenLastCalledWith('/mnt/nas', expect.any(Number));
 });
+
+// regression: a server that stood still for some seconds had its working disk called dead for 30 s
+// more; every download was refused although the late answer had come at once (load test 2027-01-01)
+it('asks a disk again as soon as its late answer has come', async () => {
+	const late: ((a: DiskAnswer) => void)[] = [];
+	let slow = true;
+	const local = vi.fn(() =>
+		slow ? new Promise<DiskAnswer>((r) => late.push(r)) : Promise.resolve(answer)
+	);
+	const ask = diskAsker({ mounts, real, local, answerMs: 10, now: () => 0 });
+	expect(await ask('/srv/a')).toBeNull();
+	// while the question is open nothing else is asked
+	expect(await ask('/srv/a')).toBeNull();
+	expect(local).toHaveBeenCalledTimes(1);
+	slow = false;
+	for (const r of late) r(answer);
+	await new Promise((r) => setImmediate(r));
+	expect(await ask('/srv/a')).toMatchObject({ disk: '8:2' });
+});
+
+it('takes "not there" as an answer of the disk, and a failed read as none', async () => {
+	for (const [code, rests] of [
+		['ENOENT', false],
+		['EIO', true]
+	] as const) {
+		let fail: (e: Error) => void = () => undefined;
+		const local = vi
+			.fn<() => Promise<DiskAnswer>>()
+			.mockImplementationOnce(() => new Promise((_, r) => (fail = r)))
+			.mockResolvedValue(answer);
+		const ask = diskAsker({ mounts, real, local, answerMs: 10, now: () => 0 });
+		expect(await ask('/srv/a')).toBeNull();
+		fail(Object.assign(new Error(code), { code }));
+		await new Promise((r) => setImmediate(r));
+		const again = await ask('/srv/a');
+		if (rests) expect(again).toBeNull();
+		else expect(again).toMatchObject({ disk: '8:2' });
+	}
+});

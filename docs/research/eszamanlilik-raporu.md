@@ -337,6 +337,27 @@ GitHub Actions'taki 5 dakikalık testte ajanın RSS'i 28,8 MB arttı. 30 dakikal
 - 24 ve 72 saatlik uzun koşuların sonuçları `docs/research/uzun-yuk-testi.md` dosyasına yazılacak.
 - Gerçek bir amd64 sunucuda uzun test: **yapılmadı (sunucu yok).** amd64'te kurulum, güncelleme, gerçek geri yükleme ve 5 dakikalık yük testi her gönderimde GitHub Actions'ta çalışıyor.
 
+### 8.4 25 saatlik yük testi (2027-01-01, 1.93.11)
+
+Canlı deneme sunucusu (arm64, 11 işlemci, 32 GB bellek, 43 kapsayıcı), 8 işçi, 8 akış, dosya aktarımı ve terminal; toplam 9 896 732 istek.
+
+| Ölçüm | Sonuç | Sınır |
+|---|---|---|
+| Panelin anonim belleği (saat ortancası) | 2. saatte 260 MB, 7. saatte 278 MB, 25. saatte 282 MB | artmamalı |
+| Ajanın anonim belleği | 2. saatte 246 MB, 25. saatte 254 MB | artmamalı |
+| Ajanın en düşük heap'i | 25 MB'tan 31 MB'a | artmamalı |
+| Geçerli sayfa p95 / API p95 | 194 ms / 568 ms | 800 ms |
+| On saniyelik dilimlerin p95'i | **1128 ms** | 800 ms |
+| 5xx yanıt | **6** (hepsi ilk 30 dakikada, iki donma anında) | 0 |
+| Dosya aktarımı | 65 447 başarılı, **25 başarısız** | 0 |
+| Terminal | 27 585 başarılı, **1 yanıtsız** | 0 |
+
+- **Test kendi ölçütüne göre kaldı.** Bellek sızıntısı görülmedi; süreçler hiç yeniden başlamadı.
+- **Donma.** 00:19 ve 00:26'da bütün istekler 20–30 saniye bekledi. İkisi de aynı bilgisayardaki başka bir makinede tarayıcı testleri koşarken oldu; neden olarak olası, kanıtlanmış değil.
+- **Bulunan hata.** 25 aktarım donma bittikten sonra, 27 saniye içinde başarısız oldu: geciken disk yanıtı gelmişti ama ajan diski 30 saniye "yanıt vermiyor" saymayı sürdürüyordu. 1.95.2'de düzeltildi.
+- **Gecikme.** 10–13. saatlerde hiçbir dilim 500 ms'yi geçmedi. Yavaş dilimler ilk beş saatte ve 21., 23., 24. saatlerde toplandı. Aynı bilgisayardaki öbür işlerin payı ayrılamadı; kesin sonuç için başka iş yapmayan bir sunucuda yeniden ölçmek gerekir.
+- **Veritabanı** 48 MB'tan 79 MB'a çıktı. En büyük pay testin kendi dosya ve terminal kayıtlarınındır (saatte yaklaşık 6 000 satır); denetim günlüğü varsayılan olarak 365 gün sonra silinir.
+
 ## 9. Faz 47: kalan yarış ve tutarlılık açıkları (2026-12-20)
 
 Kullanıcının 15 maddelik incelemesinden. Her biri regresyon testli.

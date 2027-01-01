@@ -3,7 +3,7 @@
 // file system threads until the disk answers, which may be never. So network disks are asked by a
 // process of its own (`stat -f`), which is ended when it takes too long; nothing is asked again while
 // its last question is open, and a disk that did not answer is left alone for a while, longer each
-// time. The mount table comes from the kernel and never waits for a disk. A local disk can hang as well
+// time, or until its late answer comes. The mount table comes from the kernel and never waits for a disk. A local disk can hang as well
 // (a broken one, iSCSI): its questions share two threads, whoever finds none free asks by a process.
 import { execFile } from 'node:child_process';
 import { readFile, realpath, statfs } from 'node:fs/promises';
@@ -175,8 +175,15 @@ export function diskAsker({
 			const mine: Open = Object.assign(about, { answer: question(about), late: false });
 			q = mine;
 			open.set(key, mine);
-			const settled = () => void open.delete(key);
-			mine.answer.then(settled, settled);
+			// A late answer is one: the server stood still, not the disk. The rest is over with it
+			const settled = (answered: boolean) => {
+				open.delete(key);
+				if (answered) resting.delete(key);
+			};
+			mine.answer.then(
+				(a) => settled(a !== null),
+				(e: NodeJS.ErrnoException) => settled(e.code === 'ENOENT' || e.code === 'ENOTDIR')
+			);
 		}
 		const answer = await inTime(q.answer);
 		if (answer !== 'late') {

@@ -457,3 +457,9 @@ export const baseImages = z
 		z.string().regex(/^sha256:[0-9a-f]{64}$/)
 	)
 	.refine((b) => Object.keys(b).length <= 50);
+
+/**
+ * One argument of a command that runs in a container. The scripts that dump and load a database are
+ * the longest (`databases/engines`); a backup and a dump by hand run the same ones.
+ */
+export const commandArg = z.string().max(16_000);
