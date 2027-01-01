@@ -105,6 +105,36 @@ export function ruleInTheWay(
 }
 
 /**
+ * Whether in front of `way` is no place for the new rule: a rule the panel keeps itself for these ports
+ * stands behind it, and an `allow` before that would open to somebody what only the VPN reaches. Asked
+ * for each family, whose rules are in an order of their own. With `top` the new one would go before
+ * every rule: then the narrower ones that say the opposite count too, they stay in front.
+ */
+export function notBefore(
+	rules: readonly FirewallRule[],
+	rule: NewRule,
+	ownTags: readonly string[],
+	top: boolean
+): boolean {
+	const ports = wanted(rule);
+	const opposed = against(rules, rule, ownTags);
+	if (top && opposed.some((x) => meets(x.parts, ports) && !holdsAll(x.parts, ports))) return true;
+	return [false, true].some((v6) => {
+		const way = opposed.find((x) => x.rule.v6 === v6 && holdsAll(x.parts, ports))?.rule;
+		const from = top ? 0 : way ? rules.indexOf(way) : rules.length;
+		return rules.slice(from).some((r) => {
+			const parts = partsOf(r.ports ?? r.to);
+			return (
+				ownTags.includes(r.comment ?? '') &&
+				(top || r.v6 === v6) &&
+				parts !== null &&
+				meets(parts, ports)
+			);
+		});
+	});
+}
+
+/**
  * A rule about some of the same ports that stays in front of the new one and goes on deciding for
  * them (`allow 8080` before a new `deny 8000:9000`): an exception somebody may want, so it is not
  * overruled but said.

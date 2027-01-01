@@ -449,6 +449,14 @@ describe('firewall changes on trial', () => {
 		]);
 		expect((await status()).undone).toMatchObject({ ok: true, gone: ['DENY 443', 'ALLOW 8080'] });
 	});
+
+	// regression: the end of any trial opened SSH to everybody on a server whose owner had shut it
+	it('do not open an SSH port that was shut before the trial', async () => {
+		host.firewall.rules = [];
+		await callOp('firewall.rule.add', deny);
+		await callOp('undo.now', { area: 'firewall' });
+		expect(host.firewall.rules).toEqual([]);
+	});
 });
 
 // regression: SSH put its file back when it was refused, fail2ban did not

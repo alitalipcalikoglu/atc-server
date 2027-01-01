@@ -174,4 +174,35 @@ describe('a new rule stands where it takes effect', () => {
 		await ufw.add({ action: 'allow', port: '3001', proto: 'tcp', from: '203.0.113.7' });
 		expect(order(host.v4).at(-1)).toContain('allow from 203.0.113.7');
 	});
+
+	// regression: an allow for one address went in front of a deny of the administrator's, and with it in
+	// front of what the VPN keeps shut behind that deny
+	it('stays behind, and says so, when the place in front of a rule is in front of the VPN too', async () => {
+		const shut = { action: 'deny', spec: '3001/tcp', comment: 'atc-vpn' };
+		for (const [on, from] of [
+			[true, '203.0.113.7'],
+			[true, '2001:db8::7'],
+			[false, '203.0.113.7'],
+			[false, '2001:db8::7']
+		] as const) {
+			Object.assign(host, { on, v4: [], v6: [] });
+			held('deny 3000:3100/tcp');
+			host.v4.push({ ...shut });
+			host.v6.push({ ...shut });
+			const added = await ufw.add({ action: 'allow', port: '3001', proto: 'tcp', from });
+			expect(added).toEqual({ inFront: { to: '3000:3100/tcp', action: 'DENY' } });
+			expect(order(from.includes(':') ? host.v6 : host.v4).at(-1)).toContain(from);
+		}
+	});
+
+	// regression: with the firewall off a rule for an IPv6 address goes to the very top, and a narrower
+	// deny that was to stay in front of it fell behind it
+	it('does not go over a narrower rule to the top while the firewall is off', async () => {
+		held('deny 8080/tcp', 'deny 8000:9000/tcp');
+		host.on = false;
+		const from = '2001:db8::7';
+		const added = await ufw.add({ action: 'allow', port: '8000:9000', proto: 'tcp', from });
+		expect(added).toEqual({ inFront: { to: '8000:9000/tcp', action: 'DENY' } });
+		expect(order(host.v6)[0]).toBe('deny 8080/tcp');
+	});
 });

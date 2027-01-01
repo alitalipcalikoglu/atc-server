@@ -10,7 +10,7 @@ import type { FirewallRule, OpParams } from '../../../src/lib/shared/agent/ops.t
 import { ruleCovers, sshReach } from '../../../src/lib/shared/firewall.ts';
 import { hasIpv6, hasProgram } from './files.ts';
 import { chainOf, hasChain, rulesOnTheWay } from './rule-path.ts';
-import { aboutTheSame, ruleInTheWay, stillDecides } from './rule-place.ts';
+import { aboutTheSame, notBefore, ruleInTheWay, stillDecides } from './rule-place.ts';
 import type { Firewall, TaggedRule } from './types.ts';
 
 /** `ufw status numbered` lines: `[ 1] 22/tcp   ALLOW IN   Anywhere   # ssh`. */
@@ -327,15 +327,21 @@ async function storedRules(): Promise<FirewallRule[]> {
 	return withProfilePorts(rules, await profiles());
 }
 
-/** Where `insert` puts a new rule in front of the one that would take its connections; 0 for the top. */
-async function placeBefore(rule: OpParams<'firewall.rule.add'>): Promise<number | null> {
+/**
+ * Where `insert` puts a new rule in front of the one that would take its connections; 0 for the top.
+ * `behind` when there is no such place: the rule goes to the end and `way` goes on deciding.
+ */
+async function placeBefore(
+	rule: OpParams<'firewall.rule.add'>
+): Promise<{ at: number | null; behind: FirewallRule | null }> {
 	const rules = await storedRules();
 	const way = ruleInTheWay(rules, rule, OWN_TAGS);
-	if (!way) return null;
-	if (way.num) return way.num;
+	if (!way) return { at: null, behind: null };
 	// While ufw is off its rules have no numbers. Those of IPv4 are listed first, in their order; where
 	// the ones of IPv6 begin is not said, and a rule for one such address goes to the top
-	return rule.from?.includes(':') ? 0 : rules.indexOf(way) + 1;
+	const top = !way.num && rule.from?.includes(':') === true;
+	if (notBefore(rules, rule, OWN_TAGS, top)) return { at: null, behind: way };
+	return { at: top ? 0 : way.num || rules.indexOf(way) + 1, behind: null };
 }
 
 /** Deletes every rule with a comment, by what it matches: rules have no numbers while ufw is off. */
@@ -572,7 +578,9 @@ export const ufw: Firewall = {
 				await run(['delete', old, ...addRuleArgs(rule).slice(first ? 2 : 1)]).catch(
 					() => undefined
 				);
-		await run(addRuleArgs({ ...rule, comment }, way && (await placeBefore(rule))));
+		const { at, behind } = way ? await placeBefore(rule) : { at: null, behind: null };
+		await run(addRuleArgs({ ...rule, comment }, at));
+		if (behind) return { inFront: { to: behind.to, action: behind.action } };
 		return { inFront: first ? null : stillDecides(await storedRules(), rule, OWN_TAGS) };
 	},
 	remove: async (num) => {
