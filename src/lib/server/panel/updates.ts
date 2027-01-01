@@ -9,6 +9,7 @@ import { dailyCron } from '#lib/maintenance.js';
 import { getNightly } from '#lib/server/platform/maintenance-settings.js';
 import { say } from '#lib/server/notify/text.js';
 import pkg from '../../../../package.json' with { type: 'json' };
+import { compareVersions, pickRelease } from '../../../../scripts/lib/releases.mjs';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { jsonBody, safeFetch } from '#lib/server/platform/safe-fetch.js';
@@ -53,22 +54,6 @@ export const DEFAULT_SOURCE: UpdateSource = settingSchemas.update_source.parse({
 const RELEASES_CAP = 8 * 1024 * 1024;
 
 // ---- versions ----------------------------------------------------------------------------------
-export function parseVersion(v: string): [number, number, number, string] | null {
-	const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(v.trim());
-	return m ? [Number(m[1]), Number(m[2]), Number(m[3]), m[4] ?? ''] : null;
-}
-/** -1 when a < b, 0 equal, 1 when a > b; a prerelease is lower than its release. */
-export function compareVersions(a: string, b: string): number {
-	const pa = parseVersion(a);
-	const pb = parseVersion(b);
-	if (!pa || !pb) return a.localeCompare(b);
-	for (let i = 0; i < 3; i++)
-		if (pa[i] !== pb[i]) return (pa[i] as number) < (pb[i] as number) ? -1 : 1;
-	if (pa[3] === pb[3]) return 0;
-	if (!pa[3]) return 1;
-	if (!pb[3]) return -1;
-	return pa[3] < pb[3] ? -1 : 1;
-}
 export const isNewer = (candidate: string, current = CURRENT_VERSION) =>
 	compareVersions(candidate, current) > 0;
 
@@ -126,25 +111,6 @@ export type GhRelease = {
 	assets: { name: string; url: string; browser_download_url: string; size: number }[];
 };
 
-/** How long a release has to be out before a panel that waits for settled ones is offered it. */
-export const SETTLED_DAYS = 7;
-/** A release whose notes have a security section is not waited for. */
-const isSecurity = (r: GhRelease): boolean => /^### (Güvenlik|Security)\s*$/m.test(r.body ?? '');
-export function pickRelease(
-	list: GhRelease[],
-	{ includePrerelease, settled }: Pick<UpdateSource, 'includePrerelease' | 'settled'>,
-	now = Date.now()
-): GhRelease | null {
-	const since = now - SETTLED_DAYS * 24 * 3600_000;
-	const candidates = list.filter(
-		(r) =>
-			!r.draft &&
-			(includePrerelease || !r.prerelease) &&
-			(!settled || Date.parse(r.published_at) <= since || isSecurity(r))
-	);
-	candidates.sort((a, b) => compareVersions(b.tag_name, a.tag_name));
-	return candidates[0] ?? null;
-}
 /**
  * Where a release file is fetched from. With a token through the API (a private repository answers
  * nowhere else); without one at its public address: the API answers an address without a token 60

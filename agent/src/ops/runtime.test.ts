@@ -64,7 +64,7 @@ let downloads = 0;
 beforeAll(() => {
 	const src = mkdtempSync(join(tmpdir(), 'atc-node-'));
 	mkdirSync(join(src, 'node', 'bin'), { recursive: true });
-	writeFileSync(join(src, 'node', 'bin', 'node'), '#!/bin/sh\n', { mode: 0o755 });
+	writeFileSync(join(src, 'node', 'bin', 'node'), `#!/bin/sh\necho ${V}\n`, { mode: 0o755 });
 	execFileSync('tar', ['-cJf', join(src, 'a.tar.xz'), '-C', src, 'node']);
 	archive = readFileSync(join(src, 'a.tar.xz'));
 });
@@ -184,6 +184,18 @@ describe('node versions', () => {
 		expect(given.every(([, to]) => to === mine + 1)).toBe(true);
 		// without root (and without a stand-in) nothing is tried
 		if (mine !== 0) expect(await ownRuntimes([base])).toEqual([]);
+	});
+
+	// regression: a power cut right after the installation left the name of the program and nothing in
+	// it; the version counted as installed for ever and no app of it started
+	it('a version whose program does not run is installed again', async () => {
+		const dest = runtimePath(V);
+		mkdirSync(join(dest, 'bin'), { recursive: true });
+		writeFileSync(join(dest, 'bin', 'node'), '', { mode: 0o755 });
+		await callOp('runtime.install', { version: V });
+		expect(downloads).toBe(1);
+		expect(readFileSync(join(dest, 'bin', 'node'), 'utf8')).toContain('echo');
+		expect(readdirSync(dir)).toHaveLength(1);
 	});
 
 	// regression: two apps deployed together on a version the server did not have yet wrote the

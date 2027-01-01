@@ -6,6 +6,9 @@
 #      (`panel.update.start`, the transient unit, download, checksum, build, health);
 #   2. back to the release before through the agent (`--switch`);
 #   3. an archive whose panel fails once live: switched back, the old version answers.
+#   4. an archive of another version than the one asked for: refused;
+#   5. an archive whose migration drops a column the release before reads: the way back is refused,
+#      and the command the refusal names goes back with the copy of the database.
 # After each the configuration is as it was and no update record is left.
 #   sudo bash scripts/update-run-check.sh [source dir]
 set -euo pipefail
@@ -24,7 +27,7 @@ trap '[ -z "$served" ] || kill "$served" 2>/dev/null; rm -rf "$work"' EXIT
 conf_sum() { find /etc/atc-server -type f -print0 | sort -z | xargs -0 sha256sum; }
 conf="$(conf_sum)"
 
-# archive <name> <version> [condition under which /api/health fails]: a release of this source
+# archive <name> <version> [condition under which /api/health fails] [change <dir>]: a release of this source
 mkdir -p "$work/www"
 archive() {
 	local dir="$work/atc-server-$2"
@@ -32,6 +35,7 @@ archive() {
 		--exclude test-results --exclude playwright-report --exclude .git "$SRC/" "$dir/"
 	node -e 'const f=process.argv[1];const p=JSON.parse(require("fs").readFileSync(f));p.version=process.argv[2];require("fs").writeFileSync(f,JSON.stringify(p,null,"\t")+"\n")' "$dir/package.json" "$2"
 	[ -z "${3:-}" ] || node "$SRC/scripts/lib/break-health.mjs" "$dir/src/routes/api/health/+server.ts" "$3"
+	[ -z "${4:-}" ] || "$4" "$dir"
 	tar -czf "$work/www/$1.tar.gz" -C "$work" "atc-server-$2"
 	rm -rf "$dir"
 }
@@ -85,4 +89,27 @@ expect 3 "$(ask "$(from_here broken 99.2.0)")" rolled_back "$version"
 echo "== 4. an archive of another version than the one asked for"
 expect 4 "$(ask "$(from_here next 99.3.0)")" failed "$version"
 grep -q "istenen sürüm (99.3.0) değil" "/var/log/atc-server/update-$(cat "$work/last").log" || { echo "4: not refused for its version" >&2; log_of; exit 1; }
+# a migration that drops a column: nothing of this source reads the (empty) table before it is asked to
+drop_column() { # drop_column <release dir>
+	node -e '
+		const fs = require("fs"), meta = process.argv[1] + "/drizzle/meta/";
+		const journal = JSON.parse(fs.readFileSync(meta + "_journal.json"));
+		const last = journal.entries.at(-1), idx = last.idx + 1, n = (i) => String(i).padStart(4, "0");
+		journal.entries.push({ ...last, idx, when: last.when + 1, tag: n(idx) + "_drop" });
+		const snap = JSON.parse(fs.readFileSync(meta + n(last.idx) + "_snapshot.json"));
+		delete snap.tables.user_invite.columns.role;
+		fs.writeFileSync(meta + "_journal.json", JSON.stringify(journal));
+		fs.writeFileSync(meta + n(idx) + "_snapshot.json", JSON.stringify(snap));
+		fs.writeFileSync(process.argv[1] + "/drizzle/" + n(idx) + "_drop.sql", "ALTER TABLE `user_invite` DROP COLUMN `role`;\n");' "$1"
+}
+echo "== 5. back from a release whose migration dropped something"
+archive drop 99.4.0 "" drop_column
+expect 5 "$(ask "$(from_here drop 99.4.0)")" done 99.4.0
+expect 5 "$(ask "{\"kind\":\"release\",\"path\":\"$before\"}")" failed 99.4.0
+command="$(grep -oE 'bash /opt/\S+ --id \S+ --switch \S+ --database \S+' "/var/log/atc-server/update-$(cat "$work/last").log" | head -1)"
+[ -n "$command" ] || { echo "5: the refusal names no command" >&2; log_of; exit 1; }
+# shellcheck disable=SC2086
+$command || { echo "5: $command failed" >&2; log_of; exit 1; }
+expect 5 done done "$version"
+[ "$(readlink -f "$APP_DIR/current")" = "$before" ] || { echo "5: not on the release before" >&2; exit 1; }
 echo "update run: ok"

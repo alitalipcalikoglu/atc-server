@@ -63,9 +63,13 @@ defineOp('runtime.install', ({ version }, ctx: OpContext) =>
 	inTurn(version, () => install(version, ctx))
 );
 
+/** The file alone says nothing: after a power cut it can be there and be empty. */
+const runs = async (bin: string, version: string): Promise<boolean> =>
+	(await exec(bin, ['-v'], { timeoutMs: 20_000 }).catch(() => null))?.stdout.trim() === version;
+
 async function install(version: string, ctx: OpContext) {
 	const dest = runtimePath(version);
-	if (await stat(join(dest, 'bin', 'node')).catch(() => null))
+	if (await runs(join(dest, 'bin', 'node'), version))
 		return { ok: true as const, path: dest, bin: join(dest, 'bin', 'node') };
 	await mkdir(RUNTIMES_DIR, { recursive: true, mode: 0o755 });
 	const file = `node-${version}-linux-${arch}.tar.xz`;
@@ -94,7 +98,12 @@ async function install(version: string, ctx: OpContext) {
 			timeoutMs: 300_000,
 			worker: true
 		});
+		// a tree of thousands of files: the whole file system in one go, then the name
+		await exec('sync', ['-f', staging], { timeoutMs: 300_000 });
+		// what is there does not run (install above): a power cut left it half written
+		await rm(dest, { recursive: true, force: true });
 		await rename(staging, dest);
+		await exec('sync', ['-f', RUNTIMES_DIR], { timeoutMs: 300_000 });
 	} finally {
 		// whatever stopped it (a full disk, the time limit, a cancel): nothing half made stays
 		await rm(tmp, { force: true });

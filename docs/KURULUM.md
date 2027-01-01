@@ -99,7 +99,7 @@ sudo atc setup --print-setup-token
 
 Adres `http://` ile başlıyorsa bağlantı şifresizdir ve ilk parolanız ağda açık gider. Çıktı, sayfayı SSH tünelinden açan komutu da yazar; alan adınız yoksa kurulumu oradan yapın. Adres bir iç ağ adresiyse (AWS, Oracle ve Google Cloud'da böyledir) yerine sunucunun genel IP adresini yazın. Güvenlik duvarı kapalıysa ya da 80 ve 443 kapalıysa `UYARI` satırı bunu söyler.
 
-Seçenekler: `--lang en` kurucunun ve kurulumdan sonra `atc` komutlarının dilini İngilizce yapar (varsayılan `tr`; sonradan `sudo atc setup --lang en --yes` ya da `--lang tr` ile değişir, panelin dilini etkilemez), `--replace-caddy` sunucudaki Caddy'nin kendi yapılandırmasını bırakmasını onaylar, `--port N` panelin iç portu (varsayılan 3900; Caddy panele soketinden ulaşır), `--release vX.Y.Z` belirli bir sürüm, `--no-ssl` alan adı var ama sertifika istenmiyor, `--ssl` (alan adı verilmeden) panel `https://<sunucu-ip>` adresinden Caddy'nin kendi imzaladığı sertifikayla açılır, `--token-file <dosya>` GitHub'a bu dosyadaki belirteçle bağlanır (`ATC_GITHUB_TOKEN` ortam değişkeni de olur; yalnız okuma izni yeter), `--repo sahip/ad` sürümü başka bir depodan alır, `--from <klasör>` sürüm indirmek yerine o klasördeki kaynağı kurar. `ATC_NODE_VERSION` ortam değişkeni kurucunun denediğinden başka bir Node sürümü ister; gerekmedikçe kullanmayın. Hepsi: `sudo bash install.sh --help`.
+Seçenekler: `--lang en` kurucunun ve kurulumdan sonra `atc` komutlarının dilini İngilizce yapar (varsayılan `tr`; sonradan `sudo atc setup --lang en --yes` ya da `--lang tr` ile değişir, panelin dilini etkilemez), `--replace-caddy` sunucudaki Caddy'nin kendi yapılandırmasını bırakmasını onaylar, `--port N` panelin iç portu (varsayılan 3900; Caddy panele soketinden ulaşır), `--release vX.Y.Z` belirli bir sürüm, `--database <kopya>` eski bir sürüme dönerken panelin veritabanını da o güncellemeden önceki kopyaya döndürür ([Güncellemeden sonra önceki sürüme dönmek](#güncellemeden-sonra-önceki-sürüme-dönmek)), `--no-ssl` alan adı var ama sertifika istenmiyor, `--ssl` (alan adı verilmeden) panel `https://<sunucu-ip>` adresinden Caddy'nin kendi imzaladığı sertifikayla açılır, `--token-file <dosya>` GitHub'a bu dosyadaki belirteçle bağlanır (`ATC_GITHUB_TOKEN` ortam değişkeni de olur; yalnız okuma izni yeter), `--repo sahip/ad` sürümü başka bir depodan alır, `--from <klasör>` sürüm indirmek yerine o klasördeki kaynağı kurar. `ATC_NODE_VERSION` ortam değişkeni kurucunun denediğinden başka bir Node sürümü ister; gerekmedikçe kullanmayın. Hepsi: `sudo bash install.sh --help`.
 
 ## 5. Güvenlik duvarı
 
@@ -144,7 +144,7 @@ Sağlık yanıtı `{"ok":true,"version":"<sürüm>","db":"ok","setup":"done",...
 
 ## 9. Güncelleme ve yeniden kurulum
 
-Aynı kurulum komutunu tekrar çalıştırmak güvenlidir: uygulama son sürüme güncellenir, `/etc/atc-server` ve `/var/lib/atc-server` korunur. Normal güncellemeyi panelden yapmak yeterlidir. Panele girilemiyorsa `sudo atc update` aynı işi komut satırından yapar: en yeni sürümü indirir, özetini doğrular ve kurar.
+Aynı kurulum komutunu tekrar çalıştırmak güvenlidir: uygulama son sürüme güncellenir, `/etc/atc-server` ve `/var/lib/atc-server` korunur. Normal güncellemeyi panelden yapmak yeterlidir. Panele girilemiyorsa `sudo atc update` aynı işi komut satırından yapar: sürümü **Ayarlar → Güncellemeler**'de seçili depodan, kayıtlı belirteçle ve oradaki bekleme ayarına uyarak indirir, özetini doğrular ve yeni sürümün kendi kurucusuyla kurar. Ayar okunamazsa bunu yazar ve varsayılan depodaki en yeni sürümü kurar.
 
 Kurulum ve güncelleme, çalışan sürümü korur:
 
@@ -237,7 +237,16 @@ sudo bash /opt/atc-server/current/install/update.sh --id elle --switch /opt/atc-
 tail -n 30 /var/log/atc-server/update-elle.log
 ```
 
-Geçişten sonra sağlık denetimi yapılır; geçmezse bıraktığınız sürüme dönülür. Veritabanı olduğu gibi kalır: eski sürümün okuyamayacağı bir değişiklik varsa geçiş hiçbir şeye dokunmadan reddedilir ve günlük nedenini yazar. O durumda önce güncellemeden önceki kopyayı geri yükleyin: `sudo atc restore /var/backups/atc-server/pre-update-….db`. Diskte son üç sürüm durur.
+Geçişten sonra sağlık denetimi yapılır; geçmezse bıraktığınız sürüme dönülür. Veritabanı olduğu gibi kalır: eski sürümün okuyamayacağı bir değişiklik varsa geçiş hiçbir şeye dokunmadan reddedilir; günlük nedenini ve çalıştırılacak komutu yazar. Komut aynıdır, sonunda güncellemeden önceki kopya da vardır:
+
+```bash
+sudo bash /opt/atc-server/current/install/update.sh --id elle --switch /opt/atc-server/releases/<klasör> \
+  --database /var/backups/atc-server/pre-update-….db
+```
+
+Panel durur, kopya yerine konur ve eski sürüm onunla başlar. **Panelin o kopyadan sonra kaydettikleri gider** (eklenen site kayıtları, ayarlar, geçmiş); sitelerin, uygulamaların ve veritabanlarının kendisine dokunulmaz. Bırakılan veritabanı aynı klasörde yeni bir `pre-update-….db` olarak durur. Kopyayı `atc restore` ile ayrıca geri yüklemeyin: çalışan yeni sürüm onu açılışta yeniden değiştirir.
+
+Diskte son üç sürüm durur. Daha eskisine kurulum komutuyla dönülür: `--release vX.Y.Z`. O sürüm de veritabanını okuyamıyorsa kurucu derlemeden önce durur ve eklenecek `--database` seçeneğini yazar.
 
 ### Ajan açılmıyorsa
 
@@ -321,10 +330,13 @@ sudo atc uninstall --stop-hosting
 sudo docker ps -aq | xargs -r sudo docker rm -f
 sudo docker volume ls -q | xargs -r sudo docker volume rm
 sudo rm -rf /opt/atc-server /etc/atc-server /etc/atc-vpn-guards /var/lib/atc-server \
-  /var/log/atc-server /var/cache/atc-server /var/backups/atc-server /root/.pm2 \
+  /var/log/atc-server /var/cache/atc-server /var/backups/atc-server /var/backups/atc-restic \
+  /root/.pm2 /etc/caddy/atc-certs /var/lib/caddy \
   /srv/apps /srv/sites /srv/site-builds /srv/stacks /srv/atc-git /etc/caddy/atc.json \
   /var/log/caddy
 sudo userdel atc-panel; sudo userdel atc-build
 ```
+
+`/var/backups/atc-restic` panelin kendi yedek deposudur ve parolası yoktur: içinde bütün gizli değerlerin anahtarı, panelin veritabanı, veritabanı dökümleri ve dosyalar vardır. **Yedekler** sayfasından bu sunucuda başka bir klasöre depo kurduysanız ya da bu sunucu başka panellerin yedeklerini saklıyorsa o klasörleri de ayrıca silin. `/etc/caddy/atc-certs` ile `/var/lib/caddy` sertifikaların özel anahtarlarını tutar.
 
 Uygulamaların ve derlenen sitelerin sunucu hesapları kalır; `getent passwd | grep -E '/srv/(apps|site-builds)'` ile görüp `sudo userdel <ad>` ile silebilirsiniz. PHP kurduysanız kaldırmadan önce **Uygulamalar › Sürümler** sekmesinden sürümleri kaldırın; paketleri, deposu ve nginx de gider. Caddy ve Docker paketlerini istemiyorsanız `sudo apt purge caddy docker-ce docker-ce-cli containerd.io` kaldırır. Uzaktaki yedek deposuna dokunulmaz.

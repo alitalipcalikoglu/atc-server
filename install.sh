@@ -23,6 +23,7 @@ REPO="${ATC_REPO:-alitalipcalikoglu/atc-server}"
 RELEASE="${ATC_RELEASE:-latest}"
 TOKEN="${ATC_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}"
 FROM=""
+DATABASE=""
 REPLACE_CADDY=""
 SETUP_ARGS=()
 
@@ -99,6 +100,7 @@ ATC Server installer (Ubuntu 22.04, 24.04, 26.04 and Debian 12, 13; amd64 and ar
   --yes                asks nothing
   --lang <tr|en>       language of the installer and of the commands
   --release <vX.Y.Z>   a certain release (default: the latest)
+  --database <file>    with an older release: the copy of the database from before the update
   --replace-caddy      gives up the configuration of a Caddy the server has already
   --token-file <file>  GitHub token (for a private repository or a used-up request limit)
   --repo <owner/name>  another repository
@@ -116,6 +118,7 @@ ATC Server kurulumu (Ubuntu 22.04, 24.04, 26.04 ve Debian 12, 13; amd64 ve arm64
   --yes                soru sormaz
   --lang <tr|en>       kurucunun ve komutların dili (English: --lang en)
   --release <vX.Y.Z>   belirli bir sürüm (varsayılan: en son)
+  --database <dosya>   eski bir sürümle: güncellemeden önceki veritabanı kopyası
   --replace-caddy      sunucudaki Caddy'nin kendi yapılandırmasını bırakır
   --token-file <dosya> GitHub belirteci (özel depo ya da dolan istek sınırı için)
   --repo <sahip/ad>    başka bir depo
@@ -137,7 +140,7 @@ for ((i = 1; i <= $#; i++)); do
 done
 while [ $# -gt 0 ]; do
 	case "$1" in
-		--from|--release|--repo|--token-file|--port|--domain|--origin|--lang)
+		--from|--release|--database|--repo|--token-file|--port|--domain|--origin|--lang)
 			[ $# -ge 2 ] || die "$1 bir değer ister." "$1 needs a value." ;;
 	esac
 	case "$1" in
@@ -145,6 +148,8 @@ while [ $# -gt 0 ]; do
 		--from=*) FROM="${1#*=}"; shift ;;
 		--release) RELEASE="$2"; shift 2 ;;
 		--release=*) RELEASE="${1#*=}"; shift ;;
+		--database) DATABASE="$2"; shift 2 ;;
+		--database=*) DATABASE="${1#*=}"; shift ;;
 		--repo) REPO="$2"; shift 2 ;;
 		--repo=*) REPO="${1#*=}"; shift ;;
 		--token-file) TOKEN="$(tr -d '\r\n' < "$2")"; shift 2 ;;
@@ -431,6 +436,17 @@ version=$(node -p "require('$stage/package.json').version")
 installed=$(node -p "require('$APP_DIR/current/package.json').version" 2>/dev/null || true)
 [ -z "${WANTED:-}" ] || [ "$RELEASE" != latest ] || [ -z "$installed" ] || [ "$(printf '%s\n' "$installed" "$version" | sort -V | tail -n 1)" = "$version" ] \
 	|| die "en son sürüm diye sunulan $version, kurulu olandan ($installed) eski; kurulmaz. Geri dönmek için --release v$version verin." "$version, offered as the latest release, is older than the installed one ($installed); it will not be installed. To go back, give --release v$version."
+# A newer release is installed by its own installer, as the panel's updater does it: this one names
+# the Node it was written with and knows none of the steps and packages that came after it.
+if [ -n "${WANTED:-}" ] && [ -f "$0" ] && [ -f "$stage/install.sh" ]; then
+	own=$(node -p 'require(process.argv[1]).version' "$(dirname "$(readlink -f "$0")")/package.json" 2>/dev/null || true)
+	if [ -n "$own" ] && [ "$own" != "$version" ] && [ "$(printf '%s\n' "$own" "$version" | sort -V | tail -n 1)" = "$version" ]; then
+		log "Kurulum $version sürümünün kurucusuyla sürüyor" "The installation goes on with the installer of $version"
+		rc=0
+		bash "$stage/install.sh" --from "$stage" ${REPLACE_CADDY:+--replace-caddy} ${DATABASE:+--database "$DATABASE"} ${SETUP_ARGS[@]+"${SETUP_ARGS[@]}"} || rc=$?
+		exit "$rc"
+	fi
+fi
 release="$APP_DIR/releases/$version-$(date -u +%Y%m%d%H%M%S)"
 # The functions an update shares with this script (install/update.sh): the database side of the way
 # back and the room on the disks. One copy of that logic; a release before 1.31 has none of the disk
@@ -493,7 +509,64 @@ panel_up() { # panel_up <port> <version> [deep]
 	done
 	return 1
 }
+# The tables and columns a release's code expects (its newest drizzle snapshot) that the database
+# lacks, one per line; nothing when the release can read the database. A newer database that only
+# added tables or columns fits an older release; one where a migration dropped or renamed something
+# that release still uses does not. A database no migration of which is newer than the release lacks
+# only what the release itself adds when it starts.
+schema_missing() { # schema_missing <release dir> <db>
+	python3 -I - "$1/drizzle/meta" "$2" <<'PY'
+import json, sqlite3, sys
+meta, path = sys.argv[1], sys.argv[2]
+entries = json.load(open(f"{meta}/_journal.json"))["entries"]
+if not entries:
+    sys.exit(0)
+snap = json.load(open(f"{meta}/{entries[-1]['idx']:04d}_snapshot.json"))
+db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+if db.execute("SELECT 1 FROM sqlite_master WHERE name = '__drizzle_migrations'").fetchone():
+    done = db.execute("SELECT max(created_at) FROM __drizzle_migrations").fetchone()[0]
+    if done is not None and float(done) <= max(e.get("when", 0) for e in entries):
+        sys.exit(0)
+for table in snap["tables"].values():
+    have = {r[1] for r in db.execute(f"PRAGMA table_info(\"{table['name']}\")")}
+    if not have:
+        print(f"table {table['name']}")
+        continue
+    for col in table["columns"].values():
+        if col["name"] not in have:
+            print(f"column {table['name']}.{col['name']}")
+PY
+}
+# Succeeds when a copy of the database is whole and the release can read it.
+copy_fits() { # copy_fits <release dir> <copy>
+	[ -s "$2" ] && [ "$(python3 -I -c 'import sqlite3, sys
+print(sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute("PRAGMA quick_check").fetchone()[0])' "$2" 2>/dev/null)" = ok ] &&
+		[ "$(schema_missing "$1" "$2" 2>/dev/null || echo unread)" = "" ]
+}
+# The newest copy from before an update that the release can read; fails when there is none.
+copy_for() { # copy_for <release dir> <copies folder>
+	local copy
+	while read -r copy; do
+		if copy_fits "$1" "$copy"; then printf '%s\n' "$copy"; return 0; fi
+	done < <(ls -1t "$2"/pre-update-*.db 2>/dev/null)
+	return 1
+}
 DB="$(db_path "$CONF_DIR")"
+# The release in use (empty on a first installation).
+PREV="$(readlink -f "$APP_DIR/current" 2>/dev/null || true)"
+# A release from before a migration that dropped or renamed something starts on the database, answers
+# and fails later, at the first page that asks for what is gone: refused here, before the build.
+if [ -n "$DATABASE" ]; then
+	[ -n "$PREV" ] && [ -f "$DB" ] || die "--database yalnız kurulu bir panelde kullanılır." "--database is for a server with the panel installed."
+	[ -f "$DATABASE" ] && [ ! "$DATABASE" -ef "$DB" ] || die "veritabanı kopyası bulunamadı: $DATABASE" "the copy of the database was not found: $DATABASE"
+	copy_fits "$stage" "$DATABASE" || die "$DATABASE bozuk ya da $version sürümünün okuyamayacağı kadar yeni; hiçbir şey değişmedi." "$DATABASE is damaged, or too new for $version to read; nothing was changed."
+elif [ -n "$PREV" ] && [ -f "$DB" ] && schema_changed "$stage" "$PREV"; then
+	missing="$(schema_missing "$stage" "$DB")" || die "veritabanının şeması $version ile karşılaştırılamadı; hiçbir şey değişmedi." "the schema of the database could not be compared with $version; nothing was changed."
+	if [ -n "$missing" ]; then
+		copy="$(copy_for "$stage" /var/backups/atc-server)" || die "veritabanını daha yeni bir sürüm değiştirmiş, $version okuyamıyor; /var/backups/atc-server içinde $version sürümünün okuyabileceği bir pre-update-*.db kopyası da yok. Hiçbir şey değişmedi." "a newer release has changed the database and $version cannot read it; nor is there a copy it can read among /var/backups/atc-server/pre-update-*.db. Nothing was changed."
+		die "veritabanını daha yeni bir sürüm değiştirmiş, $version okuyamıyor; hiçbir şey değişmedi. O güncellemeden önceki kopyayla dönmek için (panelin o günden sonraki kayıtları gider) aynı komuta şunu ekleyin: --database $copy" "a newer release has changed the database and $version cannot read it; nothing was changed. To go back with the copy from before that update (what the panel recorded since is lost), add this to the same command: --database $copy"
+	fi
+fi
 # The room a build takes, asked here when no update asks it (the updater watches the disks around
 # this whole script and says so): run by hand, or by `npm run update`, the build and the copy of
 # the database could fill the disk.
@@ -656,9 +729,7 @@ chown -R root:root "$stage"
 chmod -R a+rX "$stage"
 
 # ---- trial start, then the switch ---------------------------------------------------------------
-# The release in use (empty on a first installation) and the database it runs on. The database
-# functions are the self-update's (install/update.sh): one copy of that logic.
-PREV="$(readlink -f "$APP_DIR/current" 2>/dev/null || true)"
+# The database functions are the self-update's (install/update.sh): one copy of that logic.
 SNAPSHOT=""
 # Starts a release on a free port with a copy of the database, as the panel user, with the trial
 # flag (migrations only, nothing that reaches outside); succeeds when it answers in time.
@@ -669,7 +740,7 @@ preflight() { # preflight <release dir>
 	# stays beside it, root's, for the same reason.
 	dir="$(mktemp -d "$APP_DIR/.preflight.XXXXXX")"
 	SCRATCH+=("$dir" "$dir.log")
-	with_node_before db_snapshot "$PREV" "$DB" "$dir/panel.db" || { rm -rf "$dir"; return 1; }
+	with_node_before db_snapshot "$PREV" "${DATABASE:-$DB}" "$dir/panel.db" || { rm -rf "$dir"; return 1; }
 	chown -R "$PANEL_USER:$PANEL_USER" "$dir"
 	port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 	mapfile -t envs < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$CONF_DIR/panel.env")
@@ -734,13 +805,15 @@ load_record "$stage"
 CONF_BEFORE=""
 CADDY_CONF=/etc/systemd/system/caddy.service.d/atc.conf
 if [ -n "$PREV" ]; then
-	txn_begin "$PREV" "$release" "$version" "$SNAPSHOT" "$(schema_changed "$PREV" "$stage" && echo 1 || echo 0)" "$NODE_BEFORE" \
+	txn_begin "$PREV" "$release" "$version" "$SNAPSHOT" "$({ [ -n "$DATABASE" ] || schema_changed "$PREV" "$stage"; } && echo 1 || echo 0)" "$NODE_BEFORE" \
 		|| die "güncelleme kaydı diske yazılamadı; etkin sürüm değişmedi." "the record of the update could not be written to the disk; the active release was not changed."
 	CONF_BEFORE="$TXN_DIR/conf"
 fi
 switch_back() {
 	local rc=$? prev_version
 	trap - EXIT
+	# a second Ctrl-C in the middle would leave half of the way back, and its record open
+	trap '' INT TERM HUP
 	set +e
 	[ "$rc" = 0 ] || GOING_BACK=1
 	cleanup
@@ -762,7 +835,7 @@ switch_back() {
 	settings_back "$TXN_DIR" "$CONF_DIR" "$CADDY_CONF" || settings_lost "$TXN_DIR"
 	units_from "$PREV"
 	# the new release's migrations may have changed the schema the old one reads
-	if [ -n "$SNAPSHOT" ] && schema_changed "$PREV" "$release"; then
+	if [ -n "$SNAPSHOT" ] && { [ -n "$DATABASE" ] || schema_changed "$PREV" "$release"; }; then
 		systemctl stop atc-panel
 		stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 		db_restore "$SNAPSHOT" "$DB" "$stamp" && log "veritabanı güncelleme öncesine döndü; yenisi $DB.failed-$stamp" "the database is back as it was before the update; the newer one is $DB.failed-$stamp" \
@@ -795,7 +868,12 @@ trap switch_back EXIT
 mv "$stage" "$release"
 point_node "$NODE_DIR" "$APP_DIR"
 point_current "$release" "$APP_DIR"
-
+# after the release has moved: a cut before that leaves the database of the one that ran alone
+if [ -n "$DATABASE" ]; then
+	systemctl stop atc-panel
+	db_restore "$DATABASE" "$DB" "$(date -u +%Y%m%dT%H%M%SZ)" || die "veritabanı kopyası yerine konamadı: $DATABASE" "the copy of the database could not be put in place: $DATABASE"
+	log "Veritabanı $DATABASE kopyasına döndü; önceki $SNAPSHOT olarak duruyor" "The database is back to the copy $DATABASE; the one before is kept as $SNAPSHOT"
+fi
 
 log "systemd birimleri" "systemd units"
 units_from "$release"
@@ -847,7 +925,10 @@ panel_up "$panel_port" "$version" deep || die "panel $version sağlıklı açıl
 trap cleanup EXIT
 # the new release on disk before the record says it answered; a cut from here on keeps it
 sync
-txn_phase healthy
+# (on a full disk the record cannot be moved on, but it can go: left as it was, a restart would go back)
+txn_phase healthy || txn_end
+# The release runs and nothing below goes back from it: a step that fails there is no failed update.
+set +e
 changes_open
 # only now: until the new release answered, the one before is the way back (an update that calls
 # this may still switch back to it after its own check, so it stays too)
@@ -859,5 +940,6 @@ if [ -f "$release/install/atc" ]; then install -m 0755 "$release/install/atc" /u
 log "Panel $version sağlıklı" "Panel $version is healthy"
 (cd "$release" && node scripts/doctor.mjs) || true
 (cd "$release" && node scripts/setup.mjs --print-setup-token)
+return 0
 }
 main "$@"

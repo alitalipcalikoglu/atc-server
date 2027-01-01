@@ -26,6 +26,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Kapatılan HTTPS sitesi.** Geçerli sertifikası olan kapalı site 503 yanıtını HTTPS üzerinden de verir; ziyaretçi bağlantı hatası görmez.
 - **fail2ban.** Kapalı duran hizmet, yalnız ayarı kaydedilince çalışmaya başlamaz.
 - **Açılmış yedek.** Okunamayan Docker kayıtlarının sayısı sayfada yazar. Elle yapılacaklar listesi yedek hizmetini, öteki sunucuları ve kaldırılmış uygulamaların parolalarını da sayar.
+- **Eski sürüme dönüş.** Yeni sürüm veritabanından bir şey sildiyse önceki sürüme dönmenin yolu yoktu: kopya geri yüklenince çalışan sürüm onu yeniden değiştiriyordu. Ret iletisi artık sürümü ve kopyayı birlikte geri getiren komutu yazar.
+- **`--release` ile eski sürüm.** Veritabanını okuyamayacak bir sürüm artık derlemeden önce reddedilir. Daha önce kuruluyor, "sağlıklı" görünüyor ve ilk sorguda hata veriyordu.
+- **Tam silme komutları.** Belgedeki komutlar parolasız yedek deposunu ve sertifikaların özel anahtarlarını bırakıyordu. Sunucuyu bu komutlarla silip başkasına verdiyseniz parolalarınızı ve anahtarlarınızı değiştirin.
+- **Yarıda kalan güncelleme.** Geri dönüş sunucu çalışırken yapılırsa panel önce durdurulur, sonra yeniden başlatılır; o andan sonra yazılanlar kaybolmaz. Geri dönüş ikinci bir Ctrl-C ile yarıda kesilmez.
+- **`atc update`.** Yeni sürüm kendi kurucusuyla, kendi Node'uyla kurulur ve paneldeki depo, belirteç ve "yalnız oturmuş sürümler" ayarı kullanılır.
+- **Dolu diskte güncelleme.** Sağlıklı açılan yeni sürüm, kaydı yazılamadı diye geri alınmaz.
+- **Elektrik kesintisi.** İndirilen Node, Caddy, restic, rclone ve Composer adını almadan önce diske yazılır. Çalışmayan bir Node sürümü yeniden kurulur.
 
 ## [1.94.0] - 2027-01-01
 

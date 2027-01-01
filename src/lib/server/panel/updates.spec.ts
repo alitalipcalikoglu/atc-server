@@ -57,7 +57,6 @@ import { notificationEvent } from '#lib/server/db/schema.js';
 import {
 	checkForUpdate,
 	checksumAsset,
-	compareVersions,
 	getSource,
 	isNewer,
 	lastUpdate,
@@ -66,7 +65,6 @@ import {
 	resetUpdateCache,
 	runScheduledCheck,
 	type GhRelease,
-	pickRelease,
 	setSource,
 	startUpdate,
 	switchRelease,
@@ -75,6 +73,7 @@ import {
 	listReleases,
 	type AgentLike
 } from './updates.js';
+import { compareVersions, pickRelease } from '../../../../scripts/lib/releases.mjs';
 import * as m from '#lib/paraglide/messages.js';
 import { UPDATE_CUT, UPDATE_STOPPED } from '#lib/shared/update-errors.js';
 import { testDb } from '#lib/server/db/db-testing.js';

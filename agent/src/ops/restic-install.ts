@@ -1,7 +1,8 @@
 // The pinned official binary of restic: its download, its checksum, whether it is there.
 import { constants } from 'node:fs';
-import { access, chmod, mkdir, rename, rm } from 'node:fs/promises';
+import { access, chmod, mkdir, rm } from 'node:fs/promises';
 import { downloadVerified, goArch } from '../download.ts';
+import { putInPlace } from '../part-file.ts';
 import { exec } from '../exec.ts';
 import { perProgram } from '../per-program.ts';
 import { log } from '../log.ts';
@@ -54,7 +55,7 @@ export async function installRestic(ctx: Pick<OpContext, 'emit' | 'signal'>): Pr
 	await exec('sh', ['-c', `bzip2 -dc "$1" > "$2"`, 'sh', tmp, unpacked], { timeoutMs: 120_000 });
 	await rm(tmp, { force: true });
 	await chmod(unpacked, 0o755);
-	await rename(unpacked, RESTIC_BIN);
+	await putInPlace(unpacked, RESTIC_BIN);
 	const version = (await installedVersion()) ?? RESTIC_VERSION;
 	log.info({ version }, 'restic installed');
 	return version;

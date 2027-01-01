@@ -1,8 +1,9 @@
 // rclone as a pinned official binary, like restic: it serves the SFTP, S3 and WebDAV disks. The Ubuntu
 // package is years behind. Research: docs/research/remote-disks.md.
-import { access, constants, mkdir, rename, rm } from 'node:fs/promises';
+import { access, constants, mkdir, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { downloadVerified, goArch } from '../download.ts';
+import { putInPlace } from '../part-file.ts';
 import { exec } from '../exec.ts';
 import { perProgram } from '../per-program.ts';
 import { log } from '../log.ts';
@@ -45,7 +46,7 @@ export async function installRclone(ctx: Pick<OpContext, 'emit' | 'signal'>): Pr
 			timeoutMs: 120_000
 		});
 		await exec('chmod', ['0755', unpacked]);
-		await rename(unpacked, RCLONE_BIN);
+		await putInPlace(unpacked, RCLONE_BIN);
 	} finally {
 		await rm(zip, { force: true });
 		await rm(unpacked, { force: true });

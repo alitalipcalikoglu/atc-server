@@ -130,6 +130,42 @@ test('a power cut after the switch goes back to the release that ran at the next
 	}
 });
 
+// regression: the agent starts the recovery when an updater died, on a server that runs: the panel
+// went on writing to the database that was moved away, and lost all of it at its next start
+test('on a server that runs, the panel is stopped before its database moves and started after', () => {
+	for (const [state, calls] of [
+		['active', ['stop atc-panel', 'daemon-reload', '--no-block restart atc-agent atc-panel']],
+		['failed', ['stop atc-panel', 'daemon-reload', '--no-block restart atc-agent atc-panel']],
+		// at a boot nothing runs yet, and systemd starts the services after this unit
+		['inactive', ['daemon-reload']]
+	]) {
+		const { r, app } = server();
+		const db = join(r, 'var/lib/atc-server/panel.db');
+		writeFileSync(
+			join(r, 'systemctl'),
+			`#!/bin/sh
+case "$1" in is-active) echo ${state}; exit 0 ;; esac
+echo "$@ [$(cat "${db}")]" >> "${join(r, 'systemctl.log')}"\n`
+		);
+		chmodSync(join(r, 'systemctl'), 0o755);
+		assert.equal(begin(r, app).status, 0);
+		switchHalfway(r, app);
+		const res = boot(r);
+		assert.equal(res.status, 0, res.stderr);
+		const log = readFileSync(join(r, 'systemctl.log'), 'utf8').trim().split('\n');
+		// Caddy runs with the settings of the other release: started again with those of before
+		const wanted = state === 'inactive' ? calls : [...calls, '--no-block restart caddy'];
+		assert.deepEqual(
+			log.map((l) => l.replace(/ \[.*/, '')),
+			wanted,
+			state
+		);
+		if (state === 'inactive') continue;
+		assert.match(log[0], /migrated by 1\.1\.0/);
+		assert.match(log[2], /database before/);
+	}
+});
+
 test('without a schema change the database is left as it is', () => {
 	const { r, app } = server();
 	try {
@@ -358,7 +394,7 @@ test('install.sh records the switch before it and the unit runs the recovery bef
 	const move = at(
 		/\nmv "\$stage" "\$release"\npoint_node "\$NODE_DIR" "\$APP_DIR"\npoint_current "\$release" "\$APP_DIR"\n/
 	);
-	const healthy = at(/\nsync\ntxn_phase healthy\n/);
+	const healthy = at(/\ntxn_phase healthy \|\| txn_end\n/);
 	const end = at(/\nbash "\$release\/install\/prune-releases\.sh"[^\n]*\ntxn_end\n/);
 	assert.ok(
 		at(/install -m 0755 "\$1\/install\/update-txn\.sh" "\$APP_DIR\/bin\/atc-update-recover"/) <

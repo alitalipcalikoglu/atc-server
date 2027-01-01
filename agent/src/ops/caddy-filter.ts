@@ -1,7 +1,7 @@
 // Puts the panel's own build of Caddy in place of the packaged one, and back
 // (src/lib/shared/caddy-filter.ts says what it is and why). A restart of Caddy is needed for it: the
 // sites do not answer for a second or two. A build that does not come up is taken back.
-import { chmod, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { CADDY_FILTER, filterAsset } from '../../../src/lib/shared/caddy-filter.ts';
@@ -16,6 +16,7 @@ import {
 	missingModule
 } from '../caddy-bin.ts';
 import { downloadVerified, goArch } from '../download.ts';
+import { putInPlace } from '../part-file.ts';
 import { exec } from '../exec.ts';
 import { forgetStarts } from '../os/units.ts';
 import { writeDurable } from '../os/system-file.ts';
@@ -79,7 +80,7 @@ async function fetchBuild(ctx: Pick<OpContext, 'emit' | 'signal'>, d: Deps): Pro
 		await d.download(filterAsset(arch), part, CADDY_FILTER.sha256[arch]);
 		await chmod(part, 0o755);
 		await d.check(part);
-		await rename(part, bin);
+		await putInPlace(part, bin);
 	} finally {
 		await rm(part, { force: true });
 	}

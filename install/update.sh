@@ -4,6 +4,7 @@
 #   update.sh --id <id> (--from <dir> | --url <tarball> --sha256 <hex>
 #             [--version <target version>]) [--token-file <f>]
 #   update.sh --id <id> --switch <release dir>      # roll back / forward to an existing release
+#             [--database <copy>]    # and the database from before an update the release cannot read
 set -uo pipefail
 
 # ---- database side of the rollback (a test sources these with ATC_UPDATE_LIB=1) -------------------
@@ -108,7 +109,8 @@ prune_failed_dbs() { # prune_failed_dbs <db>
 # The tables and columns a release's code expects (its newest drizzle snapshot) that the database
 # lacks, one per line; nothing when the release can read the database. A newer database that only
 # added tables or columns fits an older release; one where a migration dropped or renamed something
-# that release still uses does not.
+# that release still uses does not. A database no migration of which is newer than the release lacks
+# only what the release itself adds when it starts.
 schema_missing() { # schema_missing <release dir> <db>
 	python3 -I - "$1/drizzle/meta" "$2" <<'PY'
 import json, sqlite3, sys
@@ -118,6 +120,10 @@ if not entries:
     sys.exit(0)
 snap = json.load(open(f"{meta}/{entries[-1]['idx']:04d}_snapshot.json"))
 db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+if db.execute("SELECT 1 FROM sqlite_master WHERE name = '__drizzle_migrations'").fetchone():
+    done = db.execute("SELECT max(created_at) FROM __drizzle_migrations").fetchone()[0]
+    if done is not None and float(done) <= max(e.get("when", 0) for e in entries):
+        sys.exit(0)
 for table in snap["tables"].values():
     have = {r[1] for r in db.execute(f"PRAGMA table_info(\"{table['name']}\")")}
     if not have:
@@ -127,6 +133,20 @@ for table in snap["tables"].values():
         if col["name"] not in have:
             print(f"column {table['name']}.{col['name']}")
 PY
+}
+# Succeeds when a copy of the database is whole and the release can read it.
+copy_fits() { # copy_fits <release dir> <copy>
+	[ -s "$2" ] && [ "$(python3 -I -c 'import sqlite3, sys
+print(sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute("PRAGMA quick_check").fetchone()[0])' "$2" 2>/dev/null)" = ok ] &&
+		[ "$(schema_missing "$1" "$2" 2>/dev/null || echo unread)" = "" ]
+}
+# The newest copy from before an update that the release can read; fails when there is none.
+copy_for() { # copy_for <release dir> <copies folder>
+	local copy
+	while read -r copy; do
+		if copy_fits "$1" "$copy"; then printf '%s\n' "$copy"; return 0; fi
+	done < <(ls -1t "$2"/pre-update-*.db 2>/dev/null)
+	return 1
 }
 
 # Keeps the newest <n> pre-update snapshots. An update makes two (update.sh and install.sh), and going
@@ -311,7 +331,7 @@ say() { if [ "$ATC_LANG" = en ]; then printf '%s' "${2:-$1}"; else printf '%s' "
 RUN_DIR=/run/atc-server
 CHANGING="$RUN_DIR/changing.pid"
 LOG_DIR=/var/log/atc-server
-ID="" FROM="" URL="" SHA="" TOKEN_FILE="" SWITCH="" TARGET_VERSION=""
+ID="" FROM="" URL="" SHA="" TOKEN_FILE="" SWITCH="" DATABASE="" TARGET_VERSION=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--id) ID="$2"; shift 2 ;;
@@ -320,6 +340,7 @@ while [ $# -gt 0 ]; do
 		--sha256) SHA="$2"; shift 2 ;;
 		--token-file) TOKEN_FILE="$2"; shift 2 ;;
 		--switch) SWITCH="$2"; shift 2 ;;
+		--database) DATABASE="$2"; shift 2 ;;
 		# what the archive has to be
 		--version) TARGET_VERSION="$2"; shift 2 ;;
 		*) echo "$(say "bilinmeyen seçenek: $1" "unknown option: $1")" >&2; exit 2 ;;
@@ -404,6 +425,8 @@ CADDY_CONF=/etc/systemd/system/caddy.service.d/atc.conf
 # database too; echoes what was done for the state message
 roll_back() {
 	local node
+	# a second Ctrl-C (or a stop of the unit) in the middle would leave half of the way back
+	trap '' INT TERM HUP
 	[ -z "$KEPT" ] || settings_back "$KEPT" "$CONF_DIR" "$CADDY_CONF" || settings_lost "$KEPT"
 	units_from "$PREV"; point_current "$PREV" "$APP_DIR"
 	node="$(node_of "$PREV" || true)"
@@ -433,12 +456,21 @@ if [ -n "$SWITCH" ]; then
 	[ -d "$RELEASE/server" ] || fail "sürüm bulunamadı: $RELEASE" "release not found: $RELEASE"
 	PHASE=switch; state running "$PHASE"
 	log "sürüm değiştiriliyor: $PREV -> $RELEASE" "switching the release: $PREV -> $RELEASE"
-	# a manual switch keeps the database: one the release cannot read is refused before anything moves
-	if [ -n "$PREV" ] && schema_changed "$RELEASE" "$PREV"; then
+	now="$(version_of "$PREV")" wanted="$(version_of "$RELEASE")"
+	if [ -n "$DATABASE" ]; then
+		# the release starts with the copy: put back on its own, the running release would change it again
+		# at its next start (atc restore)
+		[ -n "$PREV" ] && [ "$PREV" != "$RELEASE" ] || fail "$wanted zaten etkin; yalnız veritabanı için: sudo atc restore $DATABASE" "$wanted is active already; for the database alone: sudo atc restore $DATABASE"
+		[ -f "$DATABASE" ] && [ ! "$DATABASE" -ef "$DB" ] || fail "veritabanı kopyası bulunamadı: $DATABASE" "the copy of the database was not found: $DATABASE"
+		copy_fits "$RELEASE" "$DATABASE" || fail "$DATABASE bozuk ya da $wanted sürümünün okuyamayacağı kadar yeni; hiçbir şey değişmedi" "$DATABASE is damaged, or too new for $wanted to read; nothing was changed"
+	# a switch keeps the database: one the release cannot read is refused before anything moves
+	elif [ -n "$PREV" ] && schema_changed "$RELEASE" "$PREV"; then
 		missing="$(schema_missing "$RELEASE" "$DB")" || fail "veritabanının şeması $(version_of "$RELEASE") ile karşılaştırılamadı" "the schema of the database could not be compared with $(version_of "$RELEASE")"
 		if [ -n "$missing" ]; then
 			log "$(version_of "$RELEASE") sürümünün okuduğu şu alanlar veritabanında yok: $(printf '%s' "$missing" | tr '\n' ',' | sed 's/,$//')" "the database lacks these fields that $(version_of "$RELEASE") reads: $(printf '%s' "$missing" | tr '\n' ',' | sed 's/,$//')"
-			fail "veritabanını daha yeni bir sürüm değiştirmiş, $(version_of "$RELEASE") okuyamıyor; önce o güncellemeden önceki kopyayı geri yükleyin (/var/backups/atc-server/pre-update-*.db)" "a newer release has changed the database and $(version_of "$RELEASE") cannot read it; first restore the copy from before that update (/var/backups/atc-server/pre-update-*.db)"
+			copy="$(copy_for "$RELEASE" /var/backups/atc-server)" ||
+				fail "veritabanını daha yeni bir sürüm değiştirmiş, $wanted okuyamıyor; /var/backups/atc-server içinde $wanted sürümünün okuyabileceği bir pre-update-*.db kopyası da yok" "a newer release has changed the database and $wanted cannot read it; nor is there a copy it can read among /var/backups/atc-server/pre-update-*.db"
+			fail "veritabanını daha yeni bir sürüm değiştirmiş, $wanted okuyamıyor. O güncellemeden önceki kopyayla dönmek için (panelin o günden sonraki kayıtları gider): sudo bash $APP_DIR/current/install/update.sh --id $ID --switch $RELEASE --database $copy" "a newer release has changed the database and $wanted cannot read it. To go back with the copy from before that update (what the panel recorded since is lost): sudo bash $APP_DIR/current/install/update.sh --id $ID --switch $RELEASE --database $copy"
 		fi
 		log "veritabanında $(version_of "$RELEASE") sürümünün bilmediği değişiklikler var; yalnızca tablo ya da sütun eklemişler, sürüm okuyabiliyor" "the database has changes $(version_of "$RELEASE") does not know; they only added tables or columns, so the release can read it"
 	fi
@@ -447,9 +479,24 @@ if [ -n "$SWITCH" ]; then
 	# set right at the next boot. It used to have neither, and a switch that went back left the
 	# settings as the other release had written them.
 	RECORDED=0
+	trap '' INT TERM HUP
+	if [ -n "$DATABASE" ]; then
+		# the way back of this switch: the database as it is now, with nobody writing to it any more
+		systemctl stop atc-panel
+		SNAPSHOT="/var/backups/atc-server/pre-update-$ID-$wanted-$(date -u +%Y%m%dT%H%M%SZ).db"
+		SCHEMA_CHANGED=1
+		if ! db_snapshot "$PREV" "$DB" "$SNAPSHOT"; then
+			rm -f "$SNAPSHOT"
+			systemctl start atc-panel
+			fail "veritabanının kopyası alınamadı; etkin sürüm değişmedi" "the database could not be copied; the active release was not changed"
+		fi
+	fi
 	if [ -n "$PREV" ] && [ "$PREV" != "$RELEASE" ] && [ -f "$APP_DIR/bin/atc-update-recover" ]; then
 		ATC_TXN_LIB=1 . "$APP_DIR/bin/atc-update-recover"
-		txn_begin "$PREV" "$RELEASE" "$(version_of "$RELEASE")" "" 0 "$NODE_BEFORE" || fail "geçiş kaydı diske yazılamadı; etkin sürüm değişmedi" "the record of the switch could not be written to the disk; the active release was not changed"
+		txn_begin "$PREV" "$RELEASE" "$wanted" "$SNAPSHOT" "$SCHEMA_CHANGED" "$NODE_BEFORE" || {
+			[ -z "$DATABASE" ] || systemctl start atc-panel
+			fail "geçiş kaydı diske yazılamadı; etkin sürüm değişmedi" "the record of the switch could not be written to the disk; the active release was not changed"
+		}
 		RECORDED=1
 	fi
 	switched=1
@@ -457,7 +504,17 @@ if [ -n "$SWITCH" ]; then
 	node="$(node_of "$RELEASE" || true)"
 	[ -z "$node" ] || point_node "$node" "$APP_DIR"
 	point_current "$RELEASE" "$APP_DIR"
-	if ! (cd "$RELEASE" && node scripts/setup.mjs --install --yes >/dev/null 2>&1); then
+	# after the release has moved: a cut before that leaves the database of the one that ran alone
+	if [ -n "$DATABASE" ]; then
+		stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+		if db_restore "$DATABASE" "$DB" "$stamp"; then
+			log "veritabanı $DATABASE kopyasına döndü; önceki $DB.failed-$stamp ve $SNAPSHOT olarak duruyor" "the database is back to the copy $DATABASE; the one before is kept as $DB.failed-$stamp and $SNAPSHOT"
+		else
+			log "veritabanı kopyası yerine konamadı: $DATABASE" "the copy of the database could not be put in place: $DATABASE"
+			switched=0
+		fi
+	fi
+	if [ "$switched" = 1 ] && ! (cd "$RELEASE" && node scripts/setup.mjs --install --yes >/dev/null 2>&1); then
 		log "$(version_of "$RELEASE") yapılandırmayı yazamadı" "$(version_of "$RELEASE") could not write the configuration"
 		switched=0
 	fi
@@ -469,8 +526,8 @@ if [ -n "$SWITCH" ]; then
 			state done "$PHASE"; log "$(version_of "$RELEASE") sürümüne geçildi" "switched to $(version_of "$RELEASE")"; exit 0
 		fi
 	fi
-	# the release did not come up: back to the one that ran, with its settings (the database was not
-	# touched)
+	# the release did not come up: back to the one that ran, with its settings (and its database, when
+	# a copy was put in its place)
 	if [ -n "$PREV" ] && [ "$PREV" != "$RELEASE" ]; then
 		log "panel $RELEASE ile sağlıklı açılmadı; $PREV sürümüne dönülüyor" "the panel did not start healthy with $RELEASE; going back to $PREV"
 		if [ "$RECORDED" = 1 ]; then

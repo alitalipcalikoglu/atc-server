@@ -449,7 +449,7 @@ test('the updater is told when the installer switched and went back by itself', 
 // regression: an update from the command line never told the panel, and what was changed while it
 // could still go back was lost with the database
 test('the panel is closed to changes until the installer can no longer go back', () => {
-	const order = ['\tchanges_close\n\tSNAPSHOT=', 'txn_phase healthy\nchanges_open'].map((s) => {
+	const order = ['\tchanges_close\n\tSNAPSHOT=', '\nset +e\nchanges_open'].map((s) => {
 		assert.ok(install.includes(s), s);
 		return install.indexOf(s);
 	});
@@ -748,7 +748,16 @@ test('the installer and the updater go back with the same functions', () => {
 	);
 	const from = (text, name) =>
 		text.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}$`, 'm'))?.[0];
-	const names = ['units_from', 'settings_back', 'settings_lost', 'panel_answers', 'panel_up'];
+	const names = [
+		'units_from',
+		'settings_back',
+		'settings_lost',
+		'panel_answers',
+		'panel_up',
+		'schema_missing',
+		'copy_fits',
+		'copy_for'
+	];
 	const library = update.slice(0, update.indexOf('[ "${ATC_UPDATE_LIB:-}" = 1 ] && return 0'));
 	const loaded = install.indexOf('. "$stage/install/update.sh"');
 	for (const name of names) {
@@ -759,4 +768,118 @@ test('the installer and the updater go back with the same functions', () => {
 	}
 	assert.match(fn('switch_back'), /units_from "\$PREV"/);
 	assert.match(fn('switch_back'), /panel_up "\$panel_port" "\$prev_version"/);
+});
+
+/** The part of the installer from one line to another, run in bash after `before`. */
+const part = (from, to, before, ...args) => {
+	const start = install.indexOf(from);
+	assert.ok(start >= 0, from);
+	const body = install.slice(start, install.indexOf(to, start) + to.length);
+	return spawnSync('bash', ['-c', `${before}\n${body}`, 'install', ...args], {
+		encoding: 'utf8',
+		env: { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH}` }
+	});
+};
+
+// regression: `--release <older one>` put a release in use that asks the database for what a
+// migration had dropped: it answered the health check and failed at the first page that looked there
+test('an older release that cannot read the database is refused before the build', () => {
+	const dir = tempDir('atc-older-');
+	const schema = (name, tags, cols) => {
+		mkdirSync(join(dir, name, 'drizzle/meta'), { recursive: true });
+		const entries = tags.map((tag, idx) => ({ idx, tag, when: 1000 * (idx + 1) }));
+		writeFileSync(join(dir, name, 'drizzle/meta/_journal.json'), JSON.stringify({ entries }));
+		const app = { name: 'app', columns: Object.fromEntries(cols.map((c) => [c, { name: c }])) };
+		writeFileSync(
+			join(dir, name, `drizzle/meta/000${tags.length - 1}_snapshot.json`),
+			JSON.stringify({ tables: { app } })
+		);
+	};
+	schema('old', ['0000_init'], ['id', 'note']);
+	schema('new', ['0000_init', '0001_drop_note'], ['id']);
+	const sql = (file, text) =>
+		spawnSync('python3', [
+			'-c',
+			'import sqlite3,sys; sqlite3.connect(sys.argv[1]).executescript(sys.argv[2])',
+			join(dir, file),
+			`CREATE TABLE __drizzle_migrations (created_at numeric); ${text}`
+		]);
+	sql('panel.db', 'CREATE TABLE app (id); INSERT INTO __drizzle_migrations VALUES (1000), (2000);');
+	sql('copy.db', 'CREATE TABLE app (id, note); INSERT INTO __drizzle_migrations VALUES (1000);');
+	const ask = (stage, running, database = '') =>
+		part(
+			'# A release from before a migration that dropped',
+			'\n\tfi\nfi\n',
+			[
+				'set -euo pipefail',
+				`ATC_UPDATE_LIB=1 . "${join(dirname(fileURLToPath(import.meta.url)), '../install/update.sh')}"`,
+				'die() { echo "$2" >&2; exit 1; }',
+				`copy_for() { echo named; }`,
+				`DB="$1/panel.db" stage="$1/${stage}" PREV="$1/${running}" version=1 DATABASE="${database && join(dir, database)}"`
+			].join('\n'),
+			dir
+		);
+	const refused = ask('old', 'new');
+	assert.equal(refused.status, 1);
+	assert.match(refused.stderr, /cannot read it; nothing was changed.*--database named/s);
+	assert.equal(ask('old', 'new', 'copy.db').status, 0);
+	assert.match(ask('old', 'new', 'panel.db').stderr, /not found/);
+	// an update is not asked about what its own migrations are going to add
+	const ahead = ask('new', 'old');
+	assert.equal(ahead.status, 0, ahead.stderr);
+});
+
+// regression: `atc update` built the new release with the Node the installer of the old one named,
+// and took none of the steps the new one brought
+test('a newer release is installed by its own installer', () => {
+	const dir = tempDir('atc-hand-');
+	for (const [name, version] of [
+		['running', '1.2.0'],
+		['stage', '1.10.0']
+	]) {
+		mkdirSync(join(dir, name));
+		writeFileSync(join(dir, name, 'package.json'), JSON.stringify({ version }));
+	}
+	writeFileSync(join(dir, 'stage/install.sh'), 'printf "<%s>" "$@"; exit 7');
+	const go = (version, wanted = version) => {
+		const start = install.indexOf('if [ -n "${WANTED:-}" ] && [ -f "$0" ]');
+		const body = install.slice(start, install.indexOf('\nfi\n', start) + 4);
+		writeFileSync(
+			join(dir, 'running/install.sh'),
+			`set -euo pipefail\nlog() { :; }\nstage="${dir}/stage" version=${version} WANTED=${wanted} REPLACE_CADDY="" DATABASE="" SETUP_ARGS=(--yes)\n${body}\necho stays`
+		);
+		return spawnSync('bash', [join(dir, 'running/install.sh')], {
+			encoding: 'utf8',
+			env: { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH}` }
+		});
+	};
+	const handed = go('1.10.0');
+	assert.equal(handed.stdout, `<--from><${dir}/stage><--yes>`, handed.stderr);
+	// what it ended with is what the update ended with
+	assert.equal(handed.status, 7);
+	assert.equal(go('1.2.0').stdout.trim(), 'stays');
+	assert.equal(go('1.1.0').stdout.trim(), 'stays');
+	// from a folder (--from) the installer that runs is the one of that folder
+	assert.equal(go('1.10.0', '').stdout.trim(), 'stays');
+});
+
+// regression: the disk was full when the record was to say that the release had answered: the update
+// ended as a failed one and was taken back, or the next restart took it back
+test('a healthy release stays although its record cannot be written', () => {
+	const start = install.indexOf('\ntxn_phase healthy');
+	const body = install.slice(start, install.indexOf('\nreturn 0\n', start) + 10);
+	assert.ok(start > 0 && body.length > 200);
+	const text = `set -euo pipefail
+log() { :; }; changes_open() { :; }; bash() { return 1; }; node() { return 1; }; install() { return 1; }
+txn_phase() { return 1; }; txn_end() { echo gone; }
+APP_DIR=/nonexistent release="$1" version=1 PREV=""
+end() {
+${body}}
+end`;
+	const r = spawnSync('bash', ['-c', text, 'install', tempDir('atc-healthy-')], {
+		encoding: 'utf8'
+	});
+	assert.equal(r.status, 0, r.stderr);
+	// left as it was, the record would take the release back at the next restart
+	assert.match(r.stdout, /^gone$/m);
 });

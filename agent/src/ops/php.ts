@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { defineOp, type OpContext } from './registry.ts';
 import { jobStep } from './stream.ts';
 import { downloadSummed } from '../download.ts';
+import { putInPlace } from '../part-file.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
 import { writeDurable } from '../os/system-file.ts';
 import { platform } from '../os/index.ts';
@@ -131,7 +132,7 @@ async function composer(ctx: Pick<OpContext, 'emit' | 'signal'>): Promise<void> 
 				ctx
 			);
 			await chmod(part, 0o755);
-			await rename(part, file);
+			await putInPlace(part, file);
 		} finally {
 			await rm(part, { force: true });
 		}

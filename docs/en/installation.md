@@ -99,7 +99,7 @@ sudo atc setup --print-setup-token
 
 If the address starts with `http://`, the connection is unencrypted and your first password travels over the network in the open. The output also prints the command that opens the page through an SSH tunnel. If you have no domain name, do the setup that way. If the address is an internal network address (as on AWS, Oracle and Google Cloud), write the server's public IP address instead. If the firewall is off, or if 80 and 443 are closed, the `WARNING` line says so.
 
-Options: `--lang en` makes the installer, and the `atc` commands after it, speak English (the default is `tr`; change it later with `sudo atc setup --lang en --yes` or `--lang tr`; the language of the panel does not depend on it). `--replace-caddy` confirms that Caddy on the server may leave its own configuration. `--port N` is the panel's internal port (default 3900; Caddy reaches the panel through its socket). `--release vX.Y.Z` is a specific version. `--no-ssl` means you have a domain name but want no certificate. `--ssl` (without a domain name) opens the panel at `https://<server-ip>` with a certificate that Caddy signs itself. `--token-file <file>` connects to GitHub with the token in that file (the `ATC_GITHUB_TOKEN` environment variable also works; read-only permission is enough). `--repo owner/name` takes the release from another repository. `--from <folder>` installs the source in that folder instead of downloading a release. The `ATC_NODE_VERSION` environment variable asks for a Node version other than the one the installer tries; do not use it unless you need to. All of them: `sudo bash install.sh --help`.
+Options: `--lang en` makes the installer, and the `atc` commands after it, speak English (the default is `tr`; change it later with `sudo atc setup --lang en --yes` or `--lang tr`; the language of the panel does not depend on it). `--replace-caddy` confirms that Caddy on the server may leave its own configuration. `--port N` is the panel's internal port (default 3900; Caddy reaches the panel through its socket). `--release vX.Y.Z` is a specific version. `--database <copy>`, when you go back to an older release, also puts the panel's database back to the copy from before that update ([Going back to the previous release after an update](#going-back-to-the-previous-release-after-an-update)). `--no-ssl` means you have a domain name but want no certificate. `--ssl` (without a domain name) opens the panel at `https://<server-ip>` with a certificate that Caddy signs itself. `--token-file <file>` connects to GitHub with the token in that file (the `ATC_GITHUB_TOKEN` environment variable also works; read-only permission is enough). `--repo owner/name` takes the release from another repository. `--from <folder>` installs the source in that folder instead of downloading a release. The `ATC_NODE_VERSION` environment variable asks for a Node version other than the one the installer tries; do not use it unless you need to. All of them: `sudo bash install.sh --help`.
 
 ## 5. Firewall
 
@@ -144,7 +144,7 @@ The health response must be `{"ok":true,"version":"<version>","db":"ok","setup":
 
 ## 9. Updating and reinstalling
 
-Running the same installation command again is safe: the app is updated to the latest release, and `/etc/atc-server` and `/var/lib/atc-server` are kept. Updating from the panel is enough for normal use. If you cannot sign in to the panel, `sudo atc update` does the same job from the command line: it downloads the newest release, verifies its digest and installs it.
+Running the same installation command again is safe: the app is updated to the latest release, and `/etc/atc-server` and `/var/lib/atc-server` are kept. Updating from the panel is enough for normal use. If you cannot sign in to the panel, `sudo atc update` does the same job from the command line: it downloads the release from the repository chosen in **Settings → Updates**, with the saved token and the waiting time set there, verifies its digest and installs it with the new release's own installer. If the setting cannot be read, it says so and installs the newest release of the default repository.
 
 Installation and updating protect the release that is running:
 
@@ -237,7 +237,16 @@ sudo bash /opt/atc-server/current/install/update.sh --id elle --switch /opt/atc-
 tail -n 30 /var/log/atc-server/update-elle.log
 ```
 
-After the switch, a health check is made. If it does not pass, it goes back to the release you left. The database stays as it is. If there is a change that the old release cannot read, the switch is refused without touching anything, and the log writes the reason. In that case, first restore the copy from before the update: `sudo atc restore /var/backups/atc-server/pre-update-….db`. The last three releases stay on the disk.
+After the switch, a health check is made. If it does not pass, it goes back to the release you left. The database stays as it is. If there is a change that the old release cannot read, the switch is refused without touching anything, and the log writes the reason and the command to run. The command is the same, with the copy from before the update at its end:
+
+```bash
+sudo bash /opt/atc-server/current/install/update.sh --id elle --switch /opt/atc-server/releases/<folder> \
+  --database /var/backups/atc-server/pre-update-….db
+```
+
+The panel stops, the copy is put in place and the old release starts with it. **What the panel recorded after that copy is lost** (sites added to it, settings, history). The sites, apps and databases themselves are not touched. The database you leave is kept in the same folder as a new `pre-update-….db`. Do not restore the copy on its own with `atc restore`: the new release that runs would change it again when it starts.
+
+The last three releases stay on the disk. To go back to an older one, use the installation command with `--release vX.Y.Z`. If that release cannot read the database either, the installer stops before the build and names the `--database` option to add.
 
 ### If the agent does not start
 
@@ -321,10 +330,13 @@ sudo atc uninstall --stop-hosting
 sudo docker ps -aq | xargs -r sudo docker rm -f
 sudo docker volume ls -q | xargs -r sudo docker volume rm
 sudo rm -rf /opt/atc-server /etc/atc-server /etc/atc-vpn-guards /var/lib/atc-server \
-  /var/log/atc-server /var/cache/atc-server /var/backups/atc-server /root/.pm2 \
+  /var/log/atc-server /var/cache/atc-server /var/backups/atc-server /var/backups/atc-restic \
+  /root/.pm2 /etc/caddy/atc-certs /var/lib/caddy \
   /srv/apps /srv/sites /srv/site-builds /srv/stacks /srv/atc-git /etc/caddy/atc.json \
   /var/log/caddy
 sudo userdel atc-panel; sudo userdel atc-build
 ```
+
+`/var/backups/atc-restic` is the panel's own backup repository and it has no password: it holds the key of all secrets, the panel's database, the database dumps and the files. If you made a repository in another folder of this server from the **Backups** page, or if this server keeps the backups of other panels, delete those folders too. `/etc/caddy/atc-certs` and `/var/lib/caddy` hold the private keys of the certificates.
 
 The server accounts of the apps and of the sites built on the server stay. You can see them with `getent passwd | grep -E '/srv/(apps|site-builds)'` and delete them with `sudo userdel <name>`. If you installed PHP, remove the versions in the **Apps › Versions** tab before the removal. Their packages, repository and nginx go too. If you do not want the Caddy and Docker packages, `sudo apt purge caddy docker-ce docker-ce-cli containerd.io` removes them. The remote backup repository is not touched.

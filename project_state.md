@@ -260,3 +260,4 @@
 | 248 | Yedeğe eksiksiz girme | bitti (2027-01-01) |
 | 249 | Veritabanı yedeğinin kapsamı | bitti (2027-01-01) |
 | 250 | Güvenlik duvarı, VPN ve sertifikalar | bitti (2027-01-01) |
+| 251 | Eski sürüme dönüş, komut satırından güncelleme, tam silme | bitti (2027-01-01) |

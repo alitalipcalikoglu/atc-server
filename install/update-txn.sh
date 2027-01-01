@@ -131,6 +131,18 @@ txn_stale() { # txn_stale <previous release> <new release>
 
 txn_systemctl() { ${ATC_SYSTEMCTL:-systemctl} "$@"; }
 
+# The server is up: the agent starts the recovery when an updater died, `atc doctor` names it too. At
+# a boot both units are only waiting for this script.
+txn_up() {
+	local unit
+	for unit in atc-agent atc-panel; do
+		case "$(txn_systemctl is-active "$unit" 2>/dev/null)" in
+			active | activating | reloading | deactivating | failed) return 0 ;;
+		esac
+	done
+	return 1
+}
+
 # Back to the release that ran: current, units, Caddy override, configuration, database.
 txn_roll_back() {
 	local prev="$1" restore_db="$2" snapshot schema db owner group stamp s u node
@@ -152,7 +164,9 @@ txn_roll_back() {
 	for u in atc-agent atc-panel pm2-root; do
 		[ -f "$prev/install/$u.service" ] && install -m 0644 "$prev/install/$u.service" "$TXN_UNITS/$u.service"
 	done
+	TXN_CADDY_MOVED=0
 	if [ -f "$TXN_DIR/caddy.conf" ]; then
+		cmp -s "$TXN_DIR/caddy.conf" "$TXN_UNITS/caddy.service.d/atc.conf" || TXN_CADDY_MOVED=1
 		install -d "$TXN_UNITS/caddy.service.d"
 		install -m 0644 "$TXN_DIR/caddy.conf" "$TXN_UNITS/caddy.service.d/atc.conf"
 	fi
@@ -206,7 +220,7 @@ txn_clean_leftovers() {
 }
 
 txn_recover() {
-	local phase prev new restore_db=1
+	local phase prev new restore_db=1 up=0 rc=0
 	# an installation, update or restore that runs now owns the record
 	if [ -d "$(dirname "$TXN_LOCK")" ]; then
 		exec 8>"$TXN_LOCK"
@@ -239,7 +253,15 @@ txn_recover() {
 			fi
 			# cut before the switch itself: the new release never ran, the database is the old one's
 			if [ "$phase" = switching ] && [ "$(readlink "$TXN_APP/current" 2>/dev/null)" = "$prev" ]; then restore_db=0; fi
-			txn_roll_back "$prev" "$restore_db" || { txn_log "the rollback failed; the record stays for the next try"; return 1; }
+			# A panel that runs would go on writing to the database that is moved away. Its restart is not
+			# waited for: the units are ordered after this one and start when it has ended.
+			if txn_up; then up=1; txn_systemctl stop atc-panel || true; fi
+			txn_roll_back "$prev" "$restore_db" || rc=1
+			if [ "$up" = 1 ]; then
+				txn_systemctl --no-block restart atc-agent atc-panel || true
+				[ "${TXN_CADDY_MOVED:-0}" = 0 ] || txn_systemctl --no-block restart caddy || true
+			fi
+			[ "$rc" = 0 ] || { txn_log "the rollback failed; the record stays for the next try"; return 1; }
 			txn_end
 			;;
 		*)

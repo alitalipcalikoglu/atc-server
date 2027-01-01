@@ -199,7 +199,9 @@ else
 	tell "  /var/cache/atc-server önbellek; uzak disklere henüz yüklenmemiş dosyalar da burada olabilir" "  /var/cache/atc-server cache; files not yet uploaded to remote disks may be here too"
 	tell "  /var/log/caddy        ziyaretçi günlükleri (IP adresleri)" "  /var/log/caddy        visitor logs (IP addresses)"
 	tell "  /etc/caddy/atc.json   panelin Caddy yapılandırması" "  /etc/caddy/atc.json   the panel's Caddy configuration"
+	tell "  /etc/caddy/atc-certs, /var/lib/caddy  sertifikalar ve özel anahtarları" "  /etc/caddy/atc-certs, /var/lib/caddy  certificates and their private keys"
 	tell "  /var/backups          yedekler; parolalı bir depo parolası olmadan açılamaz, parolanın sizde kayıtlı olduğundan emin olun" "  /var/backups          backups; a repository with a password cannot be opened without it, make sure you have it written down"
+	tell "  /var/backups/atc-restic  panelin kendi yedek deposu: parolasızdır, içinde şifreleme anahtarı ve veritabanları vardır; sunucuyu devrederken silin" "  /var/backups/atc-restic  the panel's own backup repository: it has no password and holds the encryption key and the databases; delete it when you hand the server over"
 	tell "Kalan hesaplar: atc-panel, atc-build ve uygulamaların hesapları. Kalan paketler: Caddy, kurduysanız Docker." "Accounts left behind: atc-panel, atc-build and those of the apps. Packages left behind: Caddy, and Docker if you installed it."
 	tell "Hepsini silen komutlar: docs/KURULUM.md, Tam silme bölümü." "The commands that delete all of it: docs/en/installation.md, the section on complete removal."
 fi

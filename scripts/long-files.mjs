@@ -9,7 +9,7 @@ export const LONG_FILES = {
 	'agent/src/ops/restic.ts': 'the ops on a repository; running and installing restic are apart',
 	'agent/src/ops/tasks.ts': 'one unit and timer per task: written, read and run',
 	'agent/src/os/ufw.ts': 'one interface, that of ufw: what it says beside what is asked of it',
-	'install.sh': [900, 'runs as one file from `curl | bash`'],
+	'install.sh': [960, 'runs as one file from `curl | bash`'],
 	'install/update.sh': 'one sequence: the steps of an update and the way back',
 	'scripts/soak.mjs': 'one run: the load and what is measured under it',
 	'src/lib/server/backup/backup-actions.ts': 'the actions of one page, apart from each other',
