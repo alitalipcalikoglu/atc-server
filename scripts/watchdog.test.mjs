@@ -35,14 +35,15 @@ test('a unit is ended after minutes in a row without an answer, not before', () 
 // regression: counted from /proc/uptime, which a container has of its own: started a month after the
 // machine, every unit in it was "just started" for a month, and one that hung was left hanging
 test('the age of a unit is counted on the clock systemd stamps with', async () => {
-	const now = Number(process.hrtime.bigint() / 1000n);
-	const shown = (since) => async () => ({
+	// (half the age of the machine, which may have started a minute ago)
+	const since = Math.round(Number(process.hrtime.bigint()) / 2000);
+	const shown = async () => ({
 		ok: true,
 		stdout: `ActiveState=active\nSubState=running\nActiveEnterTimestampMonotonic=${since}\n`
 	});
-	const look = await unitLook('atc-panel', shown(now - 500_000_000));
+	const look = await unitLook('atc-panel', shown);
 	assert.equal(look.active, true);
-	assert.ok(Math.abs(look.uptimeSec - 500) < 5, String(look.uptimeSec));
+	assert.ok(Math.abs(look.uptimeSec - since / 1e6) < 5, String(look.uptimeSec));
 	assert.doesNotMatch(
 		readFileSync(new URL('../install/watchdog.mjs', import.meta.url), 'utf8'),
 		/readFile\('\/proc\/uptime'/
