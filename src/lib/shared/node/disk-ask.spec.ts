@@ -208,3 +208,58 @@ it('takes "not there" as an answer of the disk, and a failed read as none', asyn
 		else expect(again).toMatchObject({ disk: '8:2' });
 	}
 });
+
+/** This process does nothing at all for so long, as on a server that stood still. */
+const standStill = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// regression: the question that stood behind a link kept a rest of its own, and a `stat` that was
+// ended because the server stood still counted as a disk that refused
+it('rests no disk, behind a link or not, because the server stood still', async () => {
+	let slow = true;
+	const remote = vi.fn((_: string, ms: number) =>
+		slow
+			? new Promise<DiskAnswer>((_, no) => setTimeout(() => no(new Error('ended')), ms))
+			: Promise.resolve(answer)
+	);
+	const ask = diskAsker({ mounts, real, remote, answerMs: 20 });
+	const first = Promise.all([ask('/srv/link/a'), ask('/mnt/nas/b')]);
+	await new Promise((r) => setTimeout(r, 2));
+	standStill(1200);
+	expect(await first).toEqual([null, null]);
+	await new Promise((r) => setTimeout(r, 5));
+	slow = false;
+	expect(await ask('/mnt/nas/b')).toMatchObject({ disk: '0:50' });
+	expect(await ask('/srv/link/a')).toMatchObject({ disk: '0:50' });
+});
+
+it('leaves the rest of a network disk to the disk, not to the links that lead to it', async () => {
+	let at = 0;
+	let ok = false;
+	const remote = vi.fn(() => (ok ? Promise.resolve(answer) : Promise.reject(new Error('EIO'))));
+	const ask = diskAsker({ mounts, real, remote, answerMs: 50, now: () => at });
+	expect(await ask('/srv/link/a')).toBeNull();
+	expect(await ask('/srv/link/a')).toBeNull();
+	expect(remote).toHaveBeenCalledTimes(1);
+	ok = true;
+	at = 31_000;
+	expect(await ask('/srv/link/a')).toMatchObject({ disk: '0:50' });
+});
+
+it('leaves a disk that is late every time alone for longer and longer', async () => {
+	let at = 0;
+	const late: ((a: DiskAnswer) => void)[] = [];
+	const local = vi.fn(() => new Promise<DiskAnswer>((r) => late.push(r)));
+	const ask = diskAsker({ mounts, real, local, answerMs: 10, now: () => at });
+	const asked = async (when: number) => {
+		at = when;
+		await ask('/srv/a');
+		for (const r of late.splice(0)) r(answer);
+		await new Promise((r) => setImmediate(r));
+		return local.mock.calls.length;
+	};
+	expect(await asked(0)).toBe(1);
+	// its late answer ended the first rest, not the second one
+	expect(await asked(1000)).toBe(2);
+	expect(await asked(2000)).toBe(2);
+	expect(await asked(62_000)).toBe(3);
+});

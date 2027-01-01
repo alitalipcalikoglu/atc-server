@@ -3676,6 +3676,7 @@
 			}
 		}
 	],
+	"backup_run_docker": "The data of Docker apps and containers is backed up too.",
 	"backup_run_keeps": "Services keep running.",
 	"backup_run_stops": [
 		{

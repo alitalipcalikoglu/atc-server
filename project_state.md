@@ -256,7 +256,7 @@
 | 244 | Yedek hizmeti: sunucu tarafı | bitti (2027-01-01, 1.94.0) |
 | 245 | Yedek hizmeti: sayfa ve bağlantı kodu | bitti (2027-01-01, 1.94.0) |
 | 246 | Yedek hizmeti: izleme | bitti (2027-01-01, 1.94.0) |
-| 247 | Yedek hizmeti: gerçek deneme ve belgeler | kod, belge ve gerçek Docker denemesi bitti (2027-01-01, 1.94.0); iki panel arasındaki canlı deneme sırada |
+| 247 | Yedek hizmeti: gerçek deneme ve belgeler | kod, belge ve gerçek Docker denemesi bitti (2027-01-01, 1.94.0); canlı deneme bitti (2027-01-02, 1.95.1): kurulum, kodla bağlanma, yedek, silme reddi, boyut sınırı ve geri yükleme |
 | 248 | Yedeğe eksiksiz girme | bitti (2027-01-01, 1.95.0) |
 | 249 | Veritabanı yedeğinin kapsamı | bitti (2027-01-01, 1.95.0) |
 | 250 | Güvenlik duvarı, VPN ve sertifikalar | bitti (2027-01-01, 1.95.0) |

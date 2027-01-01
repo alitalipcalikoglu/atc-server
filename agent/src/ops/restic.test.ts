@@ -20,6 +20,7 @@ import {
 import { assetFor } from './restic-install.ts';
 import {
 	exitMeaning,
+	failFrom,
 	cacheArgs,
 	goMemoryLimit,
 	RESTIC_LIMITS,
@@ -110,6 +111,17 @@ describe('restic helpers', () => {
 		expect(exitMeaning(11)).toBe('locked');
 		expect(exitMeaning(12)).toBe('wrong_password');
 		expect(exitMeaning(7)).toBe('failed');
+	});
+
+	it('says what the number 507 of a backup server means', () => {
+		const said = (stderr: string) =>
+			failFrom({ code: 1, stdout: '', stderr, exitError: null }, 'restic backup').message;
+		expect(
+			said(
+				'Fatal: unable to save snapshot: unexpected HTTP response (507): 507 Insufficient Storage'
+			)
+		).toContain('has used up its room on the backup server');
+		expect(said('Fatal: unexpected HTTP response (502): 502 Bad Gateway')).not.toContain('room');
 	});
 
 	it('maps snapshots and release assets', () => {

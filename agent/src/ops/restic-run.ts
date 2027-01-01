@@ -401,5 +401,9 @@ export function failFrom(r: RunResult, what: string): AgentError {
 					: meaning === 'cancelled'
 						? 'cancelled'
 						: 'exec_failed';
-	return new AgentError(code, `${what}: ${msg}`, { exit: r.code, meaning });
+	// the limit of a server on a backup server: restic says no more than the number
+	const full = /\(507\)/.test(msg)
+		? ' (this server has used up its room on the backup server)'
+		: '';
+	return new AgentError(code, `${what}: ${msg}${full}`, { exit: r.code, meaning });
 }

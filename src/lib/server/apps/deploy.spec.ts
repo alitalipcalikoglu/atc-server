@@ -313,7 +313,8 @@ describe('runDeploy', () => {
 			'prune'
 		]);
 		const script = runs[3][0].args[1];
-		expect(script).toContain("for p in 'uploads' 'prisma/app.db'; do");
+		expect(script).toContain('for p in "$@"; do');
+		expect(runs[3][0].args.slice(3)).toEqual(['uploads', 'prisma/app.db']);
 		expect(script).toContain("dir='/srv/apps/shop'; rel=");
 		expect(script).toContain('mode=fresh');
 		expect(script).toContain('ln -sfn "$s" "$r"');

@@ -192,10 +192,8 @@ export const fakeAgent: AgentLike = checked({
 			}
 			case 'restic.stats':
 				return {
-					totalSize: 50_331_648,
-					totalFileCount: 1200,
-					snapshotsCount: openStore((params as OpParams<'restic.stats'>).repo).snapshots.length,
-					rawSize: 12_582_912
+					storedSize: 12_582_912,
+					snapshotsCount: openStore((params as OpParams<'restic.stats'>).repo).snapshots.length
 				} as OpResult<typeof op>;
 			case 'restic.unlock':
 				return { ok: true } as OpResult<typeof op>;

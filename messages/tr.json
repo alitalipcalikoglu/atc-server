@@ -2941,6 +2941,7 @@
 	"backup_duration_seconds": "{seconds} sn",
 	"backup_run_confirm_title": "Şimdi yedeklensin mi?",
 	"backup_run_confirm_desc": "Şu dizinler yedeklenir: {paths}. Ayrıca {databases} veritabanının yedeği alınır. Ardından saklama kuralı uygulanır.",
+	"backup_run_docker": "Docker uygulamalarının ve kapsayıcıların verisi de yedeklenir.",
 	"backup_run_keeps": "Servisler çalışmaya devam eder.",
 	"backup_run_stops": "Yedek sırasında durdurulacaklar listesindeki {count} öğe kısa süre durur, diğerleri çalışmaya devam eder.",
 	"backup_run_submit": "Yedeklemeyi başlat",

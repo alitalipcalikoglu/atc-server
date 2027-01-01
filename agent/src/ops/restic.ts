@@ -691,38 +691,18 @@ defineOp('restic.dump', async ({ repo, snapshot, path, outFile }, ctx) => {
 });
 
 defineOp('restic.stats', async ({ repo }) => {
-	// raw-data gives the on-disk size and the snapshot count, restore-size the logical size and
-	// file count. One after the other: each walk loads the index of the repository and reads the
-	// trees of every snapshot, and side by side they took twice the memory for a figure on a card.
+	// what the repository stores: packed, and what two snapshots share counted once. The size of all
+	// its snapshots restored says nothing of the room it takes, and costs a walk through each of them
 	const r = await runRestic(['stats', '--no-lock', '--mode', 'raw-data'], {
 		repo,
 		timeoutMs: 600_000
 	});
 	if (r.code !== 0) throw failFrom(r, 'restic stats');
-	const files = await runRestic(['stats', '--no-lock', '--mode', 'restore-size'], {
-		repo,
-		timeoutMs: 600_000
-	});
 	const j = JSON.parse(r.stdout.split('\n').find((l) => l.startsWith('{')) ?? '{}') as {
 		total_size?: number;
-		total_file_count?: number;
 		snapshots_count?: number;
 	};
-	const f =
-		files.code === 0
-			? (JSON.parse(files.stdout.split('\n').find((l) => l.startsWith('{')) ?? '{}') as {
-					total_size?: number;
-					total_file_count?: number;
-				})
-			: {};
-	return {
-		totalSize: f.total_size ?? j.total_size ?? 0,
-		totalFileCount: f.total_file_count ?? 0,
-		snapshotsCount: j.snapshots_count ?? 0,
-		rawSize: j.total_size ?? null,
-		// the second count did not come: the size above is the stored one, and is said to be so
-		...(files.code === 0 ? {} : { incomplete: true })
-	};
+	return { storedSize: j.total_size ?? 0, snapshotsCount: j.snapshots_count ?? 0 };
 });
 
 defineOp('restic.unlock', async ({ repo }) => {

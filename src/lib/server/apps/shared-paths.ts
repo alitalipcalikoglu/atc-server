@@ -65,7 +65,8 @@ export function sharedSteps(
 	o: { mode: SharedMode; release: string; live?: string | null }
 ): JobStep[] {
 	if (paths.length === 0) return [];
-	const each = `for p in ${paths.map(shq).join(' ')}; do`;
+	// the paths are arguments of the script: written into it, many of them made it longer than one may be
+	const each = 'for p in "$@"; do';
 	const skip = `  case "$p/" in ${RESERVED}) continue;; esac`;
 	const script = [
 		'set -e',
@@ -145,7 +146,15 @@ export function sharedSteps(
 		'  echo "$p -> shared/$p"',
 		'done'
 	].join('\n');
-	return [{ name: 'shared', cmd: 'bash', args: ['-c', script], timeoutMs: 120_000, okCodes: [0] }];
+	return [
+		{
+			name: 'shared',
+			cmd: 'bash',
+			args: ['-c', script, 'shared', ...paths],
+			timeoutMs: 120_000,
+			okCodes: [0]
+		}
+	];
 }
 
 /**

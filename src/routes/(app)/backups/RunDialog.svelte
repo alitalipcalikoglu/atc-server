@@ -58,6 +58,7 @@
 				paths: data.selection.paths.join(', '),
 				databases: dbCount
 			}),
+			...(data.plan.includeDocker ? [m.backup_run_docker()] : []),
 			stops ? m.backup_run_stops({ count: stops }) : m.backup_run_keeps()
 		].join(' ')}
 		action={act('run')}

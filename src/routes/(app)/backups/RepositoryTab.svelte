@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { sizeLabel } from '#lib/size-label.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
@@ -18,7 +17,7 @@
 	import Notice from '#lib/components/app/Notice.svelte';
 	import type { ActiveBackup } from '#lib/backups.js';
 	import { repoDisk, runState } from '#lib/backup-labels.js';
-	import { formatDateTime } from '#lib/format.js';
+	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import { href } from '#lib/href.js';
 	import type { BackupData, RepoView } from '#lib/server/backup/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -54,7 +53,7 @@
 		{#if r.stats}
 			<Muted as="span" data-testid="repo-size">
 				{m.backup_repo_size({
-					size: sizeLabel(r.stats.size, r.stats.partial),
+					size: formatBytes(r.stats.size),
 					snapshots: r.stats.snapshots
 				})}
 			</Muted>

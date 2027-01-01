@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { ops } from '#lib/shared/agent/ops.js';
 import { pruneStep } from '#lib/server/apps/deploy-steps.js';
 import { sharedSteps, unmovedIn, unmovedStep, type SharedMode } from './shared-paths.js';
 
@@ -389,4 +390,15 @@ describe('pruneStep', () => {
 		expect(readdirSync(join(dir, 'releases')).sort()).toEqual(names.slice(2));
 		expect(tree(join(dir, 'shared'))).toEqual([]);
 	});
+});
+
+// regression: every kept path stood in the script twice, and fifty long ones made it longer than
+// the agent takes: the app could not be deployed any more
+it('takes as many kept paths as the form does, each as long as it may be', () => {
+	const paths = Array.from({ length: 50 }, (_, i) => `${i}-`.padEnd(200, 'x'));
+	const steps = sharedSteps(dir, rel('a'), paths, { mode: 'fresh', release: 'a' });
+	const job = { lockKey: 'a', user: 'app-a', cwd: dir, steps };
+	expect(ops['job.runSteps'].params.safeParse(job).error?.issues ?? []).toEqual([]);
+	expect(run('a', paths, 'fresh').code).toBe(0);
+	expect(paths.every((p) => isLink(join(rel('a'), p)))).toBe(true);
 });

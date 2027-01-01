@@ -1,7 +1,7 @@
 // The databases of the panel in a backup: the real dump of each engine through `docker exec` into a
 // real restic repository. The agent's operations run from this checkout in this process. Root only;
 // everything it makes is removed at the end.
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -85,5 +85,24 @@ describe.skipIf(!ready)('databases in a backup', () => {
 		});
 		// (the rows of PostgreSQL are packed, its statements are not)
 		expect(readFileSync(outFile, 'utf8')).toMatch(/create table .*kept/i);
+	});
+
+	// regression: the page showed the size of every snapshot restored, 28 GB for a folder of 873 MB
+	it('tells the room a repository takes, not the size of its snapshots restored', async () => {
+		const data = join(state.dataDir, 'data');
+		mkdirSync(data);
+		writeFileSync(join(data, 'zeros'), Buffer.alloc(20 * 1024 * 1024));
+		const repo = {
+			kind: 'local' as const,
+			path: join(state.dataDir, 'room'),
+			password: 'x'.repeat(20)
+		};
+		await agent.call('restic.init', { repo, ownFolder: true });
+		for (let i = 0; i < 2; i++)
+			await agent.call('restic.backup', { repo, paths: [data], exclude: [], tags: ['files'] });
+		const { storedSize, snapshotsCount } = await agent.call('restic.stats', { repo });
+		expect(snapshotsCount).toBe(2);
+		expect(storedSize).toBeGreaterThan(0);
+		expect(storedSize).toBeLessThan(1024 * 1024);
 	});
 });

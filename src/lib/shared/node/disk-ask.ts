@@ -60,6 +60,8 @@ export const isNetwork = (m: Pick<Mount, 'type'>): boolean => NETWORK.test(m.typ
 export const ANSWER_MS = 3000;
 const REST_MS = 30_000;
 const REST_MAX_MS = 600_000;
+/** A timer that comes this much too late: this process stood still, which says nothing of the disk. */
+const STOOD_MS = 1000;
 /** An answer of a network disk holds this long: each one costs a process. */
 const KEEP_MS = 2000;
 /**
@@ -129,7 +131,9 @@ export function diskAsker({
 	answerMs = ANSWER_MS,
 	now = Date.now
 }: Deps = {}): DiskAsk {
-	type Open = { answer: Promise<DiskAnswer | null>; late: boolean; disk?: string };
+	/** `over`: it went on to a network disk, which has a question and a rest of its own. */
+	type About = { disk?: string; over?: boolean };
+	type Open = About & { answer: Promise<DiskAnswer | null>; late: boolean };
 	const open = new Map<string, Open>();
 	const resting = new Map<string, { until: number; ms: number }>();
 	const kept = new Map<string, { at: number; answer: DiskAnswer }>();
@@ -152,6 +156,7 @@ export function diskAsker({
 		resting.set(key, { until: now() + ms, ms });
 	};
 
+	const stoodStill = (since: number, ms: number) => performance.now() - since > ms + STOOD_MS;
 	const inTime = <T>(answer: Promise<T>): Promise<T | 'late'> => {
 		let timer: NodeJS.Timeout | undefined;
 		const late = new Promise<'late'>((r) => (timer = setTimeout(() => r('late'), answerMs)));
@@ -161,7 +166,7 @@ export function diskAsker({
 	/** One question at a time under `key`; whoever asks meanwhile gets the same answer. */
 	async function once(
 		key: string,
-		question: (q: { disk?: string }) => Promise<DiskAnswer | null>,
+		question: (q: About) => Promise<DiskAnswer | null>,
 		fresh = false
 	): Promise<DiskAnswer | null> {
 		let q = open.get(key);
@@ -171,26 +176,29 @@ export function diskAsker({
 		}
 		if (q?.late || (resting.get(key)?.until ?? 0) > now()) return null;
 		if (!q) {
-			const about: { disk?: string } = {};
+			const about: About = {};
 			const mine: Open = Object.assign(about, { answer: question(about), late: false });
 			q = mine;
 			open.set(key, mine);
-			// A late answer is one: the server stood still, not the disk. The rest is over with it
+			// The first time a late answer ends the rest. A disk that is late again and again rests
+			// longer each time, until it answers in time
 			const settled = (answered: boolean) => {
 				open.delete(key);
-				if (answered) resting.delete(key);
+				const r = resting.get(key);
+				if (answered && r?.ms === REST_MS) r.until = now();
 			};
 			mine.answer.then(
 				(a) => settled(a !== null),
 				(e: NodeJS.ErrnoException) => settled(e.code === 'ENOENT' || e.code === 'ENOTDIR')
 			);
 		}
+		const since = performance.now();
 		const answer = await inTime(q.answer);
 		if (answer !== 'late') {
 			if (answer) resting.delete(key);
 			return answer;
 		}
-		if (!q.late) rest(key);
+		if (!q.late && !q.over && !stoodStill(since, answerMs)) rest(key);
 		q.late = true;
 		return null;
 	}
@@ -229,9 +237,16 @@ export function diskAsker({
 		if (last && now() - last.at < KEEP_MS) return last.answer;
 		// asked by its own top: every path on it has the same room
 		const key = `there ${m.point}`;
+		const ms = answerMs * 0.9;
 		const answer = await once(
 			key,
-			() => remote(m.point, answerMs * 0.9).catch(() => (rest(key), null)),
+			() => {
+				const since = performance.now();
+				return remote(m.point, ms).catch(() => {
+					if (!stoodStill(since, ms)) rest(key);
+					return null;
+				});
+			},
 			fresh
 		);
 		if (!answer) return null;
@@ -249,7 +264,7 @@ export function diskAsker({
 		// it does not answer for another path of it
 		if (named && [...open.values()].some((q) => q.late && q.disk === named.id)) return null;
 		// a link may lead to another disk, a dead one included
-		const question = async (about: { disk?: string }): Promise<DiskAnswer | null> => {
+		const question = async (about: About): Promise<DiskAnswer | null> => {
 			if (!(await thread())) {
 				if (processes >= PROCESSES) return null;
 				processes++;
@@ -262,6 +277,7 @@ export function diskAsker({
 						about.disk = there?.id;
 						return { ...(await remote(at, answerMs * 0.45)), ...(there ? { disk: there.id } : {}) };
 					}
+					about.over = true;
 					return await overNetwork(there, fresh);
 				} finally {
 					processes--;
@@ -278,6 +294,7 @@ export function diskAsker({
 			} finally {
 				freeThread();
 			}
+			about.over = true;
 			return overNetwork(m, fresh);
 		};
 		return once(`here ${path}`, question, fresh);

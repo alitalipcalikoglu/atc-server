@@ -8,6 +8,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 - **MySQL yedekleri.** 1.95.0 ve 1.95.1'de, panelde oluşturulan MySQL veritabanları yedeğe girmiyor, yedek "Too big" hatasıyla başarısız görünüyordu. Yeniden yedekleniyorlar. Bu sürümlerden birini kullandıysanız güncelledikten sonra bir yedek başlatın. MariaDB, PostgreSQL ve uygulamaların kendi MySQL'i etkilenmedi.
 - **Kısa donmadan sonra dosyalar.** Sunucu birkaç saniye donduğunda panel çalışan diski yarım dakika boyunca "yanıt vermiyor" sayıyor, dosya indirme ve listeleme bu sürede hata veriyordu. Diskin yanıtı gelince artık hemen sürer.
+- **Çok sayıda kalıcı yol.** Kalıcı yolları uzun ve çok olan bir uygulama dağıtılamıyordu. Formun kabul ettiği kadar yol artık çalışır.
+- **Dolan yedek yeri.** Yedek sunucusunda bu sunucuya ayrılan yer dolduğunda yedeğin hatası bunu yazar.
+- **Depo boyutu.** Yedekler sayfası, deponun diskte kapladığı yeri gösterir. Önce bütün anlık görüntülerin geri yüklenmiş boyutu yazıyordu; 873 MB'lık bir depo 28 GB görünüyordu. Ölçüm de daha kısa sürer.
+- **Yedek penceresi.** "Şimdi yedekle" penceresi, Docker uygulamalarının verisinin de yedeklendiğini söyler.
 
 ## [1.95.1] - 2027-01-01
 
