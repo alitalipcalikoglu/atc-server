@@ -602,4 +602,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 260 | Küçük hatalar | Çok süreçli uygulama, üretilen Dockerfile, uluslararası alan adları, bildirim kanalı, LXC’de bekçi ve ileri tarihli deneme kaydı doğru çalışır. |
 | 261 | Kullanılmayan kod ve sürüm boyutu | Kimsenin okumadığı alanlar ve ayarlar silinir, iki kopya tek yere iner; sürümde yalnız Linux’un yüklediği modüller kalır; saklama kuralı rastgele geçmişlerle sınanır. |
 | 262 | Uzun yük testinin ve canlı yedeğin bulguları | MySQL veritabanları yeniden yedeğe girer; donan sunucuda çalışan disk, yanıtı gelince yeniden kullanılır; testlerin sahte ajanı yedek isteklerini gerçek şemayla denetler; çok sayıda kalıcı yol dağıtımı durdurmaz. |
-| 263 | Biten işten sonuca | İş penceresi ve iş listesi, biten işin yaptığı şeyin sayfasına götüren bir düğme gösterir; hedefler tek tabloda (`job-kinds.ts`) durur. |
+| 263 | Biten işten sonuca, güncellemede kesintisiz panel | İş penceresi ve iş listesi, biten işin yaptığı şeyin sayfasına götüren bir düğme gösterir; hedefler tek tabloda (`job-kinds.ts`) durur. |

@@ -7,9 +7,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Eklenenler
 
 - **İş bitince sonuca git.** Bir işin penceresi, iş bitince "Kapat"ın yanında sonucun sayfasına götüren bir düğme gösterir: depodan alınan veritabanı yedeği, açılan yedeğin içeriği, geri yüklenen uygulama, site, veritabanı ya da klasör, kopyalanan dosyaların klasörü, yeni kapsayıcı ve veritabanı, dağıtılan uygulama. Sağ alttaki iş listesinde de vardır. Zaten o sayfadaysanız ya da pencere kapanınca size bir parola gösterilecekse düğme çıkmaz. Veritabanı yedeği alınırken çıkan ve "Kapat"ın üstünü örten bildirim kalktı.
+- **Yedek hizmetinde kısa saklama.** Bir sunucunun yedekleri 7 ya da 15 gün de saklanabilir.
 
 ### Düzeltmeler
 
+- **Güncelleme sırasında panel.** Güncelleme paneli yeniden başlatırken başka bir sayfaya geçen, "Sunucuya ulaşılamıyor" ekranına düşüyordu. İstekler artık panel açılana kadar en çok 15 saniye bekler. Düzeltme bu sürüm kurulduktan sonraki güncellemelerde görülür.
 - **Kısa donma.** Sunucu üç saniye kadar donduğunda ağ diskleri bir dakikaya kadar "yanıt vermiyor" sayılabiliyordu. Uyuyan bir disk de günde bir sorulduğunda her gün daha uzun süre beklemeye alınıyordu.
 - **Yedek penceresi.** "Şimdi yedekle" penceresi yalnız panelden açılan kapsayıcıların yedeklendiğini açıkça yazar.
 

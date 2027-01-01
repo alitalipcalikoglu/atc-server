@@ -13,7 +13,7 @@ const connection = z
 	.strict();
 export type DepotConnection = z.infer<typeof connection>;
 
-export const DEPOT_KEEP_DAYS = [30, 90, 180, 365] as const;
+export const DEPOT_KEEP_DAYS = [7, 15, 30, 90, 180, 365] as const;
 /** After how many days without a backup the owner is told; 0: never. */
 export const DEPOT_QUIET_DAYS = [2, 4, 9, 35, 0] as const;
 export type DepotState = 'off' | 'running' | 'starting' | 'unhealthy' | 'stopped' | 'unknown';

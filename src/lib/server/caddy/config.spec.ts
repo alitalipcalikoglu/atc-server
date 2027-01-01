@@ -190,6 +190,18 @@ describe('where Caddy writes', () => {
 // regression: Caddy sent the panel's visitors to its port, which a hosted app could take while the
 // panel restarted, and their passwords went with them
 describe('the socket of the panel', () => {
+	// regression: only targets with a port were waited for, and every update of the panel showed
+	// whoever was using it the screen "the server cannot be reached"
+	it('is waited for while the panel starts again', () => {
+		const text = JSON.stringify(
+			generateCaddyConfig(
+				{ domain: 'panel.test', port: 3900, socket: '/run/atc-panel/panel.sock', tls: true },
+				[]
+			)
+		);
+		expect(text).toContain('"load_balancing":{"try_duration":"15s"');
+	});
+
 	it('is where every question to the panel goes, and nobody is sent to its port', () => {
 		const text = JSON.stringify(
 			generateCaddyConfig(

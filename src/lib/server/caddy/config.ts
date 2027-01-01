@@ -75,6 +75,8 @@ export const UPSTREAM_IDLE = '4s';
 const PLAIN_TRANSPORT: Route = { protocol: 'http', keep_alive: { idle_timeout: UPSTREAM_IDLE } };
 /** How long a request waits for a target on this server that takes no connection yet. */
 export const START_WAIT = '5s';
+/** The same for the panel: an update starts it again, on a small server not within five seconds. */
+export const PANEL_WAIT = '15s';
 
 type ProxyOpts = {
 	websocketFriendly?: boolean;
@@ -89,7 +91,12 @@ function proxyHandler(upstream: string, opts: ProxyOpts = {}): Route {
 	const secure = upstream.startsWith('https://');
 	const address = secure ? upstream.slice('https://'.length) : upstream;
 	const tls = secure ? tlsUpstream(address, opts.verify) : null;
-	const local = /^(localhost|127\.\d+\.\d+\.\d+):/.test(address);
+	// the panel has a socket, every other target on this server a port
+	const wait = address.startsWith('unix/')
+		? PANEL_WAIT
+		: /^(localhost|127\.\d+\.\d+\.\d+):/.test(address)
+			? START_WAIT
+			: null;
 	return {
 		handler: 'reverse_proxy',
 		upstreams: [{ dial: address }],
@@ -97,7 +104,7 @@ function proxyHandler(upstream: string, opts: ProxyOpts = {}): Route {
 		// A target on this server that does not take the connection is starting (a deploy, a
 		// restart, an update of the panel): the request waits for it instead of answering 502. No
 		// connection means nothing of the request reached the target, so a POST waits as safely.
-		...(local ? { load_balancing: { try_duration: START_WAIT, try_interval: '250ms' } } : {}),
+		...(wait ? { load_balancing: { try_duration: wait, try_interval: '250ms' } } : {}),
 		...(opts.websocketFriendly ? { stream_close_delay: STREAM_CLOSE_DELAY } : {}),
 		headers: {
 			request: {

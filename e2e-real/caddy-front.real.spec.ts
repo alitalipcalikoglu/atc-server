@@ -81,6 +81,9 @@ async function serve(
 	sites: Partial<Site>[],
 	opts: Parameters<typeof generateCaddyConfig>[3] & {
 		port: number;
+		/** The panel's own address and socket. */
+		domain?: string;
+		socket?: string;
 		passwordKey?: string;
 		bin?: string;
 		/** Into the Caddy that runs, as the panel does it. */
@@ -89,7 +92,8 @@ async function serve(
 ): Promise<void> {
 	const config = generateCaddyConfig(
 		{
-			domain: null,
+			domain: opts.domain ?? null,
+			socket: opts.socket,
 			port: opts.port,
 			tls: false,
 			proxyToken: 'tok',
@@ -797,3 +801,15 @@ describe.skipIf(!needs(FILTER_BIN !== null, 'the Caddy of ATC_CADDY_FILTER is no
 		});
 	}
 );
+
+// regression: the socket was not waited for, and every update of the panel answered 502
+it('holds a request to the panel until the panel has started again', async () => {
+	const socket = join(dir, 'panel.sock');
+	await serve([], { port: 1, domain: 'panel.test', socket });
+	const answer = ask('panel.test', '/apps');
+	await new Promise((r) => setTimeout(r, 1500));
+	const panel = http.createServer(echo('panel'));
+	servers.push(panel);
+	await new Promise<void>((r) => panel.listen(socket, r));
+	expect(await answer).toMatchObject({ status: 200, body: { name: 'panel', url: '/apps' } });
+});
