@@ -5,7 +5,7 @@
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import UndoNote from './UndoNote.svelte';
-	import { toast } from '#lib/toast.js';
+	import { toastSaved } from '#lib/saved-toast.js';
 	import { act } from '#lib/action-url.js';
 	import { actionOptions, protoOptions } from '#lib/security-labels.js';
 	import { ruleRefuses } from '#lib/shared/undo-rules.js';
@@ -32,7 +32,7 @@
 	description={m.security_rule_add_desc()}
 	action={act('addRule')}
 	submitLabel={m.security_rule_add_submit()}
-	onsuccess={() => toast.success(m.security_rule_added({ port: rulePort }))}
+	onsuccess={(d: { warning?: string }) => toastSaved(d, m.security_rule_added({ port: rulePort }))}
 >
 	{#snippet children(errors: Record<string, string>)}
 		<SelectField

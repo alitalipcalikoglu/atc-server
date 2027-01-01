@@ -49,13 +49,15 @@ async function write(path: string, value: unknown): Promise<void> {
 	await writeDurable(path, JSON.stringify(value), { mode: 0o600 });
 }
 
+/** What went with the change, if the area can name it. */
+type Lost = Pick<UndoDone, 'gone'> | void;
 /** How the earlier state of an area is put back; each area says so where its changes are made. */
-const restorers = new Map<UndoArea, (restore: unknown) => Promise<void>>();
+const restorers = new Map<UndoArea, (restore: unknown) => Promise<Lost>>();
 /** What is left to do once the administrator keeps the change (`onKept`). */
 const finishers = new Map<UndoArea, (restore: unknown) => Promise<void>>();
-type Of<R> = (state: R) => Promise<void>;
-export function onUndo<R>(area: UndoArea, restore: Of<R>, onKept?: Of<R>): void {
-	restorers.set(area, restore as Of<unknown>);
+type Of<R, T = void> = (state: R) => Promise<T>;
+export function onUndo<R>(area: UndoArea, restore: Of<R, Lost>, onKept?: Of<R>): void {
+	restorers.set(area, restore as Of<unknown, Lost>);
 	if (onKept) finishers.set(area, onKept as Of<unknown>);
 }
 
@@ -246,9 +248,13 @@ async function putBack(area: UndoArea, state: unknown, attempt = 1): Promise<Don
 	try {
 		const restore = restorers.get(area);
 		if (!restore) throw new Error(`nothing here knows how to put ${area} back`);
-		await restore(state);
+		const lost = await restore(state);
 		log.warn({ area }, 'a change nobody kept was undone');
-		return { at: new Date().toISOString(), ok: true };
+		return {
+			at: new Date().toISOString(),
+			ok: true,
+			...(lost?.gone?.length ? { gone: lost.gone } : {})
+		};
 	} catch (err) {
 		log.error({ err, area, attempt }, 'the earlier settings could not be put back');
 		if (attempt === 2)
@@ -277,10 +283,11 @@ export async function undoState(
 		...(done && shown && { undone: outcome(done) })
 	};
 }
-const outcome = ({ at, ok, error }: Done): UndoDone => ({
+const outcome = ({ at, ok, error, gone }: Done): UndoDone => ({
 	at,
 	ok,
-	...(error !== undefined && { error })
+	...(error !== undefined && { error }),
+	...(gone !== undefined && { gone })
 });
 
 /** Every change that was put back and that the panel has not announced yet (`ackUndone`). */

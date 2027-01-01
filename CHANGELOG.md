@@ -19,6 +19,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Silinmiş tablodaki haklar.** MySQL ve MariaDB'de silinmiş bir tabloya verilmiş hak, yedeğin yüklenmesini durdurmaz.
 - **Başarısız sürüm değişikliği.** Eski veri, veritabanının çalıştırdığı imajla açılır; etiketin sonradan indirilen yenisi dosyaları değiştirip eski sürümün açılmasını engelleyemez. Eski sürüm yanıt vermiyorsa iş bunu yazar. Redis ve Valkey dosyası yüklenirken de aynı imaj kullanılır.
 - **Başarısız yedek.** Hiçbir parçası alınamayan bir yedek, yanında bir uyarı varsa "kısmen alındı" sayılıyor ve eski yedekler seyreltiliyordu.
+- **Güvenlik duvarında kuralın yeri.** Yeni kural, aynı portu kapsayıp tersini söyleyen kuralın önüne konur. Daha önce arkasına ekleniyor, hiç işlemiyor ve panel "eklendi" diyordu: `8000:9000` açıkken eklenen `8080` engeli ya da açık SSH'ye konan hız sınırı gibi. Böyle bir kuralınız varsa silip yeniden ekleyin.
+- **Güvenlik duvarında deneme süresi.** Yarıda kalan değişiklik hemen geri alınır. Süre dolunca SSH'nin o sırada taşındığı port açık kalır ve değişiklikle birlikte kalkan kurallar bildirimde yazar. Deneme sürerken kapatılan duvar sonradan kendiliğinden açılmaz.
+- **Yalnız VPN kuralları.** SSH'nin portu, 80 ve 443 **Port** türüyle kapatılamaz; bu yol kilitlenme denetiminden geçmiyor ve bütün siteleri kapatabiliyordu.
+- **Kullanılmayan sertifika.** VPN kuralı kaldırılan ya da joker adı silinen bir sitenin eski sertifikası artık Caddy'ye verilmez. Daha önce Caddy bu adlar için yeni sertifika almıyor, eskisini süresi dolduktan sonra da gösteriyordu.
+- **Kapatılan HTTPS sitesi.** Geçerli sertifikası olan kapalı site 503 yanıtını HTTPS üzerinden de verir; ziyaretçi bağlantı hatası görmez.
+- **fail2ban.** Kapalı duran hizmet, yalnız ayarı kaydedilince çalışmaya başlamaz.
 - **Açılmış yedek.** Okunamayan Docker kayıtlarının sayısı sayfada yazar. Elle yapılacaklar listesi yedek hizmetini, öteki sunucuları ve kaldırılmış uygulamaların parolalarını da sayar.
 
 ## [1.94.0] - 2027-01-01

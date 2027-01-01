@@ -45,7 +45,7 @@ export function certRows(
 	const waiting: TlsDomain[] = [];
 	for (const w of wanted) {
 		const best = certs
-			.filter((c) => certCovers(c, w.domain))
+			.filter((c) => !c.idle && certCovers(c, w.domain))
 			.sort((a, b) => Date.parse(b.notAfter) - Date.parse(a.notAfter))[0];
 		if (best) servedBy.set(best.id, [...(servedBy.get(best.id) ?? []), w]);
 		else waiting.push(w);
@@ -67,7 +67,13 @@ export function certRows(
 			notAfter: c.notAfter,
 			daysLeft: Math.floor((end - now) / DAY_MS),
 			renewsAt: new Date(start + ((end - start) * 2) / 3).toISOString(),
-			state: certStatus({ tls: 'auto', domains: [c.domain], certs: [c], now, warnDays }).kind,
+			state: certStatus({
+				tls: 'auto',
+				domains: [c.domain],
+				certs: [{ ...c, idle: false }],
+				now,
+				warnDays
+			}).kind,
 			used: users.length > 0,
 			...owners(users)
 		};

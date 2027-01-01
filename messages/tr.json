@@ -6991,5 +6991,9 @@
 	"restore_all_after_depot": "Yedek hizmetine ve panele eklediğiniz öteki sunucular ile verisi bırakılmış uygulamaların parolaları bu yolla gelmez. Aynı makineyi yeniden kuruyorsanız bunun yerine sunucuda “atc restore” ile panelin bütün veritabanını geri yükleyin.",
 	"restore_folder_open": "Dosyaları göster",
 	"restore_folder_loose": "Yolunda root dışındaki bir kullanıcının değiştirebildiği bir bağlantı var ({at}), bu yüzden panel yerine koymaz. Gereken dosyaları açılmış yedekten kopyalayın: {from}",
-	"db_error_version_back": "Sürüm değişmedi: {error}. Eski sürüm aynı verilerle yeniden başlatıldı ama yanıt vermiyor; veritabanının günlüğüne bakın."
+	"db_error_version_back": "Sürüm değişmedi: {error}. Eski sürüm aynı verilerle yeniden başlatıldı ama yanıt vermiyor; veritabanının günlüğüne bakın.",
+	"vpn_error_port_ssh": "SSH {port} portunda çalışıyor. Onu yalnız VPN'e açmak için \"SSH\" türünü seçin: o tür, kural sizi dışarıda bırakacaksa kaydetmez.",
+	"vpn_error_port_web": "Panel ve bütün siteler {port} portundan açılır. Paneli yalnız VPN'e açmak için \"Panel\", bir siteyi açmak için \"Site\" türünü seçin.",
+	"security_rule_in_front": "{port} portu için kural eklendi, ama önündeki \"{rule}\" kuralı kendi portunda geçerli kalır. Bunu istemiyorsanız o kuralı silin.",
+	"event_undone_body_gone": "Değişiklik deneme süresinde “Değişikliği koru” ile onaylanmadığı için geri alındı. Onunla birlikte kalkan kurallar: {rules}. Gerekenleri paneldeki Güvenlik sayfasında yeniden ekleyin."
 }

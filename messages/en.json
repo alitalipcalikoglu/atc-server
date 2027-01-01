@@ -8592,5 +8592,9 @@
 	"restore_all_after_depot": "Servers added to the backup service or to the panel, and the passwords of removed apps whose data was kept, do not come back this way. If you are setting up the same machine again, restore the whole database of the panel on the server with “atc restore” instead.",
 	"restore_folder_open": "Show the files",
 	"restore_folder_loose": "A link on its way can be changed by a user other than root ({at}), so the panel does not replace it. Copy the files you need from the opened backup: {from}",
-	"db_error_version_back": "The version did not change: {error}. The old version was started again on the same data but does not answer; look at the log of the database."
+	"db_error_version_back": "The version did not change: {error}. The old version was started again on the same data but does not answer; look at the log of the database.",
+	"vpn_error_port_ssh": "SSH runs on port {port}. To open it to the VPN only, choose the \"SSH\" kind: that kind is not saved when the rule would lock you out.",
+	"vpn_error_port_web": "The panel and every site are reached at port {port}. To open the panel to the VPN only, choose the \"Panel\" kind; for a site, choose the \"Site\" kind.",
+	"security_rule_in_front": "The rule for port {port} was added, but the rule \"{rule}\" before it still decides for its own port. If you do not want that, delete that rule.",
+	"event_undone_body_gone": "The change was undone because it was not confirmed with “Keep the change” while it was on trial. Rules that went with it: {rules}. Add the ones you need again on the Security page of the panel."
 }

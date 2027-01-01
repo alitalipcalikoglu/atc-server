@@ -2,7 +2,13 @@
 import type { Tone } from '#lib/components/app/tone.js';
 import { inCidr, isIpv4 } from '#lib/shared/vpn-net.js';
 
-export type Cert = { domain: string; sans: string[]; notAfter: string };
+export type Cert = {
+	domain: string;
+	sans: string[];
+	notAfter: string;
+	/** Kept by the panel, not shown to anybody: it serves no domain. */
+	idle?: boolean;
+};
 export type CertKind = 'valid' | 'renewal_due' | 'expired' | 'none' | 'unknown';
 export type CertState = { kind: CertKind; notAfter: string | null };
 
@@ -36,7 +42,7 @@ export function certStatus(input: {
 	let soonest: number | null = null;
 	for (const domain of input.domains) {
 		const ends = input.certs
-			.filter((c) => certCovers(c, domain))
+			.filter((c) => !c.idle && certCovers(c, domain))
 			.map((c) => Date.parse(c.notAfter))
 			.filter((t) => Number.isFinite(t));
 		if (ends.length === 0) return { kind: 'renewal_due', notAfter: null };

@@ -25,7 +25,7 @@ import {
 	type VpnDeviceFile
 } from '#lib/vpn.js';
 import * as m from '#lib/paraglide/messages.js';
-import { allowedAddresses, strandedBy, type VpnChange } from './access.js';
+import { allowedAddresses, strandedBy, wayBehind, type VpnChange } from './access.js';
 import { agent } from '#lib/server/agent/client.js';
 import { removeVpn, startVpnApply } from './apply.js';
 import {
@@ -74,8 +74,14 @@ async function endpointError(host: string): Promise<string | null> {
 }
 
 /** Why a change must wait: it would leave no device the panel or SSH lets in. Null when it may go. */
-function strandedError(change: VpnChange): string | null {
-	const left = strandedBy(change, { rules: listRules(), devices: listDevices(), vpn: getVpn() });
+async function strandedError(change: VpnChange): Promise<string | null> {
+	const fw = await firewallStatus().catch(() => null);
+	const left = strandedBy(change, {
+		rules: listRules(),
+		devices: listDevices(),
+		vpn: getVpn(),
+		sshPorts: fw?.sshPorts ?? []
+	});
 	if (left.length === 2) return m.vpn_error_strands_both();
 	if (left.length === 0) return null;
 	return m.vpn_error_strands({ what: left[0] === 'panel' ? m.vpn_kind_panel() : m.vpn_kind_ssh() });
@@ -186,7 +192,7 @@ export async function vpnSettingsAction(event: RequestEvent): Promise<Outcome> {
 	if (!now) return invalid('vpnSettings', m.vpn_error_missing());
 	const patch = p.data;
 	// the files the devices hold name the old port: none of them connects after it moved
-	const stranded = patch.port === now.port ? null : strandedError({ all: true });
+	const stranded = patch.port === now.port ? null : await strandedError({ all: true });
 	if (stranded) return invalid('vpnSettings', stranded, { port: stranded });
 	const unreachable = await endpointError(patch.endpoint);
 	if (unreachable) return invalid('vpnSettings', unreachable, { endpoint: unreachable });
@@ -209,7 +215,7 @@ export async function vpnEnabledAction(event: RequestEvent): Promise<Outcome> {
 	if (!p.data) return invalid('vpnEnabled', m.error_form_invalid());
 	if (!getVpn()) return invalid('vpnEnabled', m.vpn_error_missing());
 	const { enabled } = p.data;
-	const stranded = enabled ? null : strandedError({ all: true });
+	const stranded = enabled ? null : await strandedError({ all: true });
 	if (stranded) return invalid('vpnEnabled', stranded);
 	return guarded(event, AREA, enabled ? 'enable' : 'disable', 'wg0', async () => {
 		const undo = changeSettings(['enabled'], () => updateVpn({ enabled }));
@@ -261,7 +267,7 @@ export async function vpnDeviceRenewAction(event: RequestEvent): Promise<Outcome
 	const vpn = getVpn();
 	const d = p.data && getDevice(p.data.id);
 	if (!vpn || !d) return invalid('vpnDeviceRenew', m.vpn_error_device_gone());
-	const stranded = strandedError({ device: d.id });
+	const stranded = await strandedError({ device: d.id });
 	if (stranded) return invalid('vpnDeviceRenew', stranded);
 	return guarded(event, AREA, 'device.renew', d.name, async () => {
 		// set inside the change: a box, so the type is not narrowed to its first value
@@ -283,7 +289,7 @@ export async function vpnDeviceEnabledAction(event: RequestEvent): Promise<Outco
 	const d = p.data && getDevice(p.data.id);
 	if (!p.data || !d) return invalid('vpnDeviceEnabled', m.vpn_error_device_gone());
 	const { enabled } = p.data;
-	const stranded = enabled ? null : strandedError({ device: d.id });
+	const stranded = enabled ? null : await strandedError({ device: d.id });
 	if (stranded) return invalid('vpnDeviceEnabled', stranded);
 	return guarded(event, AREA, enabled ? 'device.enable' : 'device.disable', d.name, async () => {
 		const undo = changeDevice(
@@ -299,7 +305,7 @@ export async function vpnDeviceRemoveAction(event: RequestEvent): Promise<Outcom
 	const p = await parseForm(event.request, z.object({ id }).strict());
 	const d = p.data && getDevice(p.data.id);
 	if (!d) return invalid('vpnDeviceRemove', m.vpn_error_device_gone());
-	const stranded = strandedError({ device: d.id });
+	const stranded = await strandedError({ device: d.id });
 	if (stranded) return invalid('vpnDeviceRemove', stranded);
 	return guarded(event, AREA, 'device.remove', d.name, async () => {
 		const undo = changeDevice(
@@ -357,6 +363,14 @@ export async function vpnRuleSaveAction(event: RequestEvent): Promise<Outcome> {
 	// a VPN-only port is closed by the firewall: with it off the service would stay open
 	const fw = await firewallStatus().catch(() => null);
 	if (!fw?.active) return invalid('vpnRuleSave', m.vpn_error_firewall());
+	// Such a port is a way into the server: its own kind of rule looks whether the one who saves it
+	// is let in, and closes the panel alone, not every site
+	const way = kind === 'port' ? wayBehind(target, fw.sshPorts) : null;
+	if (way) {
+		const port = target.split('/')[0];
+		const said = way === 'ssh' ? m.vpn_error_port_ssh({ port }) : m.vpn_error_port_web({ port });
+		return invalid('vpnRuleSave', said, { port: said });
+	}
 	if (kind === 'panel' || kind === 'ssh') {
 		const allowed = allowedAddresses(
 			{ devices: devices && JSON.stringify(devices) },

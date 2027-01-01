@@ -24,6 +24,17 @@ export function allowedAddresses(
 		.map((d) => d.address);
 }
 
+/** Where Caddy answers for the panel and every site. */
+const WEB_PORTS = [80, 443];
+/** Which way into the server a port (`22/tcp`) is: SSH's, the panel's, or none. */
+export function wayBehind(target: string, sshPorts: readonly number[]): 'panel' | 'ssh' | null {
+	const p = parsePortTarget(target);
+	if (p?.proto !== 'tcp') return null;
+	// not known: the one it is on unless somebody moved it
+	if ((sshPorts.length ? sshPorts : [22]).includes(p.port)) return 'ssh';
+	return WEB_PORTS.includes(p.port) ? 'panel' : null;
+}
+
 /** A change to the VPN, as far as it decides which devices are let in. */
 export type VpnChange =
 	/** No device connects any more: the VPN goes off, or moves to a port the devices do not know. */
@@ -34,6 +45,7 @@ export type VpnChange =
 /**
  * The ways into the server that a change leaves nobody: the panel and SSH when they are open to
  * VPN devices only and no allowed device would be left. One that had none before is not listed.
+ * A rule for a port that SSH or the panel is reached at closes them like their own.
  */
 export function strandedBy(
 	change: VpnChange,
@@ -41,13 +53,15 @@ export function strandedBy(
 		rules: readonly VpnRuleRow[];
 		devices: readonly VpnDeviceRow[];
 		vpn: Pick<VpnSettings, 'enabled'> | undefined;
+		/** Every port sshd listens on. */
+		sshPorts: readonly number[];
 	}
 ): ('panel' | 'ssh')[] {
 	const left = 'all' in change ? [] : o.devices.filter((d) => d.id !== change.device);
 	return (['panel', 'ssh'] as const).filter((kind) =>
 		o.rules.some(
 			(r) =>
-				r.kind === kind &&
+				(r.kind === kind || (r.kind === 'port' && wayBehind(r.target, o.sshPorts) === kind)) &&
 				allowedAddresses(r, o.devices, o.vpn).length > 0 &&
 				allowedAddresses(r, left, o.vpn).length === 0
 		)

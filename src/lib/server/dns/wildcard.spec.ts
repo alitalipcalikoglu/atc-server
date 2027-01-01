@@ -24,7 +24,8 @@ vi.mock('#lib/server/notify/events.js', () => ({
 
 import { getJob, runningJob, settled } from '#lib/server/platform/jobs.js';
 import { buildCaddyConfig, sendCaddy } from '#lib/server/caddy/load.js';
-import { createSite, deleteSite, siteInput } from '#lib/server/sites/sites.js';
+import { lookForHeldCerts } from '#lib/server/caddy/held-certs.js';
+import { createSite, deleteSite, setSiteEnabled, siteInput } from '#lib/server/sites/sites.js';
 import { fakeDns, fakeRecords } from './fake.js';
 import { currentProvider, saveToken } from './provider.js';
 import { issueWildcard, sweepChallenges } from './acme.js';
@@ -63,7 +64,55 @@ async function finish(id: string): Promise<void> {
 	if (job.status !== 'ok') throw new Error(job.lines.join('\n'));
 }
 
+// the config that is made and the files that are written come from the same certificates: Caddy
+// refuses a config that names a file which is not there
+const written = () => certFilesForCaddy().map((f) => `/etc/caddy/atc-certs/${f.name}.crt`);
+type Made = {
+	apps: {
+		http: {
+			servers: { atc: { automatic_https?: { skip?: string[]; skip_certificates?: string[] } } };
+		};
+		tls?: { certificates: { load_files: { certificate: string }[] } };
+	};
+};
+const made = () =>
+	buildCaddyConfig(state.db!, { domain: null, port: 3900, tls: false }) as unknown as Made;
+const named = () => (made().apps.tls?.certificates.load_files ?? []).map((f) => f.certificate);
+
 describe('wildcard certificates', () => {
+	it('gives a certificate of a site that is off on, so that its 503 goes over HTTPS', async () => {
+		await saveToken('cloudflare', 't');
+		await finish(startWildcardJob(NAME, () => Promise.resolve()).id);
+		expect(written()).toHaveLength(1);
+		expect(named()).toEqual(written());
+		setSiteEnabled('wild', false, state.db!);
+		expect(named()).toEqual(written());
+		expect(named()).toHaveLength(1);
+		const names = () => made().apps.http.servers.atc.automatic_https;
+		// the name without a certificate orders none
+		expect(names()).toEqual({ skip: ['example.test'], skip_certificates: [NAME] });
+		// until it has run out
+		expect(certFilesForCaddy(state.db!, new Date('2100-01-01'))).toEqual([]);
+
+		// Caddy's own for a name of it is shown too, while it lasts
+		const caddys = (id: string, notAfter: string) =>
+			lookForHeldCerts(state.db!, {
+				call: (() =>
+					Promise.resolve({ certs: [{ id, domain: 'example.test', notAfter }] })) as never
+			});
+		await caddys('acme/example.test', '2099-01-01T00:00:00.000Z');
+		expect(names()).toEqual({ skip_certificates: [NAME] });
+		await lookForHeldCerts(state.db!, { call: () => Promise.reject(new Error('away')) });
+		expect(names()?.skip).toBeUndefined();
+		await caddys('acme/example.test', '2020-01-01T00:00:00.000Z');
+		expect(names()?.skip).toEqual(['example.test']);
+		await caddys('local/example.test', '2099-01-01T00:00:00.000Z');
+		expect(names()?.skip).toEqual(['example.test']);
+		setSiteEnabled('wild', true, state.db!);
+		await caddys('acme/example.test', '2099-01-01T00:00:00.000Z');
+		expect(getSetting('held_certs', state.db!)).toBeUndefined();
+	});
+
 	it('wants the wildcard names of enabled HTTPS sites only', () => {
 		createSite(
 			siteInput.parse({ name: 'Plain', domains: '*.plain.test', kind: 'static', tls: 'none' }),
@@ -127,15 +176,11 @@ describe('wildcard certificates', () => {
 		deleteSite('wild', state.db!);
 		ensureWildcards(() => Promise.resolve());
 		expect(listDnsCerts()).toHaveLength(1);
-		// the config that is made now and the files that are written come from the same
-		// certificates: Caddy refuses a config that names a file which is not there
-		const files = certFilesForCaddy().map((f) => `/etc/caddy/atc-certs/${f.name}.crt`);
-		const named = (
-			buildCaddyConfig(state.db!, { domain: null, port: 3900, tls: false }) as {
-				apps: { tls?: { certificates: { load_files: { certificate: string }[] } } };
-			}
-		).apps.tls!.certificates.load_files.map((f) => f.certificate);
-		expect(named).toEqual(files);
+		// regression: Caddy got it all the same, ordered none of its own for the names it covers, and
+		// went on showing it past its end
+		expect(written()).toEqual([]);
+		expect(named()).toEqual([]);
+		expect(wildcardCertFiles()[0]).toMatchObject({ domain: NAME, idle: true });
 		// it goes when it has run out
 		const end = new Date(Date.parse(listDnsCerts()[0].notAfter!) + 1000);
 		ensureWildcards(() => Promise.resolve(), state.db!, end);

@@ -13,6 +13,7 @@ import {
 	listDevices,
 	listRules,
 	removeDevice,
+	removeRule,
 	ruleDevices,
 	saveRule,
 	setupVpn,
@@ -121,14 +122,31 @@ describe('vpn access', () => {
 		);
 		const one = addDevice('Laptop', vpn, db)!.device;
 		const two = addDevice('Phone', vpn, db)!.device;
-		const by = (change: Parameters<typeof strandedBy>[0]) =>
-			strandedBy(change, { rules: listRules(db), devices: listDevices(db), vpn: getVpn(db) });
+		const by = (change: Parameters<typeof strandedBy>[0], sshPorts = [22]) =>
+			strandedBy(change, {
+				rules: listRules(db),
+				devices: listDevices(db),
+				vpn: getVpn(db),
+				sshPorts
+			});
 		expect(by({ all: true })).toEqual([]);
 		saveRule('panel', '', null, db);
 		saveRule('ssh', '', [one.id], db);
 		expect(by({ all: true })).toEqual(['panel', 'ssh']);
 		expect(by({ device: one.id })).toEqual(['ssh']);
 		expect(by({ device: two.id })).toEqual([]);
+		// regression: a rule for the port alone closed SSH and the panel as well, and was not counted
+		removeRule('panel', '', db);
+		removeRule('ssh', '', db);
+		saveRule('port', '2222/tcp', [one.id], db);
+		expect(by({ device: one.id })).toEqual([]);
+		expect(by({ device: one.id }, [2222])).toEqual(['ssh']);
+		saveRule('port', '443/tcp', null, db);
+		expect(by({ all: true }, [2222])).toEqual(['panel', 'ssh']);
+		saveRule('port', '443/udp', null, db);
+		removeRule('port', '443/tcp', db);
+		expect(by({ all: true })).toEqual([]);
+		saveRule('ssh', '', [one.id], db);
 		updateVpn({ enabled: false }, db);
 		// nobody is let in already: the change takes nothing away
 		expect(by({ device: one.id })).toEqual([]);

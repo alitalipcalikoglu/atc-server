@@ -589,3 +589,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 247 | Yedek hizmeti: gerçek deneme ve belgeler | İki panel arasında yedek, geri yükleme, silme reddi ve sınır gerçekten denenir; Türkçe ve İngilizce belge yazılır. |
 | 248 | Yedeğe eksiksiz girme | Bağlantı olan klasörler, siteye ait `node_modules`, uzantısız SQLite ve sunucu ayarları yedeğe girer; eklenen klasörler panelden geri yüklenir; yerine gelmeyen her şey işin sonunda adıyla yazar. |
 | 249 | Veritabanı yedeğinin kapsamı | Dökümler veritabanının ve hesapların ayarlarını, sıralamayı ve uygulama kullanıcısının bütün haklarını taşır; başarısız sürüm değişikliği eski veriyi kendi imajıyla açar ve eski sürümün yanıt verdiğini doğrular. |
+| 250 | Güvenlik duvarı, VPN ve sertifikalar | Yeni kural işlediği yere konur; deneme süresi yarıda kalan değişikliği, taşınan SSH portunu ve kapatılan duvarı doğru ele alır; kullanılmayan sertifika Caddy'ye verilmez; kapalı HTTPS sitesi 503 der. |

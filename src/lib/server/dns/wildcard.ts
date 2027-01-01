@@ -12,6 +12,7 @@ import { log } from '#lib/server/log.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
 import { listSites, parseDomains } from '#lib/server/sites/site-rows.js';
 import type { CertFile } from '#lib/certs.js';
+import { offNames } from '#lib/server/caddy/held-certs.js';
 import { issueWildcard } from './acme.js';
 import { currentProvider } from './provider.js';
 import { uploadedFor } from '#lib/server/sites/uploaded-certs.js';
@@ -48,6 +49,7 @@ export const listDnsCerts = (db: Db = getDb()): DnsCertRow[] => db.select().from
 
 /** The issued certificates as entries of the certificate list (Caddy's and these side by side). */
 export function wildcardCertFiles(db: Db = getDb()): CertFile[] {
+	const use = inUse(db, new Date());
 	return listDnsCerts(db).flatMap((r) =>
 		r.cert && r.notBefore && r.notAfter
 			? [
@@ -57,17 +59,40 @@ export function wildcardCertFiles(db: Db = getDb()): CertFile[] {
 						sans: [r.name],
 						issuer: r.issuer ?? '',
 						notBefore: r.notBefore,
-						notAfter: r.notAfter
+						notAfter: r.notAfter,
+						...(use(r) ? {} : { idle: true })
 					}
 				]
 			: []
 	);
 }
 
-/** What the agent writes for Caddy: one pair per issued certificate, named by its fingerprint. */
-export function certFilesForCaddy(db: Db = getDb()): { name: string; cert: string; key: string }[] {
+/**
+ * Which of them Caddy gets: those a site needs, and the ones still good of sites that are off (they
+ * say so over HTTPS). Caddy looks after no name a loaded certificate covers: one that was only kept,
+ * of a site that is public again, was shown to its end and past it, and none was ordered instead.
+ */
+function inUse(db: Db, now: Date): (r: DnsCertRow) => boolean {
+	const wanted = new Set(wantedWildcards(db));
+	const off = new Set(offNames(db));
+	return (r) =>
+		wanted.has(r.name) || (off.has(r.name) && Date.parse(r.notAfter ?? '') > now.getTime());
+}
+/** Whether the panel's own certificate for the name is among those Caddy gets. */
+export function loadedFor(db: Db = getDb(), now = new Date()): (domain: string) => boolean {
+	const use = inUse(db, now);
+	const names = new Set(listDnsCerts(db).flatMap((r) => (r.cert && use(r) ? [r.name] : [])));
+	return (domain) => names.has(domain);
+}
+
+/** What the agent writes for Caddy: one pair per certificate in use, named by its fingerprint. */
+export function certFilesForCaddy(
+	db: Db = getDb(),
+	now = new Date()
+): { name: string; cert: string; key: string }[] {
+	const use = inUse(db, now);
 	return listDnsCerts(db).flatMap((r) =>
-		r.cert && r.keyEnc && r.fingerprint
+		r.cert && r.keyEnc && r.fingerprint && use(r)
 			? [{ name: r.fingerprint, cert: r.cert, key: decryptSecret(r.keyEnc) }]
 			: []
 	);

@@ -16,6 +16,7 @@ const host = vi.hoisted(() => ({
 	jail: { refuses: '', reloadFails: false, testEnds: false, asked: [] as string[] },
 	/** `sshd -t` ends without an answer (out of time, cancelled). */
 	sshdTestEnds: false,
+	fail2banOff: false,
 	firewall: {
 		active: true,
 		rules: [] as {
@@ -30,6 +31,9 @@ const host = vi.hoisted(() => ({
 		allowed: [] as number[],
 		restored: [] as unknown[],
 		addFails: false,
+		/** The rule goes for IPv6 only, as when the second of two deletes fails. */
+		removeFails: false,
+		restoreFails: false,
 		tagged: [] as { action: 'allow' | 'deny'; port: number; proto: 'tcp'; iface?: string }[]
 	}
 }));
@@ -42,6 +46,7 @@ vi.mock('../exec.ts', async (actual) => {
 		exec: ((cmd: string, args: string[], opts?: object) => {
 			if (cmd === 'systemctl') {
 				host.jail.asked.push(`systemctl ${args.join(' ')}`);
+				if (args[0] === 'is-active') return said(host.fail2banOff ? 3 : 0);
 				return host.jail.reloadFails && args[0] === 'restart'
 					? Promise.reject(new Error('fail2ban.service failed'))
 					: said(0);
@@ -161,16 +166,23 @@ vi.mock('../os/index.ts', () => ({
 					v6: false,
 					comment: null
 				});
-				return Promise.resolve();
+				return Promise.resolve({ inFront: null });
 			},
 			remove: (num: number) => {
+				if (host.firewall.removeFails) {
+					host.firewall.rules = host.firewall.rules.filter((r) => !r.v6);
+					return Promise.reject(new Error('ufw: locked'));
+				}
 				host.firewall.rules = host.firewall.rules.filter((r) => r.num !== num);
 				return Promise.resolve();
 			},
 			snapshot: () =>
 				Promise.resolve({ active: host.firewall.active, rules: [...host.firewall.rules] }),
 			restore: (snapshot: unknown) => {
+				if (host.firewall.restoreFails) return Promise.reject(new Error('ufw: still locked'));
 				host.firewall.restored.push(snapshot);
+				const { active, rules } = snapshot as Pick<typeof host.firewall, 'active' | 'rules'>;
+				Object.assign(host.firewall, { active, rules: [...rules] });
 				return Promise.resolve();
 			},
 			tagged: () => Promise.resolve(host.firewall.tagged),
@@ -215,6 +227,7 @@ beforeEach(async () => {
 		readFileSync(join(host.root, 'key.pub'))
 	);
 	Object.assign(host, { restarts: [], restartFails: false, opened: [], sshdTestEnds: false });
+	host.fail2banOff = false;
 	host.jail = { refuses: '', reloadFails: false, testEnds: false, asked: [] };
 	host.firewall = {
 		active: true,
@@ -222,6 +235,8 @@ beforeEach(async () => {
 		allowed: [],
 		restored: [],
 		addFails: false,
+		removeFails: false,
+		restoreFails: false,
 		tagged: []
 	};
 });
@@ -382,6 +397,58 @@ describe('firewall changes on trial', () => {
 		await expect(callOp('firewall.rule.add', deny)).rejects.toThrow('ufw: bad rule');
 		expect((await status()).undo).toBeUndefined();
 	});
+
+	const ssh = (v6: boolean) => ({
+		num: v6 ? 2 : 1,
+		to: '22/tcp',
+		action: 'ALLOW',
+		direction: 'IN',
+		from: 'Anywhere',
+		v6,
+		comment: null
+	});
+	// regression: a rule is deleted for IPv6 and for IPv4 by itself. When the second failed the trial
+	// was called off as if nothing had changed, and the way in over IPv6 was gone for good
+	it('are put back at once when they end half way, or stay on trial when that fails too', async () => {
+		host.firewall.rules = [ssh(false), ssh(true)];
+		host.firewall.removeFails = true;
+		await expect(callOp('firewall.rule.delete', { num: 1 })).rejects.toThrow('ufw: locked');
+		expect(host.firewall.rules).toHaveLength(2);
+		expect((await status()).undo).toBeUndefined();
+
+		host.firewall.restoreFails = true;
+		await expect(callOp('firewall.rule.delete', { num: 1 })).rejects.toThrow('ufw: locked');
+		expect(host.firewall.rules).toHaveLength(1);
+		expect((await status()).undo).toBeDefined();
+		host.firewall.restoreFails = false;
+		await callOp('undo.now', { area: 'firewall' });
+		expect(host.firewall.rules).toHaveLength(2);
+	});
+
+	// regression: its trial ended five minutes later and turned the firewall on again
+	it('end when the firewall is turned off on purpose', async () => {
+		await callOp('firewall.rule.add', deny);
+		await callOp('firewall.set', { active: false });
+		expect((await status()).undo).toBeUndefined();
+		expect(await callOp('undo.now', { area: 'firewall' })).toEqual({ ok: true, undone: false });
+		expect(host.firewall.active).toBe(false);
+	});
+
+	// regression: SSH moved while a rule was on trial. The firewall from before knew nothing of the
+	// new port, and nobody could sign in any more
+	it('leave SSH reachable on the port it moved to meanwhile, and name what went with them', async () => {
+		host.firewall.rules = [ssh(false)];
+		await callOp('firewall.rule.add', deny);
+		await callOp('ssh.config.set', { port: 2222 });
+		await callOp('undo.keep', { area: 'ssh' });
+		await callOp('firewall.rule.add', { action: 'allow', port: '8080', proto: 'tcp' });
+		await callOp('undo.now', { area: 'firewall' });
+		expect(host.firewall.rules.map((r) => `${r.action} ${r.to}`)).toEqual([
+			'ALLOW 22/tcp',
+			'ALLOW 2222'
+		]);
+		expect((await status()).undone).toMatchObject({ ok: true, gone: ['DENY 443', 'ALLOW 8080'] });
+	});
 });
 
 // regression: SSH put its file back when it was refused, fail2ban did not
@@ -417,6 +484,14 @@ describe('fail2ban settings that are refused', () => {
 			'fail2ban.service failed'
 		);
 		expect(jail()).toBe(kept);
+	});
+
+	// regression: saving the settings of a fail2ban that was switched off started it
+	it('are written and checked for one that is off, which stays off', async () => {
+		host.fail2banOff = true;
+		await callOp('fail2ban.config.set', { ...settings, ignoreip: ['203.0.113.7'] });
+		expect(jail()).toContain('203.0.113.7');
+		expect(host.jail.asked).toEqual(['-t', 'systemctl is-active fail2ban']);
 	});
 
 	it('leave no file behind when their check ends without an answer', async () => {

@@ -10,6 +10,7 @@ import type { FirewallRule, OpParams } from '../../../src/lib/shared/agent/ops.t
 import { ruleCovers, sshReach } from '../../../src/lib/shared/firewall.ts';
 import { hasIpv6, hasProgram } from './files.ts';
 import { chainOf, hasChain, rulesOnTheWay } from './rule-path.ts';
+import { aboutTheSame, ruleInTheWay, stillDecides } from './rule-place.ts';
 import type { Firewall, TaggedRule } from './types.ts';
 
 /** `ufw status numbered` lines: `[ 1] 22/tcp   ALLOW IN   Anywhere   # ssh`. */
@@ -197,14 +198,24 @@ export function sshDenial(
 const goesFirst = (rule: OpParams<'firewall.rule.add'>): boolean =>
 	rule.from !== undefined && rule.action !== 'allow';
 
-/** ufw has two grammars: `allow 80/tcp`, and `allow from … port 80 proto tcp`; they do not mix. */
-export function addRuleArgs(rule: OpParams<'firewall.rule.add'>): string[] {
+/**
+ * ufw has two grammars: `allow 80/tcp`, and `allow from … port 80 proto tcp`; they do not mix.
+ * `before`: the number of the rule it goes in front of (rule-place.ts), 0 for the top.
+ */
+export function addRuleArgs(
+	rule: OpParams<'firewall.rule.add'>,
+	before: number | null = null
+): string[] {
 	const { action, port, proto, from, comment } = rule;
 	const what = from
 		? ['from', from, 'to', 'any', 'port', port, ...(proto === 'any' ? [] : ['proto', proto])]
 		: [proto === 'any' ? port : `${port}/${proto}`];
 	return [
-		...(goesFirst(rule) ? ['prepend'] : []),
+		...(goesFirst(rule) || before === 0
+			? ['prepend']
+			: before !== null
+				? ['insert', String(before)]
+				: []),
 		action,
 		...what,
 		...(comment ? ['comment', comment] : [])
@@ -314,6 +325,17 @@ async function storedRules(): Promise<FirewallRule[]> {
 	const on = await currentRules();
 	const rules = on.length ? on : parseUfwAdded((await run(['show', 'added'], 15_000)).stdout);
 	return withProfilePorts(rules, await profiles());
+}
+
+/** Where `insert` puts a new rule in front of the one that would take its connections; 0 for the top. */
+async function placeBefore(rule: OpParams<'firewall.rule.add'>): Promise<number | null> {
+	const rules = await storedRules();
+	const way = ruleInTheWay(rules, rule, OWN_TAGS);
+	if (!way) return null;
+	if (way.num) return way.num;
+	// While ufw is off its rules have no numbers. Those of IPv4 are listed first, in their order; where
+	// the ones of IPv6 begin is not said, and a rule for one such address goes to the top
+	return rule.from?.includes(':') ? 0 : rules.indexOf(way) + 1;
 }
 
 /** Deletes every rule with a comment, by what it matches: rules have no numbers while ufw is off. */
@@ -540,13 +562,18 @@ export const ufw: Firewall = {
 	add: async ({ action, port, proto, from, comment }) => {
 		if (proto === 'any' && /[,:]/.test(port))
 			throw new AgentError('bad_request', 'multiport rules need a protocol');
-		const args = addRuleArgs({ action, port, proto, from, comment });
-		// ufw leaves a rule it has where it stands: one added at the end before would stay there
-		if (args[0] === 'prepend')
-			await run(['delete', ...addRuleArgs({ action, port, proto, from }).slice(1)]).catch(
-				() => undefined
-			);
-		await run(args);
+		const rule = { action, port, proto, from };
+		const first = goesFirst(rule);
+		const way = first ? null : ruleInTheWay(await storedRules(), rule, OWN_TAGS);
+		// Where a rule about the very same stands already, ufw leaves it or changes it in its place, and
+		// adds none where it is told to: that one goes first
+		if (first || way)
+			for (const old of aboutTheSame(await storedRules(), rule))
+				await run(['delete', old, ...addRuleArgs(rule).slice(first ? 2 : 1)]).catch(
+					() => undefined
+				);
+		await run(addRuleArgs({ ...rule, comment }, way && (await placeBefore(rule))));
+		return { inFront: first ? null : stillDecides(await storedRules(), rule, OWN_TAGS) };
 	},
 	remove: async (num) => {
 		const numbers = numbersToDelete(await currentRules(), num);

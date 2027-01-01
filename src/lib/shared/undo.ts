@@ -15,7 +15,9 @@ export type UndoWaiting = z.infer<typeof undoWaiting>;
 export const undoDone = z.object({
 	at: z.string(),
 	ok: z.boolean(),
-	error: z.string().max(600).optional()
+	error: z.string().max(600).optional(),
+	/** Firewall rules that were there and went with the change. */
+	gone: z.array(z.string().max(300)).max(20).optional()
 });
 export type UndoDone = z.infer<typeof undoDone>;
 /** Changes nobody kept that were put back (or could not be), until the panel has said so. */

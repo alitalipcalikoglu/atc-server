@@ -225,6 +225,8 @@ defineOp('fail2ban.config.set', async (c) => {
 		if (test.code !== 0)
 			throw new AgentError('bad_request', `fail2ban rejected the config: ${test.stderr.trim()}`);
 	});
+	// one that was switched off stays off: reading the settings again used to start it
+	if (!(await isActive('fail2ban'))) return { ok: true as const, notUnbanned: [] };
 	try {
 		await reloadFail2ban();
 	} catch (e) {

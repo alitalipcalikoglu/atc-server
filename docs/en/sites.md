@@ -28,7 +28,7 @@ No app keeps running on the server for this site. Caddy serves the files. Rollin
 
 ### Sites that are off or not responding
 
-- **A site that is turned off returns 503.** The name of a site you disabled does not fall to another site or to the panel. The visitor gets a 503 answer. No certificate is requested for a site that is off.
+- **A site that is turned off returns 503.** The name of a site you disabled does not fall to another site or to the panel. The visitor gets a 503 answer. No certificate is requested for a site that is off. If an HTTPS site has a valid certificate, the answer also comes over HTTPS. If it has none, the browser shows a connection error.
 - **If the target does not answer.** When the app or the target server does not answer, the visitor sees a short page in Turkish and English (502, 503, 504) instead of an empty error. If the target is an app on this server, Caddy waits for the answer for at most 5 seconds. In the short moment when the app restarts, requests do not get an error.
 - **The target address.** The target is written as `127.0.0.1:3000` or `https://10.0.0.5:8443`. The port number must be from 1 to 65535. The site form and the path rules make the same check.
 
@@ -137,7 +137,7 @@ The password given in the **Access and redirects** tab of a site is asked with t
 - **When HTTPS is turned on.** When you turn on HTTPS on a running site from its button or from the **Settings** form, the panel waits for the certificate to come for every name of the site, and writes the result to the job's log. If the certificate authority refuses a name, HTTPS is turned off again. The site stays reachable over http. Adding a new name to a site that already has HTTPS on does not affect the others. If the DNS provider is not connected for a wildcard name, the job gives an error. If you turn on HTTPS on several sites at the same time, the requests queue up. The site that is waiting is not turned off.
 - **When the DNS provider is connected or removed**, the panel reloads Caddy's configuration at once. The wildcard certificates that are waiting are requested at that moment.
 - **The certificates of the mail server** appear in the list under the name "Mail" as in use, and they are not deleted together with the unused ones.
-- **Certificates the panel gets itself.** While the DNS provider is connected, the panel gets the certificates of wildcard names and of sites reached only through the VPN by way of DNS. "Renew now…" for these names uses the same way.
+- **Certificates the panel gets itself.** While the DNS provider is connected, the panel gets the certificates of wildcard names and of sites reached only through the VPN by way of DNS. "Renew now…" for these names uses the same way. When such a name is no longer needed (the VPN rule was removed, the site was deleted), the certificate is kept until it ends but is not used. For a site that is public again, Caddy gets the certificate.
 - **An unused certificate.** When a site is deleted or its name changes, the certificate the panel got is not deleted at once. It is kept until it expires. If the name comes back, no new certificate is requested. You can remove a kept certificate yourself in the **Certificates** tab.
 - **If a renewal fails**, the old certificate stays in place. If the panel or the agent restarts in the middle of a renewal, the old certificate is put back at start.
 

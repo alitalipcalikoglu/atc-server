@@ -5,12 +5,13 @@ import { agent } from '#lib/server/agent/client.js';
 import { standbyPort } from '#lib/server/apps/standby.js';
 import { generateCaddyConfig, type LoadedCert } from '#lib/server/caddy/config.js';
 import type { PanelSite, Site as CaddySite } from '#lib/server/caddy/site-schema.js';
+import { heldFor, lookForHeldCerts } from '#lib/server/caddy/held-certs.js';
 import { caddyOptions } from '#lib/server/caddy/options.js';
 import { leadsToPanel, type Panel, thisPanel } from '#lib/server/caddy/panel-target.js';
 import { config } from '#lib/server/config.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
-import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js';
+import { certFilesForCaddy, ensureWildcards, loadedFor } from '#lib/server/dns/wildcard.js';
 import { filterForLoad, filterMasks, filterReady, repairFilter } from '#lib/server/caddy/filter.js';
 import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
@@ -189,6 +190,8 @@ export function buildCaddyConfig(
 			proven: provenProxies(db),
 			uploaded: uploadedFor(db),
 			uploadedTrusted: uploadedTrustedFor(db),
+			kept: loadedFor(db),
+			held: heldFor(db),
 			filter: filterReady(),
 			masks: filterMasks(),
 			...mailNames(db, true),
@@ -197,7 +200,7 @@ export function buildCaddyConfig(
 	);
 }
 
-/** Every certificate the panel keeps: the wildcards it got and the ones the owner uploaded. */
+/** Every certificate Caddy gets from the panel: the ones it got itself and the owner's. */
 const keptCerts = (db: Db) => [...certFilesForCaddy(db), ...uploadedForCaddy(db)];
 
 /** Where the agent wrote each of them (written before every config load). */
@@ -436,6 +439,7 @@ async function applyCaddyNow(db: Db, panel: PanelSite, opts: { vpn?: boolean }):
 	// the config is made: the config and the files come from the same certificates then
 	ensureWildcards(() => applyCaddy(db, panel), db);
 	await filterForLoad(db);
+	await lookForHeldCerts(db, agent);
 	const files = keptCerts(db);
 	lastAppliedCaddyConfig = buildCaddyConfig(db, panel);
 	const r = await loadSites(db, panel, files);

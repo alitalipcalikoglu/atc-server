@@ -35,7 +35,11 @@ export const securityOps = {
 				comment: z.string().max(60).optional()
 			})
 			.strict(),
-		result: z.object({ ok: z.literal(true) })
+		result: z.object({
+			ok: z.literal(true),
+			/** A rule that stays before the new one and goes on deciding for some of its ports. */
+			inFront: z.object({ to: z.string(), action: z.string() }).optional()
+		})
 	},
 	'firewall.rule.delete': {
 		// Deletes by rule spec (both address families), read back from `status numbered`.

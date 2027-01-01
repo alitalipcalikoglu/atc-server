@@ -43,8 +43,9 @@ The firewall is managed with `ufw`.
 
 - While it is on, incoming connections are refused by default, and only the rules let them pass. When you turn it on, the SSH port and the panel's ports 80/443 are allowed automatically. Existing SSH sessions are not cut.
 - Rule: port (single, list or range), protocol, action (Allow, Deny, Limit), optional source address and a note. **Limit** blocks more than 6 connections from the same address in 30 seconds.
+- **Where the rule goes.** The firewall applies the first rule that fits. A new rule is put before the first rule that covers the same ports and addresses and says the opposite: a Deny for `8080` works while `8000:9000` is open. A narrower rule that disagrees with only a part of the new one (`8080` is allowed, `8000:9000` is denied) stays in front, and the panel says so.
 - **Lockout checks**: if the SSH ports cannot be read, the firewall is not turned on. If a rule added by hand closes SSH to everyone, the firewall is not turned on, and the rule to delete is shown. When you delete the rule that allows the SSH port, a warning appears.
-- Turning on the firewall, adding a rule that blocks, and deleting a rule that allows enter the [trial period](#trial-period). If they are not confirmed, the firewall goes back to its earlier rules and state.
+- Turning on the firewall, adding a rule that blocks, and deleting a rule that allows enter the [trial period](#trial-period). If they are not confirmed, the firewall goes back to its earlier rules and state. Other rules you added during the trial go too, and the notification names them. If SSH was moved to another port in the meantime, that port stays allowed. If you turn the firewall off during the trial, the trial ends and the firewall stays off. A change that stops half way is undone at once.
 - If the firewall is turned off, all ports stay open. The rules are kept but not applied. While a port is open only to the VPN ([VPN](vpn.md)), the panel does not turn the firewall off.
 
 ## SSH
@@ -66,4 +67,4 @@ The shell users who can sign in to the server are listed, with their sudo rights
 
 ## fail2ban
 
-If fail2ban is not installed, you install it from here. Once installed, it turns on for SSH. You set the number of failures, the time, the ban time and the ignored addresses (at most 50). The banned addresses are listed. You ban and unban by hand. If the ban time is `-1`, it is permanent. Do not ban your own address.
+If fail2ban is not installed, you install it from here. Once installed, it turns on for SSH. You set the number of failures, the time, the ban time and the ignored addresses (at most 50). The banned addresses are listed. You ban and unban by hand. If the ban time is `-1`, it is permanent. The settings of a fail2ban that is turned off are saved and checked; the service is not started. Do not ban your own address.

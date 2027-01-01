@@ -1,12 +1,16 @@
 // The firewall of the server, and changes that go back by themselves unless they are kept.
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { portReach, ruleCovers } from '../../../src/lib/shared/firewall.ts';
 import { ruleLetsIn, ruleRefuses } from '../../../src/lib/shared/undo.ts';
+import { cleanup } from '../cancel.ts';
 import { log } from '../log.ts';
 import { platform } from '../os/index.ts';
+import { SSH_RULE } from '../os/sshd.ts';
 import { sshdConfig } from '../sshd-settings.ts';
 import { ackUndone, arm, keep, onUndo, undo, undoState } from '../undo.ts';
 import { defineOp } from './registry.ts';
+import { VPN_TAG } from './vpn-guards.ts';
 
 async function firewallStatus(): Promise<OpResult<'firewall.status'>> {
 	const { firewall } = platform();
@@ -29,19 +33,70 @@ async function firewallStatus(): Promise<OpResult<'firewall.status'>> {
  * Runs a change to the firewall that can shut somebody out on trial (undo.ts): the firewall as it
  * is now is what comes back unless the change is kept. One that is off refuses nobody, whatever
  * its rules say; turning it on is a change on trial of its own.
+ *
+ * One that fails may be half made: a rule is deleted for IPv6 and for IPv4 by itself. The firewall
+ * is put back at once then, also when the op was cancelled; if even that fails, the trial goes on
+ * and its end tries again (it used to be called off, and nothing came back).
  */
 async function onTrial<T>(risky: boolean, change: () => Promise<T>): Promise<T> {
 	const { firewall } = platform();
 	if (!risky) return change();
-	const armed = await arm('firewall', await firewall.snapshot());
+	const before = await firewall.snapshot();
+	const armed = await arm('firewall', before);
 	try {
 		return await change();
 	} catch (e) {
-		await armed.cancel();
+		await cleanup(async () => {
+			await firewall.restore(before);
+			await armed.cancel();
+		}).catch((err: unknown) =>
+			log.error({ err }, 'a firewall change that failed was not put back: its trial goes on')
+		);
 		throw e;
 	}
 }
-onUndo('firewall', (snapshot) => platform().firewall.restore(snapshot));
+
+/**
+ * The firewall from before a change, in front of the SSH of now: a port SSH moved to while the trial
+ * ran had its rule in what goes, and nobody could sign in any more. One that only the VPN reaches,
+ * or that the VPN shuts, stays as it is.
+ */
+async function letSshIn(): Promise<void> {
+	const { firewall } = platform();
+	const ports = await sshdConfig().then(
+		(c) => c.ports,
+		(err: unknown) => {
+			log.error({ err }, 'the SSH ports could not be read after the firewall was put back');
+			return [];
+		}
+	);
+	for (const port of ports) {
+		const { active, rules, defaultIncoming } = await firewall.status();
+		if (!active) return;
+		const byVpn = rules.some((r) => r.comment === VPN_TAG && ruleCovers(r, port));
+		if (byVpn || portReach(rules, port, defaultIncoming) !== 'closed') continue;
+		await firewall.add({ action: 'allow', port: String(port), proto: 'tcp', comment: SSH_RULE });
+		log.warn({ port }, 'SSH is let in on the port it moved to meanwhile');
+	}
+}
+
+/** The rules in force, as a person reads them; those the VPN keeps are not among them. */
+async function rulesInForce(): Promise<string[]> {
+	const { rules } = await platform().firewall.status();
+	const text = rules
+		.filter((r) => r.comment !== VPN_TAG)
+		.map((r) => `${r.action} ${r.to}${r.from === 'Anywhere' ? '' : ` ← ${r.from}`}`);
+	return [...new Set(text)];
+}
+
+onUndo('firewall', async (snapshot) => {
+	const had = await rulesInForce().catch((): string[] => []);
+	await platform().firewall.restore(snapshot);
+	await letSshIn();
+	const now = await rulesInForce().catch(() => had);
+	// harmless ones that were added during the trial go too: they are named
+	return { gone: had.filter((r) => !now.includes(r)).slice(0, 20) };
+});
 
 defineOp('firewall.status', firewallStatus);
 
@@ -57,6 +112,8 @@ defineOp('firewall.set', async ({ active }) => {
 		log.warn({ ports }, 'firewall enabled');
 	} else {
 		await firewall.disable();
+		// what waited would turn it on again when its time is over, against what was just asked for
+		await keep('firewall');
 		log.warn('firewall disabled');
 	}
 	return { ok: true as const, active: (await firewall.status()).active };
@@ -65,8 +122,8 @@ defineOp('firewall.set', async ({ active }) => {
 defineOp('firewall.rule.add', async (rule) => {
 	const { firewall } = platform();
 	const on = (await firewall.status()).active;
-	await onTrial(on && ruleRefuses(rule.action), () => firewall.add(rule));
-	return { ok: true as const };
+	const { inFront } = await onTrial(on && ruleRefuses(rule.action), () => firewall.add(rule));
+	return { ok: true as const, ...(inFront && { inFront }) };
 });
 
 defineOp('firewall.rule.delete', async ({ num }) => {

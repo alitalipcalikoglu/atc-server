@@ -41,7 +41,11 @@ export async function tellUndone(list: readonly Undone[], deps: Deps = {}): Prom
 				key: u.area,
 				severity: u.ok ? 'warning' : 'critical',
 				title: say(u.ok ? `undone_${u.area}` : `undo_failed_${u.area}`),
-				body: u.ok ? say('undone_body') : say('undo_failed_body', { error: u.error ?? '' }),
+				body: !u.ok
+					? say('undo_failed_body', { error: u.error ?? '' })
+					: u.gone?.length
+						? say('undone_body_gone', { rules: u.gone.join(', ') })
+						: say('undone_body'),
 				data: { area: u.area, at: u.at }
 			},
 			{ db }

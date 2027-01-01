@@ -151,9 +151,10 @@ describe('a change nobody kept', () => {
 		call.mockClear();
 		call.mockResolvedValueOnce({
 			usage: { rssBytes: 1, cpuPct: 0.1 },
-			undone: [{ area: 'firewall', at, ok: true }]
+			undone: [{ area: 'firewall', at, ok: true, gone: ['DENY 443/tcp', 'ALLOW 8080/tcp'] }]
 		});
 		await sampleSelf(db, new Date());
+		expect(JSON.stringify(recentEvents(10, db))).toContain('DENY 443/tcp, ALLOW 8080/tcp');
 		expect(recentEvents(10, db).map((e) => e.kind)).toEqual(['security.undone']);
 		// the agent was told that it was said
 		expect(call.mock.calls.map((c) => c[0])).toEqual(['agent.ping', 'undo.ack']);

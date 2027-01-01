@@ -43,7 +43,7 @@ import {
 	undoChangeAction
 } from './security-actions.js';
 import { setFirewall } from './security.js';
-import { fakeSecurity, resetFakeSecurity } from './security-fake.js';
+import { fakeAgent, fakeSecurity, resetFakeSecurity } from './security-fake.js';
 import * as m from '#lib/paraglide/messages.js';
 import { getJob, resetJobs } from '#lib/server/platform/jobs.js';
 
@@ -163,6 +163,13 @@ describe('security actions', () => {
 		expect(ok).toMatchObject({ ok: true });
 		expect(fakeSecurity().firewall.rules.at(-1)).toMatchObject({ to: '8080/tcp', comment: 'dev' });
 		expect(audits.map((a) => a.action)).toContain('security.firewall.rule.add');
+		// an exception before it stays, and is said
+		const inFront = { to: '8080/tcp', action: 'ALLOW' };
+		vi.spyOn(fakeAgent, 'call').mockResolvedValueOnce({ ok: true, inFront });
+		const behind = await addRuleAction(
+			event({ action: 'deny', port: '8000:9000', proto: 'tcp', from: '', comment: '' })
+		);
+		expect((behind as { warning?: string }).warning).toContain('8080/tcp');
 	});
 
 	it('deletes a rule by what it says and refuses a vanished one', async () => {

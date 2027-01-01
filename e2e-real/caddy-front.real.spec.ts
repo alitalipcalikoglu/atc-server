@@ -356,6 +356,48 @@ describe('the generated Caddy configuration', () => {
 		expect(JSON.parse(cert.body)).toMatchObject({ name: 'main', proto: 'https' });
 	});
 
+	// regression: the 503 of a site that is off was only there over plain HTTP; over HTTPS the
+	// connection itself failed
+	it('says 503 over HTTPS for a site that is off while a certificate of it is good', async () => {
+		const held = join(dir, 'data/certificates/acme-v02.api.letsencrypt.org-directory/held.test');
+		mkdirSync(held, { recursive: true });
+		execFileSync(
+			'openssl',
+			[
+				...['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes'],
+				...['-days', '90', '-subj', '/CN=held', '-addext', 'subjectAltName=DNS:held.test'],
+				...['-keyout', 'held.test.key', '-out', 'held.test.crt']
+			],
+			{ cwd: held, stdio: 'ignore' }
+		);
+		writeFileSync(join(held, 'held.test.json'), '{"sans":["held.test"],"issuer_data":{}}');
+		await serve(
+			[site({ domains: ['own.test', 'held.test', 'none.test'], tls: 'auto', enabled: false })],
+			{ port: main, uploaded: (d) => d === 'own.test', held: (d) => d === 'held.test' }
+		);
+		const over = (host: string): Promise<[number | undefined, string]> =>
+			new Promise((resolve, reject) => {
+				https
+					.get(
+						{
+							...{ host: '127.0.0.1', port: HTTPS, path: '/', servername: host },
+							...{ headers: { host }, rejectUnauthorized: false }
+						},
+						(res) => {
+							const { subject } = (res.socket as TLSSocket).getPeerCertificate();
+							res.resume();
+							resolve([res.statusCode, String(subject.CN)]);
+						}
+					)
+					.on('error', reject);
+			});
+		expect(await over('own.test')).toEqual([503, 'own']);
+		await vi.waitFor(async () => expect(await over('held.test')).toEqual([503, 'held']), 5000);
+		// without one it stays as it was, and none is ordered
+		await expect(over('none.test')).rejects.toThrow();
+		expect(log).not.toMatch(/"(?:obtaining|renewing) certificate"/);
+	});
+
 	it('answers a whole name before a wildcard, 503 for a site that is off, an error for a target that is away, and passes a named header on', async () => {
 		await serve(
 			[

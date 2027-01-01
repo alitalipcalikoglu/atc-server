@@ -34,6 +34,18 @@ describe('certRows', () => {
 			renewsAt: new Date(now + 30 * day).toISOString()
 		});
 	});
+	it('counts one that is only kept for no domain', () => {
+		const rows = certRows(
+			[{ ...cert('atc-dns/*.a.test', '*.a.test', -1, 89), idle: true }],
+			[{ domain: 'x.a.test', owner: 'site' as const, site: 'X' }],
+			now,
+			7
+		);
+		expect(rows.map((r) => [r.domain, r.used, r.state])).toEqual([
+			['x.a.test', true, 'renewal_due'],
+			['*.a.test', false, 'valid']
+		]);
+	});
 	it('puts unused and expired certificates last and waiting domains in between the used ones', () => {
 		const rows = certRows(
 			[cert('le/old.test', 'old.test', -100, -10), cert('le/b.test', 'b.test', -1, 89)],

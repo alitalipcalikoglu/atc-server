@@ -159,6 +159,8 @@ export const settingSchemas = {
 	cloudflare_ranges: z.object({ ranges: z.array(z.string().max(64)).max(200) }),
 	/** Each site as Caddy last took it, by id: a mark of its config (caddy/load.ts, `loadSites`). */
 	caddy_accepted: z.record(z.string().max(80), z.string().max(64)),
+	/** Until when Caddy holds a certificate for the names of sites that are off (caddy/held-certs.ts). */
+	held_certs: z.record(z.string().max(255), z.string().max(40)),
 	/** Installed Node versions that have a newer release in their line (app-runtime.ts). */
 	runtime_newer: z.record(z.string().max(40), z.string().max(40)),
 	/** Apps a "keep this path" stopped and still owes a start (release-writes.ts). */

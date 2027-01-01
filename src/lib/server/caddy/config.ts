@@ -11,6 +11,7 @@ import {
 	wafRoute
 } from '#lib/server/caddy/shield.js';
 import type { PanelSite, Site, SiteRules } from '#lib/server/caddy/site-schema.js';
+import { automaticHttps } from './automatic-https.js';
 import { HIDDEN_PATTERNS } from '#lib/shared/site-hidden.js';
 import { isIpv4 } from '#lib/shared/vpn-net.js';
 import { GATE_PATH, isLocalAddress } from '#lib/sites.js';
@@ -776,6 +777,10 @@ type CaddyExtras = {
 	uploaded?: (domain: string) => boolean;
 	/** The same, of those everybody accepts: the only ones that will do for the mail server. */
 	uploadedTrusted?: (domain: string) => boolean;
+	/** Whether one of them is the panel's own for this name. */
+	kept?: (domain: string) => boolean;
+	/** Whether Caddy still holds a good certificate for this name of a site that is off. */
+	held?: (domain: string) => boolean;
 	/** The address given to the certificate authorities. */
 	email?: string;
 	/** Request header names with `_` or `.` that are passed on. */
@@ -922,45 +927,6 @@ function webServer(o: {
 	};
 }
 
-/** The names Caddy orders no certificate for, and those it does not even serve over HTTPS. */
-function automaticHttps(o: {
-	panel: PanelSite;
-	sites: Site[];
-	mailNames: readonly string[];
-	uploaded: (domain: string) => boolean;
-	uploadedTrusted: (domain: string) => boolean;
-}): Record<string, unknown> | null {
-	const { panel, sites, mailNames, uploaded, uploadedTrusted } = o;
-	const active = sites.filter((s) => s.enabled);
-	const skip = [
-		...(panel.domain && !panel.tls ? [panel.domain, ...(panel.twin ? [panel.twin] : [])] : []),
-		...active.filter((s) => s.tls === 'none').flatMap((s) => s.domains),
-		// a site that is off answers 503 and orders no certificate
-		...sites.filter((s) => !s.enabled).flatMap((s) => s.domains)
-	];
-	// a wildcard name needs the DNS challenge, which Caddy cannot do here: the panel gets its
-	// certificate (loaded below), as it does one the owner uploaded; Caddy serves it over HTTPS but
-	// never orders one itself
-	const loadedNames = [
-		...new Set([
-			...(panel.domain && panel.tls && uploaded(panel.domain) ? [panel.domain] : []),
-			...mailNames.filter(uploadedTrusted),
-			...active
-				.filter((s) => s.tls === 'auto')
-				.flatMap((s) => s.domains.filter((d) => d.startsWith('*.') || s.ownCert || uploaded(d)))
-		])
-	];
-	// a certificate of the owner's that only a proxy or a company accepts is no reason not to order
-	// one for the mail server; Caddy orders none for a name a loaded one covers unless told to
-	const orderAnyway = mailNames.some((d) => uploaded(d) && !uploadedTrusted(d));
-	if (!skip.length && !loadedNames.length && !orderAnyway) return null;
-	return {
-		...(orderAnyway ? { ignore_loaded_certificates: true } : {}),
-		...(skip.length ? { skip } : {}),
-		...(loadedNames.length ? { skip_certificates: loadedNames } : {})
-	};
-}
-
 /** The certificates: the loaded ones, the one Caddy signs itself, and who is asked for the others. */
 function tlsApp(
 	loaded: readonly LoadedCert[],
@@ -1018,6 +984,8 @@ export function generateCaddyConfig(
 		proven = null,
 		uploaded = () => false,
 		uploadedTrusted = () => false,
+		kept = () => false,
+		held = () => false,
 		email,
 		headers = [],
 		mail,
@@ -1036,7 +1004,8 @@ export function generateCaddyConfig(
 		(panel.domain && panel.tls) ||
 		ownTls !== null ||
 		mail !== undefined ||
-		active.some((s) => s.tls === 'auto');
+		active.some((s) => s.tls === 'auto') ||
+		sites.some((s) => s.tls === 'auto' && s.domains.some((d) => uploaded(d) || kept(d) || held(d)));
 	const own = panelRoutes(panel, ownTls, trusted);
 	const routes: Route[] = [
 		...(sites.some(logsVisits) ? [VISIT_NOTES] : []),
@@ -1059,7 +1028,15 @@ export function generateCaddyConfig(
 		// a name no site and no panel has: said plainly, Caddy's own answer is an empty 200
 		...(panel.domain ? [{ '@id': 'no-site', handle: [NOT_FOUND], terminal: true }] : own)
 	];
-	const automatic = automaticHttps({ panel, sites, mailNames, uploaded, uploadedTrusted });
+	const automatic = automaticHttps({
+		panel,
+		sites,
+		mailNames,
+		uploaded,
+		uploadedTrusted,
+		kept,
+		held
+	});
 	const server = {
 		...webServer({ anyTls, ownTls, prove, trusted, headers, sites }),
 		routes,

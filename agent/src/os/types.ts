@@ -69,7 +69,13 @@ export interface Firewall {
 	disable(): Promise<void>;
 	/** Lets a TCP port in. */
 	allow(port: number, comment: string): Promise<void>;
-	add(rule: OpParams<'firewall.rule.add'>): Promise<void>;
+	/**
+	 * Adds a rule where it takes effect. `inFront`: one that stays before it and goes on deciding for
+	 * some of its ports.
+	 */
+	add(
+		rule: OpParams<'firewall.rule.add'>
+	): Promise<{ inFront: { to: string; action: string } | null }>;
 	/** By the number that `status` gave it, checked against the rules of this moment. */
 	remove(num: FirewallRule['num']): Promise<void>;
 	/**

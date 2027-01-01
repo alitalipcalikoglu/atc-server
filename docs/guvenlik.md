@@ -43,8 +43,9 @@ Güvenlik duvarı `ufw` ile yönetilir.
 
 - Açıkken gelen bağlantılar varsayılan olarak reddedilir; yalnız kurallar geçer. Açarken SSH portuna ve panelin 80/443 portlarına otomatik izin verilir; mevcut SSH oturumları kopmaz.
 - Kural: port (tek, liste ya da aralık), protokol, işlem (İzin ver, Engelle, Sınırla), isteğe bağlı kaynak adresi ve not. **Sınırla** aynı adresten 30 saniyede 6'dan fazla bağlantıyı engeller.
+- **Kuralın yeri.** Güvenlik duvarı uyan ilk kuralı uygular. Yeni kural, aynı portları ve adresleri kapsayıp tersini söyleyen ilk kuralın önüne konur: `8000:9000` açıkken eklenen `8080` engeli işler. Yeni kuralın yalnız bir bölümüne ters düşen daha dar bir kural (`8080` izinliyken `8000:9000` engeli) önde kalır ve panel bunu yazar.
 - **Kilitlenme denetimleri**: SSH portları okunamıyorsa güvenlik duvarı açılmaz. Elle eklenmiş bir kural SSH'yi herkese kapatıyorsa güvenlik duvarı açılmaz ve silinecek kural gösterilir. SSH portuna izin veren kuralı silerken uyarı çıkar.
-- Güvenlik duvarını açmak, engelleyen bir kural eklemek ve izin veren bir kuralı silmek [deneme süresine](#deneme-süresi) girer: onaylanmazsa güvenlik duvarı önceki kurallarına ve durumuna döner.
+- Güvenlik duvarını açmak, engelleyen bir kural eklemek ve izin veren bir kuralı silmek [deneme süresine](#deneme-süresi) girer: onaylanmazsa güvenlik duvarı önceki kurallarına ve durumuna döner. Deneme sürerken eklediğiniz öteki kurallar da kalkar; bildirim hangilerinin kalktığını yazar. SSH o sırada başka bir porta taşındıysa yeni portun izni korunur. Deneme sürerken güvenlik duvarını kapatırsanız deneme biter ve duvar kapalı kalır. Yarıda kalan bir değişiklik hemen geri alınır.
 - Güvenlik duvarı kapatılırsa bütün portlar açık kalır; kurallar saklanır ama uygulanmaz. Yalnız VPN'e açılan bir port varken ([VPN](vpn.md)) panel güvenlik duvarını kapatmaz.
 
 ## SSH
@@ -66,4 +67,4 @@ Sunucuya oturum açabilen kabuk kullanıcıları listelenir: sudo yetkisi ve SSH
 
 ## fail2ban
 
-fail2ban kurulu değilse buradan kurulur. Kurulunca SSH için etkinleşir; hata sayısı, süre, yasak süresi ve yok sayılan adresler (en çok 50) ayarlanır. Yasaklı adresler listelenir; elle yasaklanır ve yasak kaldırılır. Yasak süresi `-1` ise kalıcıdır. Kendi adresinizi yasaklamayın.
+fail2ban kurulu değilse buradan kurulur. Kurulunca SSH için etkinleşir; hata sayısı, süre, yasak süresi ve yok sayılan adresler (en çok 50) ayarlanır. Yasaklı adresler listelenir; elle yasaklanır ve yasak kaldırılır. Yasak süresi `-1` ise kalıcıdır. Kapalı fail2ban'ın ayarları kaydedilir ve denetlenir, hizmet başlatılmaz. Kendi adresinizi yasaklamayın.

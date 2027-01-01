@@ -190,6 +190,7 @@ const TEXTS = {
 	undone_ssh: m.event_undone_ssh,
 	undone_firewall: m.event_undone_firewall,
 	undone_body: m.event_undone_body,
+	undone_body_gone: m.event_undone_body_gone,
 	undo_failed_ssh: m.event_undo_failed_ssh,
 	undo_failed_firewall: m.event_undo_failed_firewall,
 	undo_failed_body: m.event_undo_failed_body,

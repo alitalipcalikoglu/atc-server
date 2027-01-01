@@ -14,6 +14,7 @@ import {
 import { bool, parseForm } from '#lib/server/platform/forms.js';
 import { generateEd25519 } from '#lib/server/git/ssh-keygen.js';
 import { keyFileName } from '#lib/security.js';
+import { actionLabel } from '#lib/security-labels.js';
 import {
 	ackUndone,
 	addFirewallRule,
@@ -233,8 +234,13 @@ export const addRuleAction = readingFirst(
 			'firewall.rule.add',
 			target,
 			async () => {
-				await addFirewallRule(rule);
-				return { target };
+				const { inFront } = await addFirewallRule(rule);
+				if (!inFront) return { target };
+				const before = `${actionLabel(inFront.action)}: ${inFront.to}`;
+				return {
+					target,
+					warning: m.security_rule_in_front({ port: rule.port, rule: before })
+				};
 			},
 			{ from: rule.from ?? null }
 		);

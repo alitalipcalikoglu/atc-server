@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
 	fails: false,
 	foreign: false,
 	firewall: true,
+	sshPorts: [22],
 	peers: [] as { publicKey: string; latestHandshake: number }[]
 }));
 vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
@@ -25,7 +26,7 @@ vi.mock('#lib/server/config.js', async (importActual) => ({
 	}
 }));
 vi.mock('#lib/server/security/security.js', () => ({
-	firewallStatus: () => Promise.resolve({ active: state.firewall })
+	firewallStatus: () => Promise.resolve({ active: state.firewall, sshPorts: state.sshPorts })
 }));
 vi.mock('#lib/server/agent/client.js', () => ({
 	agent: {
@@ -76,6 +77,7 @@ beforeEach(() => {
 		fails: false,
 		foreign: false,
 		firewall: true,
+		sshPorts: [22],
 		peers: []
 	});
 	const vpn = setupVpn({ port: 51820, subnet: '10.88.0.0/24', endpoint: '8.8.8.8', dns: true });
@@ -126,6 +128,26 @@ describe('the forms of the VPN', () => {
 		expect(await send('vpnRuleSaveAction', rule)).toMatchObject({ ok: false });
 		state.firewall = true;
 		expect(await send('vpnRuleSaveAction', rule)).toMatchObject({ ok: true, target: '9000/tcp' });
+	});
+
+	// regression: a rule for port 22 or 443 went past the look that keeps the asker from shutting
+	// themselves out, and 443 took every site off the internet
+	it('sends the ports of SSH and of the panel to the kinds of rule that are theirs', async () => {
+		const rule = (port: string, proto = 'tcp') =>
+			send('vpnRuleSaveAction', { kind: 'port', port, proto, devices: 'all' }, laptop.address);
+		for (const port of ['22', '80', '443'])
+			expect(await rule(port), port).toMatchObject({
+				ok: false,
+				fieldErrors: { port: expect.stringContaining(port) as string }
+			});
+		expect(listRules()).toEqual([]);
+		state.sshPorts = [2222];
+		expect(await rule('2222')).toMatchObject({ ok: false });
+		expect(await rule('22')).toMatchObject({ ok: true });
+		expect(await rule('443', 'udp')).toMatchObject({ ok: true });
+		// not known where SSH is: the usual place counts
+		state.sshPorts = [];
+		expect(await rule('22')).toMatchObject({ ok: false });
 	});
 
 	it('closes the panel only for one who comes over the VPN, SSH also while a device is connected', async () => {

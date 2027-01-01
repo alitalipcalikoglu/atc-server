@@ -28,7 +28,7 @@ Sunucuda bu site için sürekli çalışan bir uygulama kalmaz; dosyaları Caddy
 
 ### Kapalı ve yanıt vermeyen siteler
 
-- **Kapatılan site 503 döner.** Devre dışı bıraktığınız sitenin adı başka bir siteye ya da panele düşmez; ziyaretçi 503 yanıtı alır. Kapalı site için sertifika istenmez.
+- **Kapatılan site 503 döner.** Devre dışı bıraktığınız sitenin adı başka bir siteye ya da panele düşmez; ziyaretçi 503 yanıtı alır. Kapalı site için sertifika istenmez; HTTPS sitesinin geçerli bir sertifikası varsa yanıt HTTPS üzerinden de gelir, yoksa tarayıcı bağlantı hatası gösterir.
 - **Hedef yanıt vermiyorsa.** Uygulama ya da hedef sunucu yanıt vermediğinde ziyaretçi boş bir hata yerine Türkçe ve İngilizce kısa bir sayfa görür (502, 503, 504). Hedef bu sunucudaki bir uygulamaysa Caddy yanıtı en çok 5 saniye bekler; uygulamanın yeniden başladığı kısa aralıkta istekler hata almaz.
 - **Hedef adresi.** Hedef `127.0.0.1:3000` ya da `https://10.0.0.5:8443` biçiminde yazılır; kapı numarası 1 ile 65535 arasında olmalıdır. Site formu ve yol kuralları aynı denetimi yapar.
 
@@ -137,7 +137,7 @@ Bir sitenin **Erişim ve yönlendirme** sekmesinde verilen parola tarayıcının
 - **HTTPS açıldığında.** Çalışan bir sitede HTTPS'i düğmesinden ya da **Ayarlar** formundan açtığınızda panel sitenin her adı için sertifikanın gelmesini bekler ve sonucu işin günlüğüne yazar. Sertifika kuruluşu adı reddederse HTTPS yeniden kapatılır; site http üzerinden erişilir kalır. HTTPS'i zaten açık olan siteye yeni ad eklemek ötekileri etkilemez. Joker ad için DNS sağlayıcısı bağlı değilse iş hata verir. Aynı anda birden çok sitede HTTPS açarsanız istekler sıraya girer; bekleyen site kapatılmaz.
 - **DNS sağlayıcısı bağlandığında ya da kaldırıldığında** panel Caddy yapılandırmasını hemen yeniden yükler; bekleyen joker sertifikalar o anda istenir.
 - **Posta sunucusunun sertifikaları** listede "Posta" adıyla, kullanımda olarak görünür ve kullanılmayanlarla birlikte silinmez.
-- **Panelin kendi aldığı sertifikalar.** DNS sağlayıcısı bağlıyken joker adların ve yalnız VPN'den erişilen sitelerin sertifikasını panel DNS üzerinden alır. Bu adlarda **Şimdi yenile…** de aynı yolu kullanır.
+- **Panelin kendi aldığı sertifikalar.** DNS sağlayıcısı bağlıyken joker adların ve yalnız VPN'den erişilen sitelerin sertifikasını panel DNS üzerinden alır. Bu adlarda **Şimdi yenile…** de aynı yolu kullanır. Ada artık gerek kalmazsa (VPN kuralı kaldırıldı, site silindi) sertifika süresi dolana kadar saklanır ama kullanılmaz; herkese açılan sitenin sertifikasını yeniden Caddy alır.
 - **Kullanılmayan sertifika.** Bir site silindiğinde ya da adı değiştiğinde panelin aldığı sertifika hemen silinmez; süresi dolana kadar saklanır. Ad geri gelirse yeni sertifika istenmez. Saklanan sertifikayı **Sertifikalar** sekmesinden kendiniz kaldırabilirsiniz.
 - **Yenileme başarısız olursa** eski sertifika yerinde kalır. Panel ya da ajan yenilemenin ortasında yeniden başlarsa eski sertifika açılışta geri konur.
 
