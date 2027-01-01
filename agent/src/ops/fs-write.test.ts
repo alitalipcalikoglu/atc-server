@@ -1,5 +1,13 @@
 import { tempDir } from '#lib/shared/temp-dir-testing.js';
-import { chmodSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	existsSync,
+	readFileSync,
+	statSync,
+	symlinkSync,
+	unlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import './fs.ts';
@@ -31,6 +39,12 @@ describe('the mode of what is written', () => {
 		const mkdir = getOp('fs.mkdir')!;
 		await mkdir.handler(mkdir.params.parse({ path: folder, mode: 0o775 }) as never, ctx);
 		expect(mode(folder)).toBe(0o775);
+		// one that is there stays as it is, and so does where a link leads
+		chmodSync(folder, 0o700);
+		symlinkSync(folder, join(dir, 'link'));
+		for (const path of [folder, join(dir, 'link')])
+			await mkdir.handler(mkdir.params.parse({ path, mode: 0o777 }) as never, ctx);
+		expect(mode(folder)).toBe(0o700);
 	});
 
 	// regression: the name of the file beside it was the file's own and 18 characters more

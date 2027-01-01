@@ -17,7 +17,8 @@ import { createApp, deleteAppRow, getApp, type AppRow } from '#lib/server/apps/a
 import { appInput } from '#lib/server/apps/app-input.js';
 import { createDatabase } from '#lib/server/databases/rows.js';
 import { testDb } from '#lib/server/db/db-testing.js';
-import { endCutInstalls, installUnderWay, noteInstall } from './wordpress-unfinished.js';
+import { installUnderWay, noteInstall } from './wordpress-note.js';
+import { endCutInstalls } from './wordpress-unfinished.js';
 
 const blog = () => createApp(appInput.parse({ name: 'Blog', source: { kind: 'archive' } }));
 let removed: string[] = [];
@@ -39,7 +40,7 @@ describe('an installation the panel ended in', () => {
 	it('is taken away with the database made for it, and told', async () => {
 		const row = blog();
 		const db = createDatabase({ name: 'Blog', engine: 'mariadb', expose: true }, undefined, []);
-		noteInstall(row.id, db.id);
+		noteInstall(row.id, db);
 		expect(await endCutInstalls(remove)).toEqual(['Blog']);
 		expect(removed).toEqual([`database ${db.id}`, `app ${row.id}`]);
 		expect(state.told).toEqual([`${row.id} warning`]);
@@ -58,10 +59,21 @@ describe('an installation the panel ended in', () => {
 
 	it('is left alone once its app was deleted by hand', async () => {
 		const row = blog();
-		noteInstall(row.id, 'shop-db');
+		noteInstall(row.id, { id: 'shop-db', createdAt: 'x' });
 		deleteAppRow(row.id);
+		// an app of the same name made since is not that one
+		expect(installUnderWay(blog().id)).toBe(false);
 		expect(await endCutInstalls(remove)).toEqual([]);
 		expect(removed).toEqual([]);
 		expect(installUnderWay(row.id)).toBe(false);
+	});
+
+	// regression: found by its name alone, a database somebody made since would have been removed
+	it('leaves a database that only has the same name', async () => {
+		const row = blog();
+		const db = createDatabase({ name: 'Blog', engine: 'mariadb', expose: true }, undefined, []);
+		noteInstall(row.id, { id: db.id, createdAt: '2026-01-01T00:00:00.000Z' });
+		await endCutInstalls(remove);
+		expect(removed).toEqual([`app ${row.id}`]);
 	});
 });

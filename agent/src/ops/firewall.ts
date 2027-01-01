@@ -12,18 +12,19 @@ import { ackUndone, arm, keep, onUndo, undo, undoState } from '../undo.ts';
 import { defineOp } from './registry.ts';
 import { VPN_TAG } from './vpn-guards.ts';
 
-const sshPortsNow = (): Promise<number[]> =>
+/** Null when they cannot be read, which is not "none". */
+const sshPortsNow = (): Promise<number[] | null> =>
 	sshdConfig().then(
 		(c) => c.ports,
 		(err: unknown) => {
 			log.warn({ err }, 'the SSH ports could not be read');
-			return [];
+			return null;
 		}
 	);
 
 async function firewallStatus(): Promise<OpResult<'firewall.status'>> {
 	const { firewall } = platform();
-	const sshPorts = await sshPortsNow();
+	const sshPorts = (await sshPortsNow()) ?? [];
 	return {
 		tool: firewall.name,
 		...(await firewall.status()),
@@ -45,9 +46,10 @@ async function onTrial<T>(risky: boolean, change: () => Promise<T>): Promise<T> 
 	const { firewall } = platform();
 	if (!risky) return change();
 	const before = await firewall.snapshot();
-	// where SSH listens as the trial begins: only a port it moves to after this is let in at the end
+	// where SSH listens as the trial begins: only a port it moves to after this is let in at the end.
+	// Not known: none is, or a port its owner had shut would be opened as one it moved to
 	const sshPorts = await sshPortsNow();
-	const armed = await arm('firewall', { ...(before as object), sshPorts });
+	const armed = await arm('firewall', { ...(before as object), ...(sshPorts && { sshPorts }) });
 	try {
 		return await change();
 	} catch (e) {
@@ -69,7 +71,7 @@ async function onTrial<T>(risky: boolean, change: () => Promise<T>): Promise<T> 
  */
 async function letSshIn(before: readonly number[]): Promise<void> {
 	const { firewall } = platform();
-	for (const port of (await sshPortsNow()).filter((p) => !before.includes(p))) {
+	for (const port of ((await sshPortsNow()) ?? []).filter((p) => !before.includes(p))) {
 		const { active, rules, defaultIncoming } = await firewall.status();
 		if (!active) return;
 		const byVpn = rules.some((r) => r.comment === VPN_TAG && ruleCovers(r, port));
@@ -90,7 +92,7 @@ async function rulesInForce(): Promise<string[]> {
 
 onUndo('firewall', async (snapshot) => {
 	const had = await rulesInForce().catch((): string[] => []);
-	// (a trial an older agent began did not write the ports down)
+	// (not written down when they could not be read, nor by an older agent)
 	const { sshPorts, ...before } = snapshot as { sshPorts?: number[] };
 	await platform().firewall.restore(before);
 	if (sshPorts) await letSshIn(sshPorts);

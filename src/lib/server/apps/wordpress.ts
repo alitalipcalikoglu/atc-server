@@ -9,7 +9,8 @@ import { createApp, deleteAppRow, type AppRow } from '#lib/server/apps/apps.js';
 import { provisionApp } from '#lib/server/apps/app-account.js';
 import { appInput } from '#lib/server/apps/app-input.js';
 import { uploadAndDeploy } from '#lib/server/apps/deploy-jobs.js';
-import { installEnded, noteInstall, undoInstall } from '#lib/server/apps/wordpress-unfinished.js';
+import { installEnded, noteInstall } from '#lib/server/apps/wordpress-note.js';
+import { undoInstall } from '#lib/server/apps/wordpress-unfinished.js';
 import { WORDPRESS_DIR, wordpressArchive } from '#lib/server/apps/wordpress-files.js';
 import { provisionDatabase } from '#lib/server/databases/containers.js';
 import {
@@ -126,14 +127,11 @@ export async function installWordpress(
 			)
 		});
 		row = createApp(settings, undefined, [...appPorts(), ...busy]);
-		noteInstall(row.id, made?.id ?? null);
+		noteInstall(row.id, made);
 		await provisionApp(row);
 		return { id: row.id, job: installJob(row, made, input, actor) };
 	} catch (err) {
-		if (row) {
-			deleteAppRow(row.id);
-			installEnded(row.id);
-		}
+		if (row) deleteAppRow(row.id);
 		if (made) deleteDatabaseRow(made.id);
 		throw err;
 	}

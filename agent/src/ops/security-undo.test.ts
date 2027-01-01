@@ -16,6 +16,8 @@ const host = vi.hoisted(() => ({
 	jail: { refuses: '', reloadFails: false, testEnds: false, asked: [] as string[] },
 	/** `sshd -t` ends without an answer (out of time, cancelled). */
 	sshdTestEnds: false,
+	/** `sshd -T` says nothing. */
+	sshdSilent: false,
 	fail2banOff: false,
 	firewall: {
 		active: true,
@@ -111,7 +113,9 @@ vi.mock('../os/sshd.ts', () => {
 		sshd: (args: string[]) =>
 			args[0] === '-t' && host.sshdTestEnds
 				? Promise.reject(new Error('timed out'))
-				: Promise.resolve({ code: 0, stderr: '', stdout: args[0] === '-T' ? sshdT() : '' }),
+				: args[0] === '-T' && host.sshdSilent
+					? Promise.reject(new Error('timed out'))
+					: Promise.resolve({ code: 0, stderr: '', stdout: args[0] === '-T' ? sshdT() : '' }),
 		restartSsh,
 		restartSshOrGoBack: async (portChanged: boolean, restore: () => Promise<void>) => {
 			try {
@@ -454,6 +458,13 @@ describe('firewall changes on trial', () => {
 	it('do not open an SSH port that was shut before the trial', async () => {
 		host.firewall.rules = [];
 		await callOp('firewall.rule.add', deny);
+		await callOp('undo.now', { area: 'firewall' });
+		expect(host.firewall.rules).toEqual([]);
+
+		// nor one that could not be read then: "not known" is not "none"
+		host.sshdSilent = true;
+		await callOp('firewall.rule.add', deny);
+		host.sshdSilent = false;
 		await callOp('undo.now', { area: 'firewall' });
 		expect(host.firewall.rules).toEqual([]);
 	});

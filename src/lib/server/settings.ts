@@ -134,8 +134,8 @@ export const settingSchemas = {
 		.max(10_000),
 	/** The DMARC policies the panel made, as it wrote them (mail/dns-policy.ts). */
 	mail_dmarc_made: z.array(z.object({ id: z.string(), text: z.string() })).max(1000),
-	/** The newest end for want of memory that was told (memory-ends.ts). */
-	memory_ends_told: z.string().max(40),
+	/** The ends for want of memory that were told (memory-ends.ts). */
+	memory_ends_told: z.string().max(20_000),
 	/** The last end of the panel and of the agent that nobody asked for. */
 	unit_ends: z.partialRecord(
 		z.enum(['panel', 'agent']),
@@ -168,7 +168,10 @@ export const settingSchemas = {
 	/** Paths being moved under shared/ (release-writes.ts), by app: a move the panel ended in goes on. */
 	persist_moves: z.record(z.string().max(80), z.string().max(200)),
 	/** WordPress installations under way, by app: the database made for each, or nothing. */
-	wordpress_installs: z.record(z.string().max(80), z.string().max(80)),
+	wordpress_installs: z.record(
+		z.string().max(80),
+		z.object({ id: z.string().max(80), createdAt: z.string().max(40) }).nullable()
+	),
 	/** Deleted sites whose files may still be on the disk (site-leftovers.ts). */
 	site_leftovers: z.object({ ids: z.array(z.string().max(80)).max(2000).default([]) }),
 	/** How the panel's own address redirects (Sites › Panel address); absent: HTTPS on, no twin. */

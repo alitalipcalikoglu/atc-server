@@ -24,9 +24,9 @@ export async function healthCheck(
 	signal?: AbortSignal,
 	accept: readonly [number, number][] = parseStatusList(HEALTH_STATUSES_DEFAULT) ?? []
 ): Promise<{ ok: boolean; status: number | null; ms: number }> {
-	const started = Date.now();
+	const started = performance.now();
 	let status: number | null = null;
-	while (Date.now() - started < timeoutMs && !signal?.aborted) {
+	while (performance.now() - started < timeoutMs && !signal?.aborted) {
 		try {
 			const host = typeof at === 'number' ? `127.0.0.1:${at}` : await at();
 			if (host === null) throw new Error('no address yet');
@@ -36,14 +36,15 @@ export async function healthCheck(
 			});
 			status = r.status;
 			await r.body?.cancel().catch(() => undefined);
-			if (statusAccepted(r.status, accept)) return { ok: true, status, ms: Date.now() - started };
+			if (statusAccepted(r.status, accept))
+				return { ok: true, status, ms: Math.round(performance.now() - started) };
 		} catch {
 			status = null;
 		}
 		// most apps answer within the first seconds: nobody waits a whole one for them
-		await sleep(Date.now() - started < 5000 ? 200 : 1000);
+		await sleep(performance.now() - started < 5000 ? 200 : 1000);
 	}
-	return { ok: false, status, ms: Date.now() - started };
+	return { ok: false, status, ms: Math.round(performance.now() - started) };
 }
 
 /**

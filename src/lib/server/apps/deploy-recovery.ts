@@ -9,7 +9,7 @@ import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js'
 import { getApp, type AppRow } from '#lib/server/apps/apps.js';
 import { deleteProcess } from '#lib/server/apps/app-account.js';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
-import { installUnderWay } from '#lib/server/apps/wordpress-unfinished.js';
+import { installUnderWay } from '#lib/server/apps/wordpress-note.js';
 import { standbyName, standbyPort } from '#lib/server/apps/standby.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy, deployRecovery } from '#lib/server/db/schema.js';

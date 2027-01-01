@@ -1,6 +1,7 @@
 // Hosted Node apps: one row per app, one unix user, one directory under /srv/apps/<id> with
 // releases/, shared/ and logs/. Secrets (env, deploy key) are encrypted at rest. Pure helpers are
 // exported for tests; everything that touches the server goes through the agent.
+import { installEnded } from '#lib/server/apps/wordpress-note.js';
 import {
 	type AppInput,
 	envSchema,
@@ -307,6 +308,8 @@ export function deleteAppRow(id: string, db: Db = getDb()): void {
 		// the resource history went with the app row before it moved to the shared usage table
 		removeUsage('app', id, db);
 		removeRule('app', id, db);
+		// left behind, the note of its installation would hold for the next app of this name
+		installEnded(id, db);
 		db.delete(app).where(eq(app.id, id)).run();
 	});
 }
