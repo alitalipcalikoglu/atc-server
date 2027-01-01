@@ -2,6 +2,7 @@
 // start it anew past its limit: one that grew faster took the memory of all others meanwhile, and of
 // an app on PHP pm2 sees the script alone. The kernel holds the group of the account to a number
 // (agent/src/app-groups.ts); the restart comes first, as that number lies above the limit.
+import { youngerThan } from '../../src/lib/shared/age.ts';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { bytesOf, runnerInstances } from './cluster.ts';
 import { log } from './log.ts';
@@ -100,7 +101,7 @@ export async function noteKills(
 		// the first look after a start of the agent cannot tell when it was
 		if (before === undefined || Number(kills) <= before) continue;
 		const most = names.get(name);
-		if (!most || now - (toldAt.get(most.name) ?? -Infinity) < AGAIN_MS) continue;
+		if (!most || youngerThan(toldAt.get(most.name) ?? -Infinity, AGAIN_MS, now)) continue;
 		toldAt.set(most.name, now);
 		log.warn({ app: most.name, bytes: most.bytes }, 'an app ran into its memory, a process ended');
 		note({

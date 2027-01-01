@@ -5151,7 +5151,7 @@
 	"notif_rule_language": "Bildirim dili",
 	"notif_rule_language_help": "E-posta, push ve diğer kanallara giden metinlerin dili. Panelde her olay sizin dilinizde görünür.",
 	"notif_rule_quiet_from": "Sessiz saat başlangıcı",
-	"notif_rule_quiet_help": "Bu saatlerde kritik olmayan bildirimler bekletilir ve süre bitince gönderilir. Kritikler hemen gider.",
+	"notif_rule_quiet_help": "Bu saatlerde kritik olmayan bildirimler bekletilir ve süre bitince gönderilir. Kritikler ve kritik bir uyarının bittiği haberi hemen gider.",
 	"notif_rule_quiet_off": "Kapalı",
 	"notif_rule_quiet_to": "Sessiz saat bitişi",
 	"notif_error_quiet": "Başlangıçtan farklı bir bitiş saati seçin.",
@@ -6998,5 +6998,14 @@
 	"event_undone_body_gone": "Değişiklik deneme süresinde “Değişikliği koru” ile onaylanmadığı için geri alındı. Onunla birlikte kalkan kurallar: {rules}. Gerekenleri paneldeki Güvenlik sayfasında yeniden ekleyin.",
 	"event_wordpress_cut": "{name} kurulumu yarım kaldı",
 	"event_wordpress_cut_gone": "Panel WordPress kurulurken kapandı. Yarım uygulama ve onun için açılan veritabanı silindi; kurulumu yeniden başlatın.",
-	"event_wordpress_cut_left": "Panel WordPress kurulurken kapandı ve yarım kalanların tamamı silinemedi. Uygulamayı ve veritabanını kendi sayfalarından silin; o zamana kadar uygulamaya bir adres bağlamayın."
+	"event_wordpress_cut_left": "Panel WordPress kurulurken kapandı ve yarım kalanların tamamı silinemedi. Uygulamayı ve veritabanını kendi sayfalarından silin; o zamana kadar uygulamaya bir adres bağlamayın.",
+	"event_push_keys": "tarayıcı bildirimlerinin anahtarları okunamadı; Bildirimler › Tarayıcı sekmesinden yenisini üretin",
+	"notif_push_keys_lost": "Tarayıcı bildirimlerinin anahtarları okunamadı",
+	"notif_push_keys_lost_desc": "Kayıt bozulmuş ya da panelin şifreleme anahtarı değişmiş. Yeni anahtar üretilene kadar hiçbir tarayıcıya bildirim gitmez.",
+	"notif_push_keys_new": "Yeni anahtar üret…",
+	"notif_push_keys_new_title": "Yeni anahtar üretilsin mi?",
+	"notif_push_keys_new_desc": "Abone tarayıcı sayısı: {count}. Her biri, panel o tarayıcıda bir kez açılınca yeniden bağlanır; o zamana kadar bildirim almaz.",
+	"notif_push_keys_new_submit": "Yeni anahtar üret",
+	"notif_push_keys_made": "Yeni anahtar üretildi",
+	"mail_queue_clear_unknown": "Bekleyen bütün postalar silinir ve teslim edilmez. Kuyruk okunamadığı için sayıları bilinmiyor. Gönderenlere haber verilmez."
 }

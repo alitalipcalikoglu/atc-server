@@ -1,5 +1,6 @@
 // Self-update: check GitHub releases, start the agent's update runner (install/update.sh as a
 // transient systemd unit), follow its state across the panel restart, list and switch releases.
+import { youngerThan } from '#lib/shared/age.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { UPDATE_CUT, UPDATE_STOPPED } from '#lib/shared/update-errors.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
@@ -236,7 +237,7 @@ export async function checkForUpdate(
 		};
 	}
 	const known = recall(db);
-	if (!opts.force && known && Date.now() - known.at < 30 * 60_000) {
+	if (!opts.force && known && youngerThan(known.at, 30 * 60_000)) {
 		if (known.error) throw new Error(known.error);
 		return {
 			latest: known.info,

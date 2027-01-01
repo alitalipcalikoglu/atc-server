@@ -7,6 +7,7 @@ import { serverMemory } from '../os/memory.ts';
 
 type CpuTimes = { idle: number; total: number };
 type Snapshot = {
+	/** Of the running process: a clock set back made the rates many times too high. */
 	at: number;
 	cpus: CpuTimes[];
 	net: Map<string, { rx: number; tx: number }>;
@@ -91,7 +92,7 @@ defineOp('system.stats', async () => {
 		countProcesses()
 	]);
 	const now: Snapshot = {
-		at: Date.now(),
+		at: performance.now(),
 		cpus: parseProcStat(stat),
 		net: parseNetDev(netdev),
 		disk: parseDiskstats(diskstats)
@@ -102,7 +103,7 @@ defineOp('system.stats', async () => {
 	const rate = (a: number, b: number) => (dt > 0 ? Math.max(0, Math.round((a - b) / dt)) : 0);
 	const [l1, l5, l15] = os.loadavg();
 	return {
-		at: new Date(now.at).toISOString(),
+		at: new Date().toISOString(),
 		cpu: cpuUsage(prev?.cpus, now.cpus),
 		memory: {
 			totalBytes: mem.totalBytes,

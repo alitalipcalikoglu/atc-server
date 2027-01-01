@@ -1,6 +1,7 @@
 // Whether the Caddy that runs has the request limit and the web application firewall, and putting
 // that build on the server (src/lib/shared/caddy-filter.ts). It is installed when somebody asks for
 // it on a site, and from then on renewed at night like the packaged Caddy is by the system.
+import { youngerThan } from '#lib/shared/age.js';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { toLines } from '#lib/server/agent/lines.js';
 import { needsFilter } from '#lib/server/caddy/shield.js';
@@ -130,7 +131,7 @@ export function repairFilter(
 	now = Date.now()
 ): Job | null {
 	if ((filterReady() && !broken) || !sitesWithFilter(db).length) return null;
-	if (runningJob(FILTER_JOB) || now - repairedAt < REPAIR_AGAIN_MS) return null;
+	if (runningJob(FILTER_JOB) || youngerThan(repairedAt, REPAIR_AGAIN_MS, now)) return null;
 	repairedAt = now;
 	return installFilter(apply, a);
 }

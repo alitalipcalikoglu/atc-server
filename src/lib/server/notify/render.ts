@@ -13,6 +13,10 @@ export const titleLine = (m: Pick<Message, 'state' | 'title'>, ctx: ChannelConte
 const marked = (m: Message, ctx: ChannelContext) =>
 	`${m.state === 'resolved' ? '✅ ' : ''}${titleLine(m, ctx)}`;
 
+/** When it happened, not when it was sent: a channel that was down sends it later. */
+const timeOf = (m: Message): string =>
+	`${new Date(m.at).toISOString().replace('T', ' ').slice(0, 19)} UTC`;
+
 export function subject(m: Message, ctx: ChannelContext): string {
 	const prefix = m.state === 'resolved' ? '✅' : ICON[m.severity];
 	return `${prefix} [${ctx.hostname}] ${m.title}`;
@@ -23,10 +27,7 @@ export function plainText(m: Message, ctx: ChannelContext): string {
 	if (m.digest)
 		for (const d of m.digest) lines.push(`• ${titleLine(d, ctx)}${d.body ? ` — ${d.body}` : ''}`);
 	else if (m.body) lines.push('', m.body);
-	lines.push(
-		'',
-		`${ctx.appName} · ${ctx.hostname} · ${new Date(m.at).toISOString().replace('T', ' ').slice(0, 19)} UTC`
-	);
+	lines.push('', `${ctx.appName} · ${ctx.hostname} · ${timeOf(m)}`);
 	if (ctx.panelUrl) lines.push(ctx.panelUrl);
 	return lines.join('\n');
 }
@@ -45,7 +46,7 @@ function escapedWithin(text: string, room: number): string {
 /** Telegram refuses a message with a tag that is not closed: whole lines are left out, never a part. */
 export function telegramHtml(m: Message, ctx: ChannelContext): string {
 	const head = `${m.state === 'resolved' ? '✅' : ICON[m.severity]} <b>${escapedWithin(marked(m, ctx), 600)}</b>`;
-	const foot = `<i>${escapeHtml(ctx.hostname)}</i>${ctx.panelUrl ? ` · <a href="${escapeHtml(ctx.panelUrl)}">${escapeHtml(ctx.appName)}</a>` : ''}`;
+	const foot = `<i>${escapeHtml(ctx.hostname)} · ${timeOf(m)}</i>${ctx.panelUrl ? ` · <a href="${escapeHtml(ctx.panelUrl)}">${escapeHtml(ctx.appName)}</a>` : ''}`;
 	const lines = [head];
 	let room = TELEGRAM_MAX - head.length - foot.length - 20;
 	const digest = m.digest ?? [];
@@ -80,7 +81,7 @@ export function mailHtml(m: Message, ctx: ChannelContext): string {
 <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:10px;border:1px solid #e5e7eb;overflow:hidden">
 <div style="background:${color};color:#fff;padding:14px 20px;font-weight:600">${escapeHtml(marked(m, ctx))}</div>
 <div style="padding:16px 20px">${items}
-<p style="color:#666;font-size:13px;margin-top:20px">${escapeHtml(ctx.appName)} · ${escapeHtml(ctx.hostname)} · ${escapeHtml(new Date(m.at).toISOString().replace('T', ' ').slice(0, 19))} UTC${ctx.panelUrl ? ` · <a href="${escapeHtml(ctx.panelUrl)}" style="color:${color}">${escapeHtml(msg.notif_open_panel({}, { locale: ctx.language }))}</a>` : ''}</p>
+<p style="color:#666;font-size:13px;margin-top:20px">${escapeHtml(ctx.appName)} · ${escapeHtml(ctx.hostname)} · ${escapeHtml(timeOf(m))}${ctx.panelUrl ? ` · <a href="${escapeHtml(ctx.panelUrl)}" style="color:${color}">${escapeHtml(msg.notif_open_panel({}, { locale: ctx.language }))}</a>` : ''}</p>
 </div></div></body></html>`;
 }
 

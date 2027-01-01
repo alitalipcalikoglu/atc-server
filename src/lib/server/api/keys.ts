@@ -1,5 +1,6 @@
 // API keys: made in memory with the platform's random source, shown once, kept only as SHA-256.
 // A lookup by that hash finds the key; the token is never logged, stored or audited.
+import { youngerThan } from '#lib/shared/age.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { BlockList, isIP } from 'node:net';
 import { eq } from 'drizzle-orm';
@@ -156,7 +157,7 @@ export function authenticate(
 	if (
 		key.lastUsedAt === null ||
 		key.lastUsedIp !== ip ||
-		now - Date.parse(key.lastUsedAt) >= LAST_USED_EVERY_MS
+		!youngerThan(Date.parse(key.lastUsedAt), LAST_USED_EVERY_MS, now)
 	)
 		db.update(apiKey)
 			.set({ lastUsedAt: new Date(now).toISOString(), lastUsedIp: ip })

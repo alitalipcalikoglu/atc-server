@@ -77,7 +77,8 @@ const right = new Map<string, Buffer>();
  */
 const checking = new Map<string, { answer: Promise<boolean>; counted: Set<string> }>();
 
-type Tries = { since: number; count: number; by: Map<string, number> };
+/** `last`: the last try, also one of an address that is shut out; quiet begins after it. */
+type Tries = { last: number; count: number; by: Map<string, number> };
 const tries = new Map<string, Tries>();
 
 function keep<V>(map: Map<string, V>, key: string, value: V): void {
@@ -88,21 +89,26 @@ function keep<V>(map: Map<string, V>, key: string, value: V): void {
 
 function wrong(site: string, ip: string, now: number): void {
 	let t = tries.get(site);
-	if (!t || now - t.since >= SITE_TRIES_WINDOW_MS) {
-		t = { since: now, count: 0, by: new Map() };
+	if (!t || now - t.last >= SITE_TRIES_WINDOW_MS) {
+		t = { last: now, count: 0, by: new Map() };
 		keep(tries, site, t);
 	}
+	t.last = now;
 	t.count++;
 	if (t.by.has(ip) || t.by.size < TRY_ADDRESSES) t.by.set(ip, (t.by.get(ip) ?? 0) + 1);
 }
 
 export type SiteTries = { site: string; count: number; top: [ip: string, count: number][] };
 
-/** The wrong passwords of the last quarter of an hour, by site (for the notification). */
-export function siteTries(now = Date.now()): SiteTries[] {
+/**
+ * The wrong passwords at each site since it was last quiet for a quarter of an hour (for the
+ * notification). Before: the count began anew a quarter of an hour after the first try, and somebody
+ * who went on for hours was told as over and begun again some twenty times.
+ */
+export function siteTries(now = performance.now()): SiteTries[] {
 	const out: SiteTries[] = [];
 	for (const [site, t] of tries) {
-		if (now - t.since >= SITE_TRIES_WINDOW_MS) {
+		if (now - t.last >= SITE_TRIES_WINDOW_MS) {
 			tries.delete(site);
 			continue;
 		}
@@ -150,7 +156,7 @@ export async function checkSitePassword(
 	rule: SiteRule,
 	authorization: string | null,
 	ip: string,
-	now = Date.now()
+	now = performance.now()
 ): Promise<Verdict> {
 	const sent = sentWith(authorization);
 	if (!sent) return { kind: 'ask' };
@@ -159,7 +165,9 @@ export async function checkSitePassword(
 	const locked = sitePasswordByAddress.blockedFor(key, now);
 	if (locked > 0) {
 		// nothing was looked at and nothing is written, only counted (see audit-guest.ts)
-		countGuest('sites.password.fail', ip, undefined, now);
+		countGuest('sites.password.fail', ip);
+		const t = tries.get(rule.site);
+		if (t) t.last = now;
 		return { kind: 'locked', seconds: locked };
 	}
 	const mark = markOf(rule, sent);

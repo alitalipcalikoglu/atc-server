@@ -202,7 +202,8 @@
 >
 	{#snippet tools()}
 		<RefreshButton scope="mail" />
-		{#if queue?.total}
+		<!-- also when it could not be read: too much of it may be the reason -->
+		{#if queue ? queue.total > 0 : server.enabled}
 			<HeaderIconButton
 				icon={SendIcon}
 				label={m.mail_queue_flush()}
@@ -213,7 +214,9 @@
 				iconComponent={Trash2Icon}
 				label={m.mail_queue_clear()}
 				title={m.mail_queue_clear_title()}
-				description={m.mail_queue_clear_desc({ count: queue.total })}
+				description={queue
+					? m.mail_queue_clear_desc({ count: queue.total })
+					: m.mail_queue_clear_unknown()}
 				confirmLabel={m.mail_delete_submit()}
 				onconfirm={() => queued('delete', null, m.mail_queue_cleared())}
 			/>

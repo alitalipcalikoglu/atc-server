@@ -1,6 +1,7 @@
 // Whether devices can reach the VPN at the address they are given. WireGuard is UDP straight to
 // the server: an address behind Cloudflare's proxy (a proxied domain) or a private one never gets
 // a packet through, and the device just stays "not connected" with nothing to say why.
+import { youngerThan } from '#lib/shared/age.js';
 import { fake } from '#lib/server/fake.js';
 import { resolveName } from '#lib/server/platform/names.js';
 import { isIP } from 'node:net';
@@ -32,7 +33,7 @@ const kept = new Map<string, { at: number; addresses: string[] }>();
 const resolveHost: Resolve = async (host) => {
 	const key = host.toLowerCase();
 	const last = kept.get(key);
-	if (last && Date.now() - last.at < KEEP_MS) return last.addresses;
+	if (last && youngerThan(last.at, KEEP_MS)) return last.addresses;
 	const addresses = await resolveName(host, { ms: RESOLVE_MS });
 	kept.delete(key);
 	kept.set(key, { at: Date.now(), addresses });

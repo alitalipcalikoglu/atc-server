@@ -53,17 +53,27 @@ beforeEach(() => {
 describe('container actions', () => {
 	// regression: a container that ends with a code of failure when it is stopped was told as crashed
 	it('says whether somebody asked for the end of a container', async () => {
+		answer('GET', /\/web\/json$/, { body: { State: { Status: 'running' } } });
 		answer('GET', /^\/events$/, { body: { Type: 'container', Action: 'kill' } });
 		await expect(callOp('docker.container.stopAsked', { id: 'web' })).resolves.toEqual({
 			asked: true
 		});
-		const { query } = engine.asked[0]!;
+		const { query } = engine.asked.at(-1)!;
 		expect(JSON.parse(query.filters!)).toEqual({ container: ['web'], event: ['kill', 'stop'] });
 		// without an end the engine would go on sending what happens from now on
 		expect(Number(query.until) - Number(query.since)).toBe(600);
 		await expect(callOp('docker.container.stopAsked', { id: 'web' })).resolves.toEqual({
 			asked: false
 		});
+	});
+
+	// regression: one that was stopped by hand while the panel was off is judged by the time it ended
+	it('looks for that wish before the end of the container, not before now', async () => {
+		const ended = Math.floor(Date.now() / 1000) - 3 * 3600;
+		const State = { Status: 'exited', FinishedAt: new Date(ended * 1000).toISOString() };
+		answer('GET', /\/web\/json$/, { body: { State } });
+		await callOp('docker.container.stopAsked', { id: 'web' });
+		expect(Number(engine.asked.at(-1)!.query.since)).toBe(ended - 600);
 	});
 
 	// regression: cancelled during the stop, the engine carried it through and nobody started it again

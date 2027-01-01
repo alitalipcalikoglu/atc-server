@@ -2,12 +2,24 @@
 	// How full a disk is: the amounts, the percentage and a bar.
 	import * as Progress from '#lib/components/ui/progress/index.js';
 	import { formatBytes, formatPercent } from '#lib/format.js';
+	import { diskPercent } from '#lib/shared/disk-percent.js';
 	import { diskTone } from '#lib/components/app/tone.js';
 	import * as m from '#lib/paraglide/messages.js';
 
-	let { used, total, mount }: { used: number; total: number; mount: string } = $props();
+	let {
+		used,
+		total,
+		free = total - used,
+		mount
+	}: {
+		used: number;
+		total: number;
+		/** What programs may still use: a file system keeps some back for root. */
+		free?: number;
+		mount: string;
+	} = $props();
 	const toneClass = { ok: '', warn: 'text-warning', err: 'text-destructive' };
-	const pct = $derived(total > 0 ? (used / total) * 100 : 0);
+	const pct = $derived(diskPercent({ usedBytes: used, availableBytes: Math.max(0, free) }));
 </script>
 
 <div class="flex flex-col gap-1.5">

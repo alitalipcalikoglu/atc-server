@@ -5,6 +5,7 @@
 // cannot be cancelled and so keeps a small line of its own.
 // "The name does not exist" and "no name server answered" are told apart: the first says something
 // about the name, the second about this server's DNS.
+import { youngerThan } from '#lib/shared/age.js';
 import { lookup, Resolver } from 'node:dns/promises';
 import { readFile, stat } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
@@ -305,7 +306,7 @@ let control: { at: number; works: Promise<boolean> } | null = null;
 
 /** Whether a name server answers at all, so a name that got no answer can be judged. */
 export function resolverWorks(now = Date.now()): Promise<boolean> {
-	if (control && now - control.at < CONTROL_KEEP_MS) return control.works;
+	if (control && youngerThan(control.at, CONTROL_KEEP_MS, now)) return control.works;
 	const works = Promise.all(
 		KNOWN_NAMES.map((n) =>
 			resolveName(n, { ms: CONTROL_MS }).then(

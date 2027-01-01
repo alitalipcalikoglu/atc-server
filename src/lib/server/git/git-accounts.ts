@@ -1,6 +1,7 @@
 // Accounts on Git servers: rows in `git_account` with the token encrypted at rest. The token is used only for
 // API calls (account check, repository and branch lists) and for cloning the apps picked from the
 // account (git-access.ts). Device-flow sessions live in memory while the user authorises on github.com.
+import { youngerThan } from '#lib/shared/age.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { errMessage } from '#lib/shared/error-message.js';
 import { audit } from '#lib/server/platform/audit.js';
@@ -149,7 +150,7 @@ export async function accountRepos(
 	opts: { force?: boolean } = {}
 ): Promise<gh.GhRepo[]> {
 	const hit = repoCache.get(row.id);
-	if (!opts.force && hit && Date.now() - hit.at < LIST_TTL_MS) return hit.repos;
+	if (!opts.force && hit && youngerThan(hit.at, LIST_TTL_MS)) return hit.repos;
 	const repos = await host.listRepos(hostRef(row));
 	repoCache.delete(row.id);
 	repoCache.set(row.id, { at: Date.now(), repos });
@@ -169,7 +170,7 @@ export async function accountBranches(
 ): Promise<gh.GhBranch[]> {
 	const key = `${row.id}:${fullName}`;
 	const hit = branchCache.get(key);
-	if (!opts.force && hit && Date.now() - hit.at < LIST_TTL_MS) return hit.branches;
+	if (!opts.force && hit && youngerThan(hit.at, LIST_TTL_MS)) return hit.branches;
 	const branches = await host.listBranches(hostRef(row), fullName);
 	branchCache.delete(key);
 	branchCache.set(key, { at: Date.now(), branches });

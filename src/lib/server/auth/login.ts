@@ -70,9 +70,9 @@ function knownAddress(database: Db, username: string, ip: string): boolean {
  * anybody who knows the name can set it off; so it does not hold where the account was signed in to
  * before, or a stranger could keep the administrator out. The one of the address always holds.
  */
-function blockedFor(database: Db, username: string, ip: string, now: number): number {
-	const own = longestBlock([[loginByIp, networkOf(ip)]], now);
-	const name = longestBlock([[loginByUsername, username]], now);
+function blockedFor(database: Db, username: string, ip: string): number {
+	const own = longestBlock([[loginByIp, networkOf(ip)]]);
+	const name = longestBlock([[loginByUsername, username]]);
 	return name > own && !knownAddress(database, username, ip) ? name : own;
 }
 
@@ -88,13 +88,13 @@ export async function attemptPassword(
 	database: Db = getDb(),
 	now = Date.now()
 ): Promise<PasswordResult> {
-	const lockedFor = blockedFor(database, username, ip, now);
+	const lockedFor = blockedFor(database, username, ip);
 	if (lockedFor > 0) return { ok: false, lockedFor, refused: true };
 	const known = knownAddress(database, username, ip);
 	const release = reserveAll([
-		() => loginByIp.reserve(networkOf(ip), now),
+		() => loginByIp.reserve(networkOf(ip)),
 		// as the lock of the name: strangers do not take the places of an address the account knows
-		...(known ? [] : [() => loginByUsername.reserve(username, now)])
+		...(known ? [] : [() => loginByUsername.reserve(username)])
 	]);
 	if (!release) throw new BusyError(m.auth_busy());
 	try {
@@ -107,9 +107,9 @@ export async function attemptPassword(
 		if (current?.id !== row?.id || current?.authVersion !== row?.authVersion) ok = false;
 		recordAttempt(database, ip, row?.username ?? null, ok, now);
 		if (!ok || !row || !current) {
-			loginByIp.fail(networkOf(ip), now);
-			loginByUsername.fail(username, now);
-			const after = blockedFor(database, username, ip, now);
+			loginByIp.fail(networkOf(ip));
+			loginByUsername.fail(username);
+			const after = blockedFor(database, username, ip);
 			return { ok: false, lockedFor: after > 0 ? after : undefined };
 		}
 		loginByUsername.reset(username);

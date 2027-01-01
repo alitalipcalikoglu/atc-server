@@ -86,6 +86,7 @@ type RawInspect = {
 	State: {
 		Status: string;
 		StartedAt?: string;
+		FinishedAt?: string;
 		ExitCode?: number;
 		OOMKilled?: boolean;
 		Health?: { Status: string };
@@ -146,6 +147,10 @@ export async function inspectLogPath(id: string): Promise<string | null> {
 		() => null
 	);
 }
+
+/** A time of the engine; it says the year 1 for what never was. */
+const happened = (at: string | undefined): string | null =>
+	at && !at.startsWith('0001') ? at : null;
 
 export async function inspect(id: string): Promise<RawInspect> {
 	return json<RawInspect>(await api('GET', `/containers/${encodeURIComponent(id)}/json`));
@@ -208,8 +213,8 @@ defineOp('docker.container.inspect', async ({ id }) => {
 		state: c.State.Status,
 		status: c.State.Status,
 		created: c.Created,
-		startedAt:
-			c.State.StartedAt && !c.State.StartedAt.startsWith('0001') ? c.State.StartedAt : null,
+		startedAt: happened(c.State.StartedAt),
+		finishedAt: happened(c.State.FinishedAt),
 		exitCode: c.State.ExitCode ?? null,
 		oomKilled: c.State.OOMKilled === true,
 		restartPolicy: c.HostConfig.RestartPolicy?.Name || 'no',
@@ -237,17 +242,29 @@ defineOp('docker.container.inspect', async ({ id }) => {
 	};
 });
 
+/** When a container last ended, in seconds; null while it runs or when that is not known. */
+async function finishedAt(id: string): Promise<number | null> {
+	try {
+		const c = await inspect(id);
+		const at = c.State.Status === 'running' ? NaN : Date.parse(c.State.FinishedAt ?? '');
+		return at > 0 ? Math.floor(at / 1000) : null;
+	} catch {
+		return null;
+	}
+}
+
 /**
- * Whether somebody asked for the end of a container in the last minutes (`docker stop`, the panel, a
- * compose command): the engine notes a `stop` or a `kill` then, and only a `die` when it ended by
+ * Whether somebody asked for the end of a container in the minutes before it (`docker stop`, the
+ * panel, a compose command): the engine notes a `stop` or a `kill` then, and only a `die` when it ended by
  * itself. Many programs end with a code of failure when they are told to stop.
  */
 defineOp('docker.container.stopAsked', async ({ id }) => {
 	const now = Math.floor(Date.now() / 1000);
+	const ended = await finishedAt(id);
 	const r = await api(
 		'GET',
 		`/events?${q({
-			since: now - 600,
+			since: Math.min(now, ended ?? now) - 600,
 			until: now,
 			filters: JSON.stringify({ container: [id], event: ['kill', 'stop'] })
 		})}`

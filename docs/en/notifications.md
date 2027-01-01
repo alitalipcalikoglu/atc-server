@@ -27,15 +27,15 @@ In 1.31.0 and before, STARTTLS was not required on port 25. If you use a port 25
 
 ## Rules
 
-The **Thresholds** card sets the fullness, load and time values at which an alert opens. The switches set which events are notified: crashes, deploy and backup results, security updates. When the value falls a little below the threshold, the alert closes by itself. A value that goes back and forth around the threshold does not produce notification after notification. **Notification language** is the language of the texts that go to the channels.
+The **Thresholds** card sets the fullness, load and time values at which an alert opens. The switches set which events are notified: crashes, deploy and backup results, security updates. When the value falls a little below the threshold, the alert closes by itself. A value that goes back and forth around the threshold does not produce notification after notification. The fullness of a disk is worked out as the `df` command does it, by what programs may still write: the share the system keeps for root does not count as free. **Notification language** is the language of the texts that go to the channels.
 
 Two events about the accounts have no switch. They are always recorded: **Sign-in from a new place** (the account was signed in to from that address for the first time) and **Account security change** (the password changed, two-step verification was turned off, a passkey was added, an API key was created, or an account was invited, given another role or deleted). If you do not want one to go to a channel, take it out of that channel's event choice.
 
 ### When it is sent
 
-- If **Quiet hours** (Notifications > Rules) are on, notifications that are not critical are held during those hours and go when the time ends. Critical notifications do not wait.
+- If **Quiet hours** (Notifications > Rules) are on, notifications that are not critical are held during those hours and go when the time ends. Critical notifications, and the news that a critical alert is over, do not wait.
 - An unresolved alert is sent again at intervals. It stops when it is resolved or when you silence it.
-- While the **Crashes** switch is on, apps and containers that stop by themselves or keep restarting are notified. Those that were stopped from the panel or by hand are not notified, whatever code they close with.
+- While the **Crashes** switch is on, apps and containers that stop by themselves or keep restarting are notified. A container that ended with an error while the panel was off or the server was starting is notified at the second look after the panel is back. Those that were stopped from the panel or by hand are not notified, whatever code they close with.
 - If at least three mails have waited in the mail server for more than four hours, an alert that is not critical opens. The alert closes when there are fewer than three. The reasons are in the queue on the **Mail › Sending** tab.
 
 ### Outside watch
@@ -58,6 +58,8 @@ The panel calls the address every minute. It sends nothing but the address. The 
 
 It brings notifications to this device's notification area even when the panel is closed. It is turned on separately in each browser. After you turn it on, there must be a channel of the Browser type in the **Channels** tab. If it does not turn on, check that the panel is opened with HTTPS and that the notification permission is not denied in the browser's site settings. You remove the subscription of a device you no longer use from the same tab. The subscription belongs to the account that turned it on: when the account is deleted or its role becomes read-only, that browser no longer gets notifications.
 
+If the tab says **The keys of the browser notifications could not be read**, the record is damaged or the encryption key of the panel changed, and no browser gets a notification. Press **Make new keys**, then open the panel once in each browser that gets notifications: the subscription renews itself.
+
 ## Delivery rules
 
 ### Order of sending
@@ -68,6 +70,7 @@ It brings notifications to this device's notification area even when the panel i
 - A channel's own notifications go from oldest to newest, one by one. While a notification that failed waits to be tried again, newer notifications can arrive before it. For the exact order, look at the `at` field.
 - A single send can take at most 90 seconds. Webhook and ntfy requests wait for an answer for 10 seconds. If no answer comes, the send counts as failed and is tried again.
 - Retry intervals: 1 minute, 5 minutes, 15 minutes, 1 hour, 6 hours. After that the record stays as not delivered, and the error is shown next to the channel. The "Retry" button puts the records back in the queue.
+- When the channel works again, waiting records do not wait for their turn: they go after the first send that succeeds. The start of an alert that is over by then is no longer sent once the news of its end went out.
 - The connection of a send whose time is up is closed. The new attempt of the same notification waits for the earlier one to close.
 - If the server's DNS does not answer, the send counts as a temporary error and is tried again.
 - If a channel's saved event choice is broken, only the alert about this problem goes to that channel. When you edit the channel and choose the events again, sending continues. What happened in between is in the **Events** tab.

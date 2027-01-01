@@ -2,6 +2,7 @@
 // offers a list instead of a free image field (a tag is only ever appended to the engine's fixed
 // repository). Major and minor tags only (18, 17.2); the newest pages are enough because
 // every maintained line gets rebuilt regularly. Cached per repository for an hour.
+import { youngerThan } from '#lib/shared/age.js';
 import { fake } from '#lib/server/fake.js';
 import { keepNewest } from '#lib/server/platform/cache.js';
 import { jsonBody, safeFetch } from '#lib/server/platform/safe-fetch.js';
@@ -46,7 +47,7 @@ export function sortVersions(tags: Iterable<string>): string[] {
 export async function listImageVersions(repo: string, now = Date.now()): Promise<string[]> {
 	if (fake()) return FAKE[repo] ?? [];
 	const hit = cache.get(repo);
-	if (hit && now - hit.at < TTL_MS) return hit.versions;
+	if (hit && youngerThan(hit.at, TTL_MS, now)) return hit.versions;
 	const found = new Set<string>();
 	for (let page = 1; page <= PAGES; page++) {
 		const url =

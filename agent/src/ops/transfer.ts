@@ -85,14 +85,14 @@ export async function settleTarget(target: string, signal = currentSignal()): Pr
 	const disk = (await remoteDiskNames()).find((n) => `${target}/`.startsWith(`${mountPath(n)}/`));
 	if (!disk) return;
 	let left = await pendingUploads(disk);
-	let moved = Date.now();
+	let moved = performance.now();
 	while (left > 0) {
 		if (signal?.aborted) throw new AgentError('cancelled', 'transfer cancelled');
-		if (Date.now() - moved > UPLOAD_STALL_MS)
+		if (performance.now() - moved > UPLOAD_STALL_MS)
 			throw new Error(`${left} files still wait for their upload to ${disk}`);
 		await sleep(2000);
 		const now = await pendingUploads(disk);
-		if (now < left) moved = Date.now();
+		if (now < left) moved = performance.now();
 		left = now;
 	}
 }
@@ -127,13 +127,13 @@ export async function uploadPace(
 	return async (signal) => {
 		if (!(await tight())) return;
 		let left = await pending(disk);
-		let moved = Date.now();
-		while (left > 0 && Date.now() - moved <= (deps.stallMs ?? UPLOAD_STALL_MS)) {
+		let moved = performance.now();
+		while (left > 0 && performance.now() - moved <= (deps.stallMs ?? UPLOAD_STALL_MS)) {
 			if (signal?.aborted) throw new AgentError('cancelled', 'transfer cancelled');
 			await sleep(deps.waitMs ?? 2000);
 			if (!(await tight())) return;
 			const now = await pending(disk);
-			if (now < left) moved = Date.now();
+			if (now < left) moved = performance.now();
 			left = now;
 		}
 	};
@@ -483,7 +483,7 @@ defineOp('fs.transfer', async ({ from, to, move, real }, ctx) => {
 		signal: ctx.signal,
 		room: ctx.room,
 		onProgress: (p) => {
-			const now = Date.now();
+			const now = performance.now();
 			if (now - last < 1000) return;
 			last = now;
 			ctx.emit('progress', p);

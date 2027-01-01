@@ -1,6 +1,7 @@
 // Compose stacks: a named directory under DATA_DIR/stacks with a compose.yaml the admin edits in the
 // panel; `docker compose` runs through the agent as a job (up/down/pull/restart), the containers
 // show up in the container list under the project label.
+import { youngerThan } from '#lib/shared/age.js';
 import { parseCompose } from '#lib/shared/compose-raw.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { log } from '#lib/server/log.js';
@@ -148,7 +149,7 @@ export function learnCopies(
 	row: Pick<typeof stack.$inferSelect, 'name' | 'dir' | 'updatedAt' | 'copiesAt'>,
 	now = Date.now()
 ): void {
-	if (now - (learnt.get(row.name) ?? -Infinity) < LEARN_AGAIN_MS) return;
+	if (youngerThan(learnt.get(row.name) ?? -Infinity, LEARN_AGAIN_MS, now)) return;
 	learnt.set(row.name, now);
 	void resolvedCompose(row)
 		.then((config) => {

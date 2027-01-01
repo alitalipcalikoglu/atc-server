@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDb } from '../db/index.js';
 import { notificationChannel, notificationOutbox } from '../db/schema.js';
-import { notify } from './events.js';
+import { fire, notify, resolve } from './events.js';
 import { processOutbox, type Sender } from './outbox.js';
 import { webhook } from './channels/webhook.js';
 import { smtp, tlsOptions } from './channels/smtp.js';
@@ -163,6 +163,65 @@ describe('outbox delivery', () => {
 		};
 		await processOutbox(send, { db, now: () => at(1) });
 		expect(sent).toEqual(['one']);
+	});
+
+	// regression: the channel was back with "it is up again", and "it is down" followed hours later
+	describe('a channel that was down meanwhile', () => {
+		const down = (min: number, severity: 'critical' | 'warning' = 'critical') =>
+			fire('site.down', 'a', { severity, title: 'down' }, { db, now: () => at(min) });
+		const up = (min: number) =>
+			resolve('site.down', 'a', { title: 'up' }, { db, now: () => at(min) });
+		const pass = async (min: number, ok: boolean) => {
+			const sent: string[] = [];
+			await processOutbox(
+				(_c, m) => {
+					if (!ok) return Promise.resolve({ ok: false, error: 'off' });
+					sent.push(...(m.digest ?? [m]).map((d) => `${d.state}:${d.title}`));
+					return Promise.resolve({ ok: true });
+				},
+				{ db, now: () => at(min) }
+			);
+			return sent;
+		};
+		beforeEach(() => channel(db, 'c'));
+
+		it('does not hear of a beginning after the end', async () => {
+			down(0);
+			for (const min of [0, 1, 6, 21, 81]) expect(await pass(min, false)).toEqual([]);
+			up(91);
+			expect(await pass(91, true)).toEqual(['resolved:up']);
+			for (let min = 92; min < 500; min += 7) expect(await pass(min, true)).toEqual([]);
+			expect(rows(db).filter((r) => r.status === 'pending')).toEqual([]);
+		});
+
+		it('hears both in their order while both wait', async () => {
+			down(0);
+			await pass(0, false);
+			up(1);
+			expect(await pass(1, true)).toEqual(['firing:down', 'resolved:up']);
+		});
+
+		it('gets what else waited with the first message that goes through', async () => {
+			down(0);
+			for (const min of [0, 1, 6, 21, 81]) await pass(min, false);
+			notify('test', { severity: 'info', title: 'hello' }, { db, now: () => at(90) });
+			expect(await pass(90, true)).toEqual(['oneshot:hello']);
+			expect(await pass(91, true)).toEqual(['firing:down']);
+		});
+
+		it('keeps the beginning with an end that waits for the quiet hours to be over', async () => {
+			down(0, 'warning');
+			await pass(0, false);
+			up(1);
+			const end = rows(db).at(-1)!;
+			const morning = at(600).toISOString();
+			db.update(notificationOutbox)
+				.set({ nextAt: morning })
+				.where(eq(notificationOutbox.id, end.id))
+				.run();
+			expect(await pass(2, true)).toEqual([]);
+			expect(await pass(600, true)).toEqual(['firing:down', 'resolved:up']);
+		});
 	});
 
 	describe('against a local receiver', () => {

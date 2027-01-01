@@ -8,6 +8,9 @@ export const MAX_KEYS = 10_000;
  * recording a hit sweeps out expired keys (at most once a minute), and the number of keys is capped,
  * so addresses that came once and never again do not stay in memory on a server open to the
  * internet.
+ *
+ * Its times are of the running process, not of the clock: a clock set back by hours kept every lock
+ * for as much longer.
  */
 export class RateLimiter {
 	private readonly hits = new Map<string, number[]>();
@@ -29,7 +32,7 @@ export class RateLimiter {
 	}
 
 	/** Drops every key whose hits are all outside the window and whose lock is over. */
-	sweep(now = Date.now()): void {
+	sweep(now = performance.now()): void {
 		this.lastSweep = now;
 		for (const [key, list] of this.hits)
 			if ((list[list.length - 1] ?? 0) <= now - this.windowMs) this.hits.delete(key);
@@ -52,7 +55,7 @@ export class RateLimiter {
 	}
 
 	/** Seconds the key stays blocked, or 0 when it may try. */
-	blockedFor(key: string, now = Date.now()): number {
+	blockedFor(key: string, now = performance.now()): number {
 		const until = this.locks.get(key);
 		if (until !== undefined) {
 			if (until > now) return Math.ceil((until - now) / 1000);
@@ -66,7 +69,7 @@ export class RateLimiter {
 	}
 
 	/** Record a failure; locks the key when the limit is reached. */
-	fail(key: string, now = Date.now()): void {
+	fail(key: string, now = performance.now()): void {
 		if (now - this.lastSweep >= SWEEP_MS) this.sweep(now);
 		const list = this.prune(key, now);
 		list.push(now);
@@ -87,7 +90,7 @@ export class RateLimiter {
 	 * then calls the returned function, which gives the place back. Before: attempts sent at once all
 	 * passed the look at the lock before the first of them had failed.
 	 */
-	reserve(key: string, now = Date.now()): (() => void) | null {
+	reserve(key: string, now = performance.now()): (() => void) | null {
 		if (this.blockedFor(key, now) > 0) return null;
 		const under = this.pending.get(key) ?? 0;
 		if (this.prune(key, now).length + under >= this.limit) return null;
@@ -144,6 +147,6 @@ export function reserveAll(pairs: readonly (() => (() => void) | null)[]): (() =
 }
 
 /** Longest remaining block over several limiter/key pairs. */
-export function longestBlock(pairs: [RateLimiter, string][], now = Date.now()): number {
+export function longestBlock(pairs: [RateLimiter, string][], now = performance.now()): number {
 	return Math.max(0, ...pairs.map(([l, k]) => l.blockedFor(k, now)));
 }

@@ -3,6 +3,7 @@
 import { errMessage } from '#lib/shared/error-message.js';
 import { createECDH, createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { pushSubscription } from '#lib/server/db/schema.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -20,7 +21,12 @@ export const PUSH_HOSTS = [
 	'.push.apple.com',
 	'.notify.windows.com'
 ];
-export type VapidKeys = { publicKey: string; privateKey: string };
+const keyPair = z
+	.object({ publicKey: z.string().min(80).max(100), privateKey: z.string().min(40).max(50) })
+	.strict();
+export type VapidKeys = z.infer<typeof keyPair>;
+/** The stored key pair does not read: the app key is another, or the record is damaged. */
+export class PushKeysUnreadable extends Error {}
 
 /**
  * The libraries of the three things few servers ever do (a push, a mail, a wildcard certificate)
@@ -42,15 +48,23 @@ export function newVapidKeys(): VapidKeys {
 	};
 }
 
+/**
+ * The key pair, made at the first use. One that does not read is never replaced here: the browsers
+ * are subscribed to it, and with a new one none of them got anything any more, without a word.
+ */
 export function vapidKeys(db: Db = getDb()): VapidKeys {
 	const enc = getSetting('vapid_keys_enc', db);
-	if (enc) {
-		try {
-			return JSON.parse(decryptSecret(enc)) as VapidKeys;
-		} catch (e) {
-			log.error({ err: e }, 'VAPID keys unreadable, regenerating');
-		}
+	if (!enc) return replaceVapidKeys(db);
+	try {
+		return keyPair.parse(JSON.parse(decryptSecret(enc)));
+	} catch (e) {
+		log.error({ err: e }, 'the keys of the browser notifications do not read');
+		throw new PushKeysUnreadable();
 	}
+}
+
+/** A new pair. Each browser subscribes again when the panel is next open in it (push-client.ts). */
+export function replaceVapidKeys(db: Db = getDb()): VapidKeys {
 	const keys = newVapidKeys();
 	setSetting('vapid_keys_enc', encryptSecret(JSON.stringify(keys)), db);
 	return keys;
@@ -164,7 +178,13 @@ export const webpushChannel: ChannelAdapter<'webpush'> = {
 		const db = getDb();
 		const subs = listSubscriptions(db);
 		if (!subs.length) return { ok: false, error: say('no_browser'), permanent: true };
-		const keys = vapidKeys(db);
+		let keys: VapidKeys;
+		try {
+			keys = vapidKeys(db);
+		} catch (e) {
+			if (e instanceof PushKeysUnreadable) return { ok: false, error: say('push_keys') };
+			throw e;
+		}
 		const subject = vapidSubject(ctx.panelUrl);
 		const payload = pushPayload(m, ctx, openAlertCount(db));
 		let delivered = 0;

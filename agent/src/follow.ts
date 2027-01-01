@@ -100,14 +100,15 @@ export function followContainerEvents(
 	};
 	const connect = (): void => {
 		if (signal.aborted) return;
-		const started = Date.now();
+		const started = performance.now();
 		let over = false;
 		const again = (): void => {
 			if (over) return;
 			over = true;
 			req = null;
 			if (signal.aborted) return;
-			wait = Date.now() - started > (o.steadyMs ?? STEADY_MS) ? first : Math.min(wait * 2, max);
+			wait =
+				performance.now() - started > (o.steadyMs ?? STEADY_MS) ? first : Math.min(wait * 2, max);
 			timer = setTimeout(connect, wait);
 			timer.unref();
 		};

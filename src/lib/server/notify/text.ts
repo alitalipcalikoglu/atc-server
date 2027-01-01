@@ -342,6 +342,7 @@ const TEXTS = {
 	no_answer_within: m.event_no_answer_within,
 	channel_off: m.event_channel_off,
 	no_browser: m.event_no_browser,
+	push_keys: m.event_push_keys,
 	receiver_gone: m.event_receiver_gone,
 	subscription_gone: m.event_subscription_gone,
 	rejected: m.event_rejected

@@ -109,12 +109,20 @@ describe('apps', () => {
 
 describe('containers', () => {
 	let asked = false;
+	let alive: Date | null = null;
+	let ended: Date | null = null;
+	beforeEach(() => {
+		alive = null;
+		ended = null;
+	});
 	const look = (state: string, status: string, memory = false, name = 'web') =>
 		evaluateContainerCrashes(
 			[{ name, state, status } satisfies ContainerState],
 			{
 				killedForMemory: () => Promise.resolve(memory),
-				stopAsked: () => Promise.resolve(asked)
+				stopAsked: () => Promise.resolve(asked),
+				endedAt: () => Promise.resolve(ended),
+				lastAlive: () => alive
 			},
 			deps()
 		);
@@ -158,6 +166,43 @@ describe('containers', () => {
 
 	it('does not bring up one that ended before the panel looked', async () => {
 		await look('exited', 'Exited (1) 4 days ago');
+		expect(open()).toEqual([]);
+	});
+
+	// regression: one that ended while the panel was updated or the server came up was told nowhere
+	it('tells one that ended with an error while the panel was not running', async () => {
+		alive = new Date('2026-12-20T09:55:00Z');
+		ended = new Date('2026-12-20T09:58:00.123456789Z');
+		await look('exited', 'Exited (1) 2 minutes ago');
+		// Docker may be about to start it again
+		expect(open()).toEqual([]);
+		await look('exited', 'Exited (1) 3 minutes ago');
+		expect(open()).toEqual(['container.crashed web: web kapsayıcısı durdu']);
+	});
+
+	it('leaves out what had ended before that, in order, or was started again', async () => {
+		alive = new Date('2026-12-20T09:55:00Z');
+		ended = new Date('2026-12-06T09:58:00Z');
+		for (let i = 0; i < 3; i++) await look('exited', 'Exited (1) 2 weeks ago');
+		forgetCrashes();
+		ended = new Date('2026-12-20T09:58:00Z');
+		for (let i = 0; i < 3; i++) await look('exited', 'Exited (0) 2 minutes ago');
+		forgetCrashes();
+		await look('exited', 'Exited (1) 2 minutes ago');
+		await look('running', 'Up 30 seconds');
+		expect(open()).toEqual([]);
+	});
+
+	// regression: switched on again weeks later, the rule told the end of back then as a crash
+	it('does not tell what ended while the rule was off', async () => {
+		const rule = (notifyCrashes: boolean) =>
+			setSetting('notify_rules', settingSchemas.notify_rules.parse({ notifyCrashes }), db);
+		await look('running', 'Up 2 minutes');
+		rule(false);
+		await look('exited', 'Exited (1) 1 second ago');
+		rule(true);
+		await look('exited', 'Exited (1) 2 weeks ago');
+		await look('exited', 'Exited (1) 2 weeks ago');
 		expect(open()).toEqual([]);
 	});
 
@@ -224,7 +269,12 @@ describe('what a look costs', () => {
 				status: 'Up 2 hours'
 			}));
 		const no = () => Promise.resolve(false);
-		const never = { killedForMemory: no, stopAsked: no };
+		const never = {
+			killedForMemory: no,
+			stopAsked: no,
+			endedAt: () => Promise.resolve(null),
+			lastAlive: () => null
+		};
 		await evaluateContainerCrashes(running(40), never, deps());
 		const prepare = vi.spyOn(db.$client, 'prepare');
 		await evaluateContainerCrashes(running(1), never, deps());

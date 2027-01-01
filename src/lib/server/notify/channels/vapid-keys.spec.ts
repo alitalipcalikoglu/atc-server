@@ -1,9 +1,11 @@
 // regression: the push library was loaded with the panel for the one key pair it makes
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { generateRequestDetails } from 'web-push';
 
-vi.mock('#lib/server/db/index.js', () => ({ getDb: () => ({}) }));
-const { newVapidKeys } = await import('./webpush.js');
+import { testDb } from '#lib/server/db/db-testing.js';
+import { getSetting, setSetting } from '#lib/server/settings.js';
+import { encryptSecret } from '#lib/server/crypto.js';
+import { newVapidKeys, PushKeysUnreadable, replaceVapidKeys, vapidKeys } from './webpush.js';
 
 describe('the key pair the panel signs its pushes with', () => {
 	it('is one the push library and the browsers take', () => {
@@ -25,5 +27,20 @@ describe('the key pair the panel signs its pushes with', () => {
 			{ vapidDetails: { subject: 'mailto:a@example.com', ...keys } }
 		);
 		expect(String(request.headers.Authorization)).toContain(keys.publicKey);
+	});
+
+	// regression: keys that did not read were replaced without a word, and no browser got anything
+	it('is kept when it does not read, until new keys are asked for', () => {
+		const db = testDb();
+		const made = vapidKeys(db);
+		expect(vapidKeys(db)).toEqual(made);
+		for (const broken of ['not encrypted', encryptSecret('{"publicKey":"x"}')]) {
+			setSetting('vapid_keys_enc', broken, db);
+			expect(() => vapidKeys(db)).toThrow(PushKeysUnreadable);
+			expect(getSetting('vapid_keys_enc', db)).toBe(broken);
+		}
+		const fresh = replaceVapidKeys(db);
+		expect(fresh).not.toEqual(made);
+		expect(vapidKeys(db)).toEqual(fresh);
 	});
 });

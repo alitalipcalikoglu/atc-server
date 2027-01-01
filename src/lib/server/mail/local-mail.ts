@@ -42,9 +42,9 @@ export async function stopLocalMail(
 		await a.call('service.action', { name: unit, action: 'disable' }, { timeoutMs: 120_000 });
 		await a.call('service.action', { name: unit, action: 'stop' }, { timeoutMs: 120_000 });
 	}
-	const until = Date.now() + waitMs;
+	const until = performance.now() + waitMs;
 	let left = await busy();
-	while (left.length && Date.now() < until) {
+	while (left.length && performance.now() < until) {
 		await sleep(500);
 		left = await busy();
 	}

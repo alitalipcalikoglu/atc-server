@@ -1,10 +1,11 @@
 // The names and numbers of the accounts and groups of the server, read once for many files.
+import { youngerThan } from '../../src/lib/shared/age.ts';
 import { readFile } from 'node:fs/promises';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 
 let idCache: { users: Map<number, string>; groups: Map<number, string>; at: number } | null = null;
 export async function ids() {
-	if (idCache && Date.now() - idCache.at < 30_000) return idCache;
+	if (idCache && youngerThan(idCache.at, 30_000)) return idCache;
 	const parse = async (file: string) => {
 		const m = new Map<number, string>();
 		for (const line of (await readFile(file, 'utf8').catch(() => '')).split('\n')) {

@@ -15,6 +15,8 @@ export type DiskPart =
 export type DiskUse = {
 	used: number;
 	total: number;
+	/** What programs may still use: less than the rest where some is kept for root. */
+	free: number;
 	/** Free space below which work that fills the disk does not start. */
 	reserve: number;
 	low: boolean;

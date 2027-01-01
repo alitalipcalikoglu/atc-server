@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import * as m from '#lib/paraglide/messages.js';
 import { tellMemoryEnds } from '#lib/server/notify/memory-ends.js';
+import { setSetting } from '#lib/server/settings.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('what was ended for want of memory', () => {
@@ -52,5 +53,27 @@ describe('what was ended for want of memory', () => {
 			['memory.ended', 'critical'],
 			['memory.ended', 'critical']
 		]);
+	});
+
+	// regression: with the clock set back nothing was "newer than the last one told" for hours
+	it('is told also after the clock was set back, and once', () => {
+		const db = testDb();
+		const end = (at: string, name: string) => ({
+			at: `2026-12-26T${at}:00.000Z`,
+			kind: 'app' as const,
+			name,
+			bytes: 1,
+			freeBytes: 1,
+			stopped: false
+		});
+		const ahead = end('13:00', 'shop');
+		expect(tellMemoryEnds([ahead], db)).toEqual(['shop']);
+		const after = [ahead, end('10:05', 'blog'), end('10:05', 'wiki')];
+		expect(tellMemoryEnds(after, db)).toEqual(['blog', 'wiki']);
+		expect(tellMemoryEnds(after, db)).toEqual([]);
+		// what a panel of before left: the time of the last one told
+		setSetting('memory_ends_told', after[1].at, db);
+		expect(tellMemoryEnds(after, db)).toEqual(['shop']);
+		expect(tellMemoryEnds(after, db)).toEqual([]);
 	});
 });

@@ -87,6 +87,8 @@ describe('rendering', () => {
 		const tg = telegramHtml(msg, ctx);
 		expect(tg).toContain('<b>Disk / is 97% full &lt;b&gt;</b>');
 		expect(tg).not.toContain('<b>Disk / is 97% full <b>');
+		// regression: one that was sent hours later did not say when it had happened
+		expect(tg).toContain(`${msg.at.slice(0, 10)} ${msg.at.slice(11, 19)} UTC`);
 		expect(mailHtml({ ...msg, state: 'resolved' }, ctx)).toContain('#1a7f37');
 		expect(mailHtml(msg, ctx)).toContain('&amp; shrinking');
 		expect(truncate('a'.repeat(10), 5)).toBe('aaaa…');

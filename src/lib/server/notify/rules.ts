@@ -1,5 +1,6 @@
 // Rule evaluators: pure `evaluate*` functions turn facts into fire/resolve calls. What calls them, and
 // how often, is in panel/schedules.ts. Thresholds live in the `notify_rules` setting.
+import { diskPercent } from '#lib/shared/disk-percent.js';
 import { runKind, type RunError } from '#lib/backups.js';
 import { HYSTERESIS_POINTS } from '#lib/notifications.js';
 import type { DeployOutcome } from '#lib/server/apps/deploy-context.js';
@@ -44,7 +45,7 @@ export function evaluateDisks(
 	for (const d of disks) {
 		if (d.totalBytes < 1_000_000_000 && d.mount !== '/') continue; // tmpfs & friends
 		live.push(d.mount);
-		const bytes = pct(d.usedBytes, d.totalBytes);
+		const bytes = Math.round(diskPercent(d));
 		// file entries (inodes) run out with gigabytes to spare: whichever is fuller counts
 		const entries =
 			d.inodesTotal && d.inodesFree !== undefined
@@ -202,6 +203,8 @@ export function evaluateUploads(
 			stuck.set(d.name, { least: pending, since: now });
 			continue;
 		}
+		// counted before the clock was set back
+		if (now < known.since) known.since = now;
 		if (now - known.since >= UPLOADS_STUCK_MS)
 			fire(
 				'disk.uploads',
@@ -235,6 +238,8 @@ function sustained(
 	threshold: number,
 	value: number
 ): boolean | null {
+	// readings from before the clock was set back say nothing about the last minutes
+	if (win.length && win[win.length - 1].at > now) win.length = 0;
 	win.push({ at: now, v: value });
 	const span = minutes * 60_000;
 	while (win.length && win[0].at < now - span) win.shift();
@@ -462,7 +467,7 @@ export function evaluateMissingCerts(
 	const without = rows.filter((r) => r.used && r.id === null).map((r) => r.domain);
 	for (const domain of certless.keys()) if (!without.includes(domain)) certless.delete(domain);
 	for (const domain of without) {
-		const since = certless.get(domain) ?? now;
+		const since = Math.min(certless.get(domain) ?? now, now);
 		certless.set(domain, since);
 		if (now - since < LASTING_MS) continue;
 		fire(
@@ -498,7 +503,7 @@ export function evaluateClock(
 	if (!clock) return;
 	const off = clock.ntp && !clock.ntpSynchronized;
 	const now = (deps.now ?? (() => new Date()))().getTime();
-	clockOffSince = off ? (clockOffSince ?? now) : null;
+	clockOffSince = off ? Math.min(clockOffSince ?? now, now) : null;
 	if (clockOffSince !== null && now - clockOffSince >= LASTING_MS)
 		fire(
 			'clock.unsynced',

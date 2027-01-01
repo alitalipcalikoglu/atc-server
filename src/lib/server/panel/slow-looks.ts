@@ -2,6 +2,7 @@
 // clock. Nothing of it is urgent when it goes wrong; but once somebody has put it right, its alert
 // stood open until the next full look: a server that had been restarted still asked for a restart.
 // So whatever has an open alert is looked at again in between.
+import { youngerThan } from '#lib/shared/age.js';
 import { agent } from '#lib/server/agent/client.js';
 import { scheduledRepos } from '#lib/server/backup/backup-schedule.js';
 import { getDb } from '#lib/server/db/index.js';
@@ -85,7 +86,7 @@ export async function openLooks(
 	const db = getDb();
 	const due = (Object.keys(KINDS) as Look[]).filter(
 		(look) =>
-			now - (looked.get(look) ?? -Infinity) >= OPEN_LOOK_MS &&
+			!youngerThan(looked.get(look) ?? -Infinity, OPEN_LOOK_MS, now) &&
 			KINDS[look].some((kind) => openKeys(kind, db).size > 0)
 	);
 	for (const look of due) looked.set(look, now);

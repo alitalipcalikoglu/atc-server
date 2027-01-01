@@ -1,5 +1,6 @@
 // The other servers this panel watches: asked once a minute, told when one stops answering. Each has
 // its own panel and its own agent; this one only reads, so nothing here can harm them.
+import { youngerThan } from '#lib/shared/age.js';
 import { randomUUID } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -52,7 +53,7 @@ const viewOf = (row: ServerRow, full: boolean, now = Date.now()): ServerView => 
 		state: row.state,
 		unsure:
 			row.state === 'up' &&
-			(row.lastError !== null || now - Date.parse(row.lastAt ?? '') > FRESH_MS),
+			(row.lastError !== null || !youngerThan(Date.parse(row.lastAt ?? ''), FRESH_MS + 1, now)),
 		since: row.since,
 		lastAt: row.lastAt,
 		lastError: readReason(row.lastError),

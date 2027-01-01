@@ -6,7 +6,7 @@ import { QUEUE_STUCK_HOURS } from '../../../src/lib/shared/agent/ops/mail.ts';
 import { MAIL_STACK } from '../../../src/lib/shared/mail-stack.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams, OpResult } from '../../../src/lib/shared/agent/ops.ts';
-import { exec } from '../exec.ts';
+import { exec, execLines } from '../exec.ts';
 import { DOCKER_BIN } from './docker-engine.ts';
 import { defineOp } from './registry.ts';
 
@@ -54,33 +54,61 @@ export const realSender = (sender: string): string => {
 	return m ? `${m[2]}@${m[1]}` : sender;
 };
 
-/** `postqueue -j`: one JSON object per line. */
-export function parseQueue(out: string, now = Date.now()): OpResult<'mail.queue'> {
-	type Raw = {
-		queue_id: string;
-		arrival_time: number;
-		message_size: number;
-		sender: string;
-		recipients?: { address: string; delay_reason?: string }[];
+type Raw = {
+	queue_id: string;
+	arrival_time: number;
+	message_size: number;
+	sender: string;
+	recipients?: { address: string; delay_reason?: string }[];
+};
+const queued = (line: string): Raw | null => {
+	try {
+		return JSON.parse(line) as Raw;
+	} catch {
+		return null; // cut: thousands of recipients, each with its reason
+	}
+};
+
+/**
+ * `postqueue -j`, one JSON object per line: every mail is counted and only the newest are kept.
+ * Before: the whole answer was taken at once, and with some twenty thousand mails, when a stolen
+ * password sends, it was too long to be read at all.
+ */
+export function queueReader(now = Date.now()) {
+	let total = 0;
+	let stuck = 0;
+	let newest: Raw[] = [];
+	const trim = () => {
+		newest = newest.sort((a, b) => b.arrival_time - a.arrival_time).slice(0, QUEUE_SHOWN);
 	};
-	const all = out
-		.split('\n')
-		.filter(Boolean)
-		.map((l) => JSON.parse(l) as Raw)
-		.sort((a, b) => b.arrival_time - a.arrival_time);
 	return {
-		total: all.length,
-		stuck: all.filter((r) => r.arrival_time * 1000 < now - QUEUE_STUCK_HOURS * 3_600_000).length,
-		messages: all.slice(0, QUEUE_SHOWN).map((r) => ({
-			id: r.queue_id,
-			arrivedAt: new Date(r.arrival_time * 1000).toISOString(),
-			size: r.message_size,
-			sender: realSender(r.sender),
-			recipients: (r.recipients ?? []).slice(0, 20).map((x) => ({
-				address: x.address,
-				reason: x.delay_reason?.slice(0, REASON_MAX) ?? null
-			}))
-		}))
+		line: (text: string): void => {
+			const arrived = Number(/"arrival_time": ?(\d+)/.exec(text.slice(0, 1000))?.[1]);
+			// the rest of a line that came in pieces
+			if (!text.startsWith('{') || !arrived) return;
+			total++;
+			if (arrived * 1000 < now - QUEUE_STUCK_HOURS * 3_600_000) stuck++;
+			if (newest.length >= QUEUE_SHOWN * 2) trim();
+			const mail = queued(text);
+			if (mail) newest.push(mail);
+		},
+		end: (): OpResult<'mail.queue'> => {
+			trim();
+			return {
+				total,
+				stuck,
+				messages: newest.map((r) => ({
+					id: r.queue_id,
+					arrivedAt: new Date(r.arrival_time * 1000).toISOString(),
+					size: r.message_size,
+					sender: realSender(r.sender),
+					recipients: (r.recipients ?? []).slice(0, 20).map((x) => ({
+						address: x.address,
+						reason: x.delay_reason?.slice(0, REASON_MAX) ?? null
+					}))
+				}))
+			};
+		}
 	};
 }
 
@@ -130,7 +158,25 @@ export async function sendTest(p: OpParams<'mail.test'>, run: InMail): Promise<T
 	}
 }
 
-defineOp('mail.queue', async () => parseQueue(await (await inMail())(['postqueue', '-j'])));
+export async function readQueue(
+	id: string,
+	signal: AbortSignal,
+	run: typeof execLines = execLines
+): Promise<OpResult<'mail.queue'>> {
+	const queue = queueReader();
+	let error = '';
+	const code = await run(DOCKER_BIN, ['exec', id, 'postqueue', '-j'], {
+		timeoutMs: 40_000,
+		signal,
+		onLine: queue.line,
+		onError: (line) => (error = line)
+	});
+	if (code !== 0)
+		throw new AgentError('exec_failed', error.slice(-REASON_MAX) || `postqueue: ${code}`);
+	return queue.end();
+}
+
+defineOp('mail.queue', async (_p, ctx) => readQueue(await mailContainer(), ctx.signal));
 defineOp('mail.queue.act', async ({ action, id }) => {
 	const run = await inMail();
 	await run(action === 'flush' ? ['postqueue', '-f'] : ['postsuper', '-d', id ?? 'ALL']);

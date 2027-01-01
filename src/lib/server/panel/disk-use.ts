@@ -51,11 +51,12 @@ const cache = new Cached('disk-use', ['home'], 10 * 60_000, async () => {
 
 export async function diskUse(): Promise<DiskUse> {
 	const [measured, disk] = await Promise.all([cache.get(), rootDisk()]);
-	const used = disk.total - disk.free;
+	const { used } = disk;
 	const known = measured.reduce((sum, p) => sum + (p.bytes ?? 0), 0);
 	return {
 		used,
 		total: disk.total,
+		free: disk.free,
 		reserve: reserveOf(disk.total),
 		low: disk.free < reserveOf(disk.total),
 		parts: measured

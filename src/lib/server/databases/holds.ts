@@ -78,13 +78,13 @@ export async function shareDatabase<T>(
 	{ waitMs = 10 * 60_000, stepMs = 1000 } = {}
 ): Promise<T> {
 	if (holdsAlready(id)) return work();
-	const until = Date.now() + waitMs;
+	const until = performance.now() + waitMs;
 	let release: (() => void) | null = null;
 	while (!release) {
 		try {
 			release = claimDatabase(id, 'shared');
 		} catch (e) {
-			if (Date.now() >= until) throw e;
+			if (performance.now() >= until) throw e;
 			await sleep(stepMs);
 			signal.throwIfAborted();
 		}

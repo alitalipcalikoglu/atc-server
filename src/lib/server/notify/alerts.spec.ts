@@ -105,6 +105,10 @@ describe('quiet hours', () => {
 		expect(sendAt(info, { quietFrom: 12, quietTo: 14 }, day(13))).toEqual(day(14));
 		expect(sendAt({ kind: 'site.down', severity: 'critical' }, night, day(3))).toEqual(day(3));
 		expect(sendAt({ kind: 'test', severity: 'info' }, night, day(3))).toEqual(day(3));
+		// regression: woken by a critical alert, one heard in the morning that it had ended at once
+		const end = { kind: 'site.down' as const, severity: 'info' as const };
+		expect(sendAt({ ...end, closes: 'critical' }, night, day(3))).toEqual(day(3));
+		expect(sendAt({ ...end, closes: 'warning' }, night, day(3))).toEqual(day(8));
 		expect(sendAt(info, { quietFrom: null, quietTo: null }, day(3))).toEqual(day(3));
 	});
 	it('put the message in the queue for the morning', () => {

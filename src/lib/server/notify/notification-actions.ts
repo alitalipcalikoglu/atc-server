@@ -18,7 +18,12 @@ import {
 	updateChannel
 } from '#lib/server/notify/index.js';
 import { adapterOf, channelConfigs, decryptConfig } from '#lib/server/notify/channels/index.js';
-import { removeSubscription } from '#lib/server/notify/channels/webpush.js';
+import {
+	PushKeysUnreadable,
+	removeSubscription,
+	replaceVapidKeys,
+	vapidKeys
+} from '#lib/server/notify/channels/webpush.js';
 import { removeHeartbeat, saveHeartbeat } from '#lib/server/notify/heartbeat.js';
 import { clearEvents, getRules, notify, resolve, silence } from '#lib/server/notify/events.js';
 import {
@@ -423,6 +428,20 @@ export async function pushRemoveAction(event: RequestEvent): Promise<Outcome> {
 	if (!sub) return invalid('pushRemove', m.notif_error_sub_gone());
 	return guarded(event, AREA, 'push.remove', new URL(sub.endpoint).hostname, () => {
 		removeSubscription(sub.endpoint);
+		return {};
+	});
+}
+
+/** New keys in place of ones that do not read; ones that do are never thrown away. */
+export function pushKeysAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	return guarded(event, AREA, 'push.keys', 'webpush', () => {
+		try {
+			vapidKeys();
+		} catch (e) {
+			if (!(e instanceof PushKeysUnreadable)) throw e;
+			replaceVapidKeys();
+		}
 		return {};
 	});
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
 	outcomeIn,
-	parseQueue,
+	queueReader,
+	readQueue,
 	realSender,
 	sendTest,
 	testMessage,
@@ -13,7 +14,44 @@ const at = '2026-12-26T00:22:45.171820+03:00 mail postfix';
 const idLine = (id: string, mid: string) =>
 	`${at}/pickup-cleanup/cleanup[1]: ${id}: message-id=<${mid}>`;
 
+const parseQueue = (out: string, now?: number) => {
+	const queue = queueReader(now);
+	out.split('\n').forEach(queue.line);
+	return queue.end();
+};
+
 describe('the queue', () => {
+	// regression: the whole answer was taken at once: past some 20 000 mails it was "too much output"
+	it('is counted whole and shows the newest, however long it is', async () => {
+		const line = (n: number) =>
+			JSON.stringify({
+				queue_name: 'deferred',
+				queue_id: `Q${n}`,
+				arrival_time: 1_700_000_000 + ((n * 7919) % 30_000),
+				message_size: 900,
+				sender: 'ali@example.test',
+				recipients: [{ address: `b${n}@other.test`, delay_reason: 'later '.repeat(60) }]
+			});
+		const signal = new AbortController().signal;
+		const q = await readQueue('id', signal, (_cmd, args, o) => {
+			expect(args).toEqual(['exec', 'id', 'postqueue', '-j']);
+			for (let n = 0; n < 30_000; n++) o.onLine(line(n));
+			// one mail with so many recipients that its line was cut still counts
+			o.onLine(`${line(1).slice(0, 300)}`);
+			return Promise.resolve(0);
+		});
+		expect([q.total, q.stuck, q.messages.length]).toEqual([30_001, 30_001, 100]);
+		const newest = Date.parse(q.messages[0]!.arrivedAt) / 1000;
+		expect(newest).toBe(1_700_029_999);
+		expect(Date.parse(q.messages[99]!.arrivedAt) / 1000).toBe(newest - 99);
+		await expect(
+			readQueue('id', signal, (_cmd, _args, o) => {
+				o.onError?.('postqueue: fatal: mail system is down');
+				return Promise.resolve(69);
+			})
+		).rejects.toThrow('mail system is down');
+	});
+
 	it('is read newest first, with the reason of each recipient and the sender a mail had', () => {
 		const raw = (id: string, time: number, reason?: string) =>
 			JSON.stringify({

@@ -5,8 +5,10 @@ import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { auditBy, auditedApi } from '#lib/server/platform/action-kit.js';
+import * as m from '#lib/paraglide/messages.js';
 import {
 	listSubscriptions,
+	PushKeysUnreadable,
 	removeSubscription,
 	saveSubscription,
 	vapidKeys
@@ -25,11 +27,13 @@ const subscription = z
 	.strict();
 
 export const GET: RequestHandler = () => {
-	const subs = listSubscriptions();
-	return json({
-		publicKey: vapidKeys().publicKey,
-		endpoints: subs.map((s) => s.endpoint)
-	} satisfies Replies['push']);
+	const endpoints = listSubscriptions().map((s) => s.endpoint);
+	try {
+		return json({ publicKey: vapidKeys().publicKey, endpoints } satisfies Replies['push']);
+	} catch (e) {
+		if (e instanceof PushKeysUnreadable) error(503, { message: m.notif_push_keys_lost() });
+		throw e;
+	}
 };
 
 export const POST: RequestHandler = async (event) => {

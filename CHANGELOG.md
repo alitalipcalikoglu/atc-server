@@ -40,6 +40,14 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Dağıtım öncesi veritabanı kopyası.** Yarım kalan kopya silinir. Daha önce diskte birikiyor ve sağlam kopyaların yerini alabiliyordu.
 - **Yarım kalan WordPress kurulumu.** Kurulum sürerken panel kapanırsa kalanlar açılışta silinir ve bildirim gelir.
 - **İptal edilen işlemler.** SSH portu, güvenlik filtreli Caddy, sertifika yenileme ve yedekten imaj yükleme iptal edilince geri alma adımları da çalışır.
+- **Dolu disk uyarısı.** Doluluk `df` komutundaki gibi hesaplanır. Uygulamaların artık yazamadığı disk daha önce "%95 dolu" görünüyor, kritik sayılmıyor ve yüksek bir eşikle hiç bildirilmiyordu.
+- **Geciken bildirimler.** Kapalı kalan bir kanal düzelince bekleyenler hemen gider. Bitmiş bir kesintinin "site kapandı" iletisi saatler sonra, yeni bir kesinti gibi gelmez. Telegram iletisinde olayın saati yazar.
+- **Sessiz saatler.** Kritik bir uyarının bittiği haberi de hemen gider; daha önce sabahı bekliyordu.
+- **Site parolası denemeleri.** Durmadan süren denemeler tek uyarı açar. Daha önce bir saldırı günde onlarca kez "bitti" ve "yeniden başladı" diye bildiriliyordu.
+- **Duran kapsayıcı.** Panel güncellenirken ya da sunucu açılırken hata koduyla duran kapsayıcı da bildirilir. Çökme bildirimleri kapalıyken duran biri, bildirimler yeniden açılınca yeni çökmüş sayılmaz.
+- **Uzun posta kuyruğu.** Yirmi binden çok posta bekleyince kuyruk okunamıyor, "kuyruk birikti" uyarısı açılmıyor ve boşaltma düğmesi kayboluyordu.
+- **Geri alınan sunucu saati.** Saat düzeltilince önbellekler, giriş kilitleri, bellek koruması ve yük uyarıları aradaki süre boyunca donmaz.
+- **Tarayıcı bildirimlerinin anahtarları.** Okunamayan anahtarlar sessizce yenilenmez. Daha önce hiçbir tarayıcıya bildirim gitmiyor ve panel bunu söylemiyordu.
 - **Elektrik kesintisi.** İndirilen Node, Caddy, restic, rclone ve Composer adını almadan önce diske yazılır. Çalışmayan bir Node sürümü yeniden kurulur.
 
 ## [1.94.0] - 2027-01-01

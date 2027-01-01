@@ -204,12 +204,12 @@ export async function safeFetch(
 	const timeoutMs = init.timeoutMs ?? 10_000;
 	const cap = init.maxBytes ?? RESPONSE_CAP;
 	// one time for the whole call: resolving the name spends from it, the request gets what is left
-	const started = Date.now();
+	const started = performance.now();
 	const { url: u, addresses } = await checkTarget(url, policy, timeoutMs, {
 		signal: init.signal,
 		lane: init.lane
 	});
-	const left = Math.max(1, timeoutMs - (Date.now() - started));
+	const left = Math.max(1, Math.round(timeoutMs - (performance.now() - started)));
 	const dispatcher = pinnedDispatcher(addresses, left);
 	try {
 		const res = await undiciFetch(u, {

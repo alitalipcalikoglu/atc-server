@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { longestBlock, RateLimiter, reserveAll } from './ratelimit.js';
 
 const MIN = 60_000;
@@ -117,5 +117,20 @@ describe('RateLimiter memory', () => {
 		expect(l.blockedFor('k950', 3002)).toBeGreaterThan(0);
 		expect(l.blockedFor('k900', 3002)).toBe(0);
 		expect(l.size).toBe(100);
+	});
+});
+
+// regression: a clock set back by three hours kept a lock of a quarter of an hour for three hours
+describe('RateLimiter and the clock', () => {
+	afterEach(() => void vi.useRealTimers());
+	it('ends a lock in its time when the clock is set back', () => {
+		vi.useFakeTimers({ now: new Date('2026-12-26T13:00:00Z') });
+		const l = new RateLimiter(1, 15 * MIN, 15 * MIN);
+		l.fail('ip');
+		expect(l.blockedFor('ip')).toBe(15 * 60);
+		vi.setSystemTime(new Date('2026-12-26T10:00:00Z'));
+		expect(l.blockedFor('ip')).toBe(15 * 60);
+		vi.advanceTimersByTime(15 * MIN);
+		expect(l.blockedFor('ip')).toBe(0);
 	});
 });

@@ -1,6 +1,7 @@
 // Apps and containers that stop on their own or keep restarting. pm2 and Docker only say what is so
 // right now, so the last minutes are remembered here (one look a minute). Stopping something by
 // hand, a deploy and a single restart are not told.
+import { youngerThan } from '#lib/shared/age.js';
 import { fire, getRules, openKeys, resolve, resolveMissing } from '#lib/server/notify/events.js';
 import { say, type EventText, type EventTextId } from '#lib/server/notify/text.js';
 import type { Db } from '#lib/server/db/index.js';
@@ -14,6 +15,8 @@ export const LOOP_RESTARTS = 3;
 const restarts = new Map<string, { at: number; n: number }[]>();
 /** Containers seen running at an earlier look. */
 const running = new Set<string>();
+/** Whether the containers were looked at since the panel started. */
+let looked = false;
 /** pm2's own restart counters at the last look: what grew since is this minute's restarts. */
 const counters = new Map<string, number>();
 export function forgetCrashes(): void {
@@ -22,11 +25,14 @@ export function forgetCrashes(): void {
 	restarts.clear();
 	running.clear();
 	counters.clear();
+	looked = false;
 }
 
 /** Keeps the readings of the last minutes and returns how much they add up to. */
 function recent(key: string, n: number, now: number): number {
-	const list = (restarts.get(key) ?? []).filter((r) => r.at > now - LOOP_MINUTES * 60_000);
+	const list = (restarts.get(key) ?? []).filter((r) =>
+		youngerThan(r.at, LOOP_MINUTES * 60_000, now)
+	);
 	list.push({ at: now, n });
 	restarts.set(key, list);
 	return list.reduce((sum, r) => sum + r.n, 0);
@@ -188,9 +194,11 @@ const justStarted = (status: string): boolean =>
 const HELPER = /^atc-trial-|-restoring$/;
 
 /**
- * A container that ended by itself, seen running at an earlier look (one that ended long before the
- * panel started is old news), or one that Docker keeps starting. `ask.killedForMemory` tells a 137 of
- * the kernel from the one of a stop.
+ * A container that ended by itself, seen running at an earlier look, or one that Docker keeps
+ * starting. One that ended while the panel itself was not running (an update, a restart of the
+ * server) was seen by no look: it is told too, at the second one, so that Docker has the time to
+ * start it again; what had ended before that is old news. `ask.killedForMemory` tells a 137 of the
+ * kernel from the one of a stop.
  */
 export async function evaluateContainerCrashes(
 	containers: readonly ContainerState[],
@@ -198,10 +206,19 @@ export async function evaluateContainerCrashes(
 		killedForMemory: (name: string) => Promise<boolean>;
 		/** Told to stop, by the panel or on the server: no crash, whatever code it ended with. */
 		stopAsked: (name: string) => Promise<boolean>;
+		/** When it ended; null when that is not known. */
+		endedAt: (name: string) => Promise<Date | null>;
+		/** The last sign of life of the panel before this start; null when there is none. */
+		lastAlive: () => Date | null;
 	},
 	deps: Deps = {}
 ): Promise<void> {
+	const first = !looked;
+	looked = true;
 	if (!getRules(deps.db).notifyCrashes) {
+		// what ends while nobody is told is no news when the rule is on again
+		running.clear();
+		forgetOthers('container:', new Set());
 		resolveMissing('container.crashed', [], () => say('crash_rule_off'), deps);
 		return;
 	}
@@ -211,6 +228,7 @@ export async function evaluateContainerCrashes(
 		fire('container.crashed', name, { severity: 'critical', title, body, data: { name } }, deps);
 	// one question for all of them: a container that is well has nothing to close
 	const known = { ...deps, open: openKeys('container.crashed', deps.db) };
+	const alive = first ? ask.lastAlive() : null;
 	for (const c of containers) {
 		if (HELPER.test(c.name)) continue;
 		const key = `container:${c.name}`;
@@ -237,7 +255,13 @@ export async function evaluateContainerCrashes(
 			continue;
 		}
 		const code = exitCode(c.status);
-		if (c.state !== 'exited' || code === null || !running.delete(key)) continue;
+		if (c.state !== 'exited' || code === null) continue;
+		if (alive && !running.has(key)) {
+			const ended = code === 0 ? null : await ask.endedAt(c.name);
+			if (ended && ended > alive) running.add(key);
+			continue;
+		}
+		if (!running.delete(key)) continue;
 		if (code === 137 && (await ask.killedForMemory(c.name)))
 			told(c.name, say('container_stopped', { name: c.name }), say('container_memory_body'));
 		else if (!STOPPED.has(code) && !(await ask.stopAsked(c.name)))

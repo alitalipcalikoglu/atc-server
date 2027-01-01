@@ -31,6 +31,7 @@ import {
 	channelTestAction,
 	eventResolveAction,
 	eventTestAction,
+	pushKeysAction,
 	pushRemoveAction,
 	ruleFlagAction,
 	rulesSaveAction
@@ -40,7 +41,7 @@ import { fakeSent } from '#lib/server/notify/channels/index.js';
 import { fire, getRules, openEvents } from './events.js';
 import { saveSubscription } from '#lib/server/notify/channels/webpush.js';
 import { loadNotifications, openAlertCount } from './notification-view.js';
-import { settingSchemas } from '#lib/server/settings.js';
+import { setSetting, settingSchemas } from '#lib/server/settings.js';
 import { RULE_LIMITS } from '#lib/notifications.js';
 import { notificationOutbox } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
@@ -352,12 +353,25 @@ describe('notification actions', () => {
 			state.db!
 		).catch(() => undefined);
 		const push = loadNotifications('browser', 'all').push!;
-		expect(push.publicKey.length).toBeGreaterThan(20);
+		expect(push.publicKey!.length).toBeGreaterThan(20);
 		const sub = push.subscriptions[0];
 		if (!sub) return; // DNS is unavailable in this sandbox: the listing itself is covered by E2E
 		expect(sub.host).toBe('fcm.googleapis.com');
 		expect(await pushRemoveAction(event({ id: sub.id }))).toMatchObject({ ok: true });
 		expect(loadNotifications('browser', 'all').push!.subscriptions).toHaveLength(0);
 		expect(await pushRemoveAction(event({ id: sub.id }))).toMatchObject({ ok: false });
+	});
+
+	// regression: keys that did not read were replaced unseen, and no browser heard anything again
+	it('says that the keys do not read, and makes new ones only when asked to', async () => {
+		const key = () => loadNotifications('browser', 'all').push!.publicKey;
+		const first = key();
+		await pushKeysAction(event());
+		expect(key()).toBe(first);
+		setSetting('vapid_keys_enc', 'damaged', state.db!);
+		expect(key()).toBeNull();
+		expect(await pushKeysAction(event())).toMatchObject({ ok: true });
+		expect(key()).not.toBe(first);
+		expect(state.audits.at(-1)).toMatchObject({ action: 'notify.push.keys' });
 	});
 });

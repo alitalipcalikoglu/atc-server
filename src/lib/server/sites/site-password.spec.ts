@@ -288,8 +288,22 @@ describe('the password of a site', () => {
 			{ site: 'blog', count: 1, top: [['203.0.113.2', 1]] }
 		]);
 		// a quarter of an hour later nothing of it is left
-		expect(siteTries(now + SITE_TRIES_WINDOW_MS)).toEqual([]);
+		expect(siteTries(now + 1000 + SITE_TRIES_WINDOW_MS)).toEqual([]);
 		expect(siteTries(now + 2000)).toEqual([]);
+	});
+
+	// regression: an address that went on for six hours was told as "quiet again" and begun anew,
+	// some twenty times
+	it('keeps one row for somebody who goes on trying, also while shut out', async () => {
+		vi.spyOn(argon2, 'verify').mockResolvedValue(false);
+		const began = 1_000_000;
+		const end = began + 6 * 3_600_000;
+		for (let now = began, n = 0; now <= end; now += 10_000) {
+			await checkSitePassword(rule, basic('bob', `guess ${n++}`), '203.0.113.1', now);
+			if ((now - began) % 60_000 === 0) expect(siteTries(now)).toHaveLength(1);
+		}
+		expect(siteTries(end + SITE_TRIES_WINDOW_MS - 1)).toHaveLength(1);
+		expect(siteTries(end + SITE_TRIES_WINDOW_MS)).toEqual([]);
 	});
 });
 

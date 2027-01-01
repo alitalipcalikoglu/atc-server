@@ -1,3 +1,4 @@
+import { youngerThan } from '#lib/shared/age.js';
 import { isIP } from 'node:net';
 import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, inArray, lte, ne } from 'drizzle-orm';
@@ -217,7 +218,7 @@ export function validateSession(
 	// kept, not removed: whoever shows the cookie from elsewhere must not be able to end the session
 	if (boundTo !== undefined && !openedAt(row.s, boundTo)) return null;
 	let info: SessionInfo = row.s;
-	const touched = touch && now - Date.parse(row.s.lastSeenAt) >= SESSION_TOUCH_MS;
+	const touched = touch && !youngerThan(Date.parse(row.s.lastSeenAt), SESSION_TOUCH_MS, now);
 	if (touched) {
 		info = {
 			...row.s,

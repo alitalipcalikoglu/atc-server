@@ -7,6 +7,7 @@
 	import BellOffIcon from '@lucide/svelte/icons/bell-off';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
@@ -70,6 +71,7 @@
 			pushState = permission === 'denied' ? 'denied' : 'off';
 			return;
 		}
+		if (push.publicKey === null) throw new Error(m.notif_push_keys_lost());
 		const sub = await pushSubscription(push.publicKey, true);
 		if (!sub || !(await savePush(sub))) throw new Error(m.notif_push_error());
 		toast.success(m.notif_push_on_done());
@@ -103,6 +105,11 @@
 		await refresh();
 	}
 
+	async function newKeys(): Promise<void> {
+		await verbs.run('pushKeys', {}, () => m.notif_push_keys_made());
+		await refresh();
+	}
+
 	const stateText = $derived(
 		{
 			checking: m.notif_push_state_checking(),
@@ -114,6 +121,19 @@
 	);
 </script>
 
+{#if push.publicKey === null}
+	<Notice tone="err" title={m.notif_push_keys_lost()} testid="push-keys-lost">
+		<p>{m.notif_push_keys_lost_desc()}</p>
+		<ConfirmButton
+			label={m.notif_push_keys_new()}
+			title={m.notif_push_keys_new_title()}
+			description={m.notif_push_keys_new_desc({ count: push.subscriptions.length })}
+			confirmLabel={m.notif_push_keys_new_submit()}
+			onconfirm={newKeys}
+		/>
+	</Notice>
+{/if}
+
 <SectionCard title={m.notif_push_title()} description={m.notif_push_desc()} layout="rows">
 	<div data-testid="push-state" data-state={pushState}>
 		<SwitchRow
@@ -121,20 +141,22 @@
 			description={stateText}
 			checked={pushState === 'on'}
 			disabled={busy ||
+				push.publicKey === null ||
 				pushState === 'checking' ||
 				pushState === 'unsupported' ||
 				pushState === 'denied'}
 			onchange={(on: boolean) => void toggle(on)}
 		/>
 	</div>
-	<SettingRow label={m.notif_push_key()} description={m.notif_push_key_desc()}>
-		{#snippet control()}
-			<code class="min-w-0 truncate text-sm" data-testid="vapid-key">
-				{push.publicKey.slice(0, 24)}…
-			</code>
-			<CopyButton value={push.publicKey} label={m.notif_push_key()} />
-		{/snippet}
-	</SettingRow>
+	{#if push.publicKey !== null}
+		{@const key = push.publicKey}
+		<SettingRow label={m.notif_push_key()} description={m.notif_push_key_desc()}>
+			{#snippet control()}
+				<code class="min-w-0 truncate text-sm" data-testid="vapid-key">{key.slice(0, 24)}…</code>
+				<CopyButton value={key} label={m.notif_push_key()} />
+			{/snippet}
+		</SettingRow>
+	{/if}
 </SectionCard>
 
 <!-- the browser and the date are columns on a wide screen and lines under the name on a phone -->

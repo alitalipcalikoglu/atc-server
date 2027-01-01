@@ -12,7 +12,11 @@ import { fire, getRules, kindsOf, matchingChannels, resolve } from './events.js'
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, inArray, lte, notInArray, or } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { notificationChannel, notificationOutbox } from '#lib/server/db/schema.js';
+import {
+	notificationChannel,
+	notificationEvent,
+	notificationOutbox
+} from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
 import type { ChannelRow } from '#lib/server/notify/events.js';
 import type { Message } from '#lib/shared/notify.js';
@@ -211,7 +215,8 @@ export async function processOutbox(
 					const now = nowFn();
 					rows = readable(db, rows, now);
 					if (!channel || rows.length === 0) return;
-					if (channel.enabled) rows = stillWanted(db, channel, rows, now);
+					if (channel.enabled)
+						rows = withoutOld(db, channel, stillWanted(db, channel, rows, now), now);
 					if (rows.length === 0) return;
 					const message = digest(
 						rows.map((r) => JSON.parse(r.payload) as Message),
@@ -242,7 +247,8 @@ const storedMessage = z.looseObject({
 	severity: z.enum(['info', 'warning', 'critical']),
 	title: z.string(),
 	body: z.string(),
-	at: z.string()
+	at: z.string(),
+	state: z.string().optional()
 });
 /**
  * The rows whose message reads. One that does not is closed as not delivered: it stopped its
@@ -298,6 +304,52 @@ function stillWanted(db: Db, channel: ChannelRow, rows: OutboxRow[], now: Date):
 	return wanted;
 }
 
+/**
+ * The rows without the beginnings of events that are over. A channel that was down tried the message
+ * "the site is down" again hours after "it is up again" had gone out, and it read like a new outage.
+ * While the end still waits for its turn the beginning goes before it, as it was; when the end waits
+ * for the quiet hours to be over, the beginning waits with it.
+ */
+function withoutOld(db: Db, channel: ChannelRow, rows: OutboxRow[], now: Date): OutboxRow[] {
+	const gone: number[] = [];
+	const later: { id: number; nextAt: string }[] = [];
+	for (const r of rows) {
+		if ((JSON.parse(r.payload) as Message).state !== 'firing' || r.eventId === null) continue;
+		const event = db
+			.select({ state: notificationEvent.state })
+			.from(notificationEvent)
+			.where(eq(notificationEvent.id, r.eventId))
+			.get();
+		if (event?.state !== 'resolved') continue;
+		const end = db
+			.select()
+			.from(notificationOutbox)
+			.where(
+				and(
+					eq(notificationOutbox.eventId, r.eventId),
+					eq(notificationOutbox.channelId, channel.id),
+					eq(notificationOutbox.status, 'pending'),
+					gt(notificationOutbox.id, r.id)
+				)
+			)
+			.all()
+			.find((e) => storedJson(storedMessage, e.payload, () => null)?.state === 'resolved');
+		if (!end) gone.push(r.id);
+		else if (end.attempts === 0 && end.nextAt > now.toISOString())
+			later.push({ id: r.id, nextAt: end.nextAt });
+	}
+	if (gone.length) {
+		db.delete(notificationOutbox).where(inArray(notificationOutbox.id, gone)).run();
+		log.info({ channel: channel.name, count: gone.length }, 'messages about what is over by now');
+	}
+	for (const { id, nextAt } of later)
+		db.update(notificationOutbox)
+			.set({ nextAt, deliveryId: null })
+			.where(eq(notificationOutbox.id, id))
+			.run();
+	return rows.filter((r) => !gone.includes(r.id) && !later.some((l) => l.id === r.id));
+}
+
 /** Stores the outcome of one delivery on its rows and on the channel. */
 function record(
 	db: Db,
@@ -323,6 +375,17 @@ function record(
 			.where(eq(notificationChannel.id, channel.id))
 			.run();
 		stats.sent += rows.length;
+		// it delivers again: what waits for its next attempt need not sit out the hours
+		db.update(notificationOutbox)
+			.set({ nextAt: now.toISOString() })
+			.where(
+				and(
+					eq(notificationOutbox.channelId, channel.id),
+					eq(notificationOutbox.status, 'pending'),
+					gt(notificationOutbox.attempts, 0)
+				)
+			)
+			.run();
 		// the channel is back: said, and what it missed lately is sent after all, as one summary
 		const back = resolve(
 			'notify.undelivered',

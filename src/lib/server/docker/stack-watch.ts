@@ -90,7 +90,7 @@ export async function watchServices(
 ): Promise<Map<string, number> | null> {
 	let read = await planOf(stack, via);
 	const restarts = new Map<string, number>();
-	const began = Date.now();
+	const began = performance.now();
 	/** Since when every service is up without a new start, and when one was first started again. */
 	let steady = began;
 	let again: number | null = null;
@@ -99,7 +99,7 @@ export async function watchServices(
 		const services = await composeServices(via, stack).catch((e: unknown) => ({
 			error: errMessage(e)
 		}));
-		const now = Date.now();
+		const now = performance.now();
 		// (an answer without a list: only from a test's stand-in)
 		if (!services) return null;
 		if (!Array.isArray(services)) {

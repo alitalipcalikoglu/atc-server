@@ -1,6 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+const list = vi.hoisted(() => ({ listContainers: vi.fn() }));
+vi.mock('#lib/server/docker/docker.js', async (real) => ({ ...(await real<object>()), ...list }));
 import { type Db } from '#lib/server/db/index.js';
 import { mailAccount, mailAlias, mailDomain } from '#lib/server/db/schema.js';
+import { MAIL_STACK } from '#lib/shared/mail-stack.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { openEvents } from '#lib/server/notify/events.js';
 import * as m from '#lib/paraglide/messages.js';
 import { changeMail } from './store.js';
@@ -11,7 +15,8 @@ import {
 	evaluateQueue,
 	evaluateSending,
 	MAIL_BURST,
-	MAIL_STUCK
+	MAIL_STUCK,
+	mailTurn
 } from './watch.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
@@ -37,6 +42,28 @@ const open = () =>
 		.sort();
 
 describe('the watch on the mail server', () => {
+	// regression: the sizes of the mailboxes came first, and when they could not be read neither the
+	// senders nor the queue were looked at
+	it('looks at the queue also when the mailboxes cannot be read', async () => {
+		list.listContainers.mockResolvedValue([
+			{
+				name: 'mail',
+				state: 'running',
+				status: 'Up 2 hours (healthy)',
+				composeProject: MAIL_STACK
+			}
+		]);
+		const via = {
+			call: (op: string) => {
+				if (op === 'mail.boxes') return Promise.reject(new Error('boxes'));
+				if (op === 'mail.sent') return Promise.resolve({ senders: [] });
+				return Promise.resolve({ total: 9, stuck: MAIL_STUCK, messages: [] });
+			}
+		} as unknown as AgentLike;
+		await expect(mailTurn(db, via)).rejects.toThrow('boxes');
+		expect(open()).toEqual(['mail.queue:queue:warning']);
+	});
+
 	it('tells a stopped one at the second look, and not one that was switched off', () => {
 		evaluateMailServer('stopped', { db, now });
 		expect(open()).toEqual([]);

@@ -78,7 +78,7 @@
 		{#if use.low}
 			<Notice tone="warn" title={m.disk_use_low({ need: formatBytes(use.reserve) })} />
 		{/if}
-		<DiskUsage used={use.used} total={use.total} mount="/" />
+		<DiskUsage used={use.used} total={use.total} free={use.free} mount="/" />
 		<RecordTable
 			label={m.disk_use_title()}
 			items={[...use.parts, { part: null, bytes: use.other, incomplete: false }]}

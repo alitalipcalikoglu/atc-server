@@ -325,7 +325,7 @@ async function unitUsage(unit: string) {
 	if (memory === null) return { unit, running: false, memoryBytes: 0, cpuPct: 0 };
 	const sample = async () => {
 		const stat = await readFile(`${dir}/cpu.stat`, 'utf8').catch(() => '');
-		return { at: Date.now(), usec: Number(/^usage_usec (\d+)/m.exec(stat)?.[1] ?? 0) };
+		return { at: performance.now(), usec: Number(/^usage_usec (\d+)/m.exec(stat)?.[1] ?? 0) };
 	};
 	let prev = cpuSamples.get(unit);
 	if (!prev) {

@@ -52,12 +52,12 @@ export async function pageBack(
 	emit: (line: string) => void,
 	what = 'its page'
 ): Promise<void> {
-	const until = Date.now() + pageWait.ms;
+	const until = performance.now() + pageWait.ms;
 	for (let said = false; ; said = true) {
 		const now = await ask();
 		if (!now) return;
 		if (asBefore(before, now)) return emit(`-- ${what} answers (${now.status})`);
-		if (Date.now() >= until)
+		if (performance.now() >= until)
 			throw new Error(
 				now.status === null
 					? m.store_update_silent()

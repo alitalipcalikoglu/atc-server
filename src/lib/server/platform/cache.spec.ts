@@ -26,6 +26,21 @@ describe('Cached', () => {
 		expect(c.peek()?.value).toBe(3);
 	});
 
+	// regression: after the clock was set back by three hours a cache of three seconds kept its
+	// value for three hours
+	it('loads again after the clock was set back', async () => {
+		vi.useFakeTimers({ now: new Date('2026-12-26T13:00:00Z') });
+		let n = 0;
+		const c = new Cached('t', ['home'], 3000, () => Promise.resolve(++n));
+		await c.get();
+		vi.setSystemTime(new Date('2026-12-26T10:00:00Z'));
+		expect(await c.get()).toBe(2);
+		expect(await c.get()).toBe(2);
+		vi.setSystemTime(new Date('2026-12-26T07:00:00Z'));
+		c.sweep();
+		expect(c.size).toBe(0);
+	});
+
 	it('shares one load between concurrent callers and keys by the arguments', async () => {
 		let n = 0;
 		const c = new Cached('t', ['home'], 1000, (k: string) => Promise.resolve(`${k}${++n}`));

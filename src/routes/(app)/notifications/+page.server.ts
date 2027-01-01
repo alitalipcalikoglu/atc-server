@@ -15,6 +15,7 @@ import {
 	eventTestAction,
 	heartbeatRemoveAction,
 	heartbeatSaveAction,
+	pushKeysAction,
 	pushRemoveAction,
 	ruleFlagAction,
 	rulesSaveAction
@@ -53,5 +54,6 @@ export const actions: Actions = {
 	eventSilence: eventSilenceAction,
 	eventsClear: eventsClearAction,
 	eventTest: eventTestAction,
+	pushKeys: pushKeysAction,
 	pushRemove: pushRemoveAction
 };

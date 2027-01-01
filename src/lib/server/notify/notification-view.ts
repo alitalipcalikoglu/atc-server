@@ -15,7 +15,11 @@ import {
 } from '#lib/server/notify/events.js';
 import { heartbeatState, type HeartbeatState } from '#lib/server/notify/heartbeat.js';
 import { channelDelivery, eventDeliveries } from '#lib/server/notify/outbox.js';
-import { listSubscriptions, vapidKeys } from '#lib/server/notify/channels/webpush.js';
+import {
+	listSubscriptions,
+	PushKeysUnreadable,
+	vapidKeys
+} from '#lib/server/notify/channels/webpush.js';
 import {
 	channelFields,
 	deliveryState,
@@ -62,7 +66,8 @@ export type EventView = {
 	delivery: { sent: number; queued: number } | null;
 };
 export type PushView = {
-	publicKey: string;
+	/** null: the stored keys do not read, nothing can be sent until new ones are made. */
+	publicKey: string | null;
 	subscriptions: { id: string; host: string; userAgent: string; createdAt: string }[];
 };
 export type NotificationData = {
@@ -166,7 +171,7 @@ export function loadNotifications(
 		};
 	} else {
 		out.push = {
-			publicKey: vapidKeys().publicKey,
+			publicKey: readableKey(),
 			subscriptions: listSubscriptions()
 				.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 				.map((s) => ({
@@ -178,6 +183,15 @@ export function loadNotifications(
 		};
 	}
 	return out;
+}
+
+function readableKey(): string | null {
+	try {
+		return vapidKeys().publicKey;
+	} catch (e) {
+		if (e instanceof PushKeysUnreadable) return null;
+		throw e;
+	}
 }
 
 /** Channels that are on but do not deliver: an alert about anything else would not arrive. */

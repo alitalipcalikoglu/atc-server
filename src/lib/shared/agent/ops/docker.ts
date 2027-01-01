@@ -69,6 +69,8 @@ export const dockerOps = {
 			status: z.string(),
 			created: z.string(),
 			startedAt: z.string().nullable(),
+			/** When it last ended; left out by an older agent. */
+			finishedAt: z.string().nullable().optional(),
 			exitCode: nonNeg.nullable(),
 			/** The kernel ended it because memory ran out. */
 			oomKilled: z.boolean().optional(),

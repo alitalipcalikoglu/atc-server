@@ -74,16 +74,17 @@ export function matchingChannels(
 
 /**
  * When a message may go out: at once, or at the end of the quiet hours. Critical ones and the test
- * of a channel never wait.
+ * of a channel never wait, and neither does the end of a critical alert: whoever was woken by it is
+ * told that it is over.
  */
 export function sendAt(
-	m: Pick<Message, 'kind' | 'severity'>,
+	m: Pick<Message, 'kind' | 'severity' | 'closes'>,
 	rules: Pick<NotifyRules, 'quietFrom' | 'quietTo'>,
 	now: Date
 ): Date {
 	const { quietFrom: from, quietTo: to } = rules;
 	if (from === null || to === null || from === to) return now;
-	if (m.severity === 'critical' || m.kind === 'test') return now;
+	if ((m.closes ?? m.severity) === 'critical' || m.kind === 'test') return now;
 	const hour = now.getHours();
 	const quiet = from < to ? hour >= from && hour < to : hour >= from || hour < to;
 	if (!quiet) return now;

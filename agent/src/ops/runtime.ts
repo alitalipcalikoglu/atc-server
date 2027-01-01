@@ -1,5 +1,6 @@
 // Per-app Node runtimes under /opt/atc-server/runtimes, downloaded from nodejs.org: the archive has
 // to have the sum the list of the release names, and that list the signature of Node's release team.
+import { youngerThan } from '../../../src/lib/shared/age.ts';
 import { downloadSummed, findSum } from '../download.ts';
 import { fetchOut } from '../fetch-out.ts';
 import { chmod, lstat, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
@@ -176,7 +177,7 @@ let distCache: { at: number; list: NodeRelease[] } | null = null;
 const DIST_INDEX_MAX = 8 * 1024 * 1024;
 
 defineOp('runtime.resolve', async ({ range }) => {
-	if (!distCache || Date.now() - distCache.at > 3600_000) {
+	if (!distCache || !youngerThan(distCache.at, 3600_000)) {
 		const r = await fetchOut(`${DIST}/index.json`, { signal: AbortSignal.timeout(30_000) });
 		if (!r.ok) throw new AgentError('exec_failed', `nodejs.org index: HTTP ${r.status}`);
 		const list = await jsonBounded<NodeRelease[]>(r, DIST_INDEX_MAX, 'nodejs.org index');

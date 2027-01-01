@@ -1,4 +1,5 @@
 // The mount table, read from /proc so that a dead network server cannot block the reader.
+import { youngerThan } from '../../src/lib/shared/age.ts';
 import { readFile } from 'node:fs/promises';
 import { exec } from './exec.ts';
 import { isNetwork, mountAt, parseMounts } from '../../src/lib/shared/node/disk-ask.ts';
@@ -31,7 +32,7 @@ export async function fileSystemAt(path: string): Promise<FileSystem | null> {
 	if (isNetwork(m)) return { point, type, id: source };
 	const key = `${m.id} ${point}`;
 	let last = known.get(key);
-	if (!last || Date.now() - last.at > FS_KEPT_MS) {
+	if (!last || !youngerThan(last.at, FS_KEPT_MS)) {
 		const { stdout } = await exec('stat', ['-f', '-c', '%i', '--', point], { timeoutMs: 5000 });
 		last = { at: Date.now(), id: stdout.trim() };
 		// a disk that was taken out is not asked again: what is past its time goes with the next answer

@@ -1,5 +1,6 @@
 // Gathers the facts behind the home page's setup card. The Caddy calls are cached: the card is a
 // glance, "Yenile" and the sites page ask again.
+import { youngerThan } from '#lib/shared/age.js';
 import { getRules } from '#lib/server/notify/events.js';
 import { and, count, eq } from 'drizzle-orm';
 import { listRepos } from '#lib/server/backup/backup-repos.js';
@@ -33,7 +34,7 @@ export function recheckCert(
 	now: number
 ): boolean {
 	const waiting = cert.kind === 'renewal_due' && cert.notAfter === null;
-	return waiting && cachedAt !== null && now - cachedAt >= CERT_RECHECK_MS;
+	return waiting && cachedAt !== null && !youngerThan(cachedAt, CERT_RECHECK_MS, now);
 }
 
 const caddyCache = new Cached('home.caddy', ['home', 'sites'], 5 * 60_000, () => getCaddyInfo());

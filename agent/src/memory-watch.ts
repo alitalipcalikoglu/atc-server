@@ -13,6 +13,7 @@
 // Background work (worker.ts) counts as well, a build above all: it is new memory altogether, and
 // ended it harms nobody. While it was not seen, a build filled the server and one running app after
 // the other was ended in its place, the mail server among them (2026-12-28: six in 25 seconds).
+import { youngerThan } from '../../src/lib/shared/age.ts';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { memoryOf, type ServerMemory } from './os/memory.ts';
 import { TASK_SLICE, WORKER_SLICE } from './worker.ts';
@@ -129,9 +130,13 @@ export class MemoryWatch {
 		this.d = d;
 	}
 
+	private time(): string {
+		return new Date((this.d.now ?? Date.now)()).toISOString();
+	}
+
 	look(): number {
-		const clock = this.d.now ?? Date.now;
-		const now = clock();
+		// not of the clock: set back by hours, it kept the rest after an end going for hours
+		const now = (this.d.now ?? (() => performance.now()))();
 		const m = this.d.memory();
 		const free = m.availableBytes + m.swapFreeBytes;
 		const wait = nextLook(m.totalBytes > 0 ? free / m.totalBytes : 1);
@@ -168,7 +173,7 @@ export class MemoryWatch {
 			if (this.guesses.length >= GUESSES) {
 				if (!this.toldUnknown)
 					this.d.ended({
-						at: new Date(now).toISOString(),
+						at: this.time(),
 						kind: 'app',
 						name: '?',
 						bytes: 0,
@@ -196,7 +201,7 @@ export class MemoryWatch {
 		const stopped =
 			taker.kind === 'container' && this.ends.filter((e) => e.name === taker.name).length >= AGAIN;
 		const end: MemoryEnd = {
-			at: new Date(now).toISOString(),
+			at: this.time(),
 			// said as one of the two kinds a panel of before knows, which reads this as well
 			kind: taker.kind === 'work' ? 'app' : taker.kind,
 			name: taker.name,
@@ -209,8 +214,7 @@ export class MemoryWatch {
 		else {
 			// told when it is known how it ended, and with that time: the panel asks for what is newer
 			// than the last it heard of, and another end may be told while this one waits
-			const say = (how: Partial<MemoryEnd>) =>
-				this.d.ended({ ...end, at: new Date(clock()).toISOString(), ...how });
+			const say = (how: Partial<MemoryEnd>) => this.d.ended({ ...end, at: this.time(), ...how });
 			this.d.stop(taker).then(
 				() => say({ stopped: true }),
 				() => say({ stopFailed: true })
@@ -301,7 +305,7 @@ type Known = { name: string | null; at: number; looks: number };
 const processNames = new Map<string, Known>();
 function nameOf(pid: string, proc: string, now: number, names: Map<string, Known>): string | null {
 	const last = names.get(pid);
-	const known = last && now - last.at < KNOWN_MS ? last : undefined;
+	const known = last && youngerThan(last.at, KNOWN_MS, now) ? last : undefined;
 	if (known && (known.name !== null || known.looks > 1)) {
 		known.at = now;
 		return known.name;

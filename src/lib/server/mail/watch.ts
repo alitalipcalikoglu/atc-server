@@ -1,6 +1,7 @@
 // The mail server watched: is it running, does its certificate hold, is a mailbox filling up, does
 // a mailbox send more than a person does. And the addresses its guard shut out.
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
+import { runSteps } from '#lib/server/platform/steps.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import type { Db } from '#lib/server/db/index.js';
 import { getDb } from '#lib/server/db/index.js';
@@ -204,7 +205,11 @@ export async function mailTurn(db: Db = getDb(), via: AgentLike = agent): Promis
 	evaluateMailServer(state, deps);
 	// nothing can be asked of one that is not up: what is open stays
 	if (state !== 'running') return;
-	evaluateMailboxes(await boxSizes(via), deps);
-	evaluateSending((await via.call('mail.sent', { minutes: 60 }, ASK)).senders, deps);
-	evaluateQueue((await via.call('mail.queue', {}, ASK)).stuck ?? 0, deps);
+	// each for itself: one that cannot be read kept the others from being looked at
+	await runSteps({
+		boxes: async () => evaluateMailboxes(await boxSizes(via), deps),
+		sent: async () =>
+			evaluateSending((await via.call('mail.sent', { minutes: 60 }, ASK)).senders, deps),
+		queue: async () => evaluateQueue((await via.call('mail.queue', {}, ASK)).stuck ?? 0, deps)
+	});
 }

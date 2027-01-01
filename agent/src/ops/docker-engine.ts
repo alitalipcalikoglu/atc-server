@@ -1,4 +1,5 @@
 // The Docker Engine API over its socket, and the shapes it answers with. Part of docker.ts, which everything imports.
+import { youngerThan } from '../../../src/lib/shared/age.ts';
 import http from 'node:http';
 import type { DockerContainer, OpParams } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -312,7 +313,7 @@ export let root: { path: string; at: number } | null = null;
  * answer is kept ten minutes; while Docker does not answer, the last one known holds.
  */
 export async function dockerRoot(now = Date.now()): Promise<string> {
-	if (root && now - root.at < ROOT_TTL_MS) return root.path;
+	if (root && youngerThan(root.at, ROOT_TTL_MS, now)) return root.path;
 	let path = root?.path ?? DEFAULT_DOCKER_ROOT;
 	try {
 		if (await installed()) {

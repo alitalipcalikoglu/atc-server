@@ -59,7 +59,8 @@ export async function ownFigures(): Promise<ServerFigures> {
 		cores: s?.cpu.cores.length ?? os.availableParallelism(),
 		cpuPct: s?.cpu.usagePct ?? null,
 		memory: s ? { totalBytes: s.memory.totalBytes, usedBytes: s.memory.usedBytes } : null,
-		disk: { totalBytes: disk.total, usedBytes: disk.total - disk.free },
+		// the same percentage as on that panel's own home page
+		disk: { totalBytes: disk.used + disk.free, usedBytes: disk.used },
 		load: s?.loadavg ?? null,
 		openAlerts: openAlertCount(),
 		panelUpdate: updateAttention()?.version ?? null,

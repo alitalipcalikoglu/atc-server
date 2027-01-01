@@ -357,6 +357,21 @@ ownTest('lists and removes browser subscriptions', async ({ own }) => {
 	await expect(page.getByText('fcm.googleapis.com aboneliği kaldırıldı')).toBeVisible();
 	await expect(page.getByText('Abone tarayıcı yok')).toBeVisible();
 	expect(auditActions()).toContain('notify.push.remove');
+
+	// regression: keys that did not read were replaced unseen, and nothing reached a browser again
+	const before = await page.getByTestId('vapid-key').textContent();
+	withDb((db) =>
+		db.prepare(`update setting set value = '"damaged"' where key = 'vapid_keys_enc'`).run()
+	);
+	await page.reload();
+	const lost = page.getByTestId('push-keys-lost');
+	await expect(lost).toContainText('Tarayıcı bildirimlerinin anahtarları okunamadı');
+	await expect(page.getByRole('switch', { name: 'Bu tarayıcıda bildirimleri aç' })).toBeDisabled();
+	await expectNoOverflow(page);
+	await lost.getByRole('button', { name: 'Yeni anahtar üret…' }).click();
+	await ask.getByRole('button', { name: 'Yeni anahtar üret', exact: true }).click();
+	await expect(lost).toBeHidden();
+	await expect(page.getByTestId('vapid-key')).not.toHaveText(before!);
 });
 
 ownTest('clears a channel queue only after the confirm, keeping the channel', async ({ own }) => {

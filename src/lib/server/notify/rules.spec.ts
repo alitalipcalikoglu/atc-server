@@ -300,6 +300,25 @@ describe('notification rules', () => {
 		expect(open()).toEqual([]);
 	});
 
+	// regression: 5 % are kept for root: a disk no app could write to was "95 % full, a warning",
+	// and with the threshold at 96 or more it was not told at all
+	it('calls a disk without room for programs full', () => {
+		const G = 2 ** 30;
+		const full = { mount: '/', usedBytes: 38 * G, totalBytes: 40 * G, availableBytes: 0 };
+		evaluateDisks([full], { ...DEFAULT_RULES, diskPercent: 99 }, { db, now: () => t0 });
+		expect(open()).toEqual(['disk.high:/:critical']);
+		expect(openEvents(db)[0].title).toContain('100');
+	});
+
+	// regression: readings of a clock that was ahead kept the alert back until it had caught up
+	it('measures anew after the clock was set back', () => {
+		const rules = { ...DEFAULT_RULES, sustainMinutes: 1 };
+		for (let s = 10_000; s < 10_030; s += 5)
+			evaluateStats(stats(99), rules, { db, now: () => at(s) });
+		for (let s = 0; s <= 55; s += 5) evaluateStats(stats(99), rules, { db, now: () => at(s) });
+		expect(open()).toEqual(['cpu.high:cpu:warning']);
+	});
+
 	it('tracks failed services, late certificates and login bursts', () => {
 		const deps = { db, now: () => t0 };
 		evaluateServices(

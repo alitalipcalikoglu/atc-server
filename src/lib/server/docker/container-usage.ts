@@ -1,6 +1,8 @@
 // CPU and memory of every running Docker container over time, stored through the shared usage
 // history (usage.ts) under the container's name: a container recreated by an update or a compose
 // redeploy keeps its history.
+import { desc, lt } from 'drizzle-orm';
+import { selfSample } from '#lib/server/db/schema.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { containerStats, inspectContainer, listContainers } from '#lib/server/docker/docker.js';
@@ -29,7 +31,13 @@ export async function sampleContainers(
 				agent.call('docker.container.stopAsked', { id }, { timeoutMs: 15_000 }).then(
 					(r) => r.asked,
 					() => false
-				)
+				),
+			endedAt: (name) =>
+				inspectContainer(name).then(
+					(c) => (c.finishedAt ? new Date(c.finishedAt) : null),
+					() => null
+				),
+			lastAlive: () => lastAlive(db)
 		},
 		{ db, now: () => now }
 	);
@@ -44,6 +52,19 @@ export async function sampleContainers(
 	}
 	storeSamples('container', samples, now, db);
 	return samples.length;
+}
+
+/** When the panel that ran before this one last noted its own use (self.ts, every minute). */
+function lastAlive(db: Db): Date | null {
+	const start = new Date(performance.timeOrigin).toISOString();
+	const row = db
+		.select({ at: selfSample.at })
+		.from(selfSample)
+		.where(lt(selfSample.at, start))
+		.orderBy(desc(selfSample.at))
+		.limit(1)
+		.get();
+	return row ? new Date(row.at) : null;
 }
 
 /**

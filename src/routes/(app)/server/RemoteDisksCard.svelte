@@ -112,7 +112,12 @@
 {#snippet usageCell(d: RemoteDiskView)}
 	{#if d.totalBytes !== null && d.usedBytes !== null}
 		<div class="md:min-w-56">
-			<DiskUsage used={d.usedBytes} total={d.totalBytes} mount={d.mount} />
+			<DiskUsage
+				used={d.usedBytes}
+				total={d.totalBytes}
+				free={d.availableBytes ?? undefined}
+				mount={d.mount}
+			/>
 		</div>
 	{:else}
 		<Muted as="span">{m.rdisk_usage_unknown()}</Muted>

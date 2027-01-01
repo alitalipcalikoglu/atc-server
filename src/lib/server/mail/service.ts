@@ -140,8 +140,8 @@ async function start(row: StackRow, emit: (l: string) => void, db: Db, via: Agen
 	// a name whose certificate cannot be had must not keep the mail server from starting
 	await tellCaddy(db);
 	await syncMailCert(db, via);
-	const until = Date.now() + certWait.ms;
-	while (getMail(db)?.cert?.source === 'self' && Date.now() < until) {
+	const until = performance.now() + certWait.ms;
+	while (getMail(db)?.cert?.source === 'self' && performance.now() < until) {
 		await sleep(certWait.everyMs);
 		await syncMailCert(db, via);
 	}

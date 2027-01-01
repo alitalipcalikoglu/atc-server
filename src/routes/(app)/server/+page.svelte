@@ -142,7 +142,12 @@
 {/snippet}
 
 {#snippet usedCell(disk: Disk)}
-	<DiskUsage used={disk.usedBytes} total={disk.totalBytes} mount={disk.mount} />
+	<DiskUsage
+		used={disk.usedBytes}
+		total={disk.totalBytes}
+		free={disk.availableBytes}
+		mount={disk.mount}
+	/>
 {/snippet}
 
 <PageTitle

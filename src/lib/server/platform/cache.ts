@@ -3,6 +3,7 @@
 // (src/lib/refresh.ts): a card's RefreshButton busts its scope through POST /api/refresh before
 // it reloads the page data, so "Yenile" always shows the current state, and the jobs that change
 // the underlying data bust the entries they stale. Values are keyed by the loader's arguments.
+import { youngerThan } from '#lib/shared/age.js';
 import { noteCache } from '#lib/server/platform/self-stats.js';
 import { detached } from '#lib/server/platform/page-read.js';
 import type { RefreshScope } from '#lib/refresh.js';
@@ -73,7 +74,8 @@ export class Cached<T, A extends unknown[] = []> {
 	 * at any more (a stale one is still shown for one more TTL while its reload runs).
 	 */
 	sweep(now = Date.now()): void {
-		for (const [key, e] of this.entries) if (now - e.at > 2 * this.ttlMs) this.drop(key);
+		for (const [key, e] of this.entries)
+			if (!youngerThan(e.at, 2 * this.ttlMs, now)) this.drop(key);
 	}
 
 	private drop(key: string): void {
@@ -159,7 +161,7 @@ export class Cached<T, A extends unknown[] = []> {
 	private fetch(force: boolean, args: A): Promise<T> {
 		const key = keyOf(args);
 		const hit = this.entries.get(key);
-		if (!force && hit && Date.now() - hit.at < this.ttlMs) {
+		if (!force && hit && youngerThan(hit.at, this.ttlMs)) {
 			noteCache(true);
 			// used again: it is the newest for the LRU order
 			this.entries.delete(key);
@@ -225,7 +227,7 @@ export function keepNewest<K, V>(
 	if (ttlMs !== undefined)
 		for (const [key, value] of map) {
 			const at = (value as { at?: unknown } | null)?.at;
-			if (typeof at === 'number' && now - at >= ttlMs) map.delete(key);
+			if (typeof at === 'number' && !youngerThan(at, ttlMs, now)) map.delete(key);
 		}
 	for (const key of map.keys()) {
 		if (map.size <= max) return;

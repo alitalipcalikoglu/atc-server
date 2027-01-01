@@ -1,5 +1,6 @@
 // The agent ended an app or a container because the server had no memory left
 // (agent/src/memory-watch.ts), or the kernel a process of an app at its own limit: told once each, at the look of the next minute.
+import { storedList } from '#lib/server/platform/stored-list.js';
 import { formatBytes } from '#lib/format.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { notify } from '#lib/server/notify/events.js';
@@ -28,10 +29,25 @@ const titleOf = (e: End) => {
 	return say(e.ownLimit ? 'memory_app_limit' : 'memory_ended', { name: e.name });
 };
 
-/** Tells the ends that are newer than the last one told; returns their names. */
+const markOf = (e: End): string => `${e.at} ${e.name}`;
+/**
+ * Whether an end was told: by what each was, not by "newer than the last one". With the clock set
+ * back, nothing that ended for hours was newer, and it was told nowhere. A panel of before left the
+ * time of the last one.
+ */
+function wasTold(stored: string): (e: End) => boolean {
+	const marks = storedList(stored, () => []);
+	return stored === '' || stored.startsWith('[')
+		? (e) => marks.includes(markOf(e))
+		: (e) => e.at <= stored;
+}
+
+/** Tells the ends that were not told yet; returns their names. */
 export function tellMemoryEnds(ends: readonly End[], db: Db = getDb()): string[] {
-	const told = getSetting('memory_ends_told', db) ?? '';
-	const fresh = ends.filter((e) => e.at > told);
+	if (ends.length === 0) return [];
+	const stored = getSetting('memory_ends_told', db) ?? '';
+	const told = wasTold(stored);
+	const fresh = ends.filter((e) => !told(e));
 	for (const e of fresh)
 		notify(
 			'memory.ended',
@@ -44,7 +60,8 @@ export function tellMemoryEnds(ends: readonly End[], db: Db = getDb()): string[]
 			},
 			{ db }
 		);
-	const last = fresh.at(-1);
-	if (last) setSetting('memory_ends_told', last.at, db);
+	// the agent keeps the last few: what it no longer names is never asked about again
+	const now = JSON.stringify(ends.map(markOf));
+	if (now !== stored) setSetting('memory_ends_told', now, db);
 	return fresh.map((e) => e.name);
 }
