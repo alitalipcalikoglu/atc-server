@@ -8,8 +8,10 @@
 // back still went by path.
 import { errMessage } from '../../src/lib/shared/error-message.ts';
 import { chmodSync, closeSync, constants, fstatSync, openSync, readdirSync } from 'node:fs';
-import { mkdir, open, readlink, type FileHandle } from 'node:fs/promises';
+import { lstat, mkdir, open, readlink, type FileHandle } from 'node:fs/promises';
+import { relative } from 'node:path';
 import { exec } from './exec.ts';
+import { fsError } from './fs-error.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import { UNLIMITED_MS } from '../../src/lib/shared/agent/protocol.ts';
 
@@ -51,6 +53,18 @@ export async function pinBelow(root: string, rel: string): Promise<FileHandle | 
 		dir = next;
 	}
 	return dir;
+}
+
+/** The folder `path` below `root`, with no link on the way: an app writes to the folders there. */
+export async function pinOwn(root: string, path: string): Promise<FileHandle> {
+	const rel = relative(root, path);
+	const dir = rel.startsWith('..') ? null : await pinBelow(root, rel);
+	if (dir) return dir;
+	// a folder that is gone has nothing to delete in it; a link there is refused
+	await lstat(path).catch((e) => {
+		throw fsError(e, path);
+	});
+	throw new AgentError('forbidden', `${path}: a link stands in the way`);
 }
 
 /**

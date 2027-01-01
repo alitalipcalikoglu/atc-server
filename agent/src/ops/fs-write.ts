@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { fsError } from '../fs-error.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
-import { createIn, giveMode, held, makeDirIn, pinDir } from '../pinned.ts';
+import { createIn, giveMode, held, makeDirIn, pinDir, pinOwn } from '../pinned.ts';
 import { defineOp } from './registry.ts';
 
 /**
@@ -62,6 +62,8 @@ type WriteOpts = {
 	createOnly: boolean;
 	expectedMtime?: string;
 	expectedVersion?: string;
+	/** No folder between this one and the file may be a link. */
+	below?: string;
 };
 
 /**
@@ -100,9 +102,11 @@ export async function writeChecked(
 	between?: (tmp: string) => void | Promise<void>
 ) {
 	const name = basename(path);
-	const dir = await pinDir(dirname(path)).catch((e) => {
-		throw fsError(e, path);
-	});
+	const dir = opts.below
+		? await pinOwn(opts.below, dirname(path))
+		: await pinDir(dirname(path)).catch((e) => {
+				throw fsError(e, path);
+			});
 	try {
 		const existing = await lstat(held(dir, name), { bigint: true }).catch(() => null);
 		if (existing && opts.createOnly) throw new AgentError('conflict', `${path}: already exists`);
@@ -153,12 +157,13 @@ export async function writeChecked(
 
 defineOp(
 	'fs.write',
-	async ({ path, content, encoding, mode, createOnly, expectedMtime, expectedVersion }) => {
+	async ({ path, content, encoding, mode, createOnly, expectedMtime, expectedVersion, below }) => {
 		const r = await atomicWrite(path, Buffer.from(content, encoding), {
 			mode,
 			createOnly,
 			expectedMtime,
-			expectedVersion
+			expectedVersion,
+			below
 		});
 		return { ok: true as const, ...r };
 	}

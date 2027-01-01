@@ -18,6 +18,7 @@ import { basename, dirname, join } from 'node:path';
 import { defineOp, type OpContext } from './registry.ts';
 import { fsError } from '../fs-error.ts';
 import { copyInto } from './transfer.ts';
+import { openDest } from './extract-dest.ts';
 import { exec, execLines } from '../exec.ts';
 import { held, makeDirIn, pinDir, removeIn } from '../pinned.ts';
 import { workerState } from '../worker.ts';
@@ -280,14 +281,21 @@ setInterval(() => void sweepExtracts().catch(() => undefined), 10 * 60_000).unre
  * folder inside the destination that only root enters, where nothing waits, and its content is put
  * in place from there by handle (`placeInto`): a folder of the archive never goes through a link.
  */
-defineOp('fs.extract', async ({ archive, dest, stripTop }, ctx: OpContext) => {
+defineOp('fs.extract', async ({ archive, dest, stripTop, below }, ctx: OpContext) => {
 	const kind = archiveKind(archive);
 	if (!kind) throw new AgentError('bad_request', `${archive}: unsupported archive type`);
 	const source = await holdArchive(archive);
 	try {
 		// the programs are given the file that is held, not its name: see holdArchive
 		const file = `/proc/${process.pid}/fd/${source.fd}`;
-		return await extractHeld(kind, file, (await source.stat()).size, dest, stripTop, ctx);
+		return await extractHeld(
+			kind,
+			file,
+			(await source.stat()).size,
+			{ dest, below },
+			stripTop,
+			ctx
+		);
 	} catch (e) {
 		// what they say names the file as they were given it
 		if (e instanceof AgentError && e.message.includes(`/proc/${process.pid}/fd/${source.fd}`))
@@ -357,10 +365,11 @@ async function extractHeld(
 	kind: ArchiveKind,
 	archive: string,
 	size: number,
-	dest: string,
+	to: { dest: string; below?: string },
 	stripTop: boolean,
 	ctx: OpContext
 ): Promise<{ ok: true; entries: number; bytes: number }> {
+	const { dest } = to;
 	const listing = await readListing(kind, archive, ctx.signal);
 	const cap = expansionCap(size);
 	if (listing.bytes > cap)
@@ -369,11 +378,7 @@ async function extractHeld(
 			`archive would expand to ${listing.bytes} bytes, above the cap of ${cap}`
 		);
 	const top = stripTop ? listing.topFolder : null;
-	await mkdir(dest, { recursive: true });
-	// the destination is looked up once, as it was written; below it nothing is followed
-	const into = await pinDir(dest).catch((e: unknown) => {
-		throw fsError(e, dest);
-	});
+	const into = await openDest(to);
 	try {
 		await inRoom(into, dest, async (room) => {
 			ctx.emit('progress', { entries: 0, total: listing.entries });

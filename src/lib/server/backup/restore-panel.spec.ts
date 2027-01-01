@@ -22,6 +22,12 @@ vi.mock('#lib/server/docker/registry-accounts.js', async (original) => ({
 	}
 }));
 
+// what Caddy is given is its own tests' business
+vi.mock('#lib/server/caddy/load.js', async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	applyCaddy: () => Promise.resolve()
+}));
+
 import { panelPartSize, putRowsBack, restorePanelPart } from './restore-panel.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 import { PARTS } from '#lib/server/backup/restore-panel-parts.js';
@@ -209,6 +215,27 @@ describe('records of the panel out of a backup', () => {
 		expect(left).toEqual([m.restore_missing_push({ count: 3 })]);
 		expect(getSetting('heartbeat_url_enc', here)).toBe('own');
 		expect(here.select().from(pushSubscription).all()).toEqual([]);
+	});
+
+	// regression: neither was in any part: a server that was moved lost them without a word
+	it('brings the options of the web server and the target of the audit log', async () => {
+		setSetting('caddy_options', { email: 'a@example.test', headers: ['x_token'] }, old);
+		const target = {
+			...{ kind: 'https' as const, url: 'https://log.example.test', host: '', port: 0 },
+			...{ tls: true, allowPrivate: false, tokenEnc: 'old-key:t', ca: null }
+		};
+		setSetting('audit_export', target, old);
+		setSetting('audit_export_state', { sent: 900, at: AT, error: null, since: null }, old);
+		await restorePanelPart(ctx(), 'dns');
+		// (what follows is of the running panel)
+		PARTS.settings.copy(ctx().archive, here, []);
+		expect(getSetting('caddy_options', here)).toEqual({
+			email: 'a@example.test',
+			headers: ['x_token']
+		});
+		expect(getSetting('audit_export', here)).toMatchObject({ ...target, tokenEnc: 'this-key:t' });
+		// what was sent there is a number of the other server's log
+		expect(getSetting('audit_export_state', here)).toMatchObject({ sent: 0, since: null });
 	});
 
 	it('takes a backup that holds nothing of a part', async () => {

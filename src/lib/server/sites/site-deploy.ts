@@ -86,7 +86,7 @@ export async function settleCutSiteDeploys(
 }
 
 /** The folder of the repository a release of the site was deployed with. */
-function releaseFolder(id: string, releaseDir: string, db: Db): string {
+export function releaseFolder(id: string, releaseDir: string, db: Db): string {
 	const row = db
 		.select({ rootDir: deploy.rootDir })
 		.from(deploy)
@@ -248,7 +248,8 @@ export async function runSiteDeploy(
 			await fetchGit(source, mirror, releaseDir, work, (c) => (commit = c));
 		} else if (opts.kind === 'archive') {
 			if (!opts.archivePath) throw new Error('archive path missing');
-			await extractArchive(agent, opts.archivePath, releaseDir, SITE_USER, emit, opts.signal);
+			const to = { releaseDir, home: dir };
+			await extractArchive(agent, opts.archivePath, to, SITE_USER, emit, opts.signal);
 		} else {
 			emit(`-- rollback to ${releaseDir}`);
 		}

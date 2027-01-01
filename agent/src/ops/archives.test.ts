@@ -89,6 +89,37 @@ it('refuses an archive that opens into more than it may, and writes nothing', as
 	expect(tree(dest)).toEqual([]);
 });
 
+// regression: an app may write in its folder of releases; a link under the name of the next release, or
+// in place of the folder itself, took root's extraction into a folder of the system
+describe('opening an archive in a folder somebody else writes to', () => {
+	const home = () => join(base, 'app');
+	const to = () => join(home(), 'releases', '20270101-120000');
+	const open = (stripTop = true) =>
+		callOp('fs.extract', { archive: pack('tar', ['top/f']), dest: to(), stripTop, below: home() });
+	beforeEach(() => {
+		mkdirSync(home());
+		put('top/f', 'text');
+	});
+
+	it('makes the folder, with the mode of any other', async () => {
+		mkdirSync(join(home(), 'releases'));
+		await expect(open()).resolves.toMatchObject({ ok: true });
+		expect(tree(to())).toEqual(['f']);
+		expect(statSync(to()).mode & 0o777).toBe(0o755);
+	});
+	it('refuses a link under the name of the new folder', async () => {
+		mkdirSync(join(home(), 'releases'));
+		symlinkSync(outside, to());
+		await expect(open()).rejects.toMatchObject({ code: 'conflict' });
+		expect(tree(outside)).toEqual([]);
+	});
+	it('refuses a link in place of a folder on the way', async () => {
+		symlinkSync(outside, join(home(), 'releases'));
+		await expect(open()).rejects.toMatchObject({ code: 'forbidden' });
+		expect(tree(outside)).toEqual([]);
+	});
+});
+
 describe.each(['zip', 'tar'] as const)('opening a %s archive', (kind) => {
 	it('never writes through a link that waits in the destination', async () => {
 		put('data/x.txt', 'from the archive');

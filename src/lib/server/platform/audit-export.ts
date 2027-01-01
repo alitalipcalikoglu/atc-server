@@ -12,7 +12,7 @@ import { and, asc, count, gt, lte, max } from 'drizzle-orm';
 import { auditFailed } from '#lib/audit.js';
 import type { AuditExportView } from '#lib/audit-export.js';
 import { decryptSecret } from '#lib/server/crypto.js';
-import { getDb, type Db } from '#lib/server/db/index.js';
+import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { auditLog } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
 import { fire, notify, resolve } from '#lib/server/notify/events.js';
@@ -124,7 +124,7 @@ async function byHttps(x: AuditExport, lines: Line[], serverId: string): Promise
 const deliver = (x: AuditExport, lines: Line[], db: Db): Promise<void> =>
 	(x.kind === 'syslog' ? bySyslog : byHttps)(x, lines, ownIdentity(db).id);
 
-const lastId = (db: Db): number =>
+const lastId = (db: DbOrTx): number =>
 	db
 		.select({ id: max(auditLog.id) })
 		.from(auditLog)
@@ -135,6 +135,20 @@ export class ExportChangedError extends Error {}
 /** Where the lines go: another token or authority is still the same place. */
 const place = (x: AuditExport): string =>
 	JSON.stringify(x.kind === 'syslog' ? [x.kind, x.host, x.port] : [x.kind, x.url]);
+
+/** Stores the target; `at`: when a line reached it, null when none was sent to it from here. */
+export function putExport(x: AuditExport, db: DbOrTx, at: string | null = null): void {
+	const now = getSetting('audit_export', db);
+	const state = getSetting('audit_export_state', db);
+	const same = now && state && place(now) === place(x);
+	setSetting('audit_export', { ...x, rev: randomUUID() }, db);
+	setSetting('audit_export_turn', (getSetting('audit_export_turn', db) ?? 0) + 1, db);
+	setSetting(
+		'audit_export_state',
+		{ ...(same ? state : { sent: lastId(db) }), at, error: null, since: null },
+		db
+	);
+}
 
 /**
  * Stores the target after one line reached it. A new place gets what is written from now on; at the
@@ -151,19 +165,10 @@ export async function startExport(x: AuditExport, actor: string, db: Db = getDb(
 		db
 	);
 	db.transaction(() => {
-		const now = getSetting('audit_export', db);
 		// (by the setting alone, one that was saved and taken away meanwhile looked like nothing)
 		if ((getSetting('audit_export_turn', db) ?? 0) !== before)
 			throw new ExportChangedError('the target was changed meanwhile');
-		const state = getSetting('audit_export_state', db);
-		const same = now && state && place(now) === place(x);
-		setSetting('audit_export', { ...x, rev: randomUUID() }, db);
-		setSetting('audit_export_turn', before + 1, db);
-		setSetting(
-			'audit_export_state',
-			{ ...(same ? state : { sent: lastId(db) }), at, error: null, since: null },
-			db
-		);
+		putExport(x, db, at);
 		ended(db);
 	});
 }

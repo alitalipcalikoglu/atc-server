@@ -124,6 +124,8 @@ test('work the copy was made in the middle of does not come back with it', async
 		b.exec(
 			`insert into setting values ('restore_journal', '{}'), ('backup_started', '[]');
 			create table job_queue (id text); insert into job_queue values ('q');
+			create table store_install (stack text, pending_update text);
+			insert into store_install values ('wiki', 'v1:cut'), ('blog', null);
 			create table deploy (id text, status text);
 			insert into deploy values ('d', 'running'), ('e', 'ok');
 			create table db_dump (path text, status text);
@@ -135,10 +137,16 @@ test('work the copy was made in the middle of does not come back with it', async
 		assert.deepEqual(m.state().db, { state: 'restored' });
 		const d = new Database(m.deps.db, { readonly: true });
 		assert.equal(d.prepare('select count(*) from job_queue').pluck().get(), 0);
+		// regression: the next start of the panel put the old version of the app over newer data
+		assert.equal(d.prepare('select count(pending_update) from store_install').pluck().get(), 0);
+		assert.equal(d.prepare('select count(*) from store_install').pluck().get(), 2);
 		assert.deepEqual(d.prepare('select status from deploy').pluck().all(), ['failed', 'ok']);
 		assert.deepEqual(d.prepare('select path from db_dump').pluck().all(), ['/b']);
 		d.close();
-		assert.match(said[0], /restore_journal, backup_started, job_queue, deploy, db_dump/);
+		assert.match(
+			said[0],
+			/restore_journal, backup_started, job_queue, store_install, deploy, db_dump/
+		);
 	} finally {
 		rmSync(m.root, { recursive: true, force: true });
 	}

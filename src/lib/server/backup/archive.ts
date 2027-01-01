@@ -23,6 +23,7 @@ import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { createDb, MIGRATIONS_FOLDER, runMigrations, type Db } from '#lib/server/db/index.js';
 import * as m from '#lib/paraglide/messages.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { resealAll } from '../../../../scripts/lib/rekey-core.mjs';
 
 export type Archive = {
 	run: BackupRunRow;
@@ -143,8 +144,19 @@ export async function withArchive<T>(
 		}
 		const key = await keyOf(run, a);
 		const db = createDb(viewFile(run.id));
-		const reveal = (value: string) => decryptSecret(value, key);
+		const reveal = (value: string) => {
+			try {
+				return decryptSecret(value);
+			} catch {
+				// not one of this server's: still as the other server wrote it, or broken
+				return decryptSecret(value, key);
+			}
+		};
 		try {
+			// Every secret the copy holds, wherever it lies: a column nobody passed through `secret`
+			// (the build settings of a site) came back with the key of the other server and could not
+			// be read here. Done again at each opening, it finds nothing left to change.
+			if (key !== config.APP_KEY) resealAll(db.$client, key, config.APP_KEY);
 			return await work({
 				run,
 				root: archiveRoot(run),

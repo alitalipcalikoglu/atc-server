@@ -103,7 +103,8 @@ export async function writeMailFiles(db: Db = getDb(), via: AgentLike = agent): 
 	for (const [name, { content, mode }] of Object.entries(mailFiles(rows)))
 		await via.call(
 			'fs.write',
-			{ path: `${dir}/${name}`, content, encoding: 'utf8', mode, createOnly: false },
+			// the container writes there too: a link in place of a folder took root's file elsewhere
+			{ path: `${dir}/${name}`, content, encoding: 'utf8', mode, createOnly: false, below: dir },
 			{ timeoutMs: 20_000 }
 		);
 }

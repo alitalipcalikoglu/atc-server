@@ -7,7 +7,8 @@
 // Each ends with a restart of the panel, which also ends the locks that live in its memory.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { askSecret } from './lib/ask.mjs';
 import { CliError, needRoot, parseArgs, underAdminLock } from './lib/cli.mjs';
@@ -194,6 +195,11 @@ try {
 					`\nThese copies could not be opened and keep the old key (restored, their secrets do not open): ${c.failed.join(', ')}`
 				);
 		}
+		// backups opened to look into: made again from the backup itself, with the key of today
+		rmSync(join(panel.DATA_DIR ?? '/var/lib/atc-server', 'restore-view'), {
+			recursive: true,
+			force: true
+		});
 		if (r.unreadable.length)
 			said += say(
 				`\nEski anahtarla da açılamayan değerler olduğu gibi bırakıldı: ${r.unreadable.join(', ')}`,

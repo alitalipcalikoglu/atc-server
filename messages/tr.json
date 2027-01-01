@@ -3826,7 +3826,7 @@
 	"restore_stack_plain": "Yığın",
 	"restore_stack_detail": "Yığın, {volumes} birim",
 	"restore_part_settings": "Ayarlar",
-	"restore_part_settings_desc": "Panel adı, saat ve tarih, yedek planı, bakım ve uyarı kuralları",
+	"restore_part_settings_desc": "Panel adı, saat ve tarih, oturum süresi, yedek planı, bakım, uyarı kuralları ve denetim günlüğünün gönderildiği yer",
 	"restore_part_git": "Git hesapları",
 	"restore_part_git_desc": "Bağlı Git hesapları",
 	"restore_part_notifications": "Bildirim kanalları",
@@ -3838,7 +3838,7 @@
 	"restore_part_vpn": "VPN",
 	"restore_part_vpn_desc": "Sunucu anahtarı, cihazlar ve site, uygulama, port kuralları; panel ve SSH kuralları kilitlenmemek için alınmaz",
 	"restore_part_dns": "DNS sağlayıcısı ve sertifikalar",
-	"restore_part_dns_desc": "DNS sağlayıcısının token'ı, yüklediğiniz sertifikalar, güvenilen vekiller ve bu sunucudaki sitelerin joker sertifikaları (önce siteleri geri yükleyin)",
+	"restore_part_dns_desc": "DNS sağlayıcısının token'ı, yüklediğiniz sertifikalar, güvenilen vekiller, web sunucusunun e-posta adresi ile geçirdiği başlıklar ve bu sunucudaki sitelerin joker sertifikaları (önce siteleri geri yükleyin)",
 	"restore_part_templates": "Mağaza şablonlarım",
 	"restore_part_templates_desc": "Panelde yazılan ve kaynaktan eklenen şablonlar, kaynaklarıyla",
 	"restore_error_parts_lost": "Bu yedeğin parça listesi okunamadı. Hangi veritabanı ve Docker kopyalarının bu yedeğe ait olduğu bilinmediği için geri yükleme yapılmadı. Depo erişilebilir olduğunda yeniden deneyin.",
@@ -7025,5 +7025,6 @@
 	"docker_stack_unread": "Docker yanıt vermedi",
 	"restore_folder_once": "Bu klasörü kullanan şu kapsayıcılar durunca Docker tarafından silinir (--rm), bu yüzden klasör geri yüklenmedi: {names}. Önce onları kendiniz durdurun.",
 	"docker_error_auto_remove": "Bu kapsayıcı --rm ile açılmış: durunca Docker onu siler ve yeniden başlatılamaz. Bu yüzden durdurulmadı.",
-	"restore_missing_vpn_ports": "SSH'nin hangi portta olduğu okunamadı. Sizi dışarıda bırakmamak için şu portların VPN kuralları geri yüklenmedi: {names}. VPN sayfasından yeniden ekleyin."
+	"restore_missing_vpn_ports": "SSH'nin hangi portta olduğu okunamadı. Sizi dışarıda bırakmamak için şu portların VPN kuralları geri yüklenmedi: {names}. VPN sayfasından yeniden ekleyin.",
+	"restore_error_other_place": "Yedekteki kayıt, bu adın klasörü ve hesabı dışında bir yer gösteriyor; bu yüzden geri yüklenmez. Yedeği başka biri değiştirmiş olabilir."
 }

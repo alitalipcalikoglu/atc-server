@@ -112,7 +112,9 @@ export const filesOps = {
 				createOnly: z.boolean().default(false),
 				expectedMtime: z.string().optional(),
 				/** `version` of the file as it was read (fs.read): a save over a changed file is refused. */
-				expectedVersion: z.string().max(80).optional()
+				expectedVersion: z.string().max(80).optional(),
+				/** Of whoever else writes there: no folder between this one and the file may be a link. */
+				below: absPath.optional()
 			})
 			.strict(),
 		result: z.object({
@@ -281,7 +283,16 @@ export const filesOps = {
 	'fs.extract': {
 		// Job: streams `progress` { entries } and `log` { line }. Zip-slip safe; expansion cap max(2 GB, 100 × archive size).
 		params: z
-			.object({ archive: absPath, dest: absPath, stripTop: z.boolean().default(false) })
+			.object({
+				archive: absPath,
+				dest: absPath,
+				stripTop: z.boolean().default(false),
+				/**
+				 * Of whoever else writes there: `dest` is made new, and no folder between this one and it
+				 * may be a link.
+				 */
+				below: absPath.optional()
+			})
 			.strict(),
 		result: z.object({ ok: z.literal(true), entries: nonNeg, bytes: nonNeg })
 	},

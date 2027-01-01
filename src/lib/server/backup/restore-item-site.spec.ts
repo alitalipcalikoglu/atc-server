@@ -15,7 +15,8 @@ import {
 	panelStartsAgain,
 	ok,
 	place,
-	leftovers
+	leftovers,
+	OTHER_KEY
 } from './restore-item-testing.js';
 import { existsSync, rmSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +28,9 @@ import { resetJobs } from '#lib/server/platform/jobs.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { eq } from 'drizzle-orm';
 import { getSite } from '#lib/server/sites/sites.js';
+import { siteBuild } from '#lib/server/sites/site-build.js';
+import { encryptSecret } from '#lib/server/crypto.js';
+import * as m from '#lib/paraglide/messages.js';
 import { rowHashes } from '#lib/server/backup/undo-merge.js';
 
 describe('a site', () => {
@@ -54,6 +58,37 @@ describe('a site', () => {
 		expect(read(`${ROOT}${release}/index.html`)).toBe('from the backup');
 		expect(leftovers('/srv/sites/home')).toEqual([]);
 		expect(listRuns(1, db)[0]).toMatchObject({ kind: 'place:site:home', status: 'ok' });
+	});
+
+	// regression: the build settings are encrypted as a whole, and came back with the key of the other
+	// server: the deploy tab could not be opened and no deploy ran
+	it('brings its build settings with the key of this server', async () => {
+		put(`${ROOT}${release}/index.html`, 'from the backup');
+		const build = { command: 'npm run build', env: { TOKEN: 'x' } };
+		saved
+			.update(site)
+			.set({ build: encryptSecret(JSON.stringify(build), OTHER_KEY) })
+			.run();
+		await place('site', 'home');
+		expect(siteBuild(getSite('home', db)!)).toMatchObject(build);
+	});
+
+	// regression: what the record named was given to root as it was: a folder of the system was set
+	// aside for the one of the backup, and the web server published the folder of its own keys
+	it.each([
+		['the folder that is served', '/var/lib/caddy', {}],
+		['the release', null, { releaseDir: '/var/lib/caddy' }],
+		['a release above its folder', null, { releaseDir: '/srv/sites/home/releases/..' }],
+		['the folder of the release', null, { rootDir: '../../../../../var/lib/caddy' }]
+	])('is refused when its record names another place: %s', async (_, root, deployed) => {
+		put(`${ROOT}${release}/index.html`, 'from the backup');
+		if (root) saved.update(site).set({ root }).run();
+		saved
+			.update(deploy)
+			.set({ ref: null, ...deployed })
+			.run();
+		await expect(place('site', 'home')).rejects.toThrow(m.restore_error_other_place());
+		expect(getSite('home', db)).toBeUndefined();
 	});
 
 	// regression: the steps that take a restore back were in memory only; a panel that ended in the

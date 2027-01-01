@@ -105,6 +105,8 @@ describe('a stack', () => {
 				color: '#123456',
 				version: '1.0.0',
 				valuesEnc: encryptSecret('{"A":"b"}', OTHER_KEY),
+				// regression: the next start took back an update that was long over
+				pendingUpdate: encryptSecret('{}', OTHER_KEY),
 				siteId: 'gone',
 				createdAt: NOW,
 				updatedAt: NOW
@@ -112,7 +114,12 @@ describe('a stack', () => {
 			.run();
 		await place('docker', 'stack:shop');
 		const row = db.select().from(storeInstall).get()!;
-		expect(row).toMatchObject({ stack: 'shop', templateId: 'wiki', siteId: null });
+		expect(row).toMatchObject({
+			stack: 'shop',
+			templateId: 'wiki',
+			siteId: null,
+			pendingUpdate: null
+		});
 		expect(decryptSecret(row.valuesEnc)).toBe('{"A":"b"}');
 		expect(
 			db

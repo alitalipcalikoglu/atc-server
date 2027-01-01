@@ -14,6 +14,7 @@ import { mailPart } from '#lib/server/mail/mail-restore.js';
 import { notificationsPart } from '#lib/server/notify/notify-restore.js';
 import { registerMaintenance } from '#lib/server/panel/maintenance.js';
 import { startUpdateChecks } from '#lib/server/panel/updates.js';
+import { putExport } from '#lib/server/platform/audit-export.js';
 import { applyDateTimePrefs } from '#lib/server/platform/datetime-prefs.js';
 import { getSetting, setSetting, type SettingKey } from '#lib/server/settings.js';
 import { templatesPart } from '#lib/server/store/templates-restore.js';
@@ -28,6 +29,7 @@ const OWN_SETTINGS = [
 	'backup_plan',
 	'maintenance',
 	'nightly',
+	'session_days',
 	'session_max',
 	'notify_rules',
 	'update_source'
@@ -42,13 +44,15 @@ function copySettings(archive: Archive, db: DbOrTx): void {
 	const source = getSetting('update_source', archive.db);
 	if (source?.tokenEnc)
 		setSetting('update_source', { ...source, tokenEnc: archive.secret(source.tokenEnc) }, db);
+	const x = getSetting('audit_export', archive.db);
+	if (x) putExport({ ...x, tokenEnc: x.tokenEnc && archive.secret(x.tokenEnc) }, db);
 }
 
 export const PARTS: Record<PanelPart, PanelPartOf> = {
 	settings: {
 		tables: [],
-		settings: OWN_SETTINGS,
-		countedSettings: OWN_SETTINGS,
+		settings: [...OWN_SETTINGS, 'audit_export', 'audit_export_turn', 'audit_export_state'],
+		countedSettings: [...OWN_SETTINGS, 'audit_export'],
 		copy: copySettings,
 		follow: (db) => {
 			registerSchedules(db);

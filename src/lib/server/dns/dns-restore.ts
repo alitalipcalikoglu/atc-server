@@ -10,15 +10,17 @@ export const dnsPart: PanelPartOf = {
 		{ table: dnsCert, key: dnsCert.name },
 		{ table: uploadedCert, key: uploadedCert.fingerprint }
 	],
-	settings: ['dns_provider', 'trusted_proxies'],
+	settings: ['dns_provider', 'trusted_proxies', 'caddy_options'],
 	counted: 2,
-	countedSettings: ['dns_provider', 'trusted_proxies'],
+	countedSettings: ['dns_provider', 'trusted_proxies', 'caddy_options'],
 	copy: (archive, t) => {
 		const provider = getSetting('dns_provider', archive.db);
 		if (provider)
 			setSetting('dns_provider', { ...provider, tokenEnc: archive.secret(provider.tokenEnc) }, t);
 		const proxies = getSetting('trusted_proxies', archive.db);
 		if (proxies) setSetting('trusted_proxies', proxies, t);
+		const options = getSetting('caddy_options', archive.db);
+		if (options) setSetting('caddy_options', options, t);
 		for (const row of archive.db.select().from(uploadedCert).all()) {
 			const value = { ...row, keyEnc: archive.secret(row.keyEnc) };
 			t.insert(uploadedCert)

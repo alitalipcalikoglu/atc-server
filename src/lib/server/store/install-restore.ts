@@ -30,7 +30,13 @@ export function putStoreLink(
 				? saved.siteId
 				: null;
 		tx.insert(storeInstall)
-			.values({ ...saved, siteId, valuesEnc: archive.secret(saved.valuesEnc) })
+			.values({
+				...saved,
+				siteId,
+				valuesEnc: archive.secret(saved.valuesEnc),
+				// an update that was under way there is over
+				pendingUpdate: null
+			})
 			.run();
 		undo.write('record', { op: 'delete', table: 'storeInstall', key: name });
 	});

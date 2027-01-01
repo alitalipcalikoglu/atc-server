@@ -41,6 +41,20 @@ beforeEach(() => {
 });
 
 describe('saving a file in a folder somebody else may write to', () => {
+	// regression: a container put a link in place of a folder the panel writes its settings to
+	it('refuses a link on the way when it is told whose folder it is', async () => {
+		symlinkSync(at('system'), at('app', 'over'));
+		const write = (path: string) =>
+			callOp('fs.write', {
+				...{ path, content: 'x', encoding: 'utf8', createOnly: false, below: at('app') }
+			});
+		await expect(write(at('app', 'over', 'new.conf'))).rejects.toMatchObject({
+			code: 'forbidden'
+		});
+		expect(existsSync(at('system', 'new.conf'))).toBe(false);
+		await expect(write(at('app', 'conf', 'new.conf'))).resolves.toMatchObject({ ok: true });
+	});
+
 	it('keeps the content, the mode and the place when nothing is in the way', async () => {
 		const r = await writeChecked(at('app', 'conf', 'app.ini'), Buffer.from('new'), {
 			createOnly: false

@@ -64,7 +64,12 @@ describe('the whole server', () => {
 		// the files of this one are not in the backup
 		saved
 			.insert(site)
-			.values(siteRow({ id: 'bare', name: 'Bare', domains: '["bare.test"]' }))
+			.values(
+				siteRow({
+					...{ id: 'bare', name: 'Bare', domains: '["bare.test"]' },
+					root: '/srv/sites/bare/current'
+				})
+			)
 			.run();
 		saved
 			.insert(deploy)

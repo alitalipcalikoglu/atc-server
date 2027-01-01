@@ -15,6 +15,7 @@ vi.mock('#lib/server/config.js', async (orig) => {
 });
 vi.mock('#lib/server/agent/client.js', () => ({ agent: { call: vi.fn() } }));
 const { sweepViews, VIEW_KEPT_MS, withArchive } = await import('./archive.js');
+const { decryptSecret, encryptSecret } = await import('#lib/server/crypto.js');
 const { createDb, runMigrations } = await import('#lib/server/db/index.js');
 afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
 
@@ -93,6 +94,39 @@ describe('sweepViews', () => {
 		writeFileSync(view, 'not a database');
 		await withArchive(run, () => undefined, a);
 		expect(copies).toBe(2);
+	});
+
+	// regression: a secret nobody passed through `secret` kept the key of the other server
+	it('writes the secrets of another server with the key of this one, once', async () => {
+		const other = Buffer.alloc(32, 9).toString('base64');
+		const run = { id: 9, log: '/restores/z' } as never;
+		const view = createDb(join(dataDir, 'restore-view', '9.db'));
+		runMigrations(view);
+		const put = view.$client.prepare(
+			"insert into setting (key, value, updated_at) values (?, ?, '')"
+		);
+		put.run('a', JSON.stringify({ deep: encryptSecret('one', other) }));
+		put.run('broken', encryptSecret('two', Buffer.alloc(32, 8).toString('base64')));
+		view.$client.close();
+		const a = { call: () => Promise.resolve({ content: `APP_KEY=${other}\n` }) } as never;
+		const read = () =>
+			withArchive(
+				run,
+				(archive) => {
+					const of = (key: string) =>
+						archive.db.$client
+							.prepare('select value from setting where key = ?')
+							.pluck()
+							.get(key) as string;
+					// one that no key opens stops the part it belongs to, as before
+					expect(() => archive.secret(of('broken'))).toThrow();
+					return (JSON.parse(of('a')) as { deep: string }).deep;
+				},
+				a
+			);
+		const first = await read();
+		expect(decryptSecret(first)).toBe('one');
+		expect(await read()).toBe(first);
 	});
 
 	it('lets a deletion wait for the last reader, not for ever', async () => {

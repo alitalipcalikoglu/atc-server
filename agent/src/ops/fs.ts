@@ -34,7 +34,7 @@ import { ids, resolveGroup, resolveUser } from '../account-ids.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { exec } from '../exec.ts';
 import { fsError } from '../fs-error.ts';
-import { chmodTree, held, O_PATH, pinBelow, pinDir, removeIn } from '../pinned.ts';
+import { chmodTree, held, O_PATH, pinDir, pinOwn, removeIn } from '../pinned.ts';
 import { assertMayGo, isProtected, looseWay, realPathOf } from '../protected-paths.ts';
 import { runInWorker } from '../worker-rpc.ts';
 import { openFile } from '../open-file.ts';
@@ -235,18 +235,6 @@ defineOp('fs.sync', async ({ paths }) => {
 	if (disks.size > 0) await exec('sync', ['-f', '--', ...disks.values()], { timeoutMs: 600_000 });
 	return { ok: true as const };
 });
-
-/** The folder `path` below `root`, with no link on the way: an app writes to the folders there. */
-async function pinOwn(root: string, path: string): Promise<FileHandle> {
-	const rel = relative(root, path);
-	const dir = rel.startsWith('..') ? null : await pinBelow(root, rel);
-	if (dir) return dir;
-	// a folder that is gone has nothing to delete in it; a link there is refused
-	await lstat(path).catch((e) => {
-		throw fsError(e, path);
-	});
-	throw new AgentError('forbidden', `${path}: a link stands in the way`);
-}
 
 type Found = { path: string; above: FileHandle; folder: boolean };
 /** What can be known before anything goes: a refusal of the third had deleted two already. */

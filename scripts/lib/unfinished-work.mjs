@@ -21,12 +21,19 @@ export const UNFINISHED_SETTINGS = [
 /** Tables whose every row is work that waits or runs. */
 export const UNFINISHED_TABLES = ['job_queue', 'deploy_recovery'];
 
-/** Takes it out of an unpacked copy, in the file itself; returns the names of what was there. */
+/**
+ * Takes it out of an unpacked copy, in the file itself; returns the names of what was there.
+ * @param {typeof import('better-sqlite3')} Database
+ * @param {string} file
+ * @returns {string[]}
+ */
 export function dropUnfinishedWork(Database, file) {
 	const db = new Database(file, { fileMustExist: true });
 	try {
 		const has = db.prepare("select 1 from sqlite_master where type = 'table' and name = ?").pluck();
+		/** @type {string[]} */
 		const found = [];
+		/** @param {string} name @param {string} sql @param {string[]} values */
 		const run = (name, sql, ...values) => {
 			if (db.prepare(sql).run(...values).changes > 0) found.push(name);
 		};
@@ -34,6 +41,12 @@ export function dropUnfinishedWork(Database, file) {
 			if (has.get('setting'))
 				for (const key of UNFINISHED_SETTINGS) run(key, 'delete from setting where key = ?', key);
 			for (const table of UNFINISHED_TABLES) if (has.get(table)) run(table, `delete from ${table}`);
+			// the way back of an update of a store app: taken, it put the old version over newer data
+			if (has.get('store_install'))
+				run(
+					'store_install',
+					'update store_install set pending_update = null where pending_update is not null'
+				);
 			if (has.get('deploy'))
 				run('deploy', "update deploy set status = 'failed' where status = 'running'");
 			// the dump may have ended well since: with no record its file is looked at at the start

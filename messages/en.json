@@ -4770,7 +4770,7 @@
 		}
 	],
 	"restore_part_settings": "Settings",
-	"restore_part_settings_desc": "Panel name, time and date, backup plan, maintenance and alert rules",
+	"restore_part_settings_desc": "Panel name, time and date, session length, backup plan, maintenance, alert rules and where the audit log is sent",
 	"restore_part_git": "Git accounts",
 	"restore_part_git_desc": "Connected Git accounts",
 	"restore_part_notifications": "Notification channels",
@@ -4782,7 +4782,7 @@
 	"restore_part_vpn": "VPN",
 	"restore_part_vpn_desc": "Server key, devices and the rules for sites, apps and ports; panel and SSH rules are left out so nobody is locked out",
 	"restore_part_dns": "DNS provider and certificates",
-	"restore_part_dns_desc": "The token of the DNS provider, the certificates you uploaded, trusted proxies and the wildcard certificates of the sites on this server (restore the sites first)",
+	"restore_part_dns_desc": "The token of the DNS provider, the certificates you uploaded, trusted proxies, the e-mail address and the passed headers of the web server, and the wildcard certificates of the sites on this server (restore the sites first)",
 	"restore_part_templates": "My store templates",
 	"restore_part_templates_desc": "Templates written in the panel and added from a source, with their sources",
 	"restore_error_parts_lost": "The list of parts of this backup could not be read. Nothing was restored, because it is not known which database and Docker copies belong to this backup. Try again when the repository can be reached.",
@@ -8626,5 +8626,6 @@
 	"docker_stack_unread": "Docker did not answer",
 	"restore_folder_once": "Docker deletes these containers that use the folder when they stop (--rm), so the folder was not restored: {names}. Stop them yourself first.",
 	"docker_error_auto_remove": "This container was started with --rm: Docker deletes it when it stops, and it could not be started again. So it was not stopped.",
-	"restore_missing_vpn_ports": "The port SSH listens on could not be read. To keep from locking you out, the VPN rules of these ports were not restored: {names}. Add them again on the VPN page."
+	"restore_missing_vpn_ports": "The port SSH listens on could not be read. To keep from locking you out, the VPN rules of these ports were not restored: {names}. Add them again on the VPN page.",
+	"restore_error_other_place": "The record in the backup names a folder or an account that does not belong to this name, so it is not restored. Somebody may have changed the backup."
 }

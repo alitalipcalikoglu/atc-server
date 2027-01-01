@@ -5,7 +5,9 @@ import type { Undo } from '#lib/server/backup/undo.js';
 import { installRuntime, listRuntimes } from '#lib/server/apps/app-runtime.js';
 import {
 	allocatePort,
+	appDir,
 	appSource,
+	appUser,
 	getApp,
 	listApps,
 	type AppRow,
@@ -41,6 +43,7 @@ import {
 import {
 	currentSiteRelease,
 	provisionSite,
+	releaseFolder,
 	siteDir,
 	siteSource
 } from '#lib/server/sites/site-deploy.js';
@@ -139,6 +142,18 @@ async function filesMissing(
 	return (await exists(a, `${archive.root}${releaseDir}`)) ? null : m.restore_error_no_release();
 }
 
+/**
+ * What the record of the backup says of folders and accounts is used by root: it has to be what this
+ * panel gives an app or site of that name. Whoever could write the backup named a folder of the
+ * system or the account of another app there.
+ */
+const ownPlaces = (id: string, home: string, release: string | null, folder: string): boolean =>
+	/^[a-z0-9][a-z0-9-]{0,62}$/.test(id) &&
+	(release === null ||
+		(release.startsWith(`${home}/releases/`) &&
+			/^[\w-][\w.-]*$/.test(release.slice(home.length + 10)))) &&
+	!folder.split('/').includes('..');
+
 /** Why a site of the backup cannot be restored right now. */
 export async function siteBlocked(
 	archive: Archive,
@@ -152,7 +167,12 @@ export async function siteBlocked(
 		return m.restore_error_app_first();
 	if (row.kind !== 'static') return null;
 	const git = siteSource(row)?.kind === 'git';
-	return filesMissing(archive, currentSiteRelease(row.id, archive.db), git, a);
+	const home = siteDir(row.id);
+	const release = currentSiteRelease(row.id, archive.db);
+	const folder = release === null ? '' : releaseFolder(row.id, release, archive.db);
+	if (row.root !== `${home}/current` || !ownPlaces(row.id, home, release, folder))
+		return m.restore_error_other_place();
+	return filesMissing(archive, release, git, a);
 }
 
 const siteFromArchive = (archive: Archive, row: SiteRow): SiteRow => ({
@@ -246,6 +266,15 @@ export async function appBlocked(
 	a: AgentLike,
 	db: Db = getDb()
 ): Promise<string | null> {
+	const home = appDir(row.id);
+	const folder =
+		row.currentRelease === null ? '' : releaseRoot(row, row.currentRelease, archive.db);
+	if (
+		row.dir !== home ||
+		row.user !== appUser(row.id) ||
+		!ownPlaces(row.id, home, row.currentRelease, folder)
+	)
+		return m.restore_error_other_place();
 	const source = appSource(row);
 	const missing = await filesMissing(archive, row.currentRelease, source.kind === 'git', a);
 	if (missing) return missing;

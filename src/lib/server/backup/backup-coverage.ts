@@ -4,6 +4,7 @@
 // what can be brought back on its own, without replacing the whole panel.
 
 import type { RestoreAfter } from '#lib/restore.js';
+import type { SettingKey } from '#lib/server/settings.js';
 
 export type Coverage =
 	/** A part of "Panel data" on the restore page (`PANEL_PARTS`). */
@@ -85,4 +86,79 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	job_line: local,
 	job_queue: local,
 	disk_reserve: local
+};
+
+/**
+ * Where every setting stands; the compiler asks for a new one. `part`: a part of "Panel data" writes
+ * it. `after`: the page says that it is set up again by hand. `here`: of this server, or found out
+ * by the panel itself. `unfinished`: work under way, dropped from a copy that is put back
+ * (scripts/lib/unfinished-work.mjs).
+ */
+export const SETTING_COVERAGE: Record<SettingKey, 'part' | 'after' | 'here' | 'unfinished'> = {
+	app_name: 'part',
+	datetime_display: 'part',
+	session_days: 'part',
+	session_max: 'part',
+	server_note: 'part',
+	public_ip: 'here',
+	acme_account: 'here',
+	acme_challenges: 'here',
+	caddy_options: 'part',
+	trusted_proxies: 'part',
+	host_cookie_since: 'here',
+	sessions_secure: 'here',
+	unit_restarts: 'here',
+	vpn_reapply: 'unfinished',
+	mail_policy_ids: 'here',
+	mail_dns_undo: 'unfinished',
+	mail_dmarc_made: 'here',
+	memory_ends_told: 'here',
+	unit_ends: 'here',
+	cloudflare_seen: 'here',
+	cloudflare_ranges: 'here',
+	caddy_accepted: 'here',
+	held_certs: 'here',
+	runtime_newer: 'here',
+	persist_restart: 'unfinished',
+	persist_moves: 'unfinished',
+	wordpress_installs: 'unfinished',
+	site_leftovers: 'unfinished',
+	panel_routing: 'here',
+	dns_provider: 'part',
+	backup_plan: 'part',
+	maintenance: 'part',
+	nightly: 'part',
+	docker_sources_enc: 'here',
+	scheduler_tick: 'here',
+	db_care: 'here',
+	settings_unreadable: 'here',
+	server_copy: 'here',
+	container_leftovers: 'unfinished',
+	registry_sync_due: 'here',
+	retention_pending: 'unfinished',
+	former_hostnames: 'here',
+	server_identity: 'here',
+	retention_prune_due: 'here',
+	container_swaps: 'unfinished',
+	restore_journal: 'unfinished',
+	backup_paused: 'unfinished',
+	backup_started: 'unfinished',
+	backup_downtime: 'here',
+	restic_pruned_at: 'here',
+	notify_rules: 'part',
+	vapid_keys_enc: 'part',
+	heartbeat_url_enc: 'part',
+	vpn: 'part',
+	mail: 'part',
+	depot: 'after',
+	standbys: 'here',
+	standby_ports: 'here',
+	mail_boxes_left: 'part',
+	mail_score: 'here',
+	audit_export: 'part',
+	audit_export_turn: 'part',
+	audit_export_state: 'part',
+	update_source: 'part',
+	update_state: 'here',
+	update_check: 'here'
 };

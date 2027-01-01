@@ -28,6 +28,7 @@ import { app, deploy, site, task, deployHook } from '#lib/server/db/schema.js';
 import { follow } from '#lib/server/platform/jobs.js';
 import { restoreItem } from './restore-item.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
+import * as m from '#lib/paraglide/messages.js';
 import { getSite } from '#lib/server/sites/sites.js';
 
 describe('an app', () => {
@@ -69,6 +70,18 @@ describe('an app', () => {
 			.values(siteRow({ kind: 'app', appId: 'shop', root: null }))
 			.run();
 		put(`${ROOT}${release}/server.js`, 'saved');
+	});
+
+	// regression: an account or a folder of the record was taken as it was: the app ran as another one
+	// and read its files, or the backup's folder stood in the place of one of the system
+	it.each([
+		['folder', { dir: '/etc/cron.d' }],
+		['account', { user: 'app-other' }],
+		['release', { currentRelease: '/srv/apps/other/releases/1' }]
+	])('is refused when its record names another %s', async (_, row) => {
+		saved.update(app).set(row).run();
+		await expect(place('app', 'shop')).rejects.toThrow(m.restore_error_other_place());
+		expect(getApp('shop', db)).toBeUndefined();
 	});
 
 	it('comes back on a free port with its variables, commit and sites', async () => {

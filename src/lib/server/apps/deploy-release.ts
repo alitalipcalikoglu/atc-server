@@ -117,11 +117,14 @@ export function failedReleases(
 		.filter((name) => /^[\w.-]+$/.test(name) && !/^\.+$/.test(name));
 }
 
-/** Pulls an uploaded archive into the release dir and hands it to `user`. */
+/**
+ * Pulls an uploaded archive into the release dir and hands it to `user`. `home`: the folder of the app
+ * or site, whose account may write to the folders in it.
+ */
 export async function extractArchive(
 	agent: AgentLike,
 	archivePath: string,
-	releaseDir: string,
+	{ releaseDir, home }: { releaseDir: string; home: string },
 	user: string,
 	emit: (l: string) => void,
 	signal?: AbortSignal
@@ -129,7 +132,7 @@ export async function extractArchive(
 	emit(`-- extract ${archivePath}`);
 	const r = await agent.call(
 		'fs.extract',
-		{ archive: archivePath, dest: releaseDir, stripTop: true },
+		{ archive: archivePath, dest: releaseDir, stripTop: true, below: home },
 		{
 			timeoutMs: 1_800_000,
 			signal,
@@ -261,7 +264,8 @@ export async function fetchRelease(
 		await fetchGit(source, row, releaseDir, work, onCommit);
 	} else if (opts.kind === 'archive') {
 		if (!opts.archivePath) throw new Error('archive path missing');
-		await extractArchive(d.agent, opts.archivePath, releaseDir, row.user, emit, opts.signal);
+		const to = { releaseDir, home: row.dir };
+		await extractArchive(d.agent, opts.archivePath, to, row.user, emit, opts.signal);
 	} else {
 		emit(`-- ${opts.kind} to ${releaseDir}`);
 	}
