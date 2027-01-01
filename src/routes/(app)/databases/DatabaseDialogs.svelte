@@ -156,7 +156,7 @@
 	/>
 {/if}
 
-<JobDialog bind:jobId title={jobTitle} />
+<JobDialog bind:jobId title={jobTitle} leads={created === null} />
 
 <Dialog.Root bind:open={() => creds, closeCreds}>
 	<Dialog.Content data-testid="credentials-dialog">

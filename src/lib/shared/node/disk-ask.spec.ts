@@ -224,7 +224,7 @@ it('rests no disk, behind a link or not, because the server stood still', async 
 	const ask = diskAsker({ mounts, real, remote, answerMs: 20 });
 	const first = Promise.all([ask('/srv/link/a'), ask('/mnt/nas/b')]);
 	await new Promise((r) => setTimeout(r, 2));
-	standStill(1200);
+	standStill(400);
 	expect(await first).toEqual([null, null]);
 	await new Promise((r) => setTimeout(r, 5));
 	slow = false;
@@ -262,4 +262,23 @@ it('leaves a disk that is late every time alone for longer and longer', async ()
 	expect(await asked(1000)).toBe(2);
 	expect(await asked(2000)).toBe(2);
 	expect(await asked(62_000)).toBe(3);
+});
+
+// regression: a rest of days ago still counted, and a disk that sleeps rested twice as long each day
+it('forgets a rest that ended long ago', async () => {
+	let at = 0;
+	const late: ((a: DiskAnswer) => void)[] = [];
+	const local = vi.fn(() => new Promise<DiskAnswer>((r) => late.push(r)));
+	const ask = diskAsker({ mounts, real, local, answerMs: 10, now: () => at });
+	const asked = async (when: number) => {
+		at = when;
+		await ask('/srv/a');
+		for (const r of late.splice(0)) r(answer);
+		await new Promise((r) => setImmediate(r));
+		return local.mock.calls.length;
+	};
+	expect(await asked(0)).toBe(1);
+	expect(await asked(86_400_000)).toBe(2);
+	// that was a first rest again: the late answer ended it
+	expect(await asked(86_401_000)).toBe(3);
 });

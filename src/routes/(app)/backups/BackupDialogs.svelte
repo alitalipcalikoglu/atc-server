@@ -5,7 +5,6 @@
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import FilesDialog from '#lib/components/files/FilesDialog.svelte';
-	import { goto } from '$app/navigation';
 	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { act } from '#lib/action-url.js';
@@ -183,15 +182,7 @@
 		fields={{ repo: a.repo, snapshot: a.snapshot, databaseId: a.databaseId, ...again(a.opened) }}
 		submitLabel={a.opened ? m.backup_again_submit() : m.backup_pull_submit()}
 		extraActions={a.opened ? openPulled : undefined}
-		onjob={(id: string) => {
-			onjob(id, m.backup_job_pull());
-			toast.success(m.backup_pull_started({ name: a.name }), {
-				action: {
-					label: m.backup_pull_open(),
-					onClick: () => void goto(dumpsHref(a.databaseId))
-				}
-			});
-		}}
+		onjob={(id: string) => onjob(id, m.backup_job_pull())}
 	/>
 {/if}
 

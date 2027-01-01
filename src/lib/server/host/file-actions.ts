@@ -159,9 +159,10 @@ async function quickOrJob(
 }
 const runToDisk = async (from: string, to: string, move: boolean) => ({
 	to,
-	...(await quickOrJob(move ? MOVE_JOB : COPY_JOB, [from, to], (emit, signal) =>
-		runTransfer(emit, { from, to, move }, signal)
-	))
+	...(await quickOrJob(move ? MOVE_JOB : COPY_JOB, [from, to], async (emit, signal) => ({
+		...(await runTransfer(emit, { from, to, move }, signal)),
+		to
+	})))
 });
 
 export const moveAction = (event: RequestEvent) =>
@@ -241,8 +242,13 @@ export const extractAction = (event: RequestEvent) =>
 				dest: normalizePath(d.dest),
 				stripTop: d.stripTop === '1'
 			};
-			const job = await pathJob(EXTRACT_JOB, [params.archive, params.dest], (emit, signal) =>
-				runExtract(emit, params, signal)
+			const job = await pathJob(
+				EXTRACT_JOB,
+				[params.archive, params.dest],
+				async (emit, signal) => ({
+					...(await runExtract(emit, params, signal)),
+					to: params.dest
+				})
 			);
 			return { jobId: job.id };
 		}
@@ -265,9 +271,10 @@ export const compressAction = (event: RequestEvent) =>
 		async (d) => {
 			const paths = z.array(absPath).min(1).max(1000).parse(JSON.parse(d.paths));
 			const archive = joinPath(d.dir, `${d.name}.${d.format}`);
-			const job = await pathJob(COMPRESS_JOB, [...paths, archive], (emit, signal) =>
-				runCompress(emit, { paths, archive, format: d.format }, signal)
-			);
+			const job = await pathJob(COMPRESS_JOB, [...paths, archive], async (emit, signal) => ({
+				...(await runCompress(emit, { paths, archive, format: d.format }, signal)),
+				to: archive
+			}));
 			return { jobId: job.id, archive };
 		}
 	);

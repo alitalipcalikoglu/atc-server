@@ -225,11 +225,12 @@ export async function recorded<T>(
 	kind: string,
 	trigger: BackupRunRow['trigger'],
 	work: () => Promise<{ result: T; record: Parameters<typeof closeRun>[2] }>
-): Promise<{ result: T; status: BackupRunRow['status'] }> {
+): Promise<{ result: T; status: BackupRunRow['status']; runId: number }> {
 	const run = openRun(db, repoId, kind, trigger, now(), parentId);
 	try {
 		const { result, record } = await work();
-		return { result, status: closeRun(db, run, { status: 'ok', ...record }, now()).status };
+		const { status } = closeRun(db, run, { status: 'ok', ...record }, now());
+		return { result, status, runId: run.id };
 	} catch (e) {
 		closeRun(db, run, { status: 'failed', error: signal.aborted ? STOPPED : message(e) }, now());
 		throw e;

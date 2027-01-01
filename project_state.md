@@ -272,3 +272,4 @@
 | 260 | Küçük hatalar | bitti (2027-01-01, 1.95.1) |
 | 261 | Kullanılmayan kod ve sürüm boyutu | bitti (2027-01-01, 1.95.1) |
 | 262 | Uzun yük testinin ve canlı yedeğin bulguları | bitti (2027-01-02, 1.95.2) |
+| 263 | Biten işten sonuca | bitti (2027-01-02, 1.95.3) |

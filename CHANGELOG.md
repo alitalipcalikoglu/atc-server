@@ -2,6 +2,17 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.95.3] - 2027-01-02
+
+### Eklenenler
+
+- **İş bitince sonuca git.** Bir işin penceresi, iş bitince "Kapat"ın yanında sonucun sayfasına götüren bir düğme gösterir: depodan alınan veritabanı yedeği, açılan yedeğin içeriği, geri yüklenen uygulama, site, veritabanı ya da klasör, kopyalanan dosyaların klasörü, yeni kapsayıcı ve veritabanı, dağıtılan uygulama. Sağ alttaki iş listesinde de vardır. Zaten o sayfadaysanız ya da pencere kapanınca size bir parola gösterilecekse düğme çıkmaz. Veritabanı yedeği alınırken çıkan ve "Kapat"ın üstünü örten bildirim kalktı.
+
+### Düzeltmeler
+
+- **Kısa donma.** Sunucu üç saniye kadar donduğunda ağ diskleri bir dakikaya kadar "yanıt vermiyor" sayılabiliyordu. Uyuyan bir disk de günde bir sorulduğunda her gün daha uzun süre beklemeye alınıyordu.
+- **Yedek penceresi.** "Şimdi yedekle" penceresi yalnız panelden açılan kapsayıcıların yedeklendiğini açıkça yazar.
+
 ## [1.95.2] - 2027-01-02
 
 ### Düzeltmeler

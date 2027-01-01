@@ -3,7 +3,12 @@
 // (Before: three tables written apart. A site's deploy refreshed the pages of the apps, and a job of
 // the mail server was shown as `mail.server`.)
 import type { AuditArea } from '#lib/audit.js';
+import { parentPath } from '#lib/files.js';
 import * as m from '#lib/paraglide/messages.js';
+
+/** The page with what a job made: a path of the panel, and the words of the button that leads there. */
+export type JobNext = { label: string; path: string };
+type Result = Record<string, unknown>;
 
 type JobInfo = {
 	/** `rest`: what follows the kind (`docker.pull:nginx`). */
@@ -12,6 +17,33 @@ type JobInfo = {
 	area: Exclude<AuditArea, 'account' | 'other'>;
 	/** Takes much memory, processor or disk: two at a time. */
 	heavy?: true;
+	/** Where its work is looked at once it went well; none when that is the page it starts from. */
+	next?: (rest: string, result: Result) => JobNext | null;
+};
+
+const textOf = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+const at = (label: string, base: string, id: string | null, more = ''): JobNext | null =>
+	id ? { label, path: `${base}/${encodeURIComponent(id)}${more}` } : null;
+const toApp = (id: string | null) => at(m.job_next_app(), '/apps', id);
+const toSite = (id: string | null) => at(m.job_next_site(), '/sites', id);
+const toDatabase = (id: string | null) => at(m.job_next_database(), '/databases', id);
+const toDumps = (id: string | null) => at(m.backup_pull_open(), '/databases', id, '?tab=dumps');
+const toContainer = (_: string, r: Result) => at(m.job_next_container(), '/docker', textOf(r.id));
+const toFolder = (path: string | null): JobNext | null =>
+	path ? { label: m.job_next_folder(), path: `/files?path=${encodeURIComponent(path)}` } : null;
+/** The folder a file of the result lies in. */
+const toFolderOf = (path: string | null) => toFolder(path && parentPath(path));
+/** What came back out of a backup; a whole backup has no single page. */
+const toRestored = (_: string, r: Result): JobNext | null => {
+	const id = textOf(r.id);
+	if (r.kind === 'app') return toApp(id);
+	if (r.kind === 'site') return toSite(id);
+	if (r.kind === 'database') return toDatabase(id);
+	if (r.kind === 'folder') return toFolder(id);
+	if (r.kind !== 'docker') return null;
+	return id?.startsWith('stack:')
+		? { label: m.store_open_stack(), path: '/docker?tab=stacks' }
+		: { label: m.job_next_containers(), path: '/docker?tab=containers' };
 };
 
 export const JOB_KINDS = {
@@ -20,12 +52,32 @@ export const JOB_KINDS = {
 	'panel.pm2': { label: () => m.jobkind_panel_pm2(), area: 'settings' },
 	'deps.check': { label: () => m.jobkind_deps_check(), area: 'settings' },
 	'apt.upgrade': { label: () => m.jobkind_apt_upgrade(), area: 'services', heavy: true },
-	'files.copy': { label: () => m.jobkind_files_copy(), area: 'files', heavy: true },
-	'files.move': { label: () => m.jobkind_files_move(), area: 'files', heavy: true },
+	'files.copy': {
+		label: () => m.jobkind_files_copy(),
+		area: 'files',
+		heavy: true,
+		next: (_, r) => toFolderOf(textOf(r.to))
+	},
+	'files.move': {
+		label: () => m.jobkind_files_move(),
+		area: 'files',
+		heavy: true,
+		next: (_, r) => toFolderOf(textOf(r.to))
+	},
 	'files.delete': { label: () => m.jobkind_files_delete(), area: 'files' },
 	'files.perms': { label: () => m.jobkind_files_perms(), area: 'files' },
-	'files.extract': { label: () => m.jobkind_files_extract(), area: 'files', heavy: true },
-	'files.compress': { label: () => m.jobkind_files_compress(), area: 'files', heavy: true },
+	'files.extract': {
+		label: () => m.jobkind_files_extract(),
+		area: 'files',
+		heavy: true,
+		next: (_, r) => toFolder(textOf(r.to))
+	},
+	'files.compress': {
+		label: () => m.jobkind_files_compress(),
+		area: 'files',
+		heavy: true,
+		next: (_, r) => toFolderOf(textOf(r.to))
+	},
 	'docker.install': { label: () => m.jobkind_docker_install(), area: 'docker' },
 	'docker.pull': {
 		label: (image) => m.jobkind_docker_pull({ image }),
@@ -35,12 +87,14 @@ export const JOB_KINDS = {
 	'docker.create': {
 		label: (name) => m.jobkind_docker_create({ name }),
 		area: 'docker',
-		heavy: true
+		heavy: true,
+		next: toContainer
 	},
 	'docker.recreate': {
 		label: (name) => m.jobkind_docker_recreate({ name }),
 		area: 'docker',
-		heavy: true
+		heavy: true,
+		next: toContainer
 	},
 	'docker.stack': {
 		label: (name) => m.jobkind_docker_stack({ name }),
@@ -62,32 +116,72 @@ export const JOB_KINDS = {
 	'runtime.install': { label: () => m.jobkind_runtime_install(), area: 'apps', heavy: true },
 	'php.install': { label: () => m.jobkind_php_install(), area: 'apps', heavy: true },
 	'php.remove': { label: () => m.jobkind_php_remove(), area: 'apps' },
-	'app.wordpress': { label: (name) => m.jobkind_app_wordpress({ name }), area: 'apps' },
+	'app.wordpress': {
+		label: (name) => m.jobkind_app_wordpress({ name }),
+		area: 'apps',
+		next: toApp
+	},
 	'app.delete': { label: (name) => m.jobkind_app_delete({ name }), area: 'apps' },
-	'app.script': { label: () => m.jobkind_app_script(), area: 'apps', heavy: true },
-	'deploy:app': { label: () => m.jobkind_deploy_app(), area: 'apps', heavy: true },
-	'deploy:site': { label: () => m.jobkind_deploy_site(), area: 'sites', heavy: true },
-	'deploy:stack': { label: () => m.jobkind_deploy_app(), area: 'docker', heavy: true },
+	'app.script': { label: () => m.jobkind_app_script(), area: 'apps', heavy: true, next: toApp },
+	'deploy:app': { label: () => m.jobkind_deploy_app(), area: 'apps', heavy: true, next: toApp },
+	'deploy:site': { label: () => m.jobkind_deploy_site(), area: 'sites', heavy: true, next: toSite },
+	'deploy:stack': {
+		label: () => m.jobkind_deploy_app(),
+		area: 'docker',
+		heavy: true,
+		next: (name) => at(m.job_next_app(), '/docker/apps', name)
+	},
 	'site.delete': { label: (name) => m.jobkind_site_delete({ name }), area: 'sites' },
 	'caddy.cert': { label: (domain) => m.jobkind_caddy_cert({ domain }), area: 'sites' },
 	'caddy.filter': { label: () => m.jobkind_caddy_filter(), area: 'sites' },
 	'dns.cert': { label: () => m.jobkind_dns_cert(), area: 'sites' },
-	'db.provision': { label: () => m.jobkind_db_provision(), area: 'databases' },
-	'db.dump': { label: () => m.jobkind_db_dump(), area: 'databases', heavy: true },
-	'db.restore': { label: () => m.jobkind_db_restore(), area: 'databases', heavy: true },
-	'db.copy': { label: () => m.jobkind_db_restore(), area: 'databases' },
-	'db.update': { label: () => m.jobkind_db_update(), area: 'databases', heavy: true },
-	'db.password': { label: () => m.jobkind_db_password(), area: 'databases' },
+	'db.provision': { label: () => m.jobkind_db_provision(), area: 'databases', next: toDatabase },
+	'db.dump': { label: () => m.jobkind_db_dump(), area: 'databases', heavy: true, next: toDumps },
+	'db.restore': {
+		label: () => m.jobkind_db_restore(),
+		area: 'databases',
+		heavy: true,
+		next: toDatabase
+	},
+	'db.copy': { label: () => m.jobkind_db_restore(), area: 'databases', next: toDatabase },
+	'db.update': {
+		label: () => m.jobkind_db_update(),
+		area: 'databases',
+		heavy: true,
+		next: toDatabase
+	},
+	'db.password': { label: () => m.jobkind_db_password(), area: 'databases', next: toDatabase },
 	'restic.install': { label: () => m.jobkind_restic_install(), area: 'backups' },
-	'backup.run': { label: () => m.jobkind_backup_run(), area: 'backups', heavy: true },
+	'backup.run': {
+		label: () => m.jobkind_backup_run(),
+		area: 'backups',
+		heavy: true,
+		next: () => ({ label: m.backup_pull_open(), path: '/backups?tab=snapshots' })
+	},
 	'backup.check': { label: () => m.jobkind_backup_check(), area: 'backups', heavy: true },
-	'backup.restore': { label: () => m.jobkind_backup_restore(), area: 'backups', heavy: true },
+	'backup.restore': {
+		label: () => m.jobkind_backup_restore(),
+		area: 'backups',
+		heavy: true,
+		next: (_, r) =>
+			at(
+				m.job_next_backup(),
+				'/backups/restores',
+				typeof r.runId === 'number' ? String(r.runId) : null
+			)
+	},
 	'backup.restore-item': {
 		label: () => m.jobkind_backup_restore_item(),
 		area: 'backups',
-		heavy: true
+		heavy: true,
+		next: toRestored
 	},
-	'backup.pull-dump': { label: () => m.jobkind_backup_pull_dump(), area: 'backups', heavy: true },
+	'backup.pull-dump': {
+		label: () => m.jobkind_backup_pull_dump(),
+		area: 'backups',
+		heavy: true,
+		next: (_, r) => toDumps(textOf(r.databaseId))
+	},
 	'backup.forget': { label: () => m.jobkind_backup_forget(), area: 'backups', heavy: true },
 	'backup.wipe': { label: () => m.jobkind_backup_wipe(), area: 'backups', heavy: true },
 	'backup.repair': { label: () => m.jobkind_backup_repair(), area: 'backups', heavy: true },
@@ -106,6 +200,26 @@ export const JOB_KINDS = {
 export type JobHead = keyof typeof JOB_KINDS;
 /** A kind as a job carries it: alone, or with what it works on behind a colon. */
 export type JobKind = JobHead | `${JobHead}:${string}`;
+
+/** Where to look at what a job that went well made; `result` as the job left it. */
+export function jobNext(kind: string, result: unknown): JobNext | null {
+	const known = jobInfo(kind);
+	const r = typeof result === 'object' && result !== null ? (result as Result) : {};
+	return known?.info.next?.(known.rest, r) ?? null;
+}
+
+/**
+ * True when `target` is the page at `shown`: whatever else that address asks for (a sort order, a filter)
+ * makes it no other page.
+ */
+export function showsPage(shown: string, target: string): boolean {
+	const now = new URL(shown);
+	const to = new URL(target, now);
+	return (
+		to.pathname === now.pathname &&
+		[...to.searchParams].every(([k, v]) => now.searchParams.get(k) === v)
+	);
+}
 
 /**
  * The entry of a kind and what follows it; null for one this release does not know (a job of a

@@ -269,7 +269,7 @@ export function pullDatabaseDump(
 				await deleteDump(old, db, a);
 				emit(`deleted ${old.path}`);
 			}
-			return { dumpId: dump.id, path: outFile, bytes: r.bytes };
+			return { databaseId: row.id, dumpId: dump.id, path: outFile, bytes: r.bytes };
 		},
 		{ exclusive: true, cancellable: true }
 	);

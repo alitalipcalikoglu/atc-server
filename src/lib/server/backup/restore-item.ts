@@ -320,7 +320,7 @@ export function restoreItem(run: BackupRunRow, item: Item, actor: string, deps: 
 								item
 							).finally(listed.release);
 							emit('== done');
-							return result;
+							return { ...result, kind: item.kind, id: item.id };
 						}),
 					deps.agent ?? defaultAgent
 				)

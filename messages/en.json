@@ -1267,6 +1267,13 @@
 	"jobkind_files_delete": "Deletion",
 	"jobkind_files_perms": "Permission change",
 	"job_close": "Close",
+	"job_next_app": "Go to the app",
+	"job_next_site": "Go to the site",
+	"job_next_database": "Go to the database",
+	"job_next_container": "Go to the container",
+	"job_next_containers": "Go to the containers",
+	"job_next_folder": "Go to the folder",
+	"job_next_backup": "Go to what the backup holds",
 	"jobs_tray_label": "Background jobs",
 	"jobs_tray_failed": "Background jobs: {count} failed",
 	"jobs_tray_running": [
@@ -3676,7 +3683,7 @@
 			}
 		}
 	],
-	"backup_run_docker": "The data of Docker apps and containers is backed up too.",
+	"backup_run_docker": "The data of Docker apps and containers created in the panel is backed up too.",
 	"backup_run_keeps": "Services keep running.",
 	"backup_run_stops": [
 		{
@@ -3812,7 +3819,6 @@
 	"backup_pull_desc": "The {name} backup in snapshot {id} is downloaded to this server and listed under Databases › {name} › Backups. The database does not change now; you start the restore from that tab.",
 	"backup_pull_submit": "Add to backups",
 	"backup_job_pull": "Database backup from the repository",
-	"backup_pull_started": "Getting the {name} backup from the repository",
 	"backup_pull_open": "Go to the backups",
 	"backup_again_submit": "Delete and open again",
 	"backup_restore_again_title": "{id} is already restored",

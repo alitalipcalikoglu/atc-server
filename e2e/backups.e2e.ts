@@ -589,6 +589,9 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		await expect(reopen.getByRole('button', { name: 'Dosyalarda aç…' })).toBeVisible();
 		await expectNoOverflow(page);
 		await reopen.getByRole('button', { name: 'Sil ve yeniden aç' }).click();
+		await expect(page.getByTestId('job-dialog').getByTestId('job-next')).toHaveText(
+			'Yedeğin içeriğine git'
+		);
 		await finishJob(page, `deleted ${firstPath}`);
 		await expect(page.getByTestId('restore-result')).toHaveCount(1);
 		await expect(page.getByTestId('restore-path')).not.toHaveText(firstPath);
@@ -684,7 +687,6 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		const pull = page.getByRole('dialog');
 		await expect(pull).toContainText(`Veritabanları › ${DB_ID} › Yedekler`);
 		await pull.getByRole('button', { name: 'Yedeklere ekle', exact: true }).click();
-		await expect(page.getByText(`${DB_ID} yedeği depodan alınıyor`)).toBeVisible();
 		await finishJob(page, 'dump ready');
 		await dbRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
 		await page.getByRole('menuitem', { name: 'Veritabanının yedeklerine ekle…' }).click();
@@ -692,8 +694,12 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		await expect(reopen).toContainText('restic-');
 		await expect(reopen.getByRole('link', { name: 'Yedeklere git' })).toBeVisible();
 		await reopen.getByRole('button', { name: 'Sil ve yeniden aç' }).click();
-		await finishJob(page, 'deleted ');
-		await page.goto(`/databases/${DB_ID}?tab=dumps`);
+		// the window leads to what the job made, and is closed by going there
+		const ended = page.getByTestId('job-dialog');
+		await expect(ended).toContainText('deleted ');
+		await ended.getByRole('link', { name: 'Yedeklere git' }).click();
+		await expect(page).toHaveURL(new RegExp(`/databases/${DB_ID}\\?tab=dumps$`));
+		await expect(ended).toHaveCount(0);
 		// the one pulled out of the backup, and the one the restore above saved first
 		await expect(page.getByTestId('dump-row')).toHaveCount(2);
 		await expect(page.getByTestId('dump-row').filter({ hasText: 'load-' })).toHaveCount(1);

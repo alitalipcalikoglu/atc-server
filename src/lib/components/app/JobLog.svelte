@@ -1,16 +1,20 @@
 <script lang="ts">
 	// One background job: its state, its live output and the button that stops it. Used by the dialog
 	// of a job that was just started and by the window with all jobs.
-	import { untrack } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
+	import { page } from '$app/state';
 	import { toast } from '#lib/toast.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import DeployDiagnosis from '#lib/components/app/DeployDiagnosis.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { DIALOG_LOG_CLASS } from '#lib/dialog-size.js';
 	import { JOB_INTERRUPTED, MAIL_TEST_KIND, jobFailed, jobState } from '#lib/jobs.js';
 	import Notice from '#lib/components/app/Notice.svelte';
+	import { href } from '#lib/href.js';
+	import { jobNext, showsPage } from '#lib/job-kinds.js';
 	import { jobsTray } from '#lib/jobs-tray.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { JobStream } from '#lib/live-log.svelte.js';
@@ -27,11 +31,17 @@
 	let {
 		jobId,
 		onend,
+		onleave,
+		buttons,
 		logClass = DIALOG_LOG_CLASS
 	}: {
 		jobId: string;
 		/** Called once when the job ends while it is shown; not for one that had ended before. */
 		onend?: (ok: boolean, result: unknown) => void;
+		/** Closes the window: the page with what the job made is opened. Without it no button leads there. */
+		onleave?: () => void;
+		/** The window's own buttons, beside the one that leads to what the job made. */
+		buttons?: Snippet;
 		/** Height of the output pane. */
 		logClass?: string;
 	} = $props();
@@ -57,6 +67,13 @@
 			? { tone: 'warn' as const, text: m.job_stopping() }
 			: jobState(job)
 	);
+
+	// left out on the page that shows it already
+	const next = $derived.by(() => {
+		if (!onleave || stream.end?.status !== 'ok' || !listed) return null;
+		const to = jobNext(listed.kind, stream.end.result);
+		return to && !showsPage(page.url.href, href(to.path)) ? to : null;
+	});
 
 	// a caller may read the id from a list that is fetched again and again: only a new id counts
 	const current = $derived(jobId);
@@ -141,4 +158,15 @@
 		empty={waiting && job.status === 'running' ? m.job_waiting() : undefined}
 		class={logClass}
 	/>
+	{#if onleave || buttons}
+		<!-- its place is kept from the start: the window does not move when the button comes -->
+		<div class="flex min-h-9 flex-wrap justify-end gap-2 pointer-coarse:min-h-10">
+			{#if next}
+				<Button class="tap" href={href(next.path)} onclick={onleave} data-testid="job-next">
+					{next.label}
+				</Button>
+			{/if}
+			{@render buttons?.()}
+		</div>
+	{/if}
 </div>

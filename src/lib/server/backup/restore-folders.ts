@@ -54,7 +54,7 @@ export function restoreFiles(
 			// under another name while it is written: what a panel that ends meanwhile leaves is
 			// known as half a restore by its name, and removed when the panel is back
 			const part = `${target}${PART}`;
-			const { result } = await inTurn(repo, emit, signal, () =>
+			const { result, runId } = await inTurn(repo, emit, signal, () =>
 				recorded({ db, now, signal }, repo.id, 'restore', 'manual', async () => {
 					emit(`restore ${snapshot.slice(0, 8)} → ${target}`);
 					const r = await a.call(
@@ -86,7 +86,7 @@ export function restoreFiles(
 			});
 			emit(`restored ${result.filesRestored} files (${result.bytesRestored} bytes) to ${target}`);
 			for (const old of replaces) emit(`deleted ${await deleteRestore(old, { db, agent: a })}`);
-			return { ...result, target };
+			return { ...result, target, runId };
 		},
 		{ exclusive: true, cancellable: true }
 	);

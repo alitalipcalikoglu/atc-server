@@ -61,7 +61,7 @@ export const ANSWER_MS = 3000;
 const REST_MS = 30_000;
 const REST_MAX_MS = 600_000;
 /** A timer that comes this much too late: this process stood still, which says nothing of the disk. */
-const STOOD_MS = 1000;
+const STOOD_MS = 250;
 /** An answer of a network disk holds this long: each one costs a process. */
 const KEEP_MS = 2000;
 /**
@@ -150,9 +150,12 @@ export function diskAsker({
 		return table.mounts;
 	};
 	const rest = (key: string) => {
-		const ms = Math.min((resting.get(key)?.ms ?? REST_MS / 2) * 2, REST_MAX_MS);
-		// paths come from requests: what is over long ago is not kept
+		// paths come from requests: what is over long ago is not kept, and makes no new rest longer
 		for (const [k, r] of resting) if (r.until + REST_MAX_MS < now()) resting.delete(k);
+		const last = resting.get(key);
+		// one question, one rest: its process was ended and its time was up
+		if (last && last.until > now()) return;
+		const ms = Math.min((last?.ms ?? REST_MS / 2) * 2, REST_MAX_MS);
 		resting.set(key, { until: now() + ms, ms });
 	};
 

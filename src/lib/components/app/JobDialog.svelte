@@ -9,12 +9,15 @@
 	let {
 		jobId = $bindable(null),
 		title,
-		onend
+		onend,
+		leads = true
 	}: {
 		jobId: string | null;
 		title: string;
 		/** Called once when the job ends, before the dialog is closed. */
 		onend?: (ok: boolean, result: unknown) => void;
+		/** False where something else is shown once the window is closed, a password for example. */
+		leads?: boolean;
 	} = $props();
 </script>
 
@@ -31,13 +34,16 @@
 			<Dialog.Title>{title}</Dialog.Title>
 			<Dialog.Description>{m.job_desc()}</Dialog.Description>
 		</Dialog.Header>
-		{#if jobId}<JobLog {jobId} {onend} />{/if}
-		<div class="flex justify-end">
-			<Dialog.Close>
-				{#snippet child({ props })}
-					<Button {...props} variant="secondary" class="tap">{m.job_close()}</Button>
+		{#if jobId}
+			<JobLog {jobId} {onend} onleave={leads ? () => (jobId = null) : undefined}>
+				{#snippet buttons()}
+					<Dialog.Close>
+						{#snippet child({ props })}
+							<Button {...props} variant="secondary" class="tap">{m.job_close()}</Button>
+						{/snippet}
+					</Dialog.Close>
 				{/snippet}
-			</Dialog.Close>
-		</div>
+			</JobLog>
+		{/if}
 	</Dialog.Content>
 </Dialog.Root>

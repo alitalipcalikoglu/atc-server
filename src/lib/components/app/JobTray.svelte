@@ -141,7 +141,11 @@
 						<!-- the panel's own update: its progress, as in the update window -->
 						<UpdateProgress updateId={panelRun} logClass="h-[50dvh] md:h-[54dvh]" />
 					{:else}
-						<JobLog jobId={shown.id} logClass="h-[58dvh] md:h-[60dvh]" />
+						<JobLog
+							jobId={shown.id}
+							logClass="h-[58dvh] md:h-[60dvh]"
+							onleave={() => (trayWindow.open = false)}
+						/>
 					{/if}
 				</section>
 			{/if}

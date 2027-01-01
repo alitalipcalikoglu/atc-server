@@ -438,7 +438,7 @@
 		onopen={(path: string, type: string) =>
 			type === 'dir' ? listing.navigate(listPath(path, { page: 1 })) : (editing = path)}
 	/>
-	<JobDialog bind:jobId title={jobTitles[jobKind]()} />
+	<JobDialog bind:jobId title={jobTitles[jobKind]()} leads={!embedded} />
 {/if}
 
 <FileEditorDialog bind:path={editing} onsaved={() => void listing.changed()} />
