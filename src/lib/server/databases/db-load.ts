@@ -178,23 +178,37 @@ NR <= 5 && !dump && /^-- (MariaDB dump|MySQL dump|phpMyAdmin SQL Dump)/ {
 # what the other server had replicated says nothing here, and a server without a binary log refuses it
 /^SET @@GLOBAL\.GTID_PURGED=/ { gtid = 1 }
 gtid { if (/;$/) gtid = 0; next }
-/^-- atc: rights of / { who = $5; was = $7; rights = 1 }
-/^-- atc: end of rights$/ { rights = 0 }
-# the account and the database of the app may be called something else by now
-rights && /^(GRANT|REVOKE|SET DEFAULT ROLE) / {
-	if (who != u) { $0 = swap($0, "${'`'}" who "${'`'}@", "${'`'}" u "${'`'}@"); $0 = swap($0, "\047" who "\047@", "\047" u "\047@") }
-	if (was != d) {
-		$0 = swap($0, " ON ${'`'}" was "${'`'}.", " ON ${'`'}" d "${'`'}.")
-		escaped = was; gsub(/_/, "\\_", escaped)
-		$0 = swap($0, " ON ${'`'}" escaped "${'`'}.", " ON ${'`'}" d "${'`'}.")
+# What the account of the app may do stands at the very end of a dump (my-family.ts), and only there is it
+# believed: the same words in the text of a procedure, which the app itself writes, would have given
+# it the rights of an account that comes after them.
+function rights(mine,  i, line, escaped) {
+	for (i = 1; i <= held; i++) {
+		line = keep[i]
+		# the account and the database may be called something else by now
+		if (mine && who != u) {
+			line = swap(line, "${'`'}" who "${'`'}@", "${'`'}" u "${'`'}@")
+			line = swap(line, "\047" who "\047@", "\047" u "\047@")
+		}
+		if (mine && was != d) {
+			escaped = was; gsub(/_/, "\\_", escaped)
+			line = swap(line, " ON ${'`'}" was "${'`'}.", " ON ${'`'}" d "${'`'}.")
+			line = swap(line, " ON ${'`'}" escaped "${'`'}.", " ON ${'`'}" d "${'`'}.")
+		}
+		print line
 	}
+	held = part = 0
 }
+/^-- atc: rights of / { rights(0); who = $5; was = $7; part = 1; keep[++held] = $0; next }
+part == 1 && /^(GRANT|REVOKE|SET DEFAULT ROLE) / { keep[++held] = $0; next }
+part == 1 && /^-- atc: end of rights$/ { part = 2; keep[++held] = $0; next }
+part { rights(0) }
 /^(\/\*!40000 )?(CREATE|DROP) DATABASE / || /^USE / {
 	name = named($0)
 	if (first == "") first = name
 	# a dump the panel made says what the database gives a new table; made anew by the server it
 	# had the default of that one, and a table made later did not go with the older ones
-	if (foreign == "" && name != "" && name == first && /^CREATE /) {
+	if (foreign == "" && !altered && name != "" && name == first && /^CREATE /) {
+		altered = 1
 		after = alter($0, d)
 		if (name != d && after != "") { print after; after = "" }
 	}
@@ -207,6 +221,7 @@ rights && /^(GRANT|REVOKE|SET DEFAULT ROLE) / {
 }
 { print; if (after != "") { print after; after = "" } }
 END {
+	rights(part == 2)
 	print ";"
 	if (closes && !whole)
 		print "SIGNAL SQLSTATE \04745000\047 SET MESSAGE_TEXT=\047this dump is cut off: its closing line is missing\047;"

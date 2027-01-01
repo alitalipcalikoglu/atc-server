@@ -214,8 +214,7 @@ describe('managed databases', () => {
 					'GRANT SELECT ON `old\\_db`.* TO `was`@`%`;',
 					'GRANT SELECT ON `more`.* TO `was`@`%`;',
 					"SET DEFAULT ROLE 'r'@'%' TO 'was'@'%';",
-					'-- atc: end of rights',
-					'GRANT SELECT ON `x`.* TO `was`@`%`;\n'
+					'-- atc: end of rights\n'
 				].join('\n')
 			);
 			expect(sql).toContain('GRANT SELECT ON `old_db`.`t` TO `other`@`%`;');
@@ -223,7 +222,21 @@ describe('managed databases', () => {
 			expect(sql).toContain('GRANT SELECT ON `shop`.* TO `app`@`%`;');
 			expect(sql).toContain('GRANT SELECT ON `more`.* TO `app`@`%`;');
 			expect(sql).toContain("SET DEFAULT ROLE 'r'@'%' TO 'app'@'%';");
-			expect(sql).toContain('GRANT SELECT ON `x`.* TO `was`@`%`;');
+		});
+
+		// review: the app writes the text of its procedures, and with the line that begins its rights
+		// in one it was given those of the accounts after it
+		it('believes the rights of the app only at the end of the dump', () => {
+			const begin = '-- atc: rights of boss in shop';
+			const end = '-- atc: end of rights';
+			const boss = 'GRANT ALL PRIVILEGES ON *.* TO `boss`@`%`;';
+			for (const body of [begin, `${begin}\n${boss}\n${end}`, `${begin}\n${boss}`]) {
+				const { sql } = maria(
+					`-- MariaDB dump 10\nCREATE PROCEDURE p() BEGIN\n${body}\nEND ;;\n-- Dump completed\n${boss}\n`
+				);
+				expect(sql).toContain(`BEGIN\n${body}\nEND ;;\n-- Dump completed\n${boss}\n`);
+				expect(sql).not.toContain('`app`@');
+			}
 		});
 
 		it('keeps what is set on the role that loads a dump of everything', () => {
