@@ -1,11 +1,13 @@
 // Paths no operation deletes, moves or replaces, and a look at where a path really leads.
 import { readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import { DEFAULT_REPO_PATH } from '../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import { mountsWithin } from '../../src/lib/shared/node/disk-ask.ts';
+import { isProtected } from '../../src/lib/shared/node/protected-paths.ts';
 import { mountPoints } from './mounts.ts';
 import { held } from './pinned.ts';
+
+export { isProtected };
 
 /**
  * The real path of `path`: symbolic links, duplicate slashes and `.` resolved. A path that does not
@@ -27,37 +29,6 @@ export async function realPathOf(path: string): Promise<string> {
 			head = dirname(head);
 		}
 	}
-}
-
-const PROTECTED = new Set([
-	'/',
-	'/bin',
-	'/boot',
-	'/dev',
-	'/etc',
-	'/lib',
-	'/lib64',
-	'/proc',
-	'/root',
-	'/run',
-	'/sbin',
-	'/sys',
-	'/usr',
-	'/var',
-	'/opt',
-	'/home',
-	'/opt/atc-server',
-	'/etc/atc-server',
-	'/var/lib/atc-server'
-]);
-/** System roots, and the default backup repository with everything in it and above it. */
-export function isProtected(path: string): boolean {
-	const p = resolve(path);
-	return (
-		PROTECTED.has(p) ||
-		`${p}/`.startsWith(`${DEFAULT_REPO_PATH}/`) ||
-		DEFAULT_REPO_PATH.startsWith(`${p}/`)
-	);
 }
 
 /**

@@ -1,5 +1,13 @@
 // What an opened backup holds, as the contents page shows it. Shared by the server and the page.
-export const RESTORE_KINDS = ['site', 'app', 'database', 'docker', 'panel', 'server'] as const;
+export const RESTORE_KINDS = [
+	'site',
+	'app',
+	'database',
+	'docker',
+	'folder',
+	'panel',
+	'server'
+] as const;
 export type RestoreKind = (typeof RESTORE_KINDS)[number];
 
 /**
@@ -26,7 +34,7 @@ export type ServerPart = (typeof SERVER_PARTS)[number];
 
 export type RestoreItem = {
 	kind: RestoreKind;
-	/** Site, app and database id; `stack:<name>` or `container:<name>`; a panel or a server part. */
+	/** Site, app and database id; `stack:<name>` or `container:<name>`; the path of a folder; a panel or a server part. */
 	id: string;
 	name: string;
 	/** Domains, engine, services…: what tells two items apart. */
@@ -35,6 +43,8 @@ export type RestoreItem = {
 	exists: boolean;
 	/** Why it cannot be restored as things are; null when it can. */
 	blocked: string | null;
+	/** Where it lies in the opened backup, for one that has to be copied by hand. */
+	files?: string;
 	/** The item of the same backup it waits for (a site for its app): restored together, it can. */
 	after?: { kind: RestoreKind; id: string };
 };
@@ -58,7 +68,22 @@ export type ArchiveView = {
 	 * are held back for that reason, never for "not in the backup".
 	 */
 	unread?: { what: 'repo' | 'docker'; reason: string } | null;
+	/** Stacks and containers of the backup whose record this panel cannot read: they are not in `items`. */
+	unreadable: number;
 };
+
+/** What "restore everything" leaves to do by hand, in this order. */
+export const RESTORE_AFTER = [
+	'dns',
+	'server',
+	'users',
+	'disks',
+	'depot',
+	'hooks',
+	'certs',
+	'missing'
+] as const;
+export type RestoreAfter = (typeof RESTORE_AFTER)[number];
 
 /** Part of "restore everything": all but the settings of the server itself. */
 export const inWhole = (i: Pick<RestoreItem, 'kind'>): boolean => i.kind !== 'server';

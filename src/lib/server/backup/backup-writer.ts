@@ -64,7 +64,7 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 	/** A part of the outcome that is no snapshot: something missing, or not as it should be. */
 	const mark = (label: MarkLabel, status: BackupPart['status'], beside = false): void => {
 		const at = run.now().toISOString();
-		const part: BackupPart = { label, status, startedAt: at, finishedAt: at };
+		const part: BackupPart = { label, status, startedAt: at, finishedAt: at, remark: true };
 		parts.push(part);
 		if (beside) besides.add(part);
 	};

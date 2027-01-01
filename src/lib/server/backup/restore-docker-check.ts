@@ -18,10 +18,14 @@ import type { DockerContainer, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { eq } from 'drizzle-orm';
 
 /** What the backup knew about Docker; empty for backups made before it was part of them. */
-export function archivedSources(archive: Pick<Archive, 'db' | 'reveal'>): DockerSource[] {
+export function archivedDocker(
+	archive: Pick<Archive, 'db' | 'reveal'>
+): ReturnType<typeof parseDockerSources> {
 	const value = getSetting('docker_sources_enc', archive.db);
-	return value ? parseDockerSources(archive.reveal(value)) : [];
+	return value ? parseDockerSources(archive.reveal(value)) : { sources: [], unreadable: 0 };
 }
+export const archivedSources = (archive: Pick<Archive, 'db' | 'reveal'>): DockerSource[] =>
+	archivedDocker(archive).sources;
 
 /** The volumes of a source whose data is mounted from elsewhere, in the backup or on this server. */
 export function outsideVolumes(
@@ -41,7 +45,9 @@ export function outsideVolumes(
  */
 export function missingData(source: DockerSource, snapshots: readonly ResticSnapshot[]): string[] {
 	const tag = sourceTag(source);
-	const copied = new Set(filesOf(snapshots, source)?.paths ?? []);
+	const paths = filesOf(snapshots, source)?.paths ?? [];
+	// a folder that is a link is saved by what lies in it (agent/src/ops/restic.ts)
+	const copied = { has: (at: string) => paths.some((p) => p === at || p.startsWith(`${at}/`)) };
 	const dumped = source.databases.filter((d) =>
 		withTags(snapshots, tag, serviceTag(dumpName(source, d)))
 	);

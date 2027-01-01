@@ -36,10 +36,12 @@ const outside = <T>(work: () => T): T => elsewhere.runInAsyncScope(work);
 let db: Db;
 const gone = new Set<string>();
 const a = {
-	call: (_op: string, { path }: { path: string }) =>
-		gone.has(path)
-			? Promise.reject(new AgentError('not_found', 'no such file'))
-			: Promise.resolve({ ok: true })
+	call: (op: string, { path, paths }: { path: string; paths?: string[] }) =>
+		op === 'fs.realpath'
+			? Promise.resolve({ paths })
+			: gone.has(path)
+				? Promise.reject(new AgentError('not_found', 'no such file'))
+				: Promise.resolve({ ok: true })
 } as unknown as AgentLike;
 beforeEach(() => {
 	db = testDb();

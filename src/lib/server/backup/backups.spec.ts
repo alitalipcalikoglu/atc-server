@@ -1058,7 +1058,16 @@ describe('a backup', () => {
 		expect(at('/srv/apps/*/releases/*')).toBeGreaterThan(-1);
 		// restic follows the last pattern that matches
 		expect(at('!/srv/apps/shop/releases/2')).toBeGreaterThan(at('/srv/apps/*/releases/*'));
-		expect(at('**/node_modules')).toBeGreaterThan(at('!/srv/apps/shop/releases/2'));
+		const modules = '/srv/apps/*/releases/**/node_modules';
+		expect(at(modules)).toBeGreaterThan(at('!/srv/apps/shop/releases/2'));
+		// an app that came built runs on the modules in its output
+		expect(at('!/srv/apps/*/releases/**/.output/server/node_modules')).toBeGreaterThan(at(modules));
+		// regression: every folder of that name was left out, also the ones of a site and of a folder
+		// the admin added, and nothing said so
+		expect(exclude.filter((p) => p.startsWith('**/'))).toEqual([]);
+		expect(
+			exclude.filter((p) => p.startsWith('/srv/sites/') && p.includes('node_modules'))
+		).toEqual([]);
 	});
 
 	it('marks failures, keeps going and fails the job when everything failed', async () => {
@@ -1136,6 +1145,11 @@ describe('a backup', () => {
 		expect(backupOutcome([part('ok', '1'), part('ok', '2')])).toBe('ok');
 		expect(backupOutcome([part('ok', '1'), part('failed', '2')])).toBe('partial');
 		expect(backupOutcome([part('failed', '1')])).toBe('failed');
+		// regression: a note beside it made a backup that saved nothing one that saved a part, and the
+		// older ones were thinned out
+		expect(backupOutcome([part('failed', '1'), { ...part('warning', '2'), remark: true }])).toBe(
+			'failed'
+		);
 		expect(partsWindow([part('ok', '3'), part('ok', '1')])).toEqual({
 			from: '2026-12-20T03:01:00.000Z',
 			to: '2026-12-20T03:03:30.000Z'

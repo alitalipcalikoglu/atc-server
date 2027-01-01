@@ -6,6 +6,7 @@ import { applyCaddy } from '#lib/server/caddy/load.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import type { Archive } from '#lib/server/backup/archive.js';
 import type { DbOrTx } from '#lib/server/db/index.js';
+import * as m from '#lib/paraglide/messages.js';
 import { mailDomain, mailAccount, mailAlias } from '#lib/server/db/schema.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 
@@ -31,7 +32,8 @@ export const mailPart: PanelPartOf = {
  * since has no mail in the volume that was put back (before: it stayed). Without it the
  * records of the backup are added to those here, and wait for a new set-up when there is none.
  */
-export function restoreMail(archive: Archive, t: DbOrTx, server: boolean): void {
+export function restoreMail(archive: Archive, t: DbOrTx, server: boolean): string[] {
+	const left: string[] = [];
 	if (server) {
 		const domains = archive.db.select({ d: mailDomain.domain }).from(mailDomain).all();
 		t.delete(mailAlias).run();
@@ -72,7 +74,10 @@ export function restoreMail(archive: Archive, t: DbOrTx, server: boolean): void 
 			.run();
 	}
 	for (const row of archive.db.select().from(mailAlias).all()) {
-		if (t.select().from(mailAccount).where(eq(mailAccount.address, row.source)).get()) continue;
+		if (t.select().from(mailAccount).where(eq(mailAccount.address, row.source)).get()) {
+			left.push(m.restore_missing_alias({ name: row.source }));
+			continue;
+		}
 		t.insert(mailAlias)
 			.values(row)
 			.onConflictDoUpdate({ target: mailAlias.source, set: row })
@@ -80,7 +85,7 @@ export function restoreMail(archive: Archive, t: DbOrTx, server: boolean): void 
 	}
 	const saved = getSetting('mail', archive.db);
 	const here = getSetting('mail', t);
-	if (!saved || !(server || here)) return;
+	if (!saved || !(server || here)) return left;
 	const relay = saved.relay
 		? { ...saved.relay, passwordEnc: archive.secret(saved.relay.passwordEnc) }
 		: null;
@@ -90,4 +95,5 @@ export function restoreMail(archive: Archive, t: DbOrTx, server: boolean): void 
 	// left as it is, the sending service too. Without it a server that may not send by itself would
 	// stop sending because a mailbox was brought back
 	else if (here && relay) setSetting('mail', { ...here, relay }, t);
+	return left;
 }

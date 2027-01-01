@@ -27,6 +27,7 @@ export async function panelUpdateJobs(
 			finishedAt: running ? null : (st.at ?? last.startedAt),
 			error: running || st.status === 'done' ? null : (st.error ?? st.status),
 			notReady: [],
+			warnings: [],
 			cancellable: false
 		}
 	];

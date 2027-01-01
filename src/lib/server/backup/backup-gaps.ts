@@ -30,7 +30,8 @@ import { listSites } from '#lib/server/sites/site-rows.js';
 import { DEPOT_STACK } from '#lib/shared/depot-stack.js';
 import { isNetwork, mountAt, parseMounts, type Mount } from '#lib/shared/node/disk-ask.js';
 
-const inside = (path: string, folder: string): boolean =>
+/** Whether a path is the folder or lies in it. */
+export const inside = (path: string, folder: string): boolean =>
 	folder === '/' || path === folder || path.startsWith(`${folder}/`);
 
 /** A pattern of restic as an expression for one whole path: `*` and `?` stay in a folder. */
@@ -90,6 +91,8 @@ export type GapFacts = {
 	plan: BackupPlan;
 	/** What the file part saves (filesSelection). */
 	selection: { paths: string[]; exclude: string[] };
+	/** Where those of its folders that are links lead: what lies there is saved as well. */
+	linked: readonly string[];
 	mounts: readonly Mount[];
 	/** The stacks and containers of the panel; none when Docker is left out of the plan. */
 	sources: readonly DockerSource[];
@@ -112,7 +115,11 @@ export type GapFacts = {
 
 /** The gaps, the ones that weigh most first; pure, so that each rule has its test. */
 export function findGaps(f: GapFacts): BackupGap[] {
-	const roots = [...f.selection.paths, ...f.sources.flatMap((s) => s.volumes.map((v) => v.path))];
+	const roots = [
+		...f.selection.paths,
+		...f.linked,
+		...f.sources.flatMap((s) => s.volumes.map((v) => v.path))
+	];
 	const deeper = (from: string, to: string) => {
 		const base = mountAt(f.mounts, from);
 		return f.mounts.filter(
@@ -283,7 +290,7 @@ const holdsAnything = (path: string): Promise<boolean> =>
 		() => true
 	);
 
-/** Where the folders really are: a link given to restic is saved as a link. */
+/** Where the folders really are: containers and mounts are known by that path. */
 async function realPaths(paths: readonly string[]): Promise<Map<string, string>> {
 	const asked = [...new Set(paths)].slice(0, 200);
 	if (asked.length === 0) return new Map();
@@ -355,11 +362,14 @@ export async function readGaps(
 		async (v) => ((await holdsAnything(v.mountpoint)) ? [v.name] : [])
 	);
 	const nameless = new Set(filled.flat());
+	const selection = folders
+		? scopeSelection(folders, listRepos(db), liveReleases(db))
+		: filesSelection(plan, listRepos(db), liveReleases(db), depotExcludes(db));
+	const leads = await realPaths(selection.paths);
 	return findGaps({
 		plan,
-		selection: folders
-			? scopeSelection(folders, listRepos(db), liveReleases(db))
-			: filesSelection(plan, listRepos(db), liveReleases(db), depotExcludes(db)),
+		selection,
+		linked: [...leads].flatMap(([path, to]) => (to === path ? [] : [to])),
 		mounts,
 		sources: d.sources.map((s) => ({
 			...s,

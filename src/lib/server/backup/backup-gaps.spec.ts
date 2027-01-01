@@ -21,6 +21,7 @@ const stack = (name: string, more: Partial<DockerSource> = {}): DockerSource => 
 const facts = (more: Partial<GapFacts> = {}): GapFacts => ({
 	plan: DEFAULT_PLAN,
 	selection: { paths: ['/srv/apps', '/srv/sites'], exclude: ['**/node_modules'] },
+	linked: [],
 	mounts: mounts(),
 	sources: [],
 	containers: [],

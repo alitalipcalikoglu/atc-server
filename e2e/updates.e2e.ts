@@ -93,7 +93,11 @@ ownTest('names the work that runs and offers to wait for it', async ({ own }) =>
 	const job = { id: 'e2e-held', kind: 'backup.run', status: 'running', startedAt: now };
 	await page.route('**/api/jobs', (r) =>
 		r.fulfill({
-			json: { jobs: [{ ...job, finishedAt: null, error: null, notReady: [], cancellable: true }] }
+			json: {
+				jobs: [
+					{ ...job, finishedAt: null, error: null, notReady: [], warnings: [], cancellable: true }
+				]
+			}
 		})
 	);
 	await page.goto('/settings?tab=updates');

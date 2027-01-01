@@ -81,6 +81,8 @@ export const journalStep = z.discriminatedUnion('op', [
 	}),
 	/** The containers of a stack the restore started. */
 	z.object({ ...base, op: z.literal('compose-down'), project: z.string(), dir: z.string() }),
+	/** Running containers that use a folder the restore replaces: started again on the one there. */
+	z.object({ ...base, op: z.literal('containers-restart'), names: z.array(z.string()) }),
 	/** The processes of an app the restore started. */
 	z.object({ ...base, op: z.literal('pm2-remove'), app: z.string() }),
 	/** The release records of an app or site, set aside under `aside` while the restore runs. */

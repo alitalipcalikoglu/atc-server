@@ -29,16 +29,16 @@ Son yedeği, sıradaki yedeğin zamanını, depoların boyutunu ve son çalışm
 
 Her yedek, seçilen her depoya sırayla şu parçaları yazar:
 
-1. **Dosyalar**: `/etc/atc-server`, `/etc/caddy`, panel verisi, uygulamalar, siteler ve plana eklenen klasörler. Panel veritabanının kopyası “Panel verileri” kapalıyken ve `*.db` gibi bir hariç tutma kuralı varken de alınır; yedek onsuz açılamaz. Docker yedekleniyorsa yığınların dosyaları da her zaman alınır.
+1. **Dosyalar**: `/etc/atc-server`, `/etc/caddy`, panel verisi, uygulamalar, siteler ve plana eklenen klasörler. Panel veritabanının kopyası “Panel verileri” kapalıyken ve `*.db` gibi bir hariç tutma kuralı varken de alınır; yedek onsuz açılamaz. Docker yedekleniyorsa yığınların dosyaları da her zaman alınır. Sunucunun kendi ayarları (güvenlik duvarı, SSH, kullanıcılar) panelin kayıtlarıyla birlikte her bütün yedekte vardır. Uygulamaların, sitelerin ya da eklediğiniz bir klasörün yerinde başka bir yere giden bir bağlantı varsa bağlantının gösterdiği klasörün dosyaları alınır; klasörlerin içindeki bağlantılar bağlantı olarak kalır.
 2. **Veritabanları**: paneldeki her yönetilen veritabanının dökümü (`pg_dump`, `mysqldump`, `mongodump`…).
 3. **Docker**: panelin yığınlarının ve kapsayıcılarının birimleri. Çalışan bir PostgreSQL, MySQL ya da MariaDB varsa bütün veritabanları ve kullanıcıları dökülür; durdurulmuşsa birimi olduğu gibi kopyalanır. Kök parolasını imajın rastgele ürettiği MySQL ve MariaDB'de (`MYSQL_RANDOM_ROOT_PASSWORD`) yalnız uygulamanın kendi veritabanı dökülebilir. Aynı sunucuda başka bir veritabanı da varsa panel onu adıyla uyarır ve birimin tamamını da kopyalar; yedek “uyarıyla” kapanır. Veritabanı imajın adından ve birimdeki dosyalardan tanınır: adı farklı imajlar (`bitnami/postgresql`, kendi imajınız) ve verisini başka bir yolda tutanlar (`/config`) da dökülür. Dökümü olmayan veri depoları (MongoDB, Elasticsearch, LevelDB, RocksDB, LMDB dosyaları tutan her kapsayıcı) çalışırken kopyalanır ve kopya “Tutarsız olabilir” etiketini taşır; tutarlı kopya için kapsayıcıyı plandaki durdurma listesine ekleyin.
 4. **Parça listesi**: bu yedeğin hangi anlık görüntülerden oluştuğunu yazan küçük bir anlık görüntü (`manifest` etiketli). Panel bunu kendi kayıtlarında da tutar; liste, panelin kayıtları olmadığında (başka bir sunucuya taşınma, kaybolan panel) parçaları doğru bir araya getirmek içindir. Anlık görüntüler listesinde görünmez, saklama politikası onu da diğerleri gibi siler.
 
-Dosyalardaki ve birimlerdeki SQLite veritabanları, SQLite'ın kendi yedekleme yöntemiyle, uygulama yazarken bile tutarlı kopyalanır. Sürekli yazılan bir veritabanı birkaç denemeden sonra tek seferde kopyalanır. Günlüğü WAL olan veritabanında uygulama bu sırada yazmaya devam eder. Günlüğü WAL olmayan (`delete`, `truncate`) veritabanında tek seferlik kopya bitene kadar hiçbir yazma tamamlanamaz; panel bu yüzden kopyanın süresini ölçer ve iki saniyeyi aşacaksa o dosyayı tek seferde kopyalamaz, yedeği uyarıyla kapatır ve nedenini yazar. Böyle bir uygulamada veritabanını WAL kipine alın (`PRAGMA journal_mode=WAL`).
+Dosyalardaki ve birimlerdeki SQLite veritabanları, SQLite'ın kendi yedekleme yöntemiyle, uygulama yazarken bile tutarlı kopyalanır. Sürekli yazılan bir veritabanı birkaç denemeden sonra tek seferde kopyalanır. Günlüğü WAL olan veritabanında uygulama bu sırada yazmaya devam eder. Günlüğü WAL olmayan (`delete`, `truncate`) veritabanında tek seferlik kopya bitene kadar hiçbir yazma tamamlanamaz; panel bu yüzden kopyanın süresini ölçer ve iki saniyeyi aşacaksa o dosyayı tek seferde kopyalamaz, yedeği uyarıyla kapatır ve nedenini yazar. Böyle bir uygulamada veritabanını WAL kipine alın (`PRAGMA journal_mode=WAL`). Veritabanı dosyasının adından değil içeriğinden tanınır, uzantısı alışılmadık olsa da bulunur. Panelin içine bakamadığı bir klasör yedeğin uyarılarında yazar.
 
 #### Yedeğe girmeyenler
 
-- **Yeniden üretilebilenler**: uygulamaların `node_modules`, `.cache` ve `.npm` klasörleri ile yayında olmayan sürümleri. Geri yükleme bağımlılıkları yeniden kurar.
+- **Yeniden üretilebilenler**: uygulamaların sürümlerindeki `node_modules`, `.cache` ve `.npm` klasörleri, uygulama ve site klasörünün hemen altındaki `.cache` ve `.npm` ile yayında olmayan sürümler. Geri yükleme bağımlılıkları yeniden kurar. Bu adı taşıyan bir klasör bir sitenin dosyalarında, yığının klasöründe ya da eklediğiniz bir klasördeyse yedeğe girer.
 - **Klasörün içine bağlanmış başka diskler**: yedek, bir klasörün bulunduğu dosya sisteminden çıkmaz. `/srv/apps/x/yuklemeler` ayrı bir diskse ya da ağdan bağlıysa içi kaydedilmez. Panel bunu [Yedekte olmayanlar](#yedekte-olmayanlar) sekmesinde gösterir ve yedeği uyarılı bitirir; oradan tek dokunuşla plana ekleyebilirsiniz.
 - **Önbellek işaretli klasörler**: içinde geçerli bir `CACHEDIR.TAG` dosyası bulunan klasörler atlanır.
 - **Yığınların dışarıdaki bağlama klasörleri**: Docker parçası adlandırılmış birimleri kaydeder. Compose dosyasındaki `/srv/veri:/data` gibi mutlak bir yol birim değildir ve kendiliğinden yedeğe girmez. Bu klasörler de [Yedekte olmayanlar](#yedekte-olmayanlar) sekmesinde görünür.
@@ -78,10 +78,14 @@ Her yedek bir anlık görüntüdür. Buradan açılır, içine bakılır ve geri
 Bir siteyi, uygulamayı, veritabanını ya da Docker yığınını ötekilere dokunmadan geri almak için:
 
 1. **Yedekler → Anlık görüntüler** sekmesinde istediğiniz günün yedeğini açın. Dosyalar bir klasöre çıkarılır; bu, yerindeki hiçbir şeyi değiştirmez.
-2. Açılan yedeğin **İçindekiler** sayfasında öğenin sekmesine (site, uygulama, veritabanı, Docker) geçin.
+2. Açılan yedeğin **İçindekiler** sayfasında öğenin sekmesine (site, uygulama, veritabanı, Docker, klasör) geçin.
 3. Öğenin satırındaki **Geri yükle…** neyin değişeceğini, neyin duracağını söyler ve onay ister. Silinmiş bir öğe de buradan geri gelir.
 4. Öğe sunucuda duruyorsa pencerede **Önce şimdiki halini yedekle** açık gelir. Veritabanının dökümü kendi **Yedekler** sekmesine, geri kalan her şeyin yedeği depoya yazılır. Bu yedek yedek planına bağlı değildir: yalnız yerine konacak olanı, uygulamada kullandığı veritabanıyla birlikte alır; plan onu kapsamasa da alınır. Yedek ile geri yükleme tek iştir: arada bir dağıtım yapılır, bir ayar, panel kaydı ya da sunucu yapılandırması değişirse geri yükleme durur ve bunu söyler. Klasörler geri yükleme bitene kadar panelin dosya yöneticisine kapalıdır; terminalden ya da SSH ile yapılan dosya değişikliği görülmez, o sırada yapmayın. Bu yedek eksiksiz değilse (okunamayan dosya, tutarsız kopya, uzak diske henüz ulaşmamış yükleme) hiçbir şey değiştirilmez ve neyin eksik olduğu yazılır. Dökümü olmayan bir veri deposunu (MongoDB gibi) çalıştıran yığın ya da kapsayıcı için önce onu plandaki durdurma listesine ekleyin; durdurularak alınan kopya tutarlıdır. Seçeneği kapatırsanız şimdiki hal geri getirilemez.
 5. Yalnız bir dosya gerekiyorsa **Dosyalarda aç…** ile çıkarılan klasöre gidin ve dosyayı yerine kopyalayın.
+
+**Klasörler** sekmesinde yedek planına eklediğiniz klasörler durur. Geri yüklemede klasörün bütünü yedektekiyle değişir; onu kullanan çalışan kapsayıcılar bu sırada durdurulup yeniden başlatılır. Kapsayıcı dışındaki programları panel bilmez, onları siz yeniden başlatın. Şu klasörler panelden değiştirilmez, dosyalarını açılmış yedekten kendiniz kopyalarsınız: sistemin ya da panelin klasörünü içerenler, üzerinde ya da içinde disk bağlı olanlar ve sunucuda bulunmayan bir Docker biriminin klasörü.
+
+Geri yükleme bittiği halde bir şey yerine gelmediyse iş **Bitti, eksik var** diye biter ve eksikleri sayar: örneğin VPN anahtarı farklı olduğu için gelmeyen cihazlar, uygulaması burada olmayan görevler ya da yığının kullandığı ama henüz geri yüklenmemiş klasörler. Aynı liste yedek geçmişinde de durur.
 
 Veritabanının verisini yerindekine dokunmadan görmek için **Veritabanları → (veritabanı) → Yedekler** sekmesindeki **Yeni veritabanına geri yükle…** kullanılır.
 
@@ -95,7 +99,7 @@ Bütün sunucuyu taşımak için:
 
 1. Yeni sunucuya paneli kurun ve Yedekler sayfasında eski sunucunun deposunu ekleyin.
 2. En yeni yedeğin dosyalarını açın, **İçindekiler**'e girin.
-3. **Bütün sunucu** sekmesinde **Hepsini geri yükle**'yi seçin. Öğeler bağlı oldukları sırayla gelir. Yüklenemeyen bir öğe ötekileri durdurmaz; sonunda adı ve nedeni yazar, tek başına yeniden denenebilir.
+3. **Bütün sunucu** sekmesinde **Hepsini geri yükle**'yi seçin. Öğeler bağlı oldukları sırayla gelir. Yüklenemeyen bir öğe ötekileri durdurmaz; sonunda adı ve nedeni yazar, tek başına yeniden denenebilir. Gelen öğelerden eksik kalan varsa o da sonunda yazar.
 4. **Sunucu ayarları** sekmesinden güvenlik duvarını, SSH'yi, fail2ban'ı, Linux kullanıcılarını ve sistem ayarlarını tek tek uygulayın. Her biri ayrı onay ister ve yalnızca eksik olanı ekler: hiçbir kural, kullanıcı, anahtar ya da yetki silinmez.
 5. Aynı sayfadaki listeyi tamamlayın: DNS kayıtları, panel kullanıcıları, API anahtarları, uzak diskler ve yedek depoları.
 6. **Anlık görüntüler** sekmesi eski sunucunun yedeklerini başka bir sunucunun yedekleri olarak gösterir. Eski sunucu artık yedek almıyorsa **Bu sunucunun say…** ile üstlenin, yoksa saklama kuralı o yedekleri hiç seyreltmez.
@@ -123,6 +127,7 @@ Mimari ya da sürüm değiştiren geri yükleme otomatik testlerde denenmiyor; y
 | Yedekte var | Nasıl geri gelir |
 | --- | --- |
 | Uygulamalar, siteler, veritabanları, Docker yığınları, panelin kendi kayıtları | **Hepsini geri yükle** ya da tek tek |
+| Yedek planına eklediğiniz klasörler | **Hepsini geri yükle** ya da **Klasörler** sekmesinden tek tek |
 | Güvenlik duvarı kuralları, SSH ayarları, fail2ban ayarları | **Sunucu ayarları**, ayrı onayla |
 | Linux kullanıcıları: ad, sudo yetkisi, açık SSH anahtarları, disk kotası | **Sunucu ayarları**, ayrı onayla; kullanıcılar parolasız oluşturulur |
 | Saat dilimi, takas alanının boyutu, otomatik güvenlik güncellemesi | **Sunucu ayarları**, ayrı onayla; takas yalnızca hiç yoksa oluşturulur |
@@ -135,6 +140,7 @@ Mimari ya da sürüm değiştiren geri yükleme otomatik testlerde denenmiyor; y
 | Sunucu adı, DNS sunucuları, dil ayarı | Sunucu › Ayarlar sayfasından yeniden verin |
 | Uzak disklerin ve imaj depolarının sunucudaki açık parola dosyaları | Panel bunları kendi veritabanında şifreli tutar; uzak diski yeniden bağladığınızda dosyalar yeniden yazılır |
 | Panel kullanıcıları ve API anahtarları | Yeniden açın ve oluşturun |
+| Yedek hizmetine ve panele eklenen öteki sunucular, verisi bırakılarak kaldırılan uygulamaların parolaları | Kayıtları yedekteki panel veritabanındadır ama bu sayfadan gelmez. Aynı makineyi yeniden kuruyorsanız [`atc restore`](#komut-satırından-geri-yükleme-atc-restore) ile bütün veritabanını geri yükleyin |
 
 ### Panel verilerini geri yükleme
 

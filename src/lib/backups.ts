@@ -204,6 +204,30 @@ export function snapshotKind(tags: readonly string[]): SnapshotKind {
 	return db ? { kind: 'db', id: db.slice(3) } : { kind: 'other' };
 }
 
+/**
+ * How an item of a restore stands in the kind of a run and in the tag of its backup: a path may hold
+ * what neither takes.
+ */
+export function itemKey(item: { kind: string; id: string }): string {
+	if (item.kind !== 'folder') return `${item.kind}:${item.id}`;
+	const coded = encodeURIComponent(item.id).replace(
+		/[_!'()*~]/g,
+		(c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+	);
+	// a tag holds 150 characters: of a longer path the end, which tells it from others
+	return `folder:${coded.replaceAll('%', '_').slice(-120)}`;
+}
+/** The name in such a key: the last part, or the path of a folder. */
+export function itemName(key: string): string {
+	const name = key.split(':').at(-1)!;
+	if (!key.startsWith('folder:')) return name;
+	try {
+		return decodeURIComponent(name.replace(/_(?=[0-9A-F]{2})/g, '%'));
+	} catch {
+		return name;
+	}
+}
+
 export type RunKind =
 	| { kind: 'files' | 'forget' | 'check' | 'restore' | 'backup' }
 	| { kind: 'backupStack' | 'backupBefore'; name: string }
@@ -226,9 +250,9 @@ export function runKind(kind: string): RunKind {
 		return { kind };
 	if (kind.startsWith('backup:stack:')) return { kind: 'backupStack', name: kind.slice(13) };
 	if (kind.startsWith('backup:before:'))
-		return { kind: 'backupBefore', name: kind.split(':').at(-1)! };
+		return { kind: 'backupBefore', name: itemName(kind.slice(14)) };
 	// the last part is the name: place:site:<id>, place:docker:stack:<name>
-	if (kind.startsWith('place:')) return { kind: 'place', name: kind.split(':').at(-1)! };
+	if (kind.startsWith('place:')) return { kind: 'place', name: itemName(kind.slice(6)) };
 	const docker = dockerName(kind);
 	if (docker) return { kind: 'docker', name: docker };
 	return kind.startsWith('db:') ? { kind: 'db', id: kind.slice(3) } : { kind: 'other' };

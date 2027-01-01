@@ -18,7 +18,7 @@ import {
 	utimes,
 	type FileHandle
 } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { isProtected } from '../protected-paths.ts';
 import { mountPoints } from '../mounts.ts';
 import { backup, DatabaseSync } from 'node:sqlite';
@@ -31,12 +31,18 @@ import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 const NAME = /\.(db|db3|sqlite|sqlite3|s3db)$/i;
 /** Files SQLite keeps beside a database; they mean nothing next to another copy of it. */
 const BESIDE = ['-wal', '-shm', '-journal'];
-const SKIP = new Set(['node_modules', '.git', '.cache', '.npm', '.before-deploy']);
+const SKIP = new Set(['.git', '.before-deploy']);
+/** What a backup leaves out of an app (MADE_AGAIN in backup-selection.ts), and only there. */
+const MADE_AGAIN = new Set(['node_modules', '.cache', '.npm']);
+/** Files of these kinds are no databases: they are not opened to find out. */
+const OTHER_KIND =
+	/\.(?:[cm]?[jt]sx?|json|map|css|html?|md|txt|log|php|py|rb|go|rs|java|vue|svelte|ya?ml|toml|xml|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp[34]|mkv|webm|mov|m4[av]|flac|ogg|wav|pdf|zip|gz|xz|zst|bz2|7z|tar|tgz|jar|so|dll|exe)$/i;
 const MAGIC = 'SQLite format 3\0';
 /** What the copies leave free on the disk. */
 const RESERVE = 512 * 1024 * 1024;
 const STEP_PAGES = 2000;
 type Found = { path: string; bytes: number };
+type Scan = { found: Found[]; unread: { path: string; error: string }[] };
 
 async function isDatabase(path: string): Promise<boolean> {
 	const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
@@ -50,35 +56,52 @@ async function isDatabase(path: string): Promise<boolean> {
 	}
 }
 
-/** SQLite files under a folder: by name, or by the log that lies beside one. Links are not followed. */
+/**
+ * SQLite files under a folder, or the one `root` is: by name, by the log that lies beside one, and
+ * any other file that begins as one does. Of those with a name of their own only the ones whose
+ * size a database can have (whole pages of at least 512 bytes) are opened: one in hundreds of the
+ * other files. Links are not followed. `unread`: folders nobody could look into.
+ */
 export async function findDatabases(
 	root: string,
 	left: (path: string) => boolean,
 	signal?: AbortSignal
-): Promise<Found[]> {
+): Promise<Scan> {
 	const out: Found[] = [];
+	const unread: Scan['unread'] = [];
+	const size = async (p: string) => (await lstat(p).catch(() => null))?.size ?? 0;
+	const add = async (path: string) =>
+		void out.push({ path, bytes: (await size(path)) + (await size(`${path}-wal`)) });
+	const mayBe = async (path: string, names: ReadonlySet<string>): Promise<boolean> => {
+		const name = basename(path);
+		if (NAME.test(name) || BESIDE.some((s) => names.has(name + s))) return true;
+		if (OTHER_KIND.test(name)) return false;
+		const bytes = await size(path);
+		return bytes > 0 && bytes % 512 === 0;
+	};
 	const walk = async (dir: string): Promise<void> => {
 		signal?.throwIfAborted();
-		const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+		const entries = await readdir(dir, { withFileTypes: true }).catch(
+			(e: NodeJS.ErrnoException) => {
+				// removed while it was looked for: nothing to copy
+				if (e.code !== 'ENOENT') unread.push({ path: dir, error: errMessage(e) });
+				return [];
+			}
+		);
 		const names = new Set(entries.map((e) => e.name));
 		for (const e of entries) {
 			const path = join(dir, e.name);
 			if (left(path)) continue;
 			if (e.isDirectory()) {
 				if (!SKIP.has(e.name) && !/\.(restoring|before)-/.test(e.name)) await walk(path);
-			} else if (
-				e.isFile() &&
-				(NAME.test(e.name) || BESIDE.some((s) => names.has(e.name + s))) &&
-				(await isDatabase(path))
-			) {
-				const size = async (p: string) => (await lstat(p).catch(() => null))?.size ?? 0;
-				out.push({ path, bytes: (await size(path)) + (await size(`${path}-wal`)) });
-			}
+			} else if (e.isFile() && (await mayBe(path, names)) && (await isDatabase(path)))
+				await add(path);
 		}
 	};
 	const st = await lstat(root).catch(() => null);
 	if (st?.isDirectory()) await walk(root);
-	return out;
+	else if (st?.isFile() && (await isDatabase(root))) await add(root);
+	return { found: out, unread };
 }
 
 const within = (path: string, dir: string) => path === dir || path.startsWith(`${dir}/`);
@@ -88,6 +111,14 @@ export const leftOut =
 	(path: string): boolean =>
 		exclude.some((dir) => within(path, dir)) &&
 		!keep.some((dir) => within(path, dir) || within(dir, path));
+
+/** What an app makes again: in its live release, and the caches beside its releases. */
+export const madeAgain =
+	(exclude: readonly string[], keep: readonly string[]) =>
+	(path: string): boolean =>
+		MADE_AGAIN.has(basename(path)) &&
+		(keep.some((dir) => within(path, dir)) ||
+			exclude.some((dir) => dirname(dir) === dirname(path)));
 
 /** The files this process holds open, by where they really are. */
 async function openFiles(): Promise<string[]> {
@@ -195,15 +226,20 @@ defineOp('sqlite.copies', async ({ roots, exclude, keep, target }, ctx) => {
 	await assertCopiesTarget(target);
 	await rm(target, { recursive: true, force: true });
 	const found = new Map<string, Found & { real: string }>();
+	const files: OpResult<'sqlite.copies'>['files'] = [];
+	const again = madeAgain(exclude, keep);
 	for (const root of roots) {
 		// the folder of all apps may itself be a link to another disk
 		const real = await realpath(root).catch(() => root);
 		const named = (path: string) => join(root, relative(real, path));
 		const left = leftOut([...exclude, target], keep);
-		for (const f of await findDatabases(real, (p) => left(named(p)), ctx.signal))
+		const scan = await findDatabases(real, (p) => left(named(p)) || again(named(p)), ctx.signal);
+		for (const f of scan.found)
 			found.set(named(f.path), { path: named(f.path), bytes: f.bytes, real: f.path });
+		// what may be in there is copied as it is found, and nobody would hear of it
+		for (const u of scan.unread)
+			files.push({ path: named(u.path), bytes: 0, error: `could not be looked into: ${u.error}` });
 	}
-	const files: OpResult<'sqlite.copies'>['files'] = [];
 	if (found.size === 0) return { files };
 	await mkdir(target, { recursive: true, mode: 0o700 });
 	for (const { real, ...f } of found.values()) {

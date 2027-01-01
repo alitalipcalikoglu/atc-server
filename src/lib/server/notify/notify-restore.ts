@@ -2,8 +2,19 @@
 import { eq } from 'drizzle-orm';
 import { without } from '#lib/without.js';
 import type { PanelPartOf } from '#lib/server/backup/panel-part.js';
+import { decryptSecret } from '#lib/server/crypto.js';
 import { notificationChannel, pushSubscription, user } from '#lib/server/db/schema.js';
+import * as m from '#lib/paraglide/messages.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
+
+/** Whether this server signs with the pair the browsers of the backup know. */
+function samePair(saved: string, here: string | undefined): boolean {
+	try {
+		return here !== undefined && decryptSecret(here) === saved;
+	} catch {
+		return false;
+	}
+}
 
 export const notificationsPart: PanelPartOf = {
 	tables: [
@@ -12,6 +23,7 @@ export const notificationsPart: PanelPartOf = {
 	],
 	settings: ['vapid_keys_enc', 'heartbeat_url_enc'],
 	copy: (archive, t) => {
+		const left: string[] = [];
 		for (const row of archive.db.select().from(notificationChannel).all()) {
 			// how the channel did here (last delivery, last error) is this server's
 			const value = {
@@ -54,7 +66,10 @@ export const notificationsPart: PanelPartOf = {
 						.values({ ...row, userId })
 						.onConflictDoNothing()
 						.run();
+				else left.push(row.id);
 			}
-		}
+		} else if (keys && !samePair(archive.reveal(keys), getSetting('vapid_keys_enc', t)))
+			for (const row of archive.db.select().from(pushSubscription).all()) left.push(row.id);
+		return left.length > 0 ? [m.restore_missing_push({ count: left.length })] : [];
 	}
 };

@@ -139,6 +139,21 @@ export function fakeAgent(
 					return { bytes: 2048, files: 3 } as never;
 				case 'sqlite.copies':
 					return { files: [] } as never;
+				case 'firewall.status':
+				case 'fail2ban.status':
+					return { installed: false } as never;
+				case 'ssh.config':
+					return { port: 22, permitRootLogin: 'no', passwordAuthentication: false } as never;
+				case 'users.list':
+					return { users: [] } as never;
+				case 'users.groups':
+					return { groups: [] } as never;
+				case 'system.settings':
+					return {
+						timezone: 'Etc/UTC',
+						swap: { totalBytes: 0 },
+						autoUpdates: { installed: false }
+					} as never;
 				case 'docker.exec':
 					o?.onEvent?.('log', { stream: 'out', line: 'done' });
 					return { exitCode: 0 } as never;

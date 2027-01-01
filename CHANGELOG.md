@@ -2,6 +2,22 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [Yayımlanmadı]
+
+### Eklenenler
+
+- **Klasörlerin geri yüklenmesi.** Yedek planına eklediğiniz klasörler açılmış yedekte **Klasörler** sekmesinde durur ve panelden geri yüklenir; **Hepsini geri yükle** de onları getirir. Daha önce yalnız dosyalarını elle kopyalayabiliyordunuz.
+- **Eksik biten geri yükleme.** Yerine gelmeyen bir şey varsa iş **Bitti, eksik var** diye biter ve adlarıyla sayar: posta yönlendirmesi, görev, VPN cihazı ve kuralı, tarayıcı bildirimi, SQLite veritabanı, klasör. Daha önce bunlar hiç yazılmıyor ya da yalnız günlükte kalıyordu.
+
+### Düzeltmeler
+
+- **Bağlantı olan klasörler yedeğe giriyor.** Uygulamaların ya da eklediğiniz bir klasörün yerinde başka bir diske giden bir bağlantı varsa yedekte yalnız bağlantı duruyor, dosyalar durmuyordu. Böyle bir kurulumunuz varsa güncelledikten sonra hemen yeni bir yedek alın.
+- **`node_modules`, `.cache` ve `.npm`.** Bu adı taşıyan klasörler sitelerin, yığınların ve eklediğiniz klasörlerin içindeyken de yedek dışında kalıyordu. Artık yalnız uygulamanın yeniden kurduğu klasörler atlanır.
+- **SQLite veritabanları.** Alışılmadık uzantılı bir veritabanı da bulunur ve tutarlı kopyalanır. İçine bakılamayan klasör yedeğin uyarılarında yazar.
+- **Sunucu ayarları.** "Panel verileri" kapalıyken de bütün yedeğe girer.
+- **Başarısız yedek.** Hiçbir parçası alınamayan bir yedek, yanında bir uyarı varsa "kısmen alındı" sayılıyor ve eski yedekler seyreltiliyordu.
+- **Açılmış yedek.** Okunamayan Docker kayıtlarının sayısı sayfada yazar. Elle yapılacaklar listesi yedek hizmetini, öteki sunucuları ve kaldırılmış uygulamaların parolalarını da sayar.
+
 ## [1.94.0] - 2027-01-01
 
 ### Eklenenler

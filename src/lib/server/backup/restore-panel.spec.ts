@@ -8,6 +8,7 @@ import {
 } from '#lib/server/db/schema.js';
 import type { RestoreContext } from '#lib/server/backup/restore-context.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
+import * as m from '#lib/paraglide/messages.js';
 import { PANEL_PARTS } from '#lib/restore.js';
 
 const host = vi.hoisted(() => ({ synced: 0, refuse: false }));
@@ -39,12 +40,18 @@ type Step = {
 	changed: Parameters<typeof putRowsBack>[2];
 };
 const steps: Step[] = [];
+let left: string[] = [];
 /** Encrypted for this server: what the backup holds was encrypted with the key of the old one. */
 const ctx = () =>
 	({
-		archive: { db: old, secret: (v: string) => v.replace('old-key', 'this-key') },
+		archive: {
+			db: old,
+			reveal: (v: string) => v,
+			secret: (v: string) => v.replace('old-key', 'this-key')
+		},
 		db: here,
 		emit: () => undefined,
+		missing: left,
 		undo: { saved: () => Promise.resolve(), write: (_: string, step: Step) => steps.push(step) }
 	}) as unknown as RestoreContext;
 const AT = '2026-01-02T03:04:05.000Z';
@@ -195,8 +202,11 @@ describe('records of the panel out of a backup', () => {
 		here = open();
 		setSetting('vapid_keys_enc', 'own', here);
 		setSetting('heartbeat_url_enc', 'own', here);
+		left = [];
 		await restorePanelPart(ctx(), 'notifications');
 		expect(getSetting('vapid_keys_enc', here)).toBe('own');
+		// regression: the browsers of the backup were passed over without a word
+		expect(left).toEqual([m.restore_missing_push({ count: 3 })]);
 		expect(getSetting('heartbeat_url_enc', here)).toBe('own');
 		expect(here.select().from(pushSubscription).all()).toEqual([]);
 	});

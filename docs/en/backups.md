@@ -29,16 +29,16 @@ It shows the last backup, the time of the next backup, the size of the repositor
 
 Every backup writes these parts, in order, to every chosen repository:
 
-1. **Files**: `/etc/atc-server`, `/etc/caddy`, the panel data, the apps, the sites and the folders added to the plan. A copy of the panel database is taken even when "Panel data" is off and when there is an exclude rule such as `*.db`. The backup cannot be opened without it. If Docker is backed up, the stacks' files are also always taken.
+1. **Files**: `/etc/atc-server`, `/etc/caddy`, the panel data, the apps, the sites and the folders added to the plan. A copy of the panel database is taken even when "Panel data" is off and when there is an exclude rule such as `*.db`. The backup cannot be opened without it. If Docker is backed up, the stacks' files are also always taken. The server's own settings (firewall, SSH, users) are in every whole backup, together with the panel's records. If the folder of the apps, of the sites or one you added is a link to another place, the files of the folder it leads to are taken. Links inside the folders stay links.
 2. **Databases**: the dump of every managed database in the panel (`pg_dump`, `mysqldump`, `mongodump`…).
 3. **Docker**: the volumes of the panel's stacks and containers. If a PostgreSQL, MySQL or MariaDB is running, all of its databases and users are dumped. If it has been stopped, its volume is copied as it is. For MySQL and MariaDB whose root password the image generates at random (`MYSQL_RANDOM_ROOT_PASSWORD`), only the app's own database can be dumped. If there is another database on the same server, the panel warns about it by name and copies the whole volume too. The backup closes "with warnings". A database is recognized from the image name and the files in the volume: images with different names (`bitnami/postgresql`, your own image) and those that keep their data in another path (`/config`) are also dumped. Data stores that have no dump (every container that holds MongoDB, Elasticsearch, LevelDB, RocksDB or LMDB files) are copied while they are running, and the copy carries the "May be inconsistent" label. For a consistent copy, add the container to the stop list in the plan.
 4. **The list of parts**: a small snapshot (with the `manifest` label) that writes which snapshots this backup is made of. The panel keeps this in its own records too. The list is for putting the parts together correctly when the panel's records are not there (a move to another server, a lost panel). It does not appear in the Snapshots list, and the retention policy deletes it like the others.
 
-SQLite databases in files and volumes are copied consistently with SQLite's own backup method, even while the app is writing. A database that is written to all the time is copied in one go after a few attempts. In a database whose journal is WAL, the app keeps writing meanwhile. In a database whose journal is not WAL (`delete`, `truncate`), no write can complete until the one-go copy ends. For this reason the panel measures how long the copy takes. If it would go over two seconds, it does not copy that file in one go. It closes the backup with warnings and writes the reason. In such an app, put the database in WAL mode (`PRAGMA journal_mode=WAL`).
+SQLite databases in files and volumes are copied consistently with SQLite's own backup method, even while the app is writing. A database that is written to all the time is copied in one go after a few attempts. In a database whose journal is WAL, the app keeps writing meanwhile. In a database whose journal is not WAL (`delete`, `truncate`), no write can complete until the one-go copy ends. For this reason the panel measures how long the copy takes. If it would go over two seconds, it does not copy that file in one go. It closes the backup with warnings and writes the reason. In such an app, put the database in WAL mode (`PRAGMA journal_mode=WAL`). A database is recognised by what the file holds, not by its name, so one with an unusual ending is found too. A folder the panel cannot look into is written in the warnings of the backup.
 
 #### What is not in a backup
 
-- **Things that can be produced again**: the apps' `node_modules`, `.cache` and `.npm` folders, and their releases that are not live. A restore installs the dependencies again.
+- **Things that can be produced again**: the `node_modules`, `.cache` and `.npm` folders in the releases of apps, `.cache` and `.npm` directly under the folder of an app or a site, and releases that are not live. A restore installs the dependencies again. A folder of such a name in the files of a site, in the folder of a stack or in a folder you added is in the backup.
 - **Other disks mounted inside a folder**: a backup does not leave the file system a folder is on. If `/srv/apps/x/uploads` is a separate disk, or is mounted from the network, what is inside is not saved. The panel shows this in the [Not backed up](#not-backed-up) tab and ends the backup with warnings. You can add it to the plan from there with one touch.
 - **Folders marked as cache**: folders that contain a valid `CACHEDIR.TAG` file are skipped.
 - **Mount folders outside the stacks**: the Docker part saves named volumes. An absolute path in the compose file such as `/srv/data:/data` is not a volume and does not enter the backup by itself. These folders also appear in the [Not backed up](#not-backed-up) tab.
@@ -78,10 +78,14 @@ Every backup is a snapshot. You open it, look inside and restore it from here.
 To bring back a site, an app, a database or a Docker stack without touching the others:
 
 1. In the **Backups → Snapshots** tab, open the backup of the day you want. The files are extracted to a folder. This changes nothing in place.
-2. On the **Contents** page of the opened backup, go to the item's tab (site, app, database, Docker).
+2. On the **Contents** page of the opened backup, go to the item's tab (site, app, database, Docker, folder).
 3. **Restore…** in the item's row says what will change and what will stop, and asks for confirmation. An item that was deleted also comes back from here.
 4. If the item is still on the server, **Back up the current state first** is on in the window. The database's dump is written to its own **Backups** tab, and the backup of everything else is written to the repository. This backup is not tied to the backup plan: it takes only what will be put in place, together with the database that the app uses. It is taken even if the plan does not cover it. The backup and the restore are one job: if a deploy is made in between, or a setting, a panel record or the server configuration changes, the restore stops and says so. The folders are closed to the panel's file manager until the restore ends. A file change made from the terminal or with SSH is not seen, so do not make one meanwhile. If this backup is not complete (a file that could not be read, an inconsistent copy, an upload that has not yet reached the remote disk), nothing is changed and what is missing is written. For a stack or container that runs a data store that has no dump (such as MongoDB), first add it to the stop list in the plan. A copy taken by stopping is consistent. If you turn the option off, the current state cannot be brought back.
 5. If you need only a file, go to the extracted folder with **Open in Files…** and copy the file into place.
+
+The **Folders** tab holds the folders you added to the backup plan. A restore replaces the whole folder with the one from the backup. Running containers that use it are stopped meanwhile and started again. The panel does not know of programs outside containers: restart those yourself. Some folders are not replaced from the panel, and you copy their files from the opened backup yourself: those that hold a folder of the system or the panel, those with a disk mounted on them or inside them, and the folder of a Docker volume that is not on the server.
+
+If a restore ends but something did not come back, the job ends as **Completed, something is missing** and lists it: for example devices that did not come because the VPN key is another one, tasks whose app is not here, or folders a stack uses that were not restored yet. The same list stays in the backup history.
 
 To see a database's data without touching the one in place, use **Restore to a new database…** in the **Databases → (database) → Backups** tab.
 
@@ -95,7 +99,7 @@ To move the whole server:
 
 1. Install the panel on the new server, and on the Backups page add the old server's repository.
 2. Open the files of the newest backup and go to **Contents**.
-3. In the **Whole server** tab, choose **Restore everything**. The items come in the order they depend on. An item that cannot be loaded does not stop the others. At the end it writes its name and the reason, and it can be tried again on its own.
+3. In the **Whole server** tab, choose **Restore everything**. The items come in the order they depend on. An item that cannot be loaded does not stop the others. At the end it writes its name and the reason, and it can be tried again on its own. What was left out of the items that came back is written at the end too.
 4. From the **Server settings** tab, apply the firewall, SSH, fail2ban, Linux users and system settings one by one. Each asks for a separate confirmation and adds only what is missing: no rule, user, key or permission is deleted.
 5. Complete the list on the same page: DNS records, panel users, API keys, remote disks and backup repositories.
 6. The **Snapshots** tab shows the old server's backups as the backups of another server. If the old server no longer takes backups, take them over with **Count as this server's…**. Otherwise the retention rule never thins out those backups.
@@ -123,6 +127,7 @@ A restore that changes architecture or version is not tried in the automatic tes
 | In the backup | How it comes back |
 | --- | --- |
 | Apps, sites, databases, Docker stacks, the panel's own records | **Restore everything**, or one by one |
+| Folders you added to the backup plan | **Restore everything**, or one by one from the **Folders** tab |
 | Firewall rules, SSH settings, fail2ban settings | **Server settings**, with a separate confirmation |
 | Linux users: name, sudo rights, SSH public keys, disk quota | **Server settings**, with a separate confirmation. Users are created without a password |
 | Time zone, size of the swap space, automatic security updates | **Server settings**, with a separate confirmation. Swap is created only if there is none at all |
@@ -135,6 +140,7 @@ A restore that changes architecture or version is not tried in the automatic tes
 | Server name, DNS servers, language setting | Give them again on the Server › Settings page |
 | The plain password files of remote disks and image registries on the server | The panel keeps them encrypted in its own database. When you mount the remote disk again, the files are written again |
 | Panel users and API keys | Open and create them again |
+| Other servers added to the backup service or to the panel, and the passwords of apps that were removed with their data kept | Their records are in the panel database in the backup but do not come back from this page. If you are setting up the same machine again, restore the whole database with [`atc restore`](#command-line-restore-atc-restore) |
 
 ### Restoring panel data
 

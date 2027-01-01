@@ -613,6 +613,11 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		expect(auditActions()).not.toContain('backups.place-all');
 		await page.getByRole('tab', { name: 'Sunucu ayarları' }).click();
 		await expect(page.locator('[data-testid="restore-item"][data-id="ssh"]')).toBeVisible();
+		// regression: a folder added to the plan was in the backup and nowhere on this page
+		await page.getByRole('tab', { name: 'Klasörler' }).click();
+		const folder = page.locator('[data-testid="restore-item"][data-id="/srv/extra"]');
+		await expect(folder).toBeVisible();
+		await expectNoOverflow(page);
 		await page.getByRole('tab', { name: 'Veritabanları' }).click();
 		const item = page.locator(`[data-testid="restore-item"][data-id="${DB_ID}"]`);
 		await expect(item).toContainText('Sunucuda var');
@@ -622,6 +627,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		const before = placed();
 		await item.getByRole('button', { name: 'Geri yükle…' }).click();
 		const place = page.getByRole('alertdialog');
+		await expect(place).toBeVisible();
 		await place.getByRole('button', { name: 'Vazgeç' }).click();
 		await expect(place).toHaveCount(0);
 		await expect(page.getByTestId('job-dialog')).toHaveCount(0);

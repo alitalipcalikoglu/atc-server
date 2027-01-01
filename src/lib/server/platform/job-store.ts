@@ -38,6 +38,7 @@ const toJob = (r: JobRow, lines: string[] = []): Job => ({
 	result: fromJson(r.result),
 	error: r.error,
 	notReady: (fromJson(r.notReady) as string[] | null) ?? [],
+	warnings: (fromJson(r.warnings) as string[] | null) ?? [],
 	cancellable: false
 });
 
@@ -70,6 +71,7 @@ export function dbJobStore(db: Db = getDb()): JobStore {
 					finishedAt: j.finishedAt,
 					error: j.error,
 					notReady: j.notReady.length > 0 ? toJson(j.notReady) : null,
+					warnings: j.warnings.length > 0 ? toJson(j.warnings) : null,
 					result: toJson(j.result),
 					dropped: j.dropped
 				})

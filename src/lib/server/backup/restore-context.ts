@@ -11,6 +11,7 @@ import type { Undo } from '#lib/server/backup/undo.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { notThere, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { mountsWithin, parseMounts } from '#lib/shared/node/disk-ask.js';
+import { realPathsBy } from '#lib/server/host/files.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export type RestoreContext = {
@@ -29,11 +30,23 @@ export type RestoreContext = {
 	/** Makes the names of temporary folders unique. */
 	stamp: string;
 	emit: (line: string) => void;
+	/**
+	 * What of the backup did not come back although the restore ends well, as sentences. Its outcome
+	 * is then a warning that names them (`lacks`).
+	 */
+	missing: string[];
+	/** Folders of the plan that came back before this item, in the same restore. */
+	folders: ReadonlySet<string>;
 	undo: Undo;
 	/** Runs after everything succeeded: what was set aside is deleted. */
 	finish: (() => Promise<unknown>)[];
 	runners: Runners;
 };
+/** Notes what of the backup is not there when the restore has ended, in its log and its outcome. */
+export function lacks(ctx: Pick<RestoreContext, 'emit' | 'missing'>, what: string): void {
+	ctx.emit(`!! ${what}`);
+	ctx.missing.push(what);
+}
 export const defaultAgent: AgentLike = agent;
 export { defaultRunners };
 
@@ -58,11 +71,12 @@ export const remove = (a: AgentLike, path: string): Promise<unknown> =>
  * now. Backups from before there were such copies have none.
  */
 export async function wholeSqlite(
-	{ a, emit }: Pick<RestoreContext, 'a' | 'emit'>,
+	ctx: Pick<RestoreContext, 'a' | 'emit' | 'missing'>,
 	root: string,
 	dir: string,
 	to: string
 ): Promise<void> {
+	const { a, emit } = ctx;
 	const from = `${root}${SQLITE_COPIES()}${dir}`;
 	if (!(await exists(a, from))) return;
 	const { files, skipped = [] } = await a.call(
@@ -71,9 +85,8 @@ export async function wholeSqlite(
 		{ timeoutMs: UNLIMITED_MS }
 	);
 	for (const f of files) emit(`-- SQLite ${f}`);
-	// said in the log of the restore: such a database is as the backup read it while it was written to
-	for (const s of skipped)
-		emit(`!! SQLite ${s.path} was not put back whole (${s.reason}): check this database`);
+	// such a database is as the backup read it while it was written to
+	for (const s of skipped) lacks(ctx, m.restore_missing_sqlite({ path: s.path, reason: s.reason }));
 }
 
 /** What is at `path` (`dev:ino`): a restore's undo removes only what it made. */
@@ -129,12 +142,14 @@ export async function setAside(ctx: RestoreContext, dir: string): Promise<void> 
  */
 export async function bringFolder(
 	ctx: RestoreContext,
-	dir: string
+	dir: string,
+	/** Where it goes when that is not where it was (the path is a link here), or what is copied. */
+	{ to = dir, source = dir }: { to?: string; source?: string } = {}
 ): Promise<{ found: boolean; at: string; put: () => Promise<void> }> {
 	const { a, undo, emit, archive, stamp } = ctx;
-	const from = `${archive.root}${dir}`;
-	const fresh = `${dir}${RESTORING}${stamp}`;
-	await assertNoMounts([dir]);
+	const from = `${archive.root}${source}`;
+	const fresh = `${to}${RESTORING}${stamp}`;
+	await assertNoMounts([to, ...(await realPathsBy(a)([to]))]);
 	const found = await exists(a, from);
 	if (found) {
 		emit(`-- copy ${from}`);
@@ -148,11 +163,11 @@ export async function bringFolder(
 		found,
 		at: fresh,
 		put: async () => {
-			if (await exists(a, dir)) await setAside(ctx, dir);
+			if (await exists(a, to)) await setAside(ctx, to);
 			// the copy keeps what it is when it moves in: the old folder, back in its place, never goes
 			const id = found ? await idOf(a, fresh) : undefined;
-			await undo.add(`remove ${dir}`, { op: 'remove', path: dir, ...(id ? { id } : {}) });
-			if (found) await a.call('fs.rename', { from: fresh, to: dir, overwrite: false });
+			await undo.add(`remove ${to}`, { op: 'remove', path: to, ...(id ? { id } : {}) });
+			if (found) await a.call('fs.rename', { from: fresh, to, overwrite: false });
 		}
 	};
 }

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -13,7 +13,8 @@ import {
 	repoFolder,
 	toSnapshot,
 	wipeRepoFolder,
-	resticProgress
+	resticProgress,
+	savedPaths
 } from './restic.ts';
 import { assetFor } from './restic-install.ts';
 import {
@@ -230,6 +231,40 @@ describe('backupArgs', () => {
 		const args = backupArgs({ ...p, parent: 'abcdef12' });
 		expect(args.slice(-4)).toEqual(['--parent', 'abcdef12', '--', '/srv/a']);
 		expect(backupArgs(p)).not.toContain('--parent');
+		const listed = backupArgs({ ...p, parent: 'abcdef12' }, true);
+		expect(listed.slice(-4)).toEqual(['--parent', 'abcdef12', '--files-from-raw', '{stdinFile}']);
+	});
+
+	// regression (analysis of 1.94.0): a folder moved to another disk with a link in its place was
+	// saved as the link alone, and the backup called good
+	it('gives restic what a link leads to, under the name that was asked for', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'atc-links-'));
+		try {
+			await mkdir(join(dir, 'disk/shop'), { recursive: true });
+			await writeFile(join(dir, 'disk/list.txt'), 'x');
+			await mkdir(join(dir, 'empty'));
+			const to = async (name: string, target: string) => {
+				await symlink(join(dir, target), join(dir, name));
+				return join(dir, name);
+			};
+			const plain = join(dir, 'disk');
+			expect(await savedPaths([plain, join(dir, 'none')])).toEqual({
+				paths: [plain, join(dir, 'none')],
+				lost: []
+			});
+			const apps = await to('apps', 'disk');
+			const file = await to('file', 'disk/list.txt');
+			const empty = await to('bare', 'empty');
+			const gone = await to('gone', 'nowhere');
+			const { paths, lost } = await savedPaths([apps, file, empty, gone]);
+			expect(paths.slice(0, 2).sort()).toEqual([join(apps, 'list.txt'), join(apps, 'shop')]);
+			expect(paths[2]).toBe(file);
+			expect(paths[3]).toMatch(/\/disk\/list\.txt$/);
+			expect(paths.slice(4)).toEqual([empty, gone]);
+			expect(lost).toEqual([`${gone}: a link that leads nowhere (ENOENT)`]);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 });
 

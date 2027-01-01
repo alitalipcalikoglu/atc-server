@@ -416,7 +416,7 @@ const dockerChoice = <K extends DockerSource['kind']>(kind: K, name: string) => 
 /** What the last backup found of Docker. */
 export function lastSources(db: Db): DockerSource[] {
 	const saved = getSetting('docker_sources_enc', db);
-	return saved ? parseDockerSources(decryptSecret(saved)) : [];
+	return saved ? parseDockerSources(decryptSecret(saved)).sources : [];
 }
 /** The panel's single containers as the last backup found them: the page does not ask Docker. */
 function knownContainers(db: Db): string[] {

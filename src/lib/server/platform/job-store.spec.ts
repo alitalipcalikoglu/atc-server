@@ -102,6 +102,7 @@ describe('jobs kept across a restart', () => {
 				result: null,
 				error: null,
 				notReady: [],
+				warnings: [],
 				cancellable: false
 			};
 		};
@@ -116,10 +117,11 @@ describe('jobs kept across a restart', () => {
 		expect(store.get('j5')).toBeUndefined();
 		expect(store.get('j6')).toBeDefined();
 		// and not the moment it ends either, though it began before all of them
-		store.finish({ ...one('long', 0), status: 'ok', finishedAt: at(1000), notReady: ['db'] });
+		const left = { notReady: ['db'], warnings: ['the alias info@'] };
+		store.finish({ ...one('long', 0), status: 'ok', finishedAt: at(1000), ...left });
 		expect(store.get('long')).toMatchObject({
 			status: 'ok',
-			notReady: ['db'],
+			...left,
 			lines: ['first line']
 		});
 		expect(store.get('j6')).toBeUndefined();

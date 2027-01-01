@@ -1,5 +1,6 @@
 import { tempDir } from '#lib/shared/temp-dir-testing.js';
 import {
+	chmodSync,
 	mkdirSync,
 	readFileSync,
 	symlinkSync,
@@ -63,6 +64,51 @@ describe('the folder the copies are put in', () => {
 });
 
 describe('copies of SQLite files', () => {
+	// regression (analysis of 1.94.0): a database without a usual ending that had no log beside it at
+	// that moment was copied while it was written to, and nobody heard of it
+	it('finds one by what it begins with, also where it is the asked path itself', async () => {
+		const path = join(root, 'data/store');
+		make(path, 3, false).close();
+		writeFileSync(join(root, 'data/text'), 'x'.repeat(1024));
+		const copies = (roots: string[]) =>
+			callOp('sqlite.copies', { roots, exclude: [], keep: [], target });
+		expect((await copies([root])).files.map((f) => f.path)).toEqual([path]);
+		expect((await copies([path])).files.map((f) => f.path)).toEqual([path]);
+		expect(count(join(target, path))).toBe(3);
+	});
+
+	it('leaves out the modules of an app and not those of anything else', async () => {
+		const live = join(root, 'releases/2');
+		const own = join(live, 'node_modules/x/cache.db');
+		const other = join(root, 'data/node_modules/x/data.db');
+		for (const path of [own, other]) {
+			mkdirSync(dirname(path), { recursive: true });
+			make(path, 1, false).close();
+		}
+		const { files } = await callOp('sqlite.copies', {
+			roots: [root],
+			exclude: [join(root, 'releases')],
+			keep: [live],
+			target
+		});
+		expect(files.map((f) => f.path)).toEqual([other]);
+	});
+
+	it.skipIf(process.getuid?.() === 0)('names a folder it cannot look into', async () => {
+		const shut = join(root, 'data/shut');
+		mkdirSync(shut, { mode: 0o000 });
+		const { files } = await callOp('sqlite.copies', {
+			roots: [root],
+			exclude: [],
+			keep: [],
+			target
+		});
+		chmodSync(shut, 0o700);
+		expect(files).toEqual([
+			{ path: shut, bytes: 0, error: expect.stringContaining('could not be looked into') as string }
+		]);
+	});
+
 	it('copies a database in use whole, its log included, at its own path below the target', async () => {
 		const path = join(root, 'data/app.db');
 		const db = make(path, 50);

@@ -38,6 +38,7 @@ import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { exists } from '#lib/server/backup/restore-context.js';
+import { startAgain } from '#lib/server/backup/restore-folder.js';
 import { applyCaddy } from '#lib/server/caddy/load.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 import type { JournalStep, UndoJournal } from '#lib/server/backup/undo.js';
@@ -225,6 +226,8 @@ export async function takeBack(
 			if (!(await exists(a, step.dir))) return;
 			await composeRun(a, { project: step.project, dir: step.dir, verb: 'down' });
 			return;
+		case 'containers-restart':
+			return startAgain(a, step.names);
 		case 'pm2-remove':
 			return inAppTurn(step.app, () => removeProcesses(step.app, a));
 		default:

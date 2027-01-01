@@ -17,6 +17,8 @@ import { rowHashes, type Hashes } from '#lib/server/backup/undo-merge.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { STACKS_DIR } from '#lib/server/docker/stacks.js';
 import { currentSiteRelease, siteDir } from '#lib/server/sites/site-deploy.js';
+import { itemKey } from '#lib/backups.js';
+import { realPathsBy } from '#lib/server/host/files.js';
 import { PANEL_PARTS, SERVER_PARTS, type RestoreKind } from '#lib/restore.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
 
@@ -46,7 +48,8 @@ export const foldersOf = (items: readonly Replaced[]): string[] => [
 	...ids(items, 'app').map((id) => `${APPS_DIR}/${id}`),
 	...ids(items, 'docker')
 		.flatMap((id) => stackName(id) ?? [])
-		.map((name) => `${STACKS_DIR()}/${name}`)
+		.map((name) => `${STACKS_DIR()}/${name}`),
+	...ids(items, 'folder')
 ];
 
 /** The backup before a restore of `items`; what is not on this server yet is left out. */
@@ -58,10 +61,12 @@ export async function scopeOf(
 	const there: string[] = [];
 	for (const folder of foldersOf(items)) if (await exists(a, folder)) there.push(folder);
 	const [only] = items;
+	// a mounted disk is known by where it really is
+	const real = there.length > 0 ? await realPathsBy(a)(there) : [];
 	return {
-		name: items.length === 1 ? `${only.kind}:${only.id}` : 'restore:all',
+		name: items.length === 1 ? itemKey(only) : 'restore:all',
 		// a disk in one of them is replaced with it, whether the plan knows of it or not
-		folders: [...new Set([...there, ...disksInside(there, await mountTable())])],
+		folders: [...new Set([...there, ...disksInside([...there, ...real], await mountTable())])],
 		databases: listDatabases(db).filter((d) => wanted.has(d.id)),
 		docker: new Set(ids(items, 'docker')),
 		// the panel's own records are in every backup; the server's settings are read only for these

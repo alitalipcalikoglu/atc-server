@@ -12,6 +12,17 @@ describe('job tray helpers', () => {
 		expect(jobState({ ...ok, notReady: [] }).tone).toBe('ok');
 	});
 
+	// regression: a restore that left something out ended like one that brought everything back
+	it('shows a job that left something out as such', () => {
+		const ok = { status: 'ok' as const, error: null, notReady: [] };
+		expect(jobState({ ...ok, warnings: ['the alias info@'] })).toEqual({
+			tone: 'warn',
+			text: m.job_incomplete()
+		});
+		expect(jobState({ ...ok, warnings: [] }).tone).toBe('ok');
+		expect(jobState({ ...ok, status: 'failed', warnings: ['x'] }).tone).not.toBe('warn');
+	});
+
 	it('labels known kinds, keeps the image name and falls back to the raw kind', () => {
 		expect(jobLabel('apt.upgrade')).toBe('Paket güncellemesi');
 		expect(jobLabel('docker.pull:nginx:1.27')).toBe('İmaj indirme: nginx:1.27');

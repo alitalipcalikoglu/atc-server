@@ -163,6 +163,8 @@ describe('a database restored from a backup', () => {
 			newerImages: false,
 			stamp: '20261224',
 			emit: () => undefined,
+			missing: [],
+			folders: new Set(),
 			undo,
 			finish: [],
 			runners: {} as RestoreContext['runners']

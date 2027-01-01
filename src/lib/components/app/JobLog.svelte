@@ -19,6 +19,8 @@
 		status: 'ok' | 'failed';
 		error: string | null;
 		notReady: string[];
+		/** Not there from a panel of an earlier version: the window may outlive an update. */
+		warnings?: string[];
 		result?: unknown;
 	};
 
@@ -47,7 +49,7 @@
 		stream.end ??
 			(listed && listed.status !== 'running'
 				? listed
-				: { status: 'running' as const, error: null, notReady: [] })
+				: { status: 'running' as const, error: null, notReady: [], warnings: [] })
 	);
 	const stoppable = $derived(job.status === 'running' && listed?.cancellable === true);
 	const badge = $derived(
@@ -115,6 +117,15 @@
 		{/if}
 	{:else if job.status === 'failed' && job.error === JOB_INTERRUPTED}
 		<Notice tone="warn" title={m.job_interrupted_desc()} testid="job-interrupted" />
+	{/if}
+	{#if job.status === 'ok' && job.warnings?.length}
+		<Notice tone="warn" title={m.job_incomplete_desc()} testid="job-incomplete">
+			<ul class="list-disc space-y-1 pl-5">
+				{#each job.warnings as line, i (i)}
+					<li>{line}</li>
+				{/each}
+			</ul>
+		</Notice>
 	{/if}
 	{#if job.status === 'ok' && job.notReady.length > 0}
 		<Notice

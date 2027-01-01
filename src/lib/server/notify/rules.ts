@@ -1,6 +1,6 @@
 // Rule evaluators: pure `evaluate*` functions turn facts into fire/resolve calls. What calls them, and
 // how often, is in panel/schedules.ts. Thresholds live in the `notify_rules` setting.
-import type { RunError } from '#lib/backups.js';
+import { runKind, type RunError } from '#lib/backups.js';
 import { HYSTERESIS_POINTS } from '#lib/notifications.js';
 import type { DeployOutcome } from '#lib/server/apps/deploy-context.js';
 import type { Db } from '#lib/server/db/index.js';
@@ -713,13 +713,14 @@ export function onBackupFinished(
 	// the user stopped it and knows
 	if (run.error === ('stopped' satisfies RunError)) return;
 	const { repo } = run;
+	const of = runKind(run.kind);
 	const label =
 		run.kind === 'backup'
 			? say('run_backup')
-			: /^backup:(stack|before):/.test(run.kind)
-				? say('run_backup_of', { name: run.kind.split(':').at(-1) ?? '' })
-				: run.kind.startsWith('place:')
-					? say('run_place', { name: run.kind.split(':').at(-1) ?? '' })
+			: of.kind === 'backupStack' || of.kind === 'backupBefore'
+				? say('run_backup_of', { name: of.name })
+				: of.kind === 'place'
+					? say('run_place', { name: of.name })
 					: run.kind === 'check'
 						? say('run_check')
 						: run.kind === 'restore'

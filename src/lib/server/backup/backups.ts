@@ -292,7 +292,8 @@ export function runBackup(
 					only
 				);
 				// a setting that cannot be read is no reason to go without a backup: the last copy stays
-				const settings = (only ? only.settings !== false : includeData)
+				// (small, and in the panel's records, which every whole backup takes whatever is switched off)
+				const settings = (only ? only.settings !== false : true)
 					? await copyServerSettings(db, deps.agent, now()).catch((e: unknown) => [
 							`not copied: ${errMessage(e)}`
 						])

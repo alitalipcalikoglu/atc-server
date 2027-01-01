@@ -32,7 +32,12 @@ import type { deploy } from '#lib/server/db/schema.js';
 import { getHook, getHookFor } from '#lib/server/apps/deploy-hooks.js';
 import { getGitAccount } from '#lib/server/git/git-accounts.js';
 import { follow } from '#lib/server/platform/jobs.js';
-import { bringFolder, exists, type RestoreContext } from '#lib/server/backup/restore-context.js';
+import {
+	bringFolder,
+	exists,
+	lacks,
+	type RestoreContext
+} from '#lib/server/backup/restore-context.js';
 import {
 	currentSiteRelease,
 	provisionSite,
@@ -218,7 +223,7 @@ export async function restoreLinkedSites(
 		}
 		const taken = domainConflicts(parseDomains(saved), listSites(db), saved.id, panelSite(), db);
 		if (taken.length) {
-			emit(`-- ${m.restore_note_site_skipped({ name: saved.name, domains: taken.join(', ') })}`);
+			lacks(ctx, m.restore_note_site_skipped({ name: saved.name, domains: taken.join(', ') }));
 			continue;
 		}
 		emit(`-- ${m.restore_note_site({ name: saved.name })}`);

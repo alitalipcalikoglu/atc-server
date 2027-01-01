@@ -1,6 +1,18 @@
 // The operations on a backup repository, each a run of restic (restic-run.ts).
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdir, open, readdir, rename, rm, rmdir, stat } from 'node:fs/promises';
+import {
+	chmod,
+	lstat,
+	mkdir,
+	open,
+	readdir,
+	realpath,
+	rename,
+	rm,
+	rmdir,
+	stat
+} from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import type {
 	OpParams,
@@ -202,8 +214,80 @@ defineOp('restic.wipe', async ({ repo }) => {
 	return { ok: true as const, path: repo.path };
 });
 
+/**
+ * What lies in a folder, without the disks mounted in it: each name given to restic by itself would
+ * bring along what `--one-file-system` leaves out.
+ */
+async function sameDisk(path: string): Promise<string[]> {
+	const names = await readdir(path);
+	const { dev } = await stat(path);
+	const own = await Promise.all(
+		names.map((name) =>
+			lstat(join(path, name)).then(
+				(st) => st.dev === dev,
+				// gone meanwhile, or not readable: restic says so
+				() => true
+			)
+		)
+	);
+	return names.filter((_, i) => own[i]);
+}
+
+/**
+ * What restic is given for these paths. A path that is itself a link is saved as the link alone,
+ * with no word of it: such a one is given by what lies in the folder it leads to, and its files are
+ * in the backup under the name that was asked for. A link to a file goes as it is found: by its name
+ * and by where it leads. `lost`: links that lead nowhere, or to a disk that does not answer.
+ */
+export async function savedPaths(
+	paths: readonly string[]
+): Promise<{ paths: string[]; lost: string[] }> {
+	const out: string[] = [];
+	const lost: string[] = [];
+	for (const path of paths) {
+		const link = await lstat(path).then(
+			(st) => st.isSymbolicLink(),
+			() => false
+		);
+		if (!link) {
+			out.push(path);
+			continue;
+		}
+		const names = await sameDisk(path).catch((e: NodeJS.ErrnoException) => {
+			if (e.code === 'ENOTDIR') return null;
+			// said, or a backup without what it led to would count as a good one
+			lost.push(`${path}: a link that leads nowhere (${e.code ?? e.message})`);
+			return [];
+		});
+		if (names === null) out.push(path, await realpath(path));
+		else if (names.length === 0) out.push(path);
+		else out.push(...names.map((name) => join(path, name)));
+	}
+	return { paths: out, lost };
+}
+
+/**
+ * The newest snapshot of the same kind, for a backup restic finds none for: it goes by the paths,
+ * and what lies in a folder is another list every day. Without one every file is read again.
+ */
+async function sameKind(p: OpParams<'restic.backup'>, signal: AbortSignal): Promise<string | null> {
+	// (the mark of the backup it was part of is another one each time)
+	const tags = p.tags.filter((t) => !t.startsWith('set:'));
+	const host = p.host ?? hostname();
+	let newest: ResticSnapshot | null = null;
+	await readSnapshots(p.repo, tags, signal, (s) => {
+		if (s.hostname === host && (!newest || Date.parse(s.time) > Date.parse(newest.time)))
+			newest = s;
+	}).catch(() => undefined);
+	return (newest as ResticSnapshot | null)?.id ?? null;
+}
+
 /** The arguments of a backup; a text to save is read from `{stdinFile}`, never put on argv. */
-export function backupArgs(p: OpParams<'restic.backup'>): string[] {
+export function backupArgs(
+	p: OpParams<'restic.backup'>,
+	/** The paths are in the file at `{stdinFile}`, each ended with a NUL (`savedPaths`). */
+	listed = false
+): string[] {
 	const args = ['backup', '--one-file-system', '--exclude-caches'];
 	for (const t of p.tags) args.push('--tag', t);
 	for (const e of p.exclude) args.push('--exclude', e);
@@ -221,7 +305,8 @@ export function backupArgs(p: OpParams<'restic.backup'>): string[] {
 	} else {
 		if (!p.paths.length) throw new AgentError('bad_request', 'paths or stdinCommand required');
 		if (p.parent) args.push('--parent', p.parent);
-		args.push('--', ...p.paths);
+		if (listed) args.push('--files-from-raw', '{stdinFile}');
+		else args.push('--', ...p.paths);
 	}
 	return args;
 }
@@ -238,8 +323,16 @@ export function markedExec(command: string[] | undefined): { command?: string[];
 
 defineOp('restic.backup', async (p, ctx) => {
 	const { command, mark } = markedExec(p.stdinCommand);
-	const args = backupArgs({ ...p, stdinCommand: command });
-	const warnings: string[] = [];
+	const { paths, lost } = await savedPaths(
+		p.stdinCommand || p.stdinText !== undefined ? [] : p.paths
+	);
+	const listed = paths.join('\0') !== p.paths.join('\0');
+	const parent = p.parent ?? (listed ? await sameKind(p, ctx.signal) : null);
+	const args = backupArgs(
+		{ ...p, stdinCommand: command, ...(parent ? { parent } : {}) },
+		listed && paths.length > 0
+	);
+	const warnings: string[] = [...lost];
 	let summary: Record<string, unknown> | null = null;
 	const stuck = new AbortController();
 	const stalled = (): boolean => stuck.signal.aborted && !ctx.signal.aborted;
@@ -252,7 +345,11 @@ defineOp('restic.backup', async (p, ctx) => {
 	const r = await runRestic(args, {
 		repo: p.repo,
 		envFile: p.stdinEnv,
-		...(p.stdinText !== undefined ? { stdinFile: p.stdinText } : {}),
+		...(p.stdinText !== undefined
+			? { stdinFile: p.stdinText }
+			: listed && paths.length > 0
+				? { stdinFile: paths.map((path) => `${path}\0`).join('') }
+				: {}),
 		timeoutMs: UNLIMITED_MS,
 		signal: AbortSignal.any([ctx.signal, stuck.signal]),
 		onJson: (j) => {

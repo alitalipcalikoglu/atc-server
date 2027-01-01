@@ -10,7 +10,13 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SaveFirst from './SaveFirst.svelte';
-	import { blockedInWhole, inWhole, type RestoreItem } from '#lib/restore.js';
+	import {
+		blockedInWhole,
+		inWhole,
+		RESTORE_AFTER,
+		type RestoreAfter,
+		type RestoreItem
+	} from '#lib/restore.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let {
@@ -35,15 +41,16 @@
 			value: String(whole.filter((i) => i.kind === kind).length)
 		}))
 	);
-	const after = [
-		m.restore_all_after_dns,
-		m.restore_all_after_server,
-		m.restore_all_after_users,
-		m.restore_all_after_disks,
-		m.restore_all_after_hooks,
-		m.restore_all_after_certs,
-		m.restore_all_after_missing
-	];
+	const after: Record<RestoreAfter, () => string> = {
+		dns: m.restore_all_after_dns,
+		server: m.restore_all_after_server,
+		users: m.restore_all_after_users,
+		disks: m.restore_all_after_disks,
+		depot: m.restore_all_after_depot,
+		hooks: m.restore_all_after_hooks,
+		certs: m.restore_all_after_certs,
+		missing: m.restore_all_after_missing
+	};
 	let asking = $state(false);
 	const blockedNames = $derived(blocked.map((i) => i.name).join(', '));
 </script>
@@ -75,8 +82,8 @@
 	</SectionCard>
 	<SectionCard title={m.restore_all_after_title()} layout="stack">
 		<ul class="list-disc space-y-1 pl-5 text-sm">
-			{#each after as line (line)}
-				<li>{line()}</li>
+			{#each RESTORE_AFTER as line (line)}
+				<li>{after[line]()}</li>
 			{/each}
 		</ul>
 	</SectionCard>

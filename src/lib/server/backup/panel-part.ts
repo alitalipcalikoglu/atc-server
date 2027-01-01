@@ -49,8 +49,11 @@ export type PanelPartOf = {
 	countedSettings?: readonly SettingKey[];
 	/** How many of the tables the page counts; one when left out. */
 	counted?: number;
-	/** Writes the rows and settings of the backup over those here. */
-	copy: (archive: Archive, t: DbOrTx) => void;
+	/**
+	 * Writes the rows and settings of the backup over those here. Returns what of the backup it left
+	 * out, as sentences: the restore ends with a warning that says so.
+	 */
+	copy: (archive: Archive, t: DbOrTx) => readonly string[] | void;
 	/** Makes the server follow the records; `emit` hears what did not. */
 	follow?: (db: Db, emit: (line: string) => void) => unknown;
 };

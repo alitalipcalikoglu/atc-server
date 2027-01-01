@@ -324,6 +324,8 @@ export type BackupPart = {
 	finishedAt: string;
 	/** A copy of a database's live files, without a dump: it may not be consistent. */
 	inconsistent?: boolean;
+	/** Says what is not as it should be and holds nothing: not a part that was saved. */
+	remark?: boolean;
 };
 
 /** success: every part saved; partial: some failed; failed: nothing usable was saved. */
@@ -336,7 +338,7 @@ export type BackupOutcome = 'ok' | 'warning' | 'partial' | 'failed';
 export function backupOutcome(parts: readonly BackupPart[]): BackupOutcome {
 	const failed = parts.filter((p) => p.status === 'failed').length;
 	if (failed === 0) return parts.some((p) => p.status === 'warning') ? 'warning' : 'ok';
-	return failed === parts.length ? 'failed' : 'partial';
+	return parts.every((p) => p.status === 'failed' || p.remark) ? 'failed' : 'partial';
 }
 
 /**

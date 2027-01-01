@@ -363,7 +363,11 @@ describe('the schemas a dump leaves out', () => {
 describe('parseDockerSources', () => {
 	it('keeps what reads, leaves out one damaged entry and refuses no list at all', () => {
 		const good = { kind: 'stack', name: 'shop', volumes: [], databases: [], later: 'field' };
-		expect(parseDockerSources(JSON.stringify([good, { kind: 'stack' }, null]))).toEqual([good]);
+		// regression: what did not read was left out without a word
+		expect(parseDockerSources(JSON.stringify([good, { kind: 'stack' }, null]))).toEqual({
+			sources: [good],
+			unreadable: 2
+		});
 		expect(() => parseDockerSources('{}')).toThrow();
 	});
 });

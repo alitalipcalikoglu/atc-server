@@ -14,6 +14,7 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	symlinkSync,
 	unlinkSync,
 	writeFileSync
 } from 'node:fs';
@@ -78,6 +79,7 @@ const run = (job: Job) => follow(job, (l) => lines.push(l));
 const volumePath = () => docker('volume', 'inspect', '-f', '{{.Mountpoint}}', VOLUME);
 
 let base = '';
+const LINK = () => `${base}/added`;
 let db: Db;
 let repo: BackupRepo;
 let siteId = '';
@@ -133,7 +135,8 @@ describe.skipIf(!ready)('a real backup, restored item by item', () => {
 				includeDatabases: true,
 				includeDocker: true,
 				// the server's other sites are none of this test's business
-				exclude: ['/srv/sites/*', `!/srv/sites/${NAME}`]
+				exclude: ['/srv/sites/*', `!/srv/sites/${NAME}`],
+				extraPaths: [LINK()]
 			},
 			db
 		);
@@ -157,6 +160,13 @@ describe.skipIf(!ready)('a real backup, restored item by item', () => {
 		writeFileSync(`${src}/index.html`, '<h1>saved</h1>\n');
 		writeFileSync(`${src}/about.html`, '<p>about</p>\n');
 		writeFileSync(`${src}/assets/blob.bin`, randomBytes(64 * 1024));
+		// regression: a folder of this name was left out everywhere, also in the files of a site
+		mkdirSync(`${src}/assets/node_modules/lib`, { recursive: true });
+		writeFileSync(`${src}/assets/node_modules/lib/index.js`, 'export default 1;\n');
+		// a folder the admin added that leads to another place
+		mkdirSync(`${base}/elsewhere/deep`, { recursive: true });
+		writeFileSync(`${base}/elsewhere/deep/photo.txt`, 'saved photo\n');
+		symlinkSync(`${base}/elsewhere`, LINK());
 		execFileSync('tar', ['-czf', `${base}/upload/site.tar.gz`, '-C', `${base}/upload`, 'www']);
 		const deployed = await runSiteDeploy(
 			site,
@@ -269,6 +279,17 @@ describe.skipIf(!ready)('a real backup, restored item by item', () => {
 		const loads = caddyCalls.filter((c) => c.op === 'caddy.config.load');
 		expect(JSON.stringify(loads.at(-1)?.params)).toContain(`${NAME}.test`);
 		expect(readdirSync('/srv/sites').filter((f) => f.startsWith(`${siteId}.`))).toEqual([]);
+	});
+
+	// regression: restic saved the link alone, and nothing in the panel brought an added folder back
+	it('brings back an added folder that is a link to another place', async () => {
+		writeFileSync(`${base}/elsewhere/deep/photo.txt`, 'changed\n');
+		writeFileSync(`${base}/elsewhere/new.txt`, 'not in the backup\n');
+		await run(restoreItem(opened(), { kind: 'folder', id: LINK() }, 'test', { db }));
+		expect(readFileSync(`${LINK()}/deep/photo.txt`, 'utf8')).toBe('saved photo\n');
+		expect(existsSync(`${base}/elsewhere/new.txt`)).toBe(false);
+		expect(realpathSync(LINK())).toBe(realpathSync(`${base}/elsewhere`));
+		expect(listRuns(1, db)[0]).toMatchObject({ status: 'ok', error: null });
 	});
 
 	it('brings back the volume of a container', async () => {

@@ -914,6 +914,8 @@ export const job = sqliteTable(
 		error: text('error'),
 		/** Names (JSON) of the services it started that were not ready when it ended; null: none. */
 		notReady: text('not_ready'),
+		/** What it left undone although it ended well, as sentences (JSON); null: nothing. */
+		warnings: text('warnings'),
 		/** JSON of what the job returned; null when it returned nothing or it did not serialize. */
 		result: text('result'),
 		/** Lines dropped from the front past the line cap. */

@@ -16,6 +16,8 @@ import {
 	presetFor,
 	retentionSummary,
 	runKind,
+	itemKey,
+	scopeTag,
 	runSeconds,
 	runTone,
 	snapshotKind
@@ -77,6 +79,16 @@ describe('backup helpers', () => {
 		expect(runKind('db:pg1')).toEqual({ kind: 'db', id: 'pg1' });
 		expect(runKind('forget')).toEqual({ kind: 'forget' });
 		expect(runKind('weird')).toEqual({ kind: 'other' });
+		// a folder by its path, in characters a tag and a kind take
+		const path = '/srv/çok özel/a_b:c (1)';
+		const key = itemKey({ kind: 'folder', id: path });
+		expect(key).toMatch(/^folder:[A-Za-z0-9._-]+$/);
+		expect(runKind(`place:${key}`)).toEqual({ kind: 'place', name: path });
+		expect(runKind(`backup:before:${key}`)).toEqual({ kind: 'backupBefore', name: path });
+		expect(scopeTag(itemKey({ kind: 'folder', id: `/${'ö'.repeat(900)}` })).length).toBeLessThan(
+			150
+		);
+		expect(itemKey({ kind: 'site', id: 'home' })).toBe('site:home');
 	});
 
 	it('measures run durations', () => {

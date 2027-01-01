@@ -12,7 +12,7 @@ import type { Db, DbOrTx } from '#lib/server/db/index.js';
 import { mailAccount, mailAlias, mailDomain, setting } from '#lib/server/db/schema.js';
 import { changedSince, mergeBack, rowHashes, type Hashes } from '#lib/server/backup/undo-merge.js';
 import { log } from '#lib/server/log.js';
-import type { RestoreContext } from '#lib/server/backup/restore-context.js';
+import { lacks, type RestoreContext } from '#lib/server/backup/restore-context.js';
 import { getSetting } from '#lib/server/settings.js';
 
 /** How many records of the part there are, as the page counts them. */
@@ -113,17 +113,19 @@ async function applyPart(
  */
 export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Promise<void> {
 	const { archive, db } = ctx;
-	db.transaction((tx) => {
+	const left = db.transaction((tx) => {
 		const t = tx;
 		const before = snapshotPart(part, t);
-		PARTS[part].copy(archive, t);
+		const left = PARTS[part].copy(archive, t);
 		// a failure from here on (here or in a later step) puts these records back and the server
 		// with them. Written in the same transaction as the records: after a power cut both are there
 		// or neither is
 		writeUndo(ctx, part, before, t);
+		return left;
 	});
 	await ctx.undo.saved();
 	await applyPart(part, db, ctx.emit);
+	for (const what of left ?? []) lacks(ctx, what);
 }
 
 const writeUndo = (ctx: RestoreContext, part: PanelPart, before: PartSnapshot, t: DbOrTx): void => {
@@ -250,9 +252,11 @@ const usedDomain = (domain: string, t: DbOrTx): boolean =>
 
 /** With the stack of the mail server: what the panel knows of it. The caller awaits `undo.saved()`. */
 export function putMailRecords(ctx: RestoreContext): void {
-	ctx.db.transaction((t) => {
+	const left = ctx.db.transaction((t) => {
 		const before = snapshotPart('mail', t);
-		restoreMail(ctx.archive, t, true);
+		const left = restoreMail(ctx.archive, t, true);
 		writeUndo(ctx, 'mail', before, t);
+		return left;
 	});
+	for (const what of left) lacks(ctx, what);
 }

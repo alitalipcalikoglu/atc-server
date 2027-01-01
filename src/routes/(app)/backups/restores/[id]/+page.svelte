@@ -14,10 +14,12 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatDateTime } from '#lib/format.js';
+	import { filesHref } from '#lib/files.js';
 	import { href } from '#lib/href.js';
 	import { RESTORE_TABS, type RestoreItem } from '#lib/restore.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -32,6 +34,7 @@
 		app: m.restore_tab_app,
 		database: m.restore_tab_database,
 		docker: m.restore_tab_docker,
+		folder: m.restore_tab_folder,
 		panel: m.restore_tab_panel,
 		server: m.restore_tab_server
 	};
@@ -41,6 +44,7 @@
 		app: m.restore_desc_app,
 		database: m.restore_desc_database,
 		docker: m.restore_desc_docker,
+		folder: m.restore_desc_folder,
 		panel: m.restore_desc_panel,
 		server: m.restore_desc_server
 	};
@@ -62,9 +66,11 @@
 			? m.restore_confirm_panel({ name: i.name })
 			: i.kind === 'server'
 				? m.restore_confirm_server({ name: i.name })
-				: i.exists
-					? m.restore_confirm_replace({ name: i.name })
-					: m.restore_confirm_new({ name: i.name });
+				: i.kind === 'folder' && i.exists
+					? m.restore_confirm_folder({ name: i.name })
+					: i.exists
+						? m.restore_confirm_replace({ name: i.name })
+						: m.restore_confirm_new({ name: i.name });
 </script>
 
 <PageTitle section={`${tabLabels[data.tab]()} · ${m.restore_title()} · ${m.nav_backups()}`} />
@@ -84,6 +90,14 @@
 		? m.restore_unread_docker_title()
 		: m.restore_unread_repo_title()}
 />
+
+{#if data.unreadable > 0}
+	<Notice
+		tone="warn"
+		title={m.restore_unreadable({ count: data.unreadable })}
+		testid="restore-unreadable"
+	/>
+{/if}
 
 {#snippet nameCell(i: RestoreItem)}
 	<span class="font-medium">{i.name}</span>
@@ -156,6 +170,11 @@
 							]}
 						>
 							{#snippet actions(i: RestoreItem)}
+								{#if i.blocked && i.files}
+									<Button variant="ghost" class="tap" href={href(filesHref(i.files))}>
+										{m.restore_folder_open()}
+									</Button>
+								{/if}
 								<Button
 									variant="outline"
 									class="tap"

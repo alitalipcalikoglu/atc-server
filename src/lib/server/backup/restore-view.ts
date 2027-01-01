@@ -17,9 +17,10 @@ import { listDatabases } from '#lib/server/databases/rows.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
 import { listSites, parseDomains } from '#lib/server/sites/site-rows.js';
-import { defaultAgent } from '#lib/server/backup/restore-context.js';
-import { archivedSources, dockerBlocked } from '#lib/server/backup/restore-docker-check.js';
+import { defaultAgent, exists } from '#lib/server/backup/restore-context.js';
+import { archivedDocker, dockerBlocked } from '#lib/server/backup/restore-docker-check.js';
 import { databaseBlocked } from '#lib/server/backup/restore-database.js';
+import { folderBlocked, savedFolders } from '#lib/server/backup/restore-folder.js';
 import { appBlocked, siteBlocked } from '#lib/server/backup/restore-files.js';
 import { usableParts } from '#lib/server/backup/restore-item.js';
 import { partsOfBackup, sameBackup } from '#lib/server/backup/backup-parts.js';
@@ -230,7 +231,8 @@ export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
 			const saved = snapshots.some((x) => x.tags.includes(id) && x.tags.includes(IMAGE_TAG));
 			return `${what}. ${saved ? m.restore_stack_image_saved() : m.restore_stack_image_built()}`;
 		};
-		for (const s of archivedSources(archive)) {
+		const docker = archivedDocker(archive);
+		for (const s of docker.sources) {
 			const id = sourceTag(s);
 			items.push({
 				kind: 'docker',
@@ -239,6 +241,18 @@ export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
 				detail: s.kind === 'stack' ? stackDetail(s, id) : (s.spec?.image ?? ''),
 				exists: now.docker.has(id),
 				blocked: held ?? dockerBlocked(s, snapshots, containers)
+			});
+		}
+		for (const path of savedFolders(archive)) {
+			const files = `${archive.root}${path}`;
+			items.push({
+				kind: 'folder',
+				id: path,
+				name: path,
+				detail: '',
+				exists: await exists(a, path),
+				blocked: await folderBlocked(archive, path, a),
+				...((await exists(a, files)) ? { files } : {})
 			});
 		}
 		for (const part of PANEL_PARTS)
@@ -268,7 +282,8 @@ export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
 			openedAt: run.startedAt,
 			path: archiveRoot(run),
 			items,
-			unread
+			unread,
+			unreadable: docker.unreadable
 		};
 	});
 }

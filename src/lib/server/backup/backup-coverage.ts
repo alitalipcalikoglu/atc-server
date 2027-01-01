@@ -3,19 +3,24 @@
 // Every table is in the nightly backup (the consistent copy of the whole database); the class says
 // what can be brought back on its own, without replacing the whole panel.
 
+import type { RestoreAfter } from '#lib/restore.js';
+
 export type Coverage =
 	/** A part of "Panel data" on the restore page (`PANEL_PARTS`). */
 	| { kind: 'part'; part: string }
 	/** Comes back with its item (an app, a site, a database, a stack). */
 	| { kind: 'item'; with: string }
-	/** Only with the whole panel database (full restore): no single restore yet. */
-	| { kind: 'whole' }
+	/**
+	 * Only with the whole panel database (`atc restore`): no single restore yet. `after`: the line of
+	 * the page that says so (RESTORE_AFTER).
+	 */
+	| { kind: 'whole'; after: RestoreAfter }
 	/** History, caches and state of this server: never brought back on its own, by design. */
 	| { kind: 'local' };
 
 const part = (p: string): Coverage => ({ kind: 'part', part: p });
 const item = (w: string): Coverage => ({ kind: 'item', with: w });
-const whole: Coverage = { kind: 'whole' };
+const whole = (after: RestoreAfter): Coverage => ({ kind: 'whole', after });
 const local: Coverage = { kind: 'local' };
 
 export const TABLE_COVERAGE: Record<string, Coverage> = {
@@ -34,13 +39,13 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	image_app: item('stack'),
 	store_template: part('templates'),
 	// the passwords of data whose app is gone: they stand for volumes of this server
-	store_kept: whole,
+	store_kept: whole('depot'),
 	uptime_check: part('uptime'),
 	task: part('tasks'),
-	remote_disk: whole,
-	backup_repo: whole,
+	remote_disk: whole('disks'),
+	backup_repo: whole('disks'),
 	// their backups lie on a disk of this server and are in no backup of it
-	depot_client: whole,
+	depot_client: whole('depot'),
 	dns_cert: part('dns'),
 	uploaded_cert: part('dns'),
 	vpn_device: part('vpn'),
@@ -51,10 +56,10 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	mail_alias: part('mail'),
 	// read again from the mailbox
 	mail_report: local,
-	api_key: whole,
-	remote_server: whole,
-	user: whole,
-	passkey: whole,
+	api_key: whole('users'),
+	remote_server: whole('depot'),
+	user: whole('users'),
+	passkey: whole('users'),
 	deploy: local,
 	deploy_recovery: local,
 	audit_log: local,

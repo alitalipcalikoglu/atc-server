@@ -20,7 +20,7 @@ import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import { partsOfBackup, sameBackup } from '#lib/server/backup/backup-parts.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { releaseName } from '#lib/server/apps/deploy-release.js';
-import { cancelJob, follow, startJob, type Job } from '#lib/server/platform/jobs.js';
+import { cancelJob, follow, noteWarnings, startJob, type Job } from '#lib/server/platform/jobs.js';
 import { invalidateListings } from '#lib/server/host/files-view.js';
 import {
 	defaultAgent,
@@ -30,6 +30,7 @@ import {
 } from '#lib/server/backup/restore-context.js';
 import { restoreDatabaseItem } from '#lib/server/backup/restore-database.js';
 import { restoreDockerItem } from '#lib/server/backup/restore-docker.js';
+import { restoreFolder } from '#lib/server/backup/restore-folder.js';
 import { restoreApp, restoreSite } from '#lib/server/backup/restore-files.js';
 import { restorePanelPart } from '#lib/server/backup/restore-panel.js';
 import { Undo } from '#lib/server/backup/undo.js';
@@ -43,7 +44,7 @@ import { holdMail } from '#lib/server/mail/turn.js';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { putServerPart, serverCopyOf } from '#lib/server/backup/server-copy.js';
 import { PANEL_PARTS, SERVER_PARTS, type PanelPart, type RestoreKind } from '#lib/restore.js';
-import { damagedDump, isOriginTag } from '#lib/backups.js';
+import { damagedDump, isOriginTag, itemKey } from '#lib/backups.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import type { Runners } from '#lib/server/apps/deploy-jobs.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -105,6 +106,7 @@ const work: Record<RestoreKind, (ctx: RestoreContext, id: string) => Promise<voi
 	app: restoreApp,
 	database: restoreDatabaseItem,
 	docker: restoreDockerItem,
+	folder: restoreFolder,
 	panel: (ctx, id) => {
 		const part = PANEL_PARTS.find((p) => p === id);
 		if (!part) throw new Error(m.restore_error_gone());
@@ -113,7 +115,7 @@ const work: Record<RestoreKind, (ctx: RestoreContext, id: string) => Promise<voi
 	server: (ctx, id) => {
 		const part = SERVER_PARTS.find((p) => p === id);
 		if (!part) throw new Error(m.restore_error_gone());
-		return putServerPart(part, serverCopyOf(ctx.archive.db), ctx.emit);
+		return putServerPart(part, serverCopyOf(ctx.archive.db), ctx);
 	}
 };
 
@@ -149,6 +151,8 @@ type Opened = {
 	signal: AbortSignal;
 	/** The repository's snapshots, read once for all the items of one restore. */
 	listed: () => Promise<ResticSnapshot[]>;
+	/** Folders that came back in this restore already. */
+	folders?: ReadonlySet<string>;
 };
 
 /** Reads the snapshot list on first use only: a restore of many items asks the repository once. */
@@ -173,19 +177,20 @@ export function snapshotsOnce(
 }
 
 /** One item back in its place, as a run of its own; it is all there afterwards or all as before. */
-const place = (o: Opened, item: Item): Promise<{ ok: true }> =>
+type Placed = { ok: true; missing: string[] };
+const place = (o: Opened, item: Item): Promise<Placed> =>
 	touchesMail(`place:${item.kind}:${item.id}`)
 		? holdMail(() => placeNow(o, item))
 		: placeNow(o, item);
 
-async function placeNow(o: Opened, item: Item): Promise<{ ok: true }> {
+async function placeNow(o: Opened, item: Item): Promise<Placed> {
 	const { run, archive, emit, deps } = o;
 	const db = deps.db ?? getDb();
 	const now = deps.now ?? (() => new Date());
 	const repo = run.repoId ? getRepo(run.repoId, db) : null;
 	const needsRepo = item.kind === 'database' || item.kind === 'docker';
 	const all = needsRepo && repo ? await o.listed() : [];
-	const kind = `place:${item.kind}:${item.id}`;
+	const kind = `place:${itemKey(item)}`;
 	// a restore cut short earlier is taken back first: one journal at a time, and its folders may be
 	// the ones this restore would set aside
 	const agentOfPlace = deps.agent ?? defaultAgent;
@@ -221,6 +226,8 @@ async function placeNow(o: Opened, item: Item): Promise<{ ok: true }> {
 		newerImages: item.newerImages ?? false,
 		stamp: releaseName(now()),
 		emit,
+		missing: [],
+		folders: o.folders ?? new Set(),
 		undo,
 		finish: [],
 		runners: deps.runners ?? defaultRunners
@@ -260,10 +267,16 @@ async function placeNow(o: Opened, item: Item): Promise<{ ok: true }> {
 				() => null,
 				(e: unknown) => errMessage(e)
 			);
+			const result: Placed = { ok: true, missing: ctx.missing };
+			noteWarnings(ctx.missing);
+			// what did not come back is part of the outcome: a line in the log alone is read by nobody
+			const incomplete = ctx.missing.length
+				? { status: 'warning' as const, error: ctx.missing.join(' ') }
+				: {};
 			if (ended === null) {
 				for (const step of ctx.finish)
 					await step().catch((e: unknown) => emit(`-- cleanup: ${errMessage(e)}`));
-				return { result: { ok: true as const }, record: { snapshotId: run.snapshotId } };
+				return { result, record: { snapshotId: run.snapshotId, ...incomplete } };
 			}
 			// the restore is in place, but its end is not on the disk: the folders set aside stay, and
 			// the admin hears that it did not end cleanly
@@ -280,11 +293,11 @@ async function placeNow(o: Opened, item: Item): Promise<{ ok: true }> {
 				{ db }
 			);
 			return {
-				result: { ok: true as const },
+				result,
 				record: {
 					snapshotId: run.snapshotId,
 					status: 'warning' as const,
-					error: m.restore_unsettled({ error: ended })
+					error: [m.restore_unsettled({ error: ended }), ...ctx.missing].join(' ')
 				}
 			};
 		}
@@ -393,6 +406,8 @@ const ORDER: readonly (RestoreKind | `panel:${PanelPart}`)[] = [
 	'panel:settings',
 	'panel:git',
 	'panel:templates',
+	// before what uses them
+	'folder',
 	'database',
 	'docker',
 	'app',
@@ -433,6 +448,8 @@ export function restoreAll(
 					(archive) =>
 						afterSaving(run, items, deps, emit, signal, async () => {
 							const failed: string[] = [];
+							const missing: string[] = [];
+							const folders = new Set<string>();
 							const list = inOrder(items);
 							const listed = snapshotsOnce(run, deps);
 							for (const [n, item] of list.entries()) {
@@ -441,7 +458,14 @@ export function restoreAll(
 									throw new Error(JOB_STOPPED);
 								}
 								emit(`== ${n + 1}/${list.length} ${item.name}`);
-								await place({ run, archive, actor, deps, emit, signal, listed }, item).catch(
+								await place(
+									{ run, archive, actor, deps, emit, signal, listed, folders },
+									item
+								).then(
+									(placed) => {
+										missing.push(...placed.missing);
+										if (item.kind === 'folder') folders.add(item.id);
+									},
 									(e: unknown) => {
 										failed.push(`${item.name}: ${errMessage(e)}`);
 									}
@@ -451,9 +475,10 @@ export function restoreAll(
 							emit(
 								m.restore_all_summary({ done: list.length - failed.length, total: list.length })
 							);
+							if (missing.length) emit(m.restore_all_missing({ list: missing.join(' ') }));
 							if (failed.length)
 								throw new Error(m.restore_all_failed({ list: failed.join(' · ') }));
-							return { ok: true };
+							return { ok: true, missing };
 						}),
 					deps.agent ?? defaultAgent
 				)

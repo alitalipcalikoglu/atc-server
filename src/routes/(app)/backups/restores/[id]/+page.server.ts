@@ -32,6 +32,7 @@ export const load: PageServerLoad = async (event) => {
 			path: run.log.split('\n')[0] ?? '',
 			items: [],
 			unread: null,
+			unreadable: 0,
 			failed: errMessage(e)
 		})
 	);
@@ -46,7 +47,8 @@ const saveFirst = z
 const fields = z
 	.object({
 		kind: z.enum(RESTORE_KINDS),
-		id: z.string().min(1).max(160),
+		/** The longest is the path of a folder. */
+		id: z.string().min(1).max(4096),
 		newerImages: z
 			.enum(['0', '1'])
 			.default('0')

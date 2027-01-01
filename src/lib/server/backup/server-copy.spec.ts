@@ -133,7 +133,12 @@ describe('server settings in a backup', () => {
 			rules: [rule('22/tcp'), rule('81')]
 		};
 		const lines: string[] = [];
-		await putServerPart('firewall', serverCopyOf(db), (l) => lines.push(l), agent);
+		await putServerPart(
+			'firewall',
+			serverCopyOf(db),
+			{ emit: (l) => lines.push(l), missing: [] },
+			agent
+		);
 		expect(calls).toEqual([
 			['firewall.rule.add', { action: 'deny', port: '3306', proto: 'tcp' }],
 			[
@@ -154,36 +159,57 @@ describe('server settings in a backup', () => {
 		const waiting = { deadline: '2026-12-24T10:10:00.000Z', armedAt: '2026-12-24T10:00:00.000Z' };
 		const lines: string[] = [];
 		answers['firewall.status'] = { ...firewall, rules: [rule('22/tcp')], undo: waiting };
-		await putServerPart('firewall', serverCopyOf(db), (l) => lines.push(l), agent);
+		await putServerPart(
+			'firewall',
+			serverCopyOf(db),
+			{ emit: (l) => lines.push(l), missing: [] },
+			agent
+		);
 		expect(lines.filter((l) => l.includes('5 dakika deneme süresinde'))).toHaveLength(1);
 		lines.length = 0;
 		answers['ssh.config'] = { ...ssh, port: 22 };
 		answers['ssh.config.set'] = { ...ssh, undo: waiting };
-		await putServerPart('ssh', serverCopyOf(db), (l) => lines.push(l), agent);
+		await putServerPart(
+			'ssh',
+			serverCopyOf(db),
+			{ emit: (l) => lines.push(l), missing: [] },
+			agent
+		);
 		expect(lines.filter((l) => l.includes('10 dakika deneme süresinde'))).toHaveLength(1);
 		// settings that shut nobody out are not on trial: nothing is said
 		lines.length = 0;
 		answers['ssh.config.set'] = { ...ssh };
-		await putServerPart('ssh', serverCopyOf(db), (l) => lines.push(l), agent);
+		await putServerPart(
+			'ssh',
+			serverCopyOf(db),
+			{ emit: (l) => lines.push(l), missing: [] },
+			agent
+		);
 		expect(lines.some((l) => l.includes('deneme süresinde'))).toBe(false);
 	});
 
 	it('sends SSH only what differs; the agent refuses what would lock everybody out', async () => {
 		await copyServerSettings(db, agent);
 		answers['ssh.config'] = { ...ssh, port: 22 };
-		await putServerPart('ssh', serverCopyOf(db), () => {}, agent);
+		await putServerPart('ssh', serverCopyOf(db), { emit: () => {}, missing: [] }, agent);
 		expect(calls).toEqual([['ssh.config.set', { port: 2222, passwordAuthentication: false }]]);
 		answers['ssh.config.set'] = new Error('nobody could sign in');
-		await expect(putServerPart('ssh', serverCopyOf(db), () => {}, agent)).rejects.toThrow('nobody');
+		await expect(
+			putServerPart('ssh', serverCopyOf(db), { emit: () => {}, missing: [] }, agent)
+		).rejects.toThrow('nobody');
 	});
 
 	it('needs fail2ban installed, and a copy at all', async () => {
 		await copyServerSettings(db, agent);
 		const copy = serverCopyOf(db);
 		answers['fail2ban.status'] = { ...f2b, installed: false, config: null };
-		await expect(putServerPart('fail2ban', copy, () => {}, agent)).rejects.toThrow('fail2ban');
+		await expect(
+			putServerPart('fail2ban', copy, { emit: () => {}, missing: [] }, agent)
+		).rejects.toThrow('fail2ban');
 		expect(calls).toEqual([]);
-		await expect(putServerPart('ssh', null, () => {}, agent)).rejects.toThrow();
+		await expect(
+			putServerPart('ssh', null, { emit: () => {}, missing: [] }, agent)
+		).rejects.toThrow();
 	});
 
 	it('reads application profiles and refuses rules on an interface', () => {
@@ -240,7 +266,7 @@ describe('server settings in a backup', () => {
 				}) as AgentLike['call']
 			};
 			const lines: string[] = [];
-			await putServerPart('users', copy, (l) => lines.push(l), there);
+			await putServerPart('users', copy, { emit: (l) => lines.push(l), missing: [] }, there);
 			expect(calls).toEqual([
 				['ssh.keys.add', { user: 'root', key: KEY }],
 				['users.setSudo', { name: 'ali', sudo: true }],
@@ -260,7 +286,7 @@ describe('server settings in a backup', () => {
 			const copy = serverCopyOf(db);
 			answers['quota.status'] = { mount: '/', fstype: 'ext4', tools: true, state: 'off' };
 			const lines: string[] = [];
-			await putServerPart('users', copy, (l) => lines.push(l), agent);
+			await putServerPart('users', copy, { emit: (l) => lines.push(l), missing: [] }, agent);
 			expect(calls.some(([op]) => op === 'quota.set')).toBe(false);
 			expect(lines.some((l) => l.includes('Disk kotası bu sunucuda açık değil'))).toBe(true);
 		});
@@ -268,14 +294,14 @@ describe('server settings in a backup', () => {
 		it('set the time zone and the patches as in the backup, swap only where there is none', async () => {
 			await copyServerSettings(db, agent);
 			const copy = serverCopyOf(db);
-			await putServerPart('system', copy, () => {}, agent);
+			await putServerPart('system', copy, { emit: () => {}, missing: [] }, agent);
 			expect(calls).toEqual([]);
 			answers['system.settings'] = {
 				timezone: 'Etc/UTC',
 				swap: { totalBytes: 512 * 2 ** 20, usedBytes: 0, file: '/swapfile' },
 				autoUpdates: { installed: true, enabled: false }
 			};
-			await putServerPart('system', copy, () => {}, agent);
+			await putServerPart('system', copy, { emit: () => {}, missing: [] }, agent);
 			expect(calls).toEqual([
 				['system.setTimezone', { timezone: 'Europe/Istanbul' }],
 				['system.setAutoUpdates', { enabled: true }]
@@ -286,15 +312,19 @@ describe('server settings in a backup', () => {
 				swap: { totalBytes: 0, usedBytes: 0, file: null },
 				autoUpdates: { installed: false, enabled: false }
 			};
-			await putServerPart('system', copy, () => {}, agent);
+			await putServerPart('system', copy, { emit: () => {}, missing: [] }, agent);
 			expect(calls).toEqual([['system.setSwap', { sizeBytes: 2 * 2 ** 30 }]]);
 		});
 
 		it('are not offered from a copy of before they were taken', async () => {
 			await copyServerSettings(db, agent);
 			const old = { ...serverCopyOf(db)!, users: undefined, system: undefined };
-			await expect(putServerPart('users', old, () => {}, agent)).rejects.toThrow();
-			await expect(putServerPart('system', old, () => {}, agent)).rejects.toThrow();
+			await expect(
+				putServerPart('users', old, { emit: () => {}, missing: [] }, agent)
+			).rejects.toThrow();
+			await expect(
+				putServerPart('system', old, { emit: () => {}, missing: [] }, agent)
+			).rejects.toThrow();
 		});
 	});
 });

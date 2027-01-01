@@ -9,6 +9,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	readdirSync,
+	readlinkSync,
 	renameSync,
 	rmSync,
 	writeFileSync
@@ -166,9 +167,13 @@ export async function call(op: string, params: unknown, opts?: unknown): Promise
 			return { paths: (params as { paths: string[] }).paths };
 		case 'fs.stat': {
 			const path = real((params as { path: string }).path);
-			if (!existsSync(path)) throw new AgentError('not_found', 'not found');
-			const st = lstatSync(path, { bigint: true });
-			return { id: `${st.dev}:${st.ino}` };
+			const st = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+			if (!st) throw new AgentError('not_found', 'not found');
+			return {
+				id: `${st.dev}:${st.ino}`,
+				type: st.isSymbolicLink() ? 'symlink' : st.isDirectory() ? 'directory' : 'file',
+				...(st.isSymbolicLink() ? { target: readlinkSync(path) } : {})
+			};
 		}
 		case 'fs.read':
 			return { content: readFileSync(real((params as { path: string }).path), 'utf8') };

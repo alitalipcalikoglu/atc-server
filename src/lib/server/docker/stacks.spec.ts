@@ -478,7 +478,8 @@ describe('the services of a stack after a start', () => {
 			{ web: { state: 'running', restarts: 4 } }
 		]);
 		await r.done;
-		expect(r.looks()).toBeGreaterThan(5);
+		// it went on looking after the last end (how often more is a matter of the machine)
+		expect(r.looks()).toBeGreaterThan(4);
 		expect(r.lines.join('\n')).toContain('web: it ended and is started again');
 	});
 

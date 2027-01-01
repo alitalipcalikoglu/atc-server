@@ -13,6 +13,8 @@ export type JobSummary = {
 	error: string | null;
 	/** Services it started whose health check had not settled when it ended. */
 	notReady: string[];
+	/** What it left undone although it ended well, as sentences. */
+	warnings: string[];
 	/** The user may stop it. */
 	cancellable: boolean;
 };
@@ -58,8 +60,12 @@ export const jobFailed = (j: Pick<JobSummary, 'status' | 'error'>): boolean =>
 	j.status === 'failed' && j.error !== JOB_STOPPED && j.error !== JOB_INTERRUPTED;
 /** Badge of a job. */
 export function jobState(
-	j: Pick<JobSummary, 'status' | 'error'> & { notReady?: readonly string[] }
+	j: Pick<JobSummary, 'status' | 'error'> & {
+		notReady?: readonly string[];
+		warnings?: readonly string[];
+	}
 ): { tone: Tone; text: string } {
+	if (j.status === 'ok' && j.warnings?.length) return { tone: 'warn', text: m.job_incomplete() };
 	if (j.status === 'ok' && j.notReady?.length) return { tone: 'warn', text: m.job_not_ready() };
 	if (j.status === 'failed' && j.error === JOB_INTERRUPTED)
 		return { tone: 'warn', text: m.job_interrupted() };

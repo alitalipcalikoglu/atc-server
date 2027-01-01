@@ -24,6 +24,7 @@ import { getSetting, setSetting, type SettingValue } from '#lib/server/settings.
 import type { FirewallRule } from '#lib/shared/agent/ops.js';
 import type { ServerPart } from '#lib/restore.js';
 import { UNDO_MINUTES } from '#lib/shared/undo.js';
+import { lacks, type RestoreContext } from '#lib/server/backup/restore-context.js';
 import * as m from '#lib/paraglide/messages.js';
 import { errMessage } from '#lib/shared/error-message.js';
 
@@ -208,9 +209,10 @@ export function ruleInput(r: SavedRule): FirewallRuleInput[] | null {
 export async function putServerPart(
 	part: ServerPart,
 	copy: ServerCopy | null,
-	emit: (line: string) => void,
+	ctx: Pick<RestoreContext, 'emit' | 'missing'>,
 	agent?: AgentLike
 ): Promise<void> {
+	const { emit } = ctx;
 	const d = { agent };
 	const gone = () => new Error(m.restore_error_gone());
 	if (part === 'firewall') {
@@ -234,7 +236,7 @@ export async function putServerPart(
 			for (const input of inputs) await addFirewallRule(input, d);
 		}
 		if (saved.active && !now.active) await setFirewall(true, d);
-		for (const line of skipped) emit(m.restore_note_rule_skipped({ rule: line }));
+		for (const line of skipped) lacks(ctx, m.restore_note_rule_skipped({ rule: line }));
 		// what can shut somebody out waits to be kept here as anywhere else: said where it is read
 		if ((await firewallStatus(d)).undo)
 			emit(m.restore_note_trial({ minutes: UNDO_MINUTES.firewall }));
@@ -259,7 +261,7 @@ export async function putServerPart(
 		if (set.undo) emit(m.restore_note_trial({ minutes: UNDO_MINUTES.ssh }));
 		return;
 	}
-	if (part === 'users') return putUsers(copy?.users ?? null, emit, d, gone);
+	if (part === 'users') return putUsers(copy?.users ?? null, ctx, d, gone);
 	if (part === 'system') return putSystem(copy?.system ?? null, emit, d, gone);
 	const saved = copy?.fail2ban;
 	if (!saved) throw gone();
@@ -274,18 +276,19 @@ export async function putServerPart(
  */
 async function putUsers(
 	saved: SavedUser[] | null,
-	emit: (line: string) => void,
+	ctx: Pick<RestoreContext, 'emit' | 'missing'>,
 	d: Deps,
 	gone: () => Error
 ): Promise<void> {
 	if (!saved) throw gone();
+	const { emit } = ctx;
 	const a = d.agent ?? liveAgent;
 	const now = await listShellUsers(d);
 	const quota = saved.some((u) => u.limitMb !== null)
 		? await quotaStatus(d).catch(() => null)
 		: null;
 	const limits = quota?.state === 'on' ? await quotaUsage(d).catch(() => null) : null;
-	if (saved.some((u) => u.limitMb !== null) && !limits) emit(m.restore_note_quota_off());
+	if (saved.some((u) => u.limitMb !== null) && !limits) lacks(ctx, m.restore_note_quota_off());
 	for (const u of saved) {
 		const here = now.find((n) => n.name === u.name);
 		if (!here) {

@@ -83,16 +83,20 @@ const dockerSource = z.looseObject({
 
 /**
  * The kept list of sources, also out of a backup of another version. An entry that does not read is
- * left out and written to the log: one of them must not hide the others.
+ * left out and counted: one of them must not hide the others, and the page says that it is missing.
  */
-export function parseDockerSources(text: string): DockerSource[] {
+export function parseDockerSources(text: string): {
+	sources: DockerSource[];
+	unreadable: number;
+} {
 	const list = z.array(z.unknown()).parse(JSON.parse(text));
-	return list.flatMap((entry) => {
+	const sources = list.flatMap((entry) => {
 		const r = dockerSource.safeParse(entry);
 		if (r.success) return [r.data as unknown as DockerSource];
 		log.warn({ problems: r.error.issues.length }, 'docker source of a backup unreadable, left out');
 		return [];
 	});
+	return { sources, unreadable: list.length - sources.length };
 }
 
 /** The last part of an image's name, without tag and digest. */

@@ -688,6 +688,8 @@ ownTest(
 		await expect(job).toContainText('Bitti, hazır değil');
 		await expect(job.getByTestId('job-not-ready')).toContainText('sonuçlanmadı: grafana');
 		await noHorizontalOverflow(page);
+		// (an answer without the field: a window open since before an update)
+		await expect(job.getByTestId('job-incomplete')).toHaveCount(0);
 		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		await result.getByRole('button', { name: 'Parolaları aldım, kapat' }).click();
 

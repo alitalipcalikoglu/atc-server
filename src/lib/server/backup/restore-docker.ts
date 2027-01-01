@@ -3,6 +3,8 @@
 import { pinsOf } from '#lib/server/docker/image-pins.js';
 import { CONTENT_TAG_PREFIX, IMAGE_TAG, markedWith } from '#lib/backups.js';
 import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
+import { foldersLeft } from '#lib/server/backup/restore-folder.js';
+import { realPathsBy } from '#lib/server/host/files.js';
 import * as m from '#lib/paraglide/messages.js';
 import {
 	type DockerDatabase,
@@ -23,6 +25,7 @@ import {
 	remove,
 	type RestoreContext,
 	setAside,
+	lacks,
 	wholeSqlite
 } from '#lib/server/backup/restore-context.js';
 import { journalDefinition } from '#lib/server/backup/restore-docker-back.js';
@@ -506,7 +509,9 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		throw new Error(
 			m.restore_error_outside_volume({ names: elsewhere.join(', '), count: elsewhere.length })
 		);
-	await assertNoMounts(source.databases.flatMap((d) => d.folders ?? []));
+	const folders = source.databases.flatMap((d) => d.folders ?? []);
+	if (folders.length > 0)
+		await assertNoMounts([...folders, ...(await realPathsBy(ctx.a)(folders))]);
 	const { name } = source;
 	const dir = `${STACKS_DIR()}/${name}`;
 	const next: Definition =
@@ -557,6 +562,12 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	await setPresentAside(ctx, source, dir, currentRow !== undefined, got);
 	await putNew(ctx, source, next, putStack, got);
 	await startMail();
+	const used = await Promise.all((await containersOf(next)).map((c) => inspectContainer(c.id)));
+	const left = await foldersLeft(
+		ctx,
+		used.flatMap((d) => d.mounts)
+	);
+	if (left.length > 0) lacks(ctx, m.restore_missing_folders({ name, paths: left.join(', ') }));
 	await restoreLinkedSites(
 		ctx,
 		(s) =>

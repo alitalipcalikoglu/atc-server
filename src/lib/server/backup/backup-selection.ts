@@ -29,6 +29,23 @@ export const SET_ASIDE = '.before-';
 
 export const RESTORE_DIR = () => `${config.DATA_DIR}/restores`;
 
+/**
+ * What an app makes again when it is installed: out of its releases, and the caches beside them.
+ * Nowhere else: in the output of a site, an added folder or the files of a stack a folder of that
+ * name is part of the data, and nothing would bring it back. Of an app that came built, the modules
+ * in its output are what it runs on.
+ */
+const MADE_AGAIN = [
+	`${APPS_DIR}/*/releases/**/node_modules`,
+	...['.cache', '.npm'].flatMap((name) => [
+		`${APPS_DIR}/*/${name}`,
+		`${APPS_DIR}/*/releases/**/${name}`,
+		`${SITES_DIR}/*/${name}`
+	]),
+	`!${APPS_DIR}/*/releases/**/.output/server/node_modules`,
+	`!${APPS_DIR}/*/releases/**/.next/standalone/node_modules`
+];
+
 // ---- what gets backed up -----------------------------------------------------------------------
 export function filesSelection(
 	plan: BackupPlan,
@@ -66,9 +83,7 @@ export function filesSelection(
 		`${SITES_DIR}/*/releases/*`,
 		...live.map((dir) => `!${dir}`),
 		// after the live releases, or their modules would come along: the last match counts
-		'**/node_modules',
-		'**/.cache',
-		'**/.npm',
+		...MADE_AGAIN,
 		...repoExcludes(repos),
 		...others,
 		...plan.exclude,
@@ -93,9 +108,9 @@ export function scopeSelection(
 			...SENSITIVE_PATHS,
 			...[APPS_DIR, SITES_DIR].flatMap((dir) => [
 				`${dir}/*/releases/*`,
-				...live.filter((l) => l.startsWith(`${dir}/`)).map((l) => `!${l}`),
-				`${dir}/**/node_modules`
+				...live.filter((l) => l.startsWith(`${dir}/`)).map((l) => `!${l}`)
 			]),
+			...MADE_AGAIN,
 			...repoExcludes(repos)
 		]
 	};

@@ -35,6 +35,8 @@ export type Job = {
 	error: string | null;
 	/** Services it started whose health check had not settled when it ended (`noteNotReady`). */
 	notReady: string[];
+	/** What it left undone although it ended well, as sentences (`noteWarnings`). */
+	warnings: string[];
 	/** The user may stop it (cancelJob). */
 	cancellable: boolean;
 };
@@ -43,7 +45,7 @@ export type JobEvent =
 	| { type: 'line'; line: string }
 	| ({ type: 'end'; status: Exclude<JobStatus, 'running'> } & Pick<
 			Job,
-			'result' | 'error' | 'notReady'
+			'result' | 'error' | 'notReady' | 'warnings'
 	  >);
 
 export class JobConflictError extends Error {
@@ -157,7 +159,7 @@ export const listJobs = (): Omit<Job, 'lines' | 'dropped' | 'result'>[] => {
 	const seen = new Set(live.map((j) => j.id));
 	const kept = (stored((s) => s.list(KEEP_FINISHED)) ?? []).filter((j) => !seen.has(j.id));
 	return [...kept.reverse(), ...live].map(
-		({ id, kind, startedAt, finishedAt, status, error, notReady, cancellable }) => ({
+		({ id, kind, startedAt, finishedAt, status, error, notReady, warnings, cancellable }) => ({
 			id,
 			kind,
 			startedAt,
@@ -165,6 +167,7 @@ export const listJobs = (): Omit<Job, 'lines' | 'dropped' | 'result'>[] => {
 			status,
 			error,
 			notReady,
+			warnings,
 			cancellable
 		})
 	);
@@ -204,6 +207,7 @@ export function startAnyJob(
 		result: null,
 		error: null,
 		notReady: [],
+		warnings: [],
 		cancellable: opts.cancellable ?? false
 	};
 	jobs.set(job.id, job);
@@ -284,7 +288,8 @@ export function startAnyJob(
 			write();
 			store?.finish(job);
 		});
-		notify(job.id, { type: 'end', status, result, error, notReady: job.notReady });
+		const { notReady, warnings } = job;
+		notify(job.id, { type: 'end', status, result, error, notReady, warnings });
 		for (const fn of jobHooks.finished) {
 			// a hook must not break the job bookkeeping, and must not fail unseen either: the next
 			// deploy in the line is started by one
@@ -342,6 +347,15 @@ function addNotReady(job: Job | undefined, services: readonly string[]): void {
  */
 export const noteNotReady = (services: readonly string[]): void =>
 	addNotReady(inJob.getStore(), services);
+function addWarnings(job: Job | undefined, lines: readonly string[]): void {
+	if (job) job.warnings = [...new Set([...job.warnings, ...lines])];
+}
+/**
+ * Called from inside a job that did its work but had to leave something out: it ends as done, and
+ * says what is missing where the outcome is read, not only in the lines of its log.
+ */
+export const noteWarnings = (lines: readonly string[]): void =>
+	addWarnings(inJob.getStore(), lines);
 const bySignal = new WeakMap<AbortSignal, Job>();
 
 /** Asks a running job to stop; false when it has ended or cannot be stopped. */
@@ -367,8 +381,8 @@ export function observeJob(
 	if (replay) replay([...job.lines]);
 	else for (const line of job.lines) fn({ type: 'line', line });
 	if (job.status !== 'running') {
-		const { status, result, error, notReady } = job;
-		fn({ type: 'end', status, result, error, notReady });
+		const { status, result, error, notReady, warnings } = job;
+		fn({ type: 'end', status, result, error, notReady, warnings });
 		return () => {};
 	}
 	let set = listeners.get(id);
@@ -414,6 +428,7 @@ export function follow(job: Job, emit: (line: string) => void): Promise<unknown>
 			if (e.type === 'line') emit(e.line);
 			else if (e.status === 'ok') {
 				addNotReady(outer, e.notReady);
+				addWarnings(outer, e.warnings);
 				done(e.result);
 			} else fail(new Error(e.error ?? e.status));
 		});
