@@ -23,6 +23,7 @@
 		UPDATE_POLL_MS,
 		type UpdateRunView
 	} from '#lib/updates.js';
+	import { HEALTH_TIMEOUT_MS } from '#lib/restart-wait.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let {
@@ -58,7 +59,11 @@
 		const poll = async (): Promise<void> => {
 			let outcome: ReturnType<typeof pollOutcome>;
 			try {
-				const res = await fetch(`/api/updates/${id}`, { cache: 'no-store' });
+				const res = await fetch(`/api/updates/${id}`, {
+					cache: 'no-store',
+					// Caddy holds a request while the panel starts again: it is said before that
+					signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS)
+				});
 				outcome = pollOutcome(res.status, res.ok ? await res.json() : null);
 			} catch {
 				outcome = { kind: 'restarting' };

@@ -11,7 +11,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Düzeltmeler
 
-- **Güncelleme sırasında panel.** Güncelleme paneli yeniden başlatırken başka bir sayfaya geçen, "Sunucuya ulaşılamıyor" ekranına düşüyordu. İstekler artık panel açılana kadar en çok 15 saniye bekler. Düzeltme bu sürüm kurulduktan sonraki güncellemelerde görülür.
+- **Güncelleme sırasında panel.** Güncelleme paneli yeniden başlatırken başka bir sayfaya geçen, "Sunucuya ulaşılamıyor" ekranına düşüyordu. İstekler artık panel açılana kadar en çok 15 saniye bekler. Panele ya da bir uygulamaya ulaşmış istek, bağlantısı kopsa da ikinci kez gönderilmez. Düzeltme bu sürüm kurulduktan sonraki güncellemelerde görülür.
 - **Kısa donma.** Sunucu üç saniye kadar donduğunda ağ diskleri bir dakikaya kadar "yanıt vermiyor" sayılabiliyordu. Uyuyan bir disk de günde bir sorulduğunda her gün daha uzun süre beklemeye alınıyordu.
 - **Yedek penceresi.** "Şimdi yedekle" penceresi yalnız panelden açılan kapsayıcıların yedeklendiğini açıkça yazar.
 

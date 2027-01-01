@@ -813,3 +813,18 @@ it('holds a request to the panel until the panel has started again', async () =>
 	await new Promise<void>((r) => panel.listen(socket, r));
 	expect(await answer).toMatchObject({ status: 200, body: { name: 'panel', url: '/apps' } });
 });
+
+// regression: a GET that had reached the panel was sent again and again when its connection broke
+it('sends a request that reached the panel once', async () => {
+	const socket = join(dir, 'cuts.sock');
+	await serve([], { port: 1, domain: 'panel.test', socket });
+	const asked: string[] = [];
+	const panel = http.createServer((req) => {
+		asked.push(req.url ?? '');
+		req.socket.destroy();
+	});
+	servers.push(panel);
+	await new Promise<void>((r) => panel.listen(socket, r));
+	expect((await ask('panel.test', '/heavy')).status).toBe(502);
+	expect(asked).toEqual(['/heavy']);
+});

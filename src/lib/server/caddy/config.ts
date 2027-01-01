@@ -77,6 +77,16 @@ const PLAIN_TRANSPORT: Route = { protocol: 'http', keep_alive: { idle_timeout: U
 export const START_WAIT = '5s';
 /** The same for the panel: an update starts it again, on a small server not within five seconds. */
 export const PANEL_WAIT = '15s';
+/**
+ * Waits for a target that takes no connection, and for nothing else. Caddy by itself also sends a
+ * GET again whose connection broke after the target had read it: one that brings a target down would
+ * bring it down again and again. A method nobody uses says "none of them".
+ */
+const untilItListens = (time: string): Route => ({
+	try_duration: time,
+	try_interval: '250ms',
+	retry_match: [{ method: ['NONE'] }]
+});
 
 type ProxyOpts = {
 	websocketFriendly?: boolean;
@@ -104,7 +114,7 @@ function proxyHandler(upstream: string, opts: ProxyOpts = {}): Route {
 		// A target on this server that does not take the connection is starting (a deploy, a
 		// restart, an update of the panel): the request waits for it instead of answering 502. No
 		// connection means nothing of the request reached the target, so a POST waits as safely.
-		...(wait ? { load_balancing: { try_duration: wait, try_interval: '250ms' } } : {}),
+		...(wait ? { load_balancing: untilItListens(wait) } : {}),
 		...(opts.websocketFriendly ? { stream_close_delay: STREAM_CLOSE_DELAY } : {}),
 		headers: {
 			request: {
@@ -267,7 +277,7 @@ function passwordRoute(id: string, auth: NonNullable<SiteRules['auth']>, panel: 
 						}
 					}
 				},
-				load_balancing: { try_duration: PASSWORD_TRY, try_interval: '250ms' },
+				load_balancing: untilItListens(PASSWORD_TRY),
 				transport: { protocol: 'http', dial_timeout: '2s', response_header_timeout: '20s' },
 				handle_response: [{ match: { status_code: [2] }, routes: [] }]
 			}

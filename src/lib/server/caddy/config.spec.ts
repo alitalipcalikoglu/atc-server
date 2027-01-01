@@ -327,7 +327,8 @@ describe('what the generated routes promise', () => {
 		}
 		expect(of('127.0.0.1:4001').load_balancing).toEqual({
 			try_duration: '5s',
-			try_interval: '250ms'
+			try_interval: '250ms',
+			retry_match: [{ method: ['NONE'] }]
 		});
 		expect(of('127.0.0.1:3900').load_balancing).toBeDefined();
 		expect(of('203.0.113.9:8080').load_balancing).toBeUndefined();
