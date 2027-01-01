@@ -68,6 +68,23 @@ describe('a folder added to the plan', () => {
 		expect(listRuns(1, db)[0]).toMatchObject({ kind: 'place:folder:_2Fsrv_2Fmedia', status: 'ok' });
 	});
 
+	// review: the place was looked up once to be judged and once more to be used; a link turned in
+	// between led root to the second one
+	it('goes where it was judged to go, whatever the link leads to afterwards', async () => {
+		put('/mnt/big/a.txt', 'current');
+		put('/mnt/evil/a.txt', 'untouched');
+		world.leads = { '/srv/media': '/mnt/big' };
+		state.call = async (op, params, opts) => {
+			const r = await call(op, params, opts);
+			if (op === 'fs.realpath' && (params as { ways?: boolean }).ways)
+				world.leads = { '/srv/media': '/mnt/evil' };
+			return r;
+		};
+		await place('folder', '/srv/media');
+		expect(read('/mnt/big/a.txt')).toBe('saved');
+		expect(read('/mnt/evil/a.txt')).toBe('untouched');
+	});
+
 	// a container keeps the folder it was started with: it would go on in the one that was set aside
 	it('stops the containers that use it until it is in its place', async () => {
 		withMount('/srv/media');

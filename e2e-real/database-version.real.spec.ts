@@ -33,6 +33,7 @@ import {
 	restoreDatabase,
 	sweepRdbRestores
 } from '#lib/server/databases/load.js';
+import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { follow } from '#lib/server/platform/jobs.js';
@@ -89,6 +90,10 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 		sql(row, 'create table t as select g id from generate_series(1, 1000) g');
 		sql(row, "create role reader login password 'r'");
 		sql(row, 'create database "Other One" owner reader');
+		// what is set on the database and on the role decides whether the app finds its tables
+		sql(row, 'create schema shop; create table shop.only_here as select 7 v');
+		sql(row, `alter database "${row.dbName}" set search_path to shop, public`);
+		sql(row, `alter role ${row.dbUser} set work_mem to '9MB'`);
 		const url = connectionInfo(row, secretsOf(row));
 		const r = (await follow(changeVersion(row, '18-alpine', { db, agent }), say)) as {
 			keptAs: string;
@@ -99,6 +104,8 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 		expect(sql(now, 'show server_version')).toMatch(/^18/);
 		expect(sql(now, 'select count(*) from t')).toBe('1000');
 		expect(sql(now, 'select current_user', undefined, 'Other One')).toBe(row.dbUser);
+		expect(sql(now, 'select v from only_here')).toBe('7');
+		expect(sql(now, 'show work_mem')).toBe('9MB');
 
 		// the old one stands by: stopped, without a port, and opens with the same password
 		const old = getDatabase(r.keptAs, db)!;
@@ -196,6 +203,65 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 			)
 			.toBe('2');
 	});
+
+	// regression: a dump of one database leaves out what is set on it, and nothing else of the
+	// server asked for a dump of everything
+	it('moves the settings of a PostgreSQL that has nothing else', async () => {
+		const row = await make('postgres', '17-alpine');
+		sql(row, 'create schema shop; create table shop.only_here as select 7 v');
+		sql(row, `alter database "${row.dbName}" set search_path to shop, public`);
+		await follow(changeVersion(row, '18-alpine', { db, agent }), say);
+		expect(sql(getDatabase(row.id, db)!, 'select v from only_here')).toBe('7');
+	});
+
+	// regression: what the app's account may do beyond its own database was in no dump, an account
+	// of its name on another host neither, and the database got the collation of the new server
+	it.each([
+		['mysql', '8.4', '9', 'utf8mb4_turkish_ci'],
+		['mariadb', '10.11', '11.4', 'utf8mb4_turkish_ci']
+	])(
+		'moves the rights of the app and the collation of %s %s to %s',
+		async (engine, from, to, sort) => {
+			const row = await make(engine, from);
+			const root = (r: DatabaseRow, text: string) =>
+				docker(
+					'exec',
+					'-e',
+					`MYSQL_PWD=${secretsOf(r).rootPassword}`,
+					r.containerName,
+					engine,
+					'-uroot',
+					'-NB',
+					'-e',
+					text
+				).trim();
+			const app = `'${row.dbUser}'@'%'`;
+			root(
+				row,
+				`alter database \`${row.dbName}\` collate ${sort};
+				create table \`${row.dbName}\`.old (v varchar(20)); insert into \`${row.dbName}\`.old values ('a');
+				create database more; create table more.t (v int); insert into more.t values (4);
+				create table more.gone (v int); grant select on more.gone to ${app}; drop table more.gone;
+				grant select, insert on more.* to ${app}; grant process on *.* to ${app};
+				create user '${row.dbUser}'@'10.%' identified by 'x'; grant select on more.* to '${row.dbUser}'@'10.%'`
+			);
+			await follow(changeVersion(row, to, { db, agent }), say);
+			const now = getDatabase(row.id, db)!;
+			expect(sql(now, 'select v from more.t')).toBe('4');
+			expect(root(now, `show grants for ${app}`)).toMatch(/GRANT PROCESS ON/);
+			expect(root(now, `show grants for '${row.dbUser}'@'10.%'`)).toContain('more');
+			// a table made now is compared with one made before
+			sql(now, "create table young (v varchar(20)); insert into young values ('a')");
+			expect(sql(now, 'select count(*) from old join young on old.v = young.v')).toBe('1');
+			expect(
+				root(
+					now,
+					`select default_collation_name from information_schema.schemata where schema_name = '${row.dbName}'`
+				)
+			).toBe(sort);
+			docker('stop', now.containerName);
+		}
+	);
 
 	it('moves a MySQL with the accounts somebody made, and a MongoDB', async () => {
 		const my = await make('mysql', '8.4');

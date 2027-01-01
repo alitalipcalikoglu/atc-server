@@ -26,6 +26,7 @@ import './firewall.ts';
 import './fs.ts';
 import './fs-du.ts';
 import './fs-hashes.ts';
+import './fs-rename.ts';
 import './fs-search.ts';
 import './fs-upload.ts';
 import './fs-write.ts';

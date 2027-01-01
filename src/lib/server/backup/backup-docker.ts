@@ -3,6 +3,7 @@
 // database cannot be copied as they are, so a database the panel recognises is dumped instead.
 import { z } from 'zod';
 import { log } from '#lib/server/log.js';
+import { ALTER_AWK, COLLATIONS } from '#lib/server/databases/db-load.js';
 import { COMPOSE_LABEL, containerForm, SERVICE_LABEL } from '#lib/docker.js';
 import type { ContainerCreateInput } from '#lib/server/docker/docker.js';
 import { pinDoubts, pinsOf, type ImagePins } from '#lib/server/docker/image-pins.js';
@@ -202,6 +203,15 @@ const ASK_SCRIPT: Record<DockerEngine, string> = {
 	].join('\n')
 };
 
+const KINDS_AWK = `${ALTER_AWK}
+{ print }
+/^CREATE DATABASE / {
+	split($0, part, "\`")
+	if (part[2] !~ /^(mysql|sys|information_schema|performance_schema)$/) {
+		line = alter($0, part[2])
+		if (line != "") print line
+	}
+}`;
 /** The other way round; `file` is fed to its standard input. A single error fails the whole load. */
 export const LOAD_SCRIPT: Record<DockerEngine, string> = {
 	// the role that loads the dump cannot drop or create itself; byte by byte, as text: GNU grep
@@ -215,8 +225,12 @@ export const LOAD_SCRIPT: Record<DockerEngine, string> = {
 	mysql: [
 		...MYSQL_LOGIN,
 		'bin="$(command -v mariadb || command -v mysql)"',
+		// a database the image made from its variables is there already, and `CREATE DATABASE IF NOT
+		// EXISTS` leaves it the collation of the server: it gets the one the dump names
+		`known=$("$bin" -u"$user" -N -B -e "${COLLATIONS}" </dev/null) || exit 1; export known`,
+		`kinds() { LC_ALL=C awk '${KINDS_AWK}' || echo "the dump could not be read;"; }`,
 		// accounts that came with the dump count only after this
-		'{ cat; [ "$user" = root ] && echo "FLUSH PRIVILEGES;"; true; } | "$bin" -u"$user"'
+		'{ kinds; [ "$user" = root ] && echo "FLUSH PRIVILEGES;"; true; } | "$bin" -u"$user"'
 	].join('\n')
 };
 /** Over TCP: while an image sets a new database up, it answers on its socket only. */

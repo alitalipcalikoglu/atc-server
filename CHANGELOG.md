@@ -15,6 +15,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **`node_modules`, `.cache` ve `.npm`.** Bu adı taşıyan klasörler sitelerin, yığınların ve eklediğiniz klasörlerin içindeyken de yedek dışında kalıyordu. Artık yalnız uygulamanın yeniden kurduğu klasörler atlanır.
 - **SQLite veritabanları.** Alışılmadık uzantılı bir veritabanı da bulunur ve tutarlı kopyalanır. İçine bakılamayan klasör yedeğin uyarılarında yazar.
 - **Sunucu ayarları.** "Panel verileri" kapalıyken de bütün yedeğe girer.
+- **Veritabanı yedeklerinin kapsamı.** PostgreSQL'de veritabanına ve kullanıcıya verilen ayarlar (`search_path` gibi), MySQL ve MariaDB'de veritabanının sıralaması ile uygulama kullanıcısının öbür veritabanlarındaki hakları da yedekle taşınır. Daha önce sürüm değiştirince ya da geri yükleyince bunlar kayboluyordu.
+- **Silinmiş tablodaki haklar.** MySQL ve MariaDB'de silinmiş bir tabloya verilmiş hak, yedeğin yüklenmesini durdurmaz.
+- **Başarısız sürüm değişikliği.** Eski veri, veritabanının çalıştırdığı imajla açılır; etiketin sonradan indirilen yenisi dosyaları değiştirip eski sürümün açılmasını engelleyemez. Eski sürüm yanıt vermiyorsa iş bunu yazar. Redis ve Valkey dosyası yüklenirken de aynı imaj kullanılır.
 - **Başarısız yedek.** Hiçbir parçası alınamayan bir yedek, yanında bir uyarı varsa "kısmen alındı" sayılıyor ve eski yedekler seyreltiliyordu.
 - **Açılmış yedek.** Okunamayan Docker kayıtlarının sayısı sayfada yazar. Elle yapılacaklar listesi yedek hizmetini, öteki sunucuları ve kaldırılmış uygulamaların parolalarını da sayar.
 

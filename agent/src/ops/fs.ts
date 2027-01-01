@@ -15,7 +15,6 @@ import {
 	readdir,
 	readlink,
 	realpath,
-	rename,
 	rm,
 	rmdir,
 	stat
@@ -35,11 +34,11 @@ import { ids, resolveGroup, resolveUser } from '../account-ids.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { exec } from '../exec.ts';
 import { fsError } from '../fs-error.ts';
-import { assertItself, chmodTree, held, O_PATH, pinBelow, pinDir, removeIn } from '../pinned.ts';
-import { assertMayGo, entryIn, isProtected, looseWay, realPathOf } from '../protected-paths.ts';
+import { chmodTree, held, O_PATH, pinBelow, pinDir, removeIn } from '../pinned.ts';
+import { assertMayGo, isProtected, looseWay, realPathOf } from '../protected-paths.ts';
 import { runInWorker } from '../worker-rpc.ts';
 import { openFile } from '../open-file.ts';
-import { fileVersion, placeNew } from './fs-write.ts';
+import { fileVersion } from './fs-write.ts';
 import { defineOp, type OpContext } from './registry.ts';
 
 async function entry(path: string): Promise<FsEntry> {
@@ -231,38 +230,6 @@ defineOp('fs.sync', async ({ paths }) => {
 			break;
 		}
 	if (disks.size > 0) await exec('sync', ['-f', '--', ...disks.values()], { timeoutMs: 600_000 });
-	return { ok: true as const };
-});
-
-/** The folder an entry lies in, held: what is judged there is what is worked on. */
-const pinAbove = (path: string): Promise<FileHandle> =>
-	pinDir(dirname(path)).catch((e) => {
-		throw fsError(e, path);
-	});
-
-defineOp('fs.rename', async ({ from, to, overwrite, real }) => {
-	const out = await pinAbove(from);
-	const into = await pinAbove(to).catch(async (e) => {
-		await out.close();
-		throw e;
-	});
-	try {
-		if (real) {
-			await assertItself(out, dirname(from));
-			await assertItself(into, dirname(to));
-		}
-		if (isProtected(to) || isProtected(await entryIn(into, to)))
-			throw new AgentError('forbidden', `${to}: protected path`);
-		// a rename takes a disk mounted below the folder along: it would be somewhere nobody looks
-		await assertMayGo(from, out);
-		const [old, name] = [held(out, basename(from)), held(into, basename(to))];
-		await (overwrite ? rename(old, name) : placeNew(old, name, to)).catch((e) => {
-			throw e instanceof AgentError ? e : fsError(e, from);
-		});
-	} finally {
-		await out.close();
-		await into.close();
-	}
 	return { ok: true as const };
 });
 

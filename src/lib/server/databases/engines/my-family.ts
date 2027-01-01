@@ -8,6 +8,29 @@ import type { DatabaseEngine, Names, Secrets } from './types.js';
 export const userOf = (row: Names): string => row.dbUser ?? 'app';
 export const dbOf = (row: Names): string => row.dbName ?? 'app';
 export const rootPassword = (secrets: Secrets): string => secrets.rootPassword ?? secrets.password;
+
+/**
+ * Shell lines at the end of a dump: what the app's own account may do beyond its database. It is made
+ * with its container, with the password that one has, so only its rights go along, between two lines
+ * the load knows (`MY_AWK`): there the account or the database may have another name by now.
+ * `ask`, `$app` and `$user` are set before; `own`: the lines that put the rights, as the server
+ * tells them, into `$mine`. What every such account has is left out.
+ */
+export const ownRights = (own: readonly string[]): string[] => [
+	// an account somebody took away has none, and that is no reason to have no dump
+	`has=$(echo "select count(*) from mysql.user where user = '$user' and host = '%'" | ask) || exit 1`,
+	'[ "$has" = 0 ] && exit 0',
+	...own,
+	'own=$(printf "%s" "$app" | sed "s/_/.?_/g")',
+	'mine=$(printf "%s\\n" "$mine" | living | grep -vE "^GRANT USAGE ON [*][.][*] TO [^ ]+$|^GRANT ALL PRIVILEGES ON .$own.[.][*] TO [^ ]+$|^$")',
+	'[ -z "$mine" ] || { echo "-- atc: rights of $user in $app"; printf "%s\\n" "$mine" | sed "s/\\$/;/"; echo "-- atc: end of rights"; }',
+	'exit 0'
+];
+/** `living` takes out rights on tables that are gone: the server keeps those and refuses them in a dump. */
+export const LIVING = [
+	`dead=$(echo "select concat(char(96), p.Db, char(96), '.', char(96), p.Table_name, char(96)) from mysql.tables_priv p left join information_schema.tables t on t.table_schema = p.Db and t.table_name = p.Table_name where t.table_name is null" | ask) || exit 1`,
+	'living() { if [ -n "$dead" ]; then grep -vF "$dead"; else cat; fi; }'
+];
 const asRoot = (secrets: Secrets): string[] => [`MYSQL_PWD=${rootPassword(secrets)}`];
 
 export const myFamily = (
@@ -24,7 +47,7 @@ export const myFamily = (
 		ext: 'sql'
 	}),
 	load: (row, secrets, foreign = false) => ({
-		cmd: myLoadCommand(scripts.load, dbOf(row), foreign),
+		cmd: myLoadCommand(scripts.load, { database: dbOf(row), user: userOf(row) }, foreign),
 		env: asRoot(secrets)
 	}),
 	// The user only: it has no way to rename a database.

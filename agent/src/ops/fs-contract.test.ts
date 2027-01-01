@@ -4,6 +4,7 @@ import { handleFs } from '../../../e2e/fake-fs.ts';
 import type { OpName } from '../../../src/lib/shared/agent/ops.ts';
 import { callOp } from './op-call.ts';
 import './fs.ts';
+import './fs-rename.ts';
 import './fs-du.ts';
 import './fs-search.ts';
 import './fs-upload.ts';

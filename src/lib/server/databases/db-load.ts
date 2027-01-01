@@ -79,7 +79,8 @@ own == "" && /^(GRANT |REVOKE |ALTER DEFAULT PRIVILEGES ).*;$/ {
 	if (!known(r)) next
 }
 # the role that loads it is of this server: it keeps its password and cannot drop itself
-own != "" && /^(DROP|CREATE|ALTER) ROLE / { r = $3; if (r == "IF") r = $5; gsub(/[";]/, "", r); if (r == u) next }
+# (what is set on it is not part of that)
+own != "" && /^(DROP|CREATE|ALTER) ROLE / && !/^ALTER ROLE [^ ]+ (SET|IN DATABASE) / { r = $3; if (r == "IF") r = $5; gsub(/[";]/, "", r); if (r == u) next }
 # an app connected to it would keep a database from being replaced
 own != "" && /^DROP DATABASE .*;$/ { sub(/;$/, " WITH (FORCE);") }
 { print }
@@ -142,11 +143,31 @@ export const pgLoadCommand = (user: string, database: string, foreign = false): 
 ];
 
 /**
+ * awk: the statement that gives the database `d` the character set and the collation a dump's
+ * `CREATE DATABASE` names, or nothing when this server does not know them (said in the log). The
+ * server lists its collations in `$known`, the newer ones of MariaDB without their character set.
+ */
+export const ALTER_AWK = String.raw`BEGIN { known = "\n" ENVIRON["known"] "\n" }
+function alter(line, d,  kind, sort, short) {
+	if (!match(line, /DEFAULT CHARACTER SET [a-z0-9_]+( COLLATE [a-z0-9_]+)?/)) return ""
+	kind = substr(line, RSTART + 8, RLENGTH - 8)
+	sort = short = kind
+	if (!sub(/.* COLLATE /, "", sort)) sort = ""
+	sub(/.* COLLATE [a-z0-9]+_/, "", short)
+	if (sort == "" || index(known, "\n" sort "\n") || index(known, "\n" short "\n")) return "ALTER DATABASE ${'`'}" d "${'`'} " kind ";"
+	print "-- this server does not know the collation " sort "; the database " d " keeps the one it gives by itself" > "/dev/stderr"
+	return ""
+}`;
+/** SQL: what goes into `$known`. */
+export const COLLATIONS = 'select collation_name from information_schema.collations';
+/**
  * The same for MySQL and MariaDB. A dump of another server's database goes into this one: without its name on
  * the command line a plain dump was refused ("No database selected"), and one that names its own
  * made a second database no app looks at. \047 is a single quote, which cannot stand in here.
  */
 const MY_AWK = String.raw`
+function swap(s, a, b,  i) { i = index(s, a); return i ? substr(s, 1, i - 1) b substr(s, i + length(a)) : s }
+${ALTER_AWK}
 function named(s) { return match(s, /${'`'}[^${'`'}]+${'`'}/) ? substr(s, RSTART + 1, RLENGTH - 2) : "" }
 NR <= 5 && !dump && /^-- (MariaDB dump|MySQL dump|phpMyAdmin SQL Dump)/ {
 	dump = 1
@@ -157,9 +178,26 @@ NR <= 5 && !dump && /^-- (MariaDB dump|MySQL dump|phpMyAdmin SQL Dump)/ {
 # what the other server had replicated says nothing here, and a server without a binary log refuses it
 /^SET @@GLOBAL\.GTID_PURGED=/ { gtid = 1 }
 gtid { if (/;$/) gtid = 0; next }
+/^-- atc: rights of / { who = $5; was = $7; rights = 1 }
+/^-- atc: end of rights$/ { rights = 0 }
+# the account and the database of the app may be called something else by now
+rights && /^(GRANT|REVOKE|SET DEFAULT ROLE) / {
+	if (who != u) { $0 = swap($0, "${'`'}" who "${'`'}@", "${'`'}" u "${'`'}@"); $0 = swap($0, "\047" who "\047@", "\047" u "\047@") }
+	if (was != d) {
+		$0 = swap($0, " ON ${'`'}" was "${'`'}.", " ON ${'`'}" d "${'`'}.")
+		escaped = was; gsub(/_/, "\\_", escaped)
+		$0 = swap($0, " ON ${'`'}" escaped "${'`'}.", " ON ${'`'}" d "${'`'}.")
+	}
+}
 /^(\/\*!40000 )?(CREATE|DROP) DATABASE / || /^USE / {
 	name = named($0)
 	if (first == "") first = name
+	# a dump the panel made says what the database gives a new table; made anew by the server it
+	# had the default of that one, and a table made later did not go with the older ones
+	if (foreign == "" && name != "" && name == first && /^CREATE /) {
+		after = alter($0, d)
+		if (name != d && after != "") { print after; after = "" }
+	}
 	if (name != "" && name == first && name != d) {
 		if (!/^USE /) next
 		print "-- the dump is of the database " name "; it is loaded into " d > "/dev/stderr"
@@ -167,7 +205,7 @@ gtid { if (/;$/) gtid = 0; next }
 		next
 	}
 }
-{ print }
+{ print; if (after != "") { print after; after = "" } }
 END {
 	print ";"
 	if (closes && !whole)
@@ -175,7 +213,7 @@ END {
 	else print "SELECT \047${LOADED}\047;"
 }`;
 /**
- * Arguments: the database, whether the file is from elsewhere. `client`: the program of the engine;
+ * Arguments: the database, whether the file is from elsewhere, the account of the app. `client`: the program of the engine;
  * `safe`: the lines that put into `$safe` what keeps it from obeying the file.
  */
 const myLoad = (client: string, safe: readonly string[]): string =>
@@ -185,9 +223,10 @@ const myLoad = (client: string, safe: readonly string[]): string =>
 		`${client} -uroot -e "CREATE DATABASE IF NOT EXISTS \\\`$d\\\`" </dev/null || exit 1`,
 		// as it was made: a new one gets what the server gives by default
 		`kind=$(${client} -uroot -N -B -e "select concat('CHARACTER SET ', default_character_set_name, ' COLLATE ', default_collation_name) from information_schema.schemata where schema_name = '$d'" </dev/null) || exit 1`,
+		`known=$(${client} -uroot -N -B -e "${COLLATIONS}" </dev/null) || exit 1; export known`,
 		'export clear="DROP DATABASE IF EXISTS \\`$d\\`; CREATE DATABASE \\`$d\\` $kind; USE \\`$d\\`;"',
 		...safe,
-		`[ "$(awk -v d="$d" '${MY_AWK}' | ${client} $safe -uroot -N -B "$d" | tail -n 1)" = ${LOADED} ]`
+		`[ "$(awk -v d="$d" -v u="$3" -v foreign="$2" '${MY_AWK}' | ${client} $safe -uroot -N -B "$d" | tail -n 1)" = ${LOADED} ]`
 	].join('\n');
 export const MARIA_LOAD = myLoad('mariadb', [
 	// the client obeys lines of its own in the file too, a shell command among them; an older one has
@@ -199,11 +238,8 @@ export const MARIA_LOAD = myLoad('mariadb', [
 ]);
 /** Every release of it can: of the client's own commands only `DELIMITER` is left. */
 export const MYSQL_LOAD = myLoad('mysql', ['safe=--binary-mode']);
-export const myLoadCommand = (script: string, database: string, foreign = false): string[] => [
-	'sh',
-	'-c',
-	script,
-	'load',
-	database,
-	foreign ? 'yes' : ''
-];
+export const myLoadCommand = (
+	script: string,
+	{ database, user }: { database: string; user: string },
+	foreign = false
+): string[] => ['sh', '-c', script, 'load', database, foreign ? 'yes' : '', user];

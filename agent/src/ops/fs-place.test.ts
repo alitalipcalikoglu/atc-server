@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import './fs.ts';
+import './fs-rename.ts';
 import './fs-upload.ts';
 import { placeNew } from './fs-write.ts';
 import { callOp } from './op-call.ts';

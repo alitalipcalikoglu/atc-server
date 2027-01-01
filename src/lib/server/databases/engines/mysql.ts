@@ -1,6 +1,6 @@
 // MySQL.
 import { MYSQL_LOAD } from '#lib/server/databases/db-load.js';
-import { dbOf, myFamily, rootPassword, userOf } from './my-family.js';
+import { dbOf, LIVING, myFamily, ownRights, rootPassword, userOf } from './my-family.js';
 import type { DatabaseEngine } from './types.js';
 
 /**
@@ -14,15 +14,20 @@ const MYSQL_DUMP = [
 	'app=$1; user=$2; set -- "$app"',
 	'while IFS= read -r n; do [ -z "$n" ] || set -- "$@" "$n"; done <<EOF\n$dbs\nEOF',
 	'mysqldump -uroot --single-transaction --routines --triggers --events --no-tablespaces --set-gtid-purged=OFF --databases "$@" || exit 1',
-	`others=$(echo "select concat(quote(user), '@', quote(host)) from mysql.user where user not in ('root', 'mysql.sys', 'mysql.session', 'mysql.infoschema', '$user')" | ask) || exit 1`,
-	'[ -n "$others" ] || exit 0',
+	`others=$(echo "select concat(quote(user), '@', quote(host)) from mysql.user where user not in ('root', 'mysql.sys', 'mysql.session', 'mysql.infoschema') and not (user = '$user' and host = '%')" | ask) || exit 1`,
+	...LIVING,
+	'if [ -n "$others" ]; then',
 	// the hash of a password may hold any byte
 	'each() { { echo "set print_identified_with_as_hex = on;"; printf "%s\\n" "$others" | sed "s/.*/$1 &;/"; } | ask; }',
 	'made=$(each "show create user") && rights=$(each "show grants for") || exit 1',
 	'made=$(printf "%s\\n" "$made" | sed "s/^CREATE USER /&IF NOT EXISTS /; s/\\$/;/")',
 	// one with a role it starts with comes after that role
 	'printf "%s\\n" "$made" | grep -v " DEFAULT ROLE "; printf "%s\\n" "$made" | grep " DEFAULT ROLE "',
-	'printf "%s\\n" "$rights" | sed "s/\\$/;/"'
+	'printf "%s\\n" "$rights" | living | sed "s/\\$/;/"',
+	'fi',
+	...ownRights([
+		`mine=$(echo "show grants for '$user'@'%'; select concat('SET DEFAULT ROLE ', group_concat(quote(default_role_user), '@', quote(default_role_host)), ' TO ', quote('$user'), '@', quote('%')) from mysql.default_roles where user = '$user' and host = '%' having count(*) > 0;" | ask) || exit 1`
+	])
 ].join('\n');
 
 export const mysql: DatabaseEngine = {

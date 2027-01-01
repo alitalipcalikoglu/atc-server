@@ -12,6 +12,7 @@ import {
 	provisionDatabase,
 	recreateContainer
 } from '#lib/server/databases/containers.js';
+import { imageAsRun } from '#lib/server/docker/image-local.js';
 import { isUploaded, takeDump } from '#lib/server/databases/dumps.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { cliOf, isKeyValue, rdbRestoreScript } from '#lib/server/databases/engines/key-value.js';
@@ -332,8 +333,17 @@ async function restoreRdb(work: DbWork, dump: DumpRow): Promise<void> {
 		// what an earlier try that was cut short left
 		await sweepRdbRestores(a, row.id);
 		emit(`== a copy of ${row.name} on the new volume ${copy.volume}`);
+		// The image the store runs: one its tag names by now may be newer, and what that writes the
+		// store could not read afterwards.
+		const { imageId } = await a.call(
+			'docker.container.inspect',
+			{ id: row.containerName },
+			{ timeoutMs: 20_000 }
+		);
+		const image = await imageAsRun(row.image, imageId, emit, a);
 		await createContainerOf(a, copy, secrets, ENGINES[row.engine].dataPath, {
 			appendonly: false,
+			...(image === row.image ? {} : { image }),
 			labels: { [RDB_RESTORE_LABEL]: row.id }
 		});
 		await server.up('the copy of the server did not start');

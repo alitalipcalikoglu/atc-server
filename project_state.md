@@ -258,3 +258,4 @@
 | 246 | Yedek hizmeti: izleme | bitti (2027-01-01, 1.94.0) |
 | 247 | Yedek hizmeti: gerçek deneme ve belgeler | kod, belge ve gerçek Docker denemesi bitti (2027-01-01, 1.94.0); iki panel arasındaki canlı deneme sırada |
 | 248 | Yedeğe eksiksiz girme | bitti (2027-01-01) |
+| 249 | Veritabanı yedeğinin kapsamı | bitti (2027-01-01) |

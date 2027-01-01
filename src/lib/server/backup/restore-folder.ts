@@ -46,12 +46,15 @@ const placeOf = async (a: AgentLike, path: string): Promise<{ at: string; loose:
 	return { at: paths[0] ?? path, loose: loose.includes(path) };
 };
 
-/** Why a folder of the backup cannot take its place by itself; its files are in the opened backup. */
-export async function folderBlocked(
+/**
+ * Where a folder of the backup goes, or why it cannot take its place by itself (its files are in the
+ * opened backup). The path is looked up once: what was judged is what is worked on.
+ */
+async function targetOf(
 	archive: Pick<Archive, 'root'>,
 	path: string,
 	a: AgentLike
-): Promise<string | null> {
+): Promise<{ at: string } | { blocked: string }> {
 	const from = `${archive.root}${path}`;
 	const saved = await a
 		.call('fs.stat', { path: from }, { timeoutMs: 20_000 })
@@ -59,21 +62,31 @@ export async function folderBlocked(
 			if (notThere(e)) return null;
 			throw e;
 		});
-	if (!saved) return m.restore_error_no_data();
+	if (!saved) return { blocked: m.restore_error_no_data() };
 	// made before 1.94.1: the link was saved and not what it leads to
-	if (saved.type === 'symlink') return m.restore_folder_link({ target: saved.target ?? '?' });
+	if (saved.type === 'symlink')
+		return { blocked: m.restore_folder_link({ target: saved.target ?? '?' }) };
 	const { at, loose } = await placeOf(a, path);
 	// whoever can change a link on the way would choose what root replaces
-	if (at !== path && loose) return m.restore_folder_loose({ at, from });
-	if (at !== path && isSystem(at)) return m.restore_folder_system({ from });
+	if (at !== path && loose) return { blocked: m.restore_folder_loose({ at, from }) };
+	if (at !== path && isSystem(at)) return { blocked: m.restore_folder_system({ from }) };
 	if (isProtected(at) || OWN().some((dir) => inside(dir, at)))
-		return m.restore_folder_system({ from });
+		return { blocked: m.restore_folder_system({ from }) };
 	const points = (await mountTable()).map((x) => x.point);
-	if (mountsWithin(points, at).length > 0) return m.restore_folder_disk({ from });
+	if (mountsWithin(points, at).length > 0) return { blocked: m.restore_folder_disk({ from }) };
 	// Docker has to know of a volume before its folder is filled
 	if (/\/volumes\/[^/]+\/_data$/.test(at) && !(await exists(a, at)))
-		return m.restore_folder_volume({ from });
-	return null;
+		return { blocked: m.restore_folder_volume({ from }) };
+	return { at };
+}
+
+export async function folderBlocked(
+	archive: Pick<Archive, 'root'>,
+	path: string,
+	a: AgentLike
+): Promise<string | null> {
+	const target = await targetOf(archive, path, a);
+	return 'blocked' in target ? target.blocked : null;
 }
 
 /** The containers that have the folder, or a part of it, mounted while they run. */
@@ -116,9 +129,9 @@ export async function startAgain(a: AgentLike, names: readonly string[]): Promis
 export async function restoreFolder(ctx: RestoreContext, path: string): Promise<void> {
 	const { archive, a, undo, emit } = ctx;
 	if (!savedFolders(archive).includes(path)) throw new Error(m.restore_error_gone());
-	const blocked = await folderBlocked(archive, path, a);
-	if (blocked) throw new Error(blocked);
-	const { at } = await placeOf(a, path);
+	const target = await targetOf(archive, path, a);
+	if ('blocked' in target) throw new Error(target.blocked);
+	const { at } = target;
 	if (at !== path) emit(`-- ${path} → ${at}`);
 	// a single file that is a database: the whole copy of it, not the one read while it was written to
 	const copy = `${SQLITE_COPIES()}${path}`;

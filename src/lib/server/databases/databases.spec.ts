@@ -113,7 +113,7 @@ describe('managed databases', () => {
 			''
 		]);
 		const maria = engineOf({ engine: 'mariadb' }).load({ dbName: 'shop', dbUser: 'app' }, secrets);
-		expect(maria?.cmd).toEqual(['sh', '-c', MARIA_LOAD, 'load', 'shop', '']);
+		expect(maria?.cmd).toEqual(['sh', '-c', MARIA_LOAD, 'load', 'shop', '', 'app']);
 		// the agent takes no longer argument
 		for (const script of [PG_LOAD, MARIA_LOAD, MYSQL_LOAD, MONGO_LOAD])
 			expect(script.length).toBeLessThan(16_000);
@@ -164,7 +164,7 @@ describe('managed databases', () => {
 		);
 		tool(
 			'mariadb',
-			'case "$*" in *--help*) echo " --sandbox";; *-e*) echo "CHARACTER SET utf8mb4";; *) cat >"$DIR/in"; echo "$ANSWER";; esac'
+			'case "$*" in *--help*) echo " --sandbox";; *collations*) printf "utf8mb4_turkish_ci\\nuca1400_ai_ci\\n";; *-e*) echo "CHARACTER SET utf8mb4";; *) cat >"$DIR/in"; echo "$ANSWER";; esac'
 		);
 		const run = (cmd: string[], input: string, answer = 'atc-loaded') => {
 			const r = spawnSync(cmd[0], cmd.slice(1), {
@@ -183,7 +183,65 @@ describe('managed databases', () => {
 		};
 		const load = (input: string, answer?: string) =>
 			run(['sh', '-c', PG_LOAD, 'load', 'app', 'shop', '-- CLEARED'], input, answer);
-		const maria = (input: string) => run(['sh', '-c', MARIA_LOAD, 'load', 'shop'], input);
+		const maria = (input: string) =>
+			run(['sh', '-c', MARIA_LOAD, 'load', 'shop', '', 'app'], input);
+		const made = (name: string, sort: string) =>
+			`CREATE DATABASE /*!32312 IF NOT EXISTS*/ \`${name}\` /*!40100 DEFAULT CHARACTER SET utf8mb4 COLLATE ${sort} */;\n`;
+		// regression: a database whose tables are in another collation than the default of the server
+		// came back with that default, and a table made later did not join the older ones
+		it('gives the database the collation the dump names, when the server knows it', () => {
+			const sent = (name: string, sort: string) =>
+				maria(`-- MariaDB dump 10\n${made(name, sort)}USE \`${name}\`;\n-- Dump completed\n`);
+			for (const name of ['shop', 'old'])
+				for (const sort of ['utf8mb4_turkish_ci', 'utf8mb4_uca1400_ai_ci'])
+					expect(sent(name, sort).sql, `${name} ${sort}`).toContain(
+						`\nALTER DATABASE \`shop\` CHARACTER SET utf8mb4 COLLATE ${sort};\n`
+					);
+			const unknown = sent('shop', 'utf8mb4_0900_ai_ci');
+			expect(unknown.sql).not.toContain('ALTER DATABASE');
+			expect(unknown.said).toContain('does not know the collation utf8mb4_0900_ai_ci');
+		});
+
+		// regression: what the app's account may do beyond its database was in no dump
+		it('gives the rights of the app to the account and the database of today', () => {
+			const { sql } = maria(
+				[
+					'-- MariaDB dump 10',
+					'-- Dump completed',
+					'GRANT SELECT ON `old_db`.`t` TO `other`@`%`;',
+					'-- atc: rights of was in old_db',
+					'GRANT PROCESS ON *.* TO `was`@`%`;',
+					'GRANT SELECT ON `old\\_db`.* TO `was`@`%`;',
+					'GRANT SELECT ON `more`.* TO `was`@`%`;',
+					"SET DEFAULT ROLE 'r'@'%' TO 'was'@'%';",
+					'-- atc: end of rights',
+					'GRANT SELECT ON `x`.* TO `was`@`%`;\n'
+				].join('\n')
+			);
+			expect(sql).toContain('GRANT SELECT ON `old_db`.`t` TO `other`@`%`;');
+			expect(sql).toContain('GRANT PROCESS ON *.* TO `app`@`%`;');
+			expect(sql).toContain('GRANT SELECT ON `shop`.* TO `app`@`%`;');
+			expect(sql).toContain('GRANT SELECT ON `more`.* TO `app`@`%`;');
+			expect(sql).toContain("SET DEFAULT ROLE 'r'@'%' TO 'app'@'%';");
+			expect(sql).toContain('GRANT SELECT ON `x`.* TO `was`@`%`;');
+		});
+
+		it('keeps what is set on the role that loads a dump of everything', () => {
+			const all = [
+				'-- PostgreSQL database cluster dump',
+				'DROP ROLE IF EXISTS app;',
+				'CREATE ROLE app;',
+				"ALTER ROLE app WITH LOGIN PASSWORD 'x';",
+				'ALTER ROLE app SET search_path TO shop;',
+				"ALTER ROLE app IN DATABASE shop SET work_mem TO '8MB';",
+				'-- PostgreSQL database cluster dump complete\n'
+			].join('\n');
+			const { sql } = load(all);
+			expect(sql).not.toMatch(/(DROP|CREATE) ROLE|PASSWORD/);
+			expect(sql).toContain('ALTER ROLE app SET search_path TO shop;');
+			expect(sql).toContain("ALTER ROLE app IN DATABASE shop SET work_mem TO '8MB';");
+		});
+
 		const HEAD = '--\n-- PostgreSQL database dump\n--\n';
 		const END = '-- PostgreSQL database dump complete\n';
 		const rows = 'COPY public.t (s) FROM stdin;\nALTER TABLE a OWNER TO b;\n100%\\n\n\\.\n';

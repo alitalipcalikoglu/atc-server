@@ -6,9 +6,11 @@ import {
 	existsSync,
 	lstatSync,
 	mkdirSync,
+	mkdtempSync,
 	readFileSync,
 	realpathSync,
 	renameSync,
+	rmdirSync,
 	statSync,
 	symlinkSync,
 	writeFileSync
@@ -239,6 +241,17 @@ describe('a way somebody else can change', () => {
 		expect(await looseWay(join(top, 'way'))).toBe(true);
 		expect(await looseWay(join(top, 'not-there'))).toBe(true);
 		chmodSync(top, 0o700);
+	});
+
+	// review: in a folder like /tmp the owner of an entry can put a link in its place
+	it('counts an entry of somebody else in a folder everybody writes to', async () => {
+		const theirs = mkdtempSync('/tmp/atc-loose-');
+		try {
+			expect(await looseWay(theirs)).toBe(false);
+			expect(await looseWay(theirs, -1)).toBe(process.getuid?.() !== 0);
+		} finally {
+			rmdirSync(theirs);
+		}
 	});
 
 	it('is refused when a folder on it is a link', async () => {

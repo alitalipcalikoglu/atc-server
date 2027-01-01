@@ -27,6 +27,7 @@ vi.mock('../mounts.ts', async (original) => ({
 }));
 const { callOp } = await import('./op-call.ts');
 await import('./fs.ts');
+await import('./fs-rename.ts');
 const { transfer } = await import('./transfer.ts');
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'fs-rename-')));

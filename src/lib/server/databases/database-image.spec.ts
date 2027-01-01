@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dataPathOf } from '#lib/databases.js';
 import { createDatabase, databaseInput, getDatabase } from '#lib/server/databases/rows.js';
 import { listDumps } from '#lib/server/databases/dumps.js';
+import * as m from '#lib/paraglide/messages.js';
+import { changeVersion } from '#lib/server/databases/database-upgrade.js';
 import { upgradeDatabase } from '#lib/server/databases/containers.js';
 import { updateDatabase } from '#lib/server/databases/changes.js';
 import { resetJobs } from '#lib/server/platform/jobs.js';
@@ -155,5 +157,54 @@ describe('where PostgreSQL keeps its data', { timeout: 20_000 }, () => {
 			params: { name: row.containerName }
 		});
 		expect(last[1].params).toMatchObject({ id: row.containerName, action: 'start' });
+	});
+});
+
+describe('moving to another version', { timeout: 20_000 }, () => {
+	afterEach(resetJobs);
+
+	/** The dump does not load into the new version; `back`: whether the old one answers again. */
+	async function fails(back: boolean) {
+		const db = testDb();
+		const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'mysql' }), db);
+		const made: Record<string, unknown>[] = [];
+		let over = false;
+		const agent = {
+			call: (op: string, p: Record<string, unknown>) => {
+				if (op === 'docker.container.create') made.push(p);
+				if (op === 'docker.image.config') return Promise.resolve({ env: [], id: 'sha256:new' });
+				if (op === 'docker.exec') {
+					if (p.stdinFile) over = true;
+					return Promise.resolve({ exitCode: p.stdinFile ? 1 : 0, bytes: 5 });
+				}
+				if (op === 'docker.container.inspect')
+					return Promise.resolve({
+						state: 'running',
+						health: over && !back && p.id === row.containerName ? 'starting' : 'healthy',
+						imageId: 'sha256:old',
+						mounts: [{ type: 'volume', source: row.volume, destination: '/var/lib/mysql' }]
+					});
+				return Promise.resolve({ id: 'x' });
+			}
+		} as never;
+		const job = changeVersion(row, '8.4', { db, agent, waitMs: 0 });
+		await vi.waitFor(() => expect(job.status).not.toBe('running'), { timeout: 15_000 });
+		return { job, made, row };
+	}
+
+	// regression: the old data was opened with whatever image the tag named by then, which
+	// changed its files for good; the old container could not start on them any more
+	it('opens the old data with the image the database runs', async () => {
+		const { job, made, row } = await fails(true);
+		expect(made[0]).toMatchObject({ image: 'sha256:old', labels: { 'atc.image': row.image } });
+		expect(made[1].image).toBe('mysql:8.4');
+		expect(job.error).toContain('restore exited');
+		expect(job.lines.at(-1)).toContain('runs as it did');
+	});
+	// regression: the log said that the database ran as it did, and nobody had asked it
+	it('says when the old version does not answer after the way back', async () => {
+		const { job } = await fails(false);
+		expect(job.error).toBe(m.db_error_version_back({ error: 'restore exited with 1' }));
+		expect(job.lines.join('\n')).not.toContain('runs as it did');
 	});
 });

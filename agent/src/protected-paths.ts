@@ -31,14 +31,14 @@ export async function realPathOf(path: string): Promise<string> {
 	}
 }
 
-const OWNER = process.getuid?.() ?? 0;
 /**
  * Whether somebody other than root decides where `path` leads: a folder on the way, or on the way of
  * a link it goes through, that they may write to, or a link of theirs. Root would work wherever such
- * a name points at that moment. In a folder with the sticky bit an entry is its owner's alone.
+ * a name points at that moment. In a folder with the sticky bit an entry is its owner's alone, so that one has to be
+ * root.
  */
-export async function looseWay(path: string): Promise<boolean> {
-	const ours = (uid: number) => uid === 0 || uid === OWNER;
+export async function looseWay(path: string, me = process.getuid?.() ?? 0): Promise<boolean> {
+	const ours = (uid: number) => uid === 0 || uid === me;
 	let parts = resolve(path).split('/').filter(Boolean);
 	let at = '/';
 	for (let steps = 0; parts.length > 0; steps++) {
@@ -49,6 +49,8 @@ export async function looseWay(path: string): Promise<boolean> {
 		const entry = await lstat(join(at, name)).catch(() => null);
 		// not there (yet): only root can put something into this folder
 		if (!entry) return (dir.mode & 0o022) !== 0;
+		// with the sticky bit whoever owns an entry may still put another in its place
+		if ((dir.mode & 0o022) !== 0 && !ours(entry.uid)) return true;
 		if (entry.isSymbolicLink()) {
 			if (!ours(entry.uid)) return true;
 			const to = resolve(at, await readlink(join(at, name)));

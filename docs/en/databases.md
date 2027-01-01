@@ -47,6 +47,7 @@ What happens when a load is cut off halfway depends on the engine: [Loading a da
 ### Loading a backup in place
 
 - A backup **takes the place of** the database: the tables opened after the backup are gone too, and the database returns to the state it had at the moment of the backup. A file that a dump tool did not write, which is made of a few SQL commands, is run on top of the current data.
+- A backup holds the settings of the database as well as its tables. For PostgreSQL these are the settings given to the database and to its users, such as `search_path`. For MySQL and MariaDB they are the character set and the collation of the database, and the rights of the app's user on other databases. A collation that the server does not know is left out, and the log says so.
 - PostgreSQL backups are loaded in a single transaction: if the load is cut off halfway, the database stays as it was.
 - A dump with a missing end (cut off halfway) does not count as loaded. The load ends with an error.
 - A dump that comes from another server is loaded into this database. The database name in the dump, the table owners and the permissions given to users that do not exist on this server are skipped.
@@ -62,7 +63,7 @@ Of **the database backups that the panel takes by itself**, the last 5 for each 
 ## Changing the version
 
 - **The current image of the same version**: a backup is taken first, then the database restarts with the same data.
-- **Move to another version…**: a backup is taken and loaded into a new volume with the version you choose. The name, port, password and connection details do not change. Connected apps cannot reach the database during this time. The old data is not deleted: it stays in the list as a separate, stopped database with "(old <version>)" after its name. If a step fails, the old version starts again with the same data. It is safest to try the new version first with **Restore to a new database…**.
+- **Move to another version…**: a backup is taken and loaded into a new volume with the version you choose. The name, port, password and connection details do not change. Connected apps cannot reach the database during this time. The old data is not deleted: it stays in the list as a separate, stopped database with "(old <version>)" after its name. If a step fails, the old version starts again with the same data, and the job says so if it does not answer. It is safest to try the new version first with **Restore to a new database…**.
 
 ## Common cases
 

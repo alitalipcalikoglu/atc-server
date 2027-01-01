@@ -588,3 +588,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 246 | Yedek hizmeti: izleme | Her sunucunun kapladığı yer ve son yedeği görünür; gelmeyen yedek ve dolan sınır bildirilir. |
 | 247 | Yedek hizmeti: gerçek deneme ve belgeler | İki panel arasında yedek, geri yükleme, silme reddi ve sınır gerçekten denenir; Türkçe ve İngilizce belge yazılır. |
 | 248 | Yedeğe eksiksiz girme | Bağlantı olan klasörler, siteye ait `node_modules`, uzantısız SQLite ve sunucu ayarları yedeğe girer; eklenen klasörler panelden geri yüklenir; yerine gelmeyen her şey işin sonunda adıyla yazar. |
+| 249 | Veritabanı yedeğinin kapsamı | Dökümler veritabanının ve hesapların ayarlarını, sıralamayı ve uygulama kullanıcısının bütün haklarını taşır; başarısız sürüm değişikliği eski veriyi kendi imajıyla açar ve eski sürümün yanıt verdiğini doğrular. |

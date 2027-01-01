@@ -7,13 +7,17 @@ import type { Command, DatabaseEngine, Names } from './types.js';
 /**
  * The database of the app in pg_dump's own format; when an app or a person made more in the same
  * server (another database, a role), everything, as SQL: a dump of one would leave the rest out.
+ * What is set on the database or on a role (`search_path`, the time zone, a time limit) and who may
+ * connect is in no dump of one database either: its tables came back and the app did not find them.
  */
 export const PG_DUMP = [
 	'u=$1; d=$2',
 	'ask() { psql -U "$u" -d "$1" -v ON_ERROR_STOP=1 -v u="$u" -v d="$d" -tA; }',
 	'more=$(ask postgres <<"SQL"',
 	"select (select count(*) from pg_database where not datistemplate and datname not in (:'d', 'postgres'))",
-	" + (select count(*) from pg_roles where rolname !~ '^pg_' and rolname not in (:'u', 'postgres'));",
+	" + (select count(*) from pg_roles where rolname !~ '^pg_' and rolname not in (:'u', 'postgres'))",
+	' + (select count(*) from pg_db_role_setting)',
+	" + (select count(*) from pg_database where datname = :'d' and (datacl is not null or datconnlimit <> -1));",
 	'SQL',
 	') || exit 1',
 	// the maintenance database counts once somebody put a table there

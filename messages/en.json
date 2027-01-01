@@ -8591,5 +8591,6 @@
 	"restore_all_missing": "Left out: {list}",
 	"restore_all_after_depot": "Servers added to the backup service or to the panel, and the passwords of removed apps whose data was kept, do not come back this way. If you are setting up the same machine again, restore the whole database of the panel on the server with “atc restore” instead.",
 	"restore_folder_open": "Show the files",
-	"restore_folder_loose": "A link on its way can be changed by a user other than root ({at}), so the panel does not replace it. Copy the files you need from the opened backup: {from}"
+	"restore_folder_loose": "A link on its way can be changed by a user other than root ({at}), so the panel does not replace it. Copy the files you need from the opened backup: {from}",
+	"db_error_version_back": "The version did not change: {error}. The old version was started again on the same data but does not answer; look at the log of the database."
 }

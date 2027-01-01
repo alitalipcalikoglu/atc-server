@@ -329,6 +329,31 @@ describe('which login dumps a MySQL or MariaDB', () => {
 	});
 });
 
+// regression: a database the image had made already kept the collation of the server
+describe('loading a dump into the MySQL or MariaDB of a stack', () => {
+	it('gives every database the collation the dump names', () => {
+		const dir = tempDir('atc-load-');
+		writeFileSync(
+			join(dir, 'mariadb'),
+			'#!/bin/sh\ncase "$*" in *collations*) echo utf8mb4_turkish_ci;; *) cat;; esac\n',
+			{ mode: 0o755 }
+		);
+		const made = (name: string, sort: string) =>
+			`CREATE DATABASE /*!32312 IF NOT EXISTS*/ \`${name}\` /*!40100 DEFAULT CHARACTER SET utf8mb4 COLLATE ${sort} */;\n`;
+		const dump = `${made('shop', 'utf8mb4_turkish_ci')}USE \`shop\`;\n${made('mysql', 'utf8mb4_turkish_ci')}${made('blog', 'utf8mb4_strange_ci')}INSERT INTO t VALUES ('ü');\n`;
+		const r = spawnSync('sh', ['-c', LOAD_SCRIPT.mysql], {
+			input: dump,
+			env: { PATH: `${dir}:/usr/bin:/bin`, MYSQL_ROOT_PASSWORD: 'x' },
+			encoding: 'utf8'
+		});
+		expect(r.status).toBe(0);
+		expect(r.stdout).toBe(
+			`${dump.replace('USE `shop`', 'ALTER DATABASE `shop` CHARACTER SET utf8mb4 COLLATE utf8mb4_turkish_ci;\nUSE `shop`')}FLUSH PRIVILEGES;\n`
+		);
+		expect(r.stderr).toContain('does not know the collation utf8mb4_strange_ci');
+	});
+});
+
 describe('the schemas a dump leaves out', () => {
 	it('are named out of the data folder, empty ones and the server own aside', () => {
 		const dir = tempDir('atc-schemas-');

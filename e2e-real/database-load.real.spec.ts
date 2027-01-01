@@ -15,6 +15,7 @@ vi.mock('#lib/server/config.js', async (importActual) => {
 });
 
 import type { AgentLike } from '#lib/server/agent/client.js';
+import { DUMP_SCRIPT, LOAD_SCRIPT } from '#lib/server/backup/backup-docker.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import {
 	createDatabase,
@@ -296,6 +297,40 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			sql(row, "insert into t values (5, 'x', null)");
 			expect(sql(row, 'select v from t where id = 5')).toBe('x!');
 			sql(row, 'delete from t where id = 5');
+		});
+
+		// regression: the rights of the app were in no dump; they belong to the account of today
+		it('gives the rights of a dump to the account when it has another name by now', async () => {
+			await follow(dumpDatabase(row, { db, agent }), say);
+			// nothing beyond what every such account has: the dump stays a plain one
+			const [plain] = listDumps(row.id, 1, db);
+			expect(readFileSync(plain.path, 'latin1')).not.toContain('-- atc: rights');
+			const was = `'${row.dbUser}'@'%'`;
+			const ask = (text: string) => root(`${client} -uroot -NB <<'SQL'\n${text}\nSQL`).trim();
+			ask(`grant process on *.* to ${was}`);
+			await follow(dumpDatabase(row, { db, agent }), say);
+			const [dump] = listDumps(row.id, 1, db);
+			ask(`revoke process on *.* from ${was}; rename user ${was} to 'renamed'@'%'`);
+			await follow(restoreDatabase({ ...row, dbUser: 'renamed' }, dump, { db, agent }), say);
+			expect(ask("show grants for 'renamed'@'%'")).toMatch(/GRANT PROCESS ON/);
+			expect(ask(`select count(*) from mysql.user where user = '${row.dbUser}'`)).toBe('0');
+			ask(`revoke process on *.* from 'renamed'@'%'; rename user 'renamed'@'%' to ${was}`);
+		});
+
+		// regression: the database of a stack is there before its dump, with the server's collation
+		it('takes the dump of a stack with the collation of its databases', () => {
+			const ask = (text: string) => root(`${client} -uroot -NBe "${text}"`).trim();
+			const sort = () =>
+				ask(
+					`select default_collation_name from information_schema.schemata where schema_name = '${row.dbName}'`
+				);
+			const own = sort();
+			ask(`alter database ${row.dbName} collate utf8mb4_turkish_ci`);
+			inside(row, `{ ${DUMP_SCRIPT.mysql.replace('exec ', '')}\n} >/tmp/all.sql`);
+			ask(`alter database ${row.dbName} collate ${own}`);
+			inside(row, `{ ${LOAD_SCRIPT.mysql}\n} </tmp/all.sql && rm /tmp/all.sql`);
+			expect(sort()).toBe('utf8mb4_turkish_ci');
+			ask(`alter database ${row.dbName} collate ${own}`);
 		});
 
 		// regression: "No database selected", or a second database the app never sees

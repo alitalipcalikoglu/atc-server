@@ -47,6 +47,7 @@ Bir yüklemenin yarıda kalması hâlinde ne olduğu motora göre değişir: [Ve
 ### Yedeği yerine yüklemek
 
 - Yedek, veritabanının **yerine** geçer: yedekten sonra açılmış tablolar da gider ve veritabanı yedeğin alındığı andaki hâline döner. Bir döküm aracının yazmadığı, birkaç SQL komutundan oluşan dosya ise mevcut verinin üzerinde çalıştırılır.
+- Yedek yalnız tabloları değil, veritabanının ayarlarını da taşır: PostgreSQL'de veritabanına ve kullanıcılara verilen ayarlar (`search_path` gibi), MySQL ve MariaDB'de veritabanının karakter kümesi ve sıralaması ile uygulama kullanıcısının öbür veritabanlarındaki hakları. Sunucunun tanımadığı bir sıralama atlanır ve günlükte yazar.
 - PostgreSQL yedekleri tek işlemle yüklenir: yükleme yarıda kalırsa veritabanı önceki hâliyle kalır.
 - Sonu eksik (yarıda kesilmiş) döküm yüklenmiş sayılmaz; yükleme hatayla biter.
 - Başka bir sunucudan gelen döküm bu veritabanına yüklenir. Dökümdeki veritabanı adı, tablo sahipleri ve bu sunucuda olmayan kullanıcılara verilmiş yetkiler atlanır.
@@ -62,7 +63,7 @@ Panelin **kendiliğinden aldığı veritabanı yedeklerinden** veritabanı baş�
 ## Sürüm değiştirmek
 
 - **Aynı sürümün güncel imajı**: önce yedek alınır, sonra veritabanı aynı verilerle yeniden başlar.
-- **Başka sürüme geçir…**: yedek alınır ve seçilen sürümle yeni bir birime yüklenir. Ad, port, parola ve bağlantı bilgileri değişmez; bu sırada bağlı uygulamalar veritabanına erişemez. Eski veri silinmez: listede "(eski <sürüm>)" ekiyle, durdurulmuş ayrı bir veritabanı olarak kalır. Bir adım başarısız olursa eski sürüm aynı verilerle yeniden başlar. Önce **Yeni veritabanına geri yükle…** ile yeni sürümü denemek en güvenlisidir.
+- **Başka sürüme geçir…**: yedek alınır ve seçilen sürümle yeni bir birime yüklenir. Ad, port, parola ve bağlantı bilgileri değişmez; bu sırada bağlı uygulamalar veritabanına erişemez. Eski veri silinmez: listede "(eski <sürüm>)" ekiyle, durdurulmuş ayrı bir veritabanı olarak kalır. Bir adım başarısız olursa eski sürüm aynı verilerle yeniden başlar; yanıt vermezse iş bunu yazar. Önce **Yeni veritabanına geri yükle…** ile yeni sürümü denemek en güvenlisidir.
 
 ## Sık karşılaşılanlar
 
