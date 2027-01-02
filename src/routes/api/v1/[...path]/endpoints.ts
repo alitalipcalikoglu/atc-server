@@ -3,15 +3,9 @@
 // fields documented by the zod schemas below, from which /api/v1/openapi.json is made.
 import { errMessage } from '#lib/shared/error-message.js';
 import { log } from '#lib/server/log.js';
-import {
-	FAILURE_STATUS,
-	failureHeaders,
-	type FailureReason
-} from '#lib/server/platform/failure.js';
 import { API_PAGE_DEFAULT, API_PAGE_MAX, Paged } from '#lib/server/api/http.js';
-import { isActionFailure, isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
+import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
-import { type ApiScope } from '#lib/api.js';
 import { deployAction } from '#lib/server/apps/release-actions.js';
 import { processAction } from '#lib/server/apps/app-actions.js';
 import { appProcesses } from '#lib/server/apps/app-runtime.js';
@@ -22,62 +16,23 @@ import { listRuns } from '#lib/server/backup/backup-runs.js';
 import { containerActionAction } from '#lib/server/docker/docker-actions.js';
 import { shownContainers } from '#lib/server/docker/docker.js';
 import { getJob, JOB_MAX_LINES } from '#lib/server/platform/jobs.js';
-import { alertsOut, figuresOut, ownAlerts, ownFigures } from '#lib/server/servers/figures.js';
+import { serviceActionHandler } from '#lib/server/host/service-form.js';
+import { listServices } from '#lib/server/host/system.js';
+import { checkAction, startAction } from '#lib/server/panel/update-actions.js';
+import { peekUpdate } from '#lib/server/panel/updates.js';
+import {
+	alertsOut,
+	figuresOut,
+	ownAlerts,
+	ownFigures,
+	ownUpdate,
+	updateOut
+} from '#lib/server/servers/figures.js';
+import { unitName } from '#lib/shared/agent/ops.js';
 import { getSite, sitesPage } from '#lib/server/sites/sites.js';
 import { parseDomains, type listSites } from '#lib/server/sites/site-rows.js';
 import { deploySiteAction } from '#lib/server/sites/site-actions.js';
-
-type Action = (event: RequestEvent) => unknown;
-
-export type Endpoint = {
-	method: 'GET' | 'POST';
-	/** `{name}` marks a path parameter. */
-	path: string;
-	/** Every endpoint needs one: an endpoint without a scope was open to any key. */
-	scope: ApiScope;
-	summary: string;
-	params?: z.ZodObject;
-	query?: z.ZodObject;
-	body?: z.ZodObject;
-	response: z.ZodType;
-	/** A list: answers one page of it (`pageQuery`), the total and the next page in headers. */
-	paged?: true;
-	handle: (ctx: {
-		event: RequestEvent;
-		params: Record<string, string>;
-		query: Record<string, unknown>;
-		body: Record<string, unknown>;
-	}) => unknown;
-};
-
-/** An endpoint's answer other than 200: what the action said, with its status. */
-export class ApiFailure extends Error {
-	constructor(
-		readonly status: number,
-		readonly error: string,
-		readonly fieldErrors?: Record<string, string>,
-		/** Sent with the answer: `Retry-After` of a busy server. */
-		readonly headers: Record<string, string> = {},
-		/** Said in the answer beside the status: `conflict`, `busy`, `unreachable`, `timeout`. */
-		readonly reason?: FailureReason
-	) {
-		super(error);
-	}
-}
-
-/** The failure of an action or a call as the API says it: the status of its reason, else 400. */
-export const failureOf = (
-	text: string,
-	reason: FailureReason | null | undefined,
-	fieldErrors?: Record<string, string>
-): ApiFailure =>
-	new ApiFailure(
-		reason ? FAILURE_STATUS[reason] : 400,
-		text,
-		fieldErrors,
-		failureHeaders(reason ?? null),
-		reason ?? undefined
-	);
+import { actionResult, ApiFailure, runFormAction, type Endpoint } from './endpoint.js';
 
 /** A name in the address: of an app, a site, a container (id or name) or a job. */
 const id = z
@@ -97,49 +52,6 @@ export const pageQuery = z
 	})
 	.strict();
 const nullable = <T extends z.ZodType>(t: T) => t.nullable();
-
-/** Runs a page's form action with these fields, as if the page had posted them. */
-async function runFormAction(
-	event: RequestEvent,
-	action: Action,
-	page: string,
-	params: Record<string, string>,
-	fields: Record<string, string>
-): Promise<Record<string, unknown>> {
-	const url = new URL(`${page}?/api`, event.url.origin);
-	const request = new Request(url, {
-		method: 'POST',
-		headers: { 'content-type': 'application/x-www-form-urlencoded' },
-		body: new URLSearchParams(fields)
-	});
-	let out: unknown;
-	try {
-		out = await action({ ...event, request, url, params });
-	} catch (err) {
-		if (isHttpError(err)) throw new ApiFailure(err.status, err.body.message);
-		if (isRedirect(err)) throw new ApiFailure(403, 'forbidden');
-		throw err;
-	}
-	if (isActionFailure(out)) {
-		const data = (out.data ?? {}) as { error?: string; message?: string };
-		throw new ApiFailure(out.status, data.error ?? data.message ?? 'failed');
-	}
-	const o = (out ?? {}) as {
-		ok?: boolean;
-		error?: string;
-		fieldErrors?: Record<string, string>;
-		reason?: FailureReason;
-	};
-	if (o.ok === false) throw failureOf(o.error ?? 'failed', o.reason, o.fieldErrors);
-	const rest: Record<string, unknown> = { ...o };
-	delete rest.kind;
-	delete rest.ok;
-	return { ok: true, ...rest };
-}
-
-const actionResult = z
-	.object({ ok: z.literal(true), jobId: z.string().optional() })
-	.catchall(z.unknown());
 
 const siteOut = z.object({
 	id: z.string(),
@@ -261,6 +173,30 @@ const containerAction = (action: 'start' | 'stop' | 'restart'): Endpoint => ({
 		runFormAction(event, containerActionAction, '/docker', {}, { id: params.id, action })
 });
 
+const serviceVerb = (verb: 'start' | 'stop' | 'restart'): Endpoint => ({
+	method: 'POST',
+	path: `/services/{name}/${verb}`,
+	scope: 'services:write',
+	summary: `${verb[0].toUpperCase()}${verb.slice(1)} a service of the system`,
+	params: z.object({ name: unitName }).strict(),
+	response: actionResult,
+	handle: ({ event, params }) =>
+		runFormAction(event, serviceActionHandler, '/server', {}, { unit: params.name, verb })
+});
+
+/**
+ * Looks for a newer release and starts it. `version`: only this one; another panel that updates its
+ * servers one after the other names the one that proved well on the first of them.
+ */
+async function updatePanel(event: RequestEvent, version: string | undefined): Promise<unknown> {
+	await runFormAction(event, checkAction, '/settings', {}, {});
+	const peek = peekUpdate();
+	if (!peek?.latest || !peek.updateAvailable) throw new ApiFailure(409, 'up_to_date');
+	if (version !== undefined && peek.latest.version !== version)
+		throw new ApiFailure(409, 'other_version');
+	return runFormAction(event, startAction, '/settings', {}, { tag: peek.latest.tag });
+}
+
 export const ENDPOINTS: Endpoint[] = [
 	{
 		method: 'GET',
@@ -268,7 +204,27 @@ export const ENDPOINTS: Endpoint[] = [
 		scope: 'server:read',
 		summary: 'The server: version, host name and the latest usage figures',
 		response: figuresOut,
-		handle: () => ownFigures()
+		handle: async ({ event }) => ({
+			...(await ownFigures()),
+			scopes: event.locals.apiKey?.scopes ?? []
+		})
+	},
+	{
+		method: 'GET',
+		path: '/server/update',
+		scope: 'server:read',
+		summary: 'The version of the panel, the newest one known and the last update',
+		response: updateOut,
+		handle: () => ownUpdate()
+	},
+	{
+		method: 'POST',
+		path: '/server/update',
+		scope: 'server:write',
+		summary: 'Update the panel to the newest release, once nothing runs that would be cut',
+		body: z.object({ version: z.string().min(1).max(40).optional() }).strict(),
+		response: actionResult,
+		handle: ({ event, body }) => updatePanel(event, body.version as string | undefined)
 	},
 	{
 		method: 'GET',
@@ -375,6 +331,30 @@ export const ENDPOINTS: Endpoint[] = [
 	containerAction('start'),
 	containerAction('stop'),
 	containerAction('restart'),
+	{
+		method: 'GET',
+		path: '/services',
+		scope: 'services:read',
+		summary: 'Every service of the system',
+		response: z.array(
+			z.object({
+				name: z.string(),
+				description: z.string(),
+				active: z.string(),
+				enabled: z.string()
+			})
+		),
+		handle: async () =>
+			(await listServices()).map((s) => ({
+				name: s.name,
+				description: s.description,
+				active: s.active,
+				enabled: s.enabled
+			}))
+	},
+	serviceVerb('start'),
+	serviceVerb('stop'),
+	serviceVerb('restart'),
 	{
 		method: 'GET',
 		path: '/backups',

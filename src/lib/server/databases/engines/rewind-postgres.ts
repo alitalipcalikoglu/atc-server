@@ -1,5 +1,6 @@
 // PostgreSQL goes back to a moment: a copy of its files (pg_basebackup) and every piece of its
 // write-ahead log since, which it reads by itself (`recovery_target_time`).
+import * as m from '#lib/paraglide/messages.js';
 import type { Command, DatabaseRewind, Names, RewindWork } from './types.js';
 import { LOG_DIR, utcSecond, WAITING } from './rewind-parts.js';
 
@@ -41,11 +42,14 @@ const UNPACK = [
 	'mkdir -p /var/run/postgresql; chown postgres:postgres /var/run/postgresql'
 ].join('\n');
 
-/** Nobody signs in until it is done; `$1`: the moment, empty for the end of the log. */
+/**
+ * Nobody signs in until it is done; `$1`: the moment, empty for the end of the log. A piece that is
+ * not there is the end of the log; one that is damaged (200) stops the server.
+ */
 const PLAY = [
 	'as=$(command -v gosu || command -v su-exec) || exit 1',
 	'log=/tmp/atc-rewind.log; rm -f $log',
-	`set -- "$1" "-c listen_addresses='' -c hot_standby=off -c archive_mode=off -c restore_command='test -f ${LOG_DIR}/%f.gz && gzip -dc ${LOG_DIR}/%f.gz > %p' -c recovery_target_action=promote"`,
+	`set -- "$1" "-c listen_addresses='' -c hot_standby=off -c archive_mode=off -c restore_command='test -f ${LOG_DIR}/%f.gz || exit 1; gzip -dc ${LOG_DIR}/%f.gz > %p || exit 200' -c recovery_target_action=promote"`,
 	`[ -z "$1" ] || set -- "$1" "$2 -c recovery_target_time='$1'"`,
 	// it counts as started while it still plays the log: stopped there it would not come up again
 	'$as postgres pg_ctl -D "$PGDATA" -w -t 604800 -l $log -o "$2" start >/dev/null',
@@ -60,13 +64,15 @@ const PLAY = [
 
 const plain = (cmd: string[]): Command => ({ cmd, env: [] });
 
-async function recover({ run, until, emit }: RewindWork): Promise<void> {
+async function recover({ run, until, emit, complete }: RewindWork): Promise<void> {
 	await run('unpack the copy', plain(shell(UNPACK)), 'base');
 	const play = (moment: string) => run('play the log', plain(shell(PLAY, moment)));
 	try {
 		await play(`${utcSecond(until)}.999999+00`);
 	} catch (e) {
 		if (!(e instanceof Error && /exited with 3$/.test(e.message))) throw e;
+		// of a server that is down the newest changes may be in its own files only
+		if (!complete) throw new Error(m.rewind_error_log_open(), { cause: e });
 		// nothing was changed after that moment, so the end of the log is that moment
 		emit('-- the log ends before that moment; all of it is played');
 		await play('');

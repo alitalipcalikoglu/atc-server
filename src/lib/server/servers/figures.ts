@@ -12,9 +12,12 @@ import { notificationEvent } from '#lib/server/db/schema.js';
 import { latestStats, rootDisk } from '#lib/server/host/monitor.js';
 import { eventText } from '#lib/server/notify/text.js';
 import { openAlertCount } from '#lib/server/notify/notification-view.js';
-import { updateAttention } from '#lib/server/panel/update-view.js';
+import { loadLastRun, updateAttention } from '#lib/server/panel/update-view.js';
+import { listJobs } from '#lib/server/platform/jobs.js';
+import { PANEL_WAIT_KIND } from '#lib/jobs.js';
 import type { ServerAlert, ServerFigures } from '#lib/servers.js';
 import { SEVERITIES } from '#lib/shared/notify.js';
+import { RUN_STATUSES } from '#lib/updates.js';
 
 const amount = z.number().min(0);
 const size = z.object({ totalBytes: amount, usedBytes: amount });
@@ -31,8 +34,26 @@ export const figuresOut = z.object({
 	load: z.tuple([z.number(), z.number(), z.number()]).nullable(),
 	openAlerts: amount,
 	panelUpdate: z.string().max(40).nullable(),
-	needsSetup: z.boolean()
+	needsSetup: z.boolean(),
+	scopes: z.array(z.string().max(40)).max(40).optional()
 }) satisfies z.ZodType<ServerFigures>;
+
+/** How the panel of a server stands with its updates: what another panel looks at while it updates. */
+export const updateOut = z.object({
+	version: z.string().max(40),
+	available: z.string().max(40).nullable(),
+	/** One was asked for and waits until nothing runs that the restart would cut. */
+	waiting: z.boolean(),
+	last: z
+		.object({
+			id: z.string().max(100),
+			version: z.string().max(40),
+			status: z.enum(RUN_STATUSES),
+			error: z.string().nullable()
+		})
+		.nullable()
+});
+export type UpdateAnswer = z.infer<typeof updateOut>;
 
 /** Open alerts that are told; the count says how many there are. */
 const ALERTS = 20;
@@ -46,6 +67,21 @@ export const alertsOut = z
 		})
 	)
 	.max(ALERTS) satisfies z.ZodType<ServerAlert[]>;
+
+export async function ownUpdate(): Promise<UpdateAnswer> {
+	const last = await loadLastRun();
+	return {
+		version: pkg.version,
+		available: updateAttention()?.version ?? null,
+		waiting: listJobs().some((j) => j.kind === PANEL_WAIT_KIND && j.status === 'running'),
+		last: last && {
+			id: last.id,
+			version: last.version,
+			status: last.status,
+			error: last.error?.slice(0, 1000) ?? null
+		}
+	};
+}
 
 export async function ownFigures(): Promise<ServerFigures> {
 	const s = latestStats();

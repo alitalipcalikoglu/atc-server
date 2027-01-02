@@ -362,7 +362,9 @@ export const dockerOps = {
 				 * The command is ended when nothing more came for `stdoutFile` in this time; with `stdinFile`,
 				 * when no more of it was taken and the container did nothing.
 				 */
-				stallMs: z.number().int().min(100).optional()
+				stallMs: z.number().int().min(100).optional(),
+				/** It fills a volume by itself: watched, and ended before Docker's disk is full. */
+				grows: z.boolean().optional()
 			})
 			.strict(),
 		result: z.object({ ok: z.literal(true), exitCode: z.number().int(), bytes: nonNeg })

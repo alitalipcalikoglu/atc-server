@@ -1,0 +1,1 @@
+ALTER TABLE `remote_server` ADD `group_name` text DEFAULT '' NOT NULL;

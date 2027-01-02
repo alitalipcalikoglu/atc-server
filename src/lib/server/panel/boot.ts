@@ -57,6 +57,7 @@ import { settlePendingDatabases } from '#lib/server/databases/changes.js';
 import { registerRewinds } from '#lib/server/databases/rewind.js';
 import { sweepTrials } from '#lib/server/databases/trial-load.js';
 import { sweepRdbRestores } from '#lib/server/databases/load.js';
+import { sweepRewinds } from '#lib/server/databases/rewind-restore.js';
 import { deployHooks } from '#lib/server/apps/deploy-jobs.js';
 import { purgeAfterDeploy } from '#lib/server/dns/purge.js';
 import { settleCutSiteDeploys } from '#lib/server/sites/site-deploy.js';
@@ -174,6 +175,13 @@ export const LEFTOVERS: readonly Step[] = [
 		'databases: copies of a cut restore not removed',
 		'databases: copies of a cut restore removed',
 		(copies) => (copies > 0 ? { copies } : null)
+	),
+	// a new database that was being filled with an older state
+	step(
+		sweepRewinds,
+		'databases: new ones of a cut way back not removed',
+		'databases: new ones of a cut way back removed',
+		(databases) => (databases > 0 ? { databases } : null)
 	),
 	// the server a rehearsal was loading a dump into when the panel ended
 	step(

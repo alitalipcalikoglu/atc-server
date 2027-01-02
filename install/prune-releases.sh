@@ -40,7 +40,7 @@ if [ "$all_named" = 1 ]; then
 		dir="${dir%/}"
 		for p in "${node_dirs[@]}"; do [ "$dir" = "$p" ] && continue 2; done
 		# (a process started from it: its program file is inside the folder)
-		if find /proc -maxdepth 2 -name exe -lname "$dir/*" 2>/dev/null | grep -q .; then continue; fi
+		[ -z "$(find /proc -maxdepth 2 -name exe -lname "$dir/*" 2>/dev/null)" ] || continue
 		rm -rf "$dir"
 	done
 fi

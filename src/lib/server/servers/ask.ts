@@ -1,11 +1,12 @@
-// One question to the panel of another server: its figures and its open alerts, over the REST API
-// with a key that can read nothing else. Its answer is a stranger's: bounded and read by schema.
+// Questions to the panel of another server over its REST API, with a key that it gave. Its answers
+// are a stranger's: bounded and read by schema.
 import { alertsOut, figuresOut } from './figures.js';
 import { say, type EventText } from '#lib/server/notify/text.js';
 import { NameError, resolverWorks } from '#lib/server/platform/names.js';
-import { safeFetch } from '#lib/server/platform/safe-fetch.js';
+import { jsonBody, safeFetch, type SafeResponse } from '#lib/server/platform/safe-fetch.js';
 import type { ServerAlert, ServerFigures } from '#lib/servers.js';
 import { errMessage } from '#lib/shared/error-message.js';
+import { z } from 'zod';
 
 export type Answer = { figures: ServerFigures; alerts: ServerAlert[] };
 
@@ -24,15 +25,29 @@ export class ServerProblem extends Error {
 
 const TIMEOUT_MS = 10_000;
 
-async function read(url: string, key: string, path: string): Promise<unknown> {
-	let res;
+type Call = { body?: Record<string, unknown>; timeoutMs?: number; signal?: AbortSignal };
+
+/** `body`: a change (POST). */
+async function send(
+	url: string,
+	key: string,
+	path: string,
+	{ body, timeoutMs = TIMEOUT_MS, signal }: Call = {}
+): Promise<SafeResponse> {
 	try {
-		res = await safeFetch(
+		return await safeFetch(
 			`${url}/api/v1${path}`,
 			{
-				method: 'GET',
-				timeoutMs: TIMEOUT_MS,
-				headers: { authorization: `Bearer ${key}`, accept: 'application/json' },
+				method: body ? 'POST' : 'GET',
+				timeoutMs,
+				headers: {
+					authorization: `Bearer ${key}`,
+					accept: 'application/json',
+					...(body ? { 'content-type': 'application/json' } : {})
+				},
+				body: body && JSON.stringify(body),
+				maxBytes: 1024 * 1024,
+				signal,
 				lane: 'checks'
 			},
 			// an administrator names the address, and a server of one's own is often on a private one
@@ -43,6 +58,43 @@ async function read(url: string, key: string, path: string): Promise<unknown> {
 			throw new ServerProblem('unmeasured', say('dns_silent'));
 		throw new ServerProblem('down', errMessage(e).slice(0, 300));
 	}
+}
+
+/** What the other panel answers to a question or a change that it did not take. */
+export class Declined extends Error {
+	constructor(
+		readonly status: number,
+		readonly said: string
+	) {
+		super(said);
+	}
+}
+const declined = z.object({ error: z.string().max(2000) });
+
+/** One call of its API, past the questions of every minute: what it declines is a `Declined`. */
+export async function callServer<T>(
+	url: string,
+	key: string,
+	path: string,
+	answer: z.ZodType<T>,
+	call: Call = {}
+): Promise<T> {
+	const res = await send(url, key, path, call);
+	let said: unknown = null;
+	try {
+		said = jsonBody(res);
+	} catch (e) {
+		if (res.status === 200) throw new ServerProblem('down', errMessage(e));
+	}
+	if (res.status !== 200)
+		throw new Declined(res.status, declined.safeParse(said).data?.error ?? `HTTP ${res.status}`);
+	const read = answer.safeParse(said);
+	if (!read.success) throw new ServerProblem('down', say('server_too_old'));
+	return read.data;
+}
+
+async function read(url: string, key: string, path: string): Promise<unknown> {
+	const res = await send(url, key, path);
 	if (res.status === 401) throw new ServerProblem('refused', say('server_key_unknown'));
 	if (res.status === 403) throw new ServerProblem('refused', say('server_key_narrow'));
 	if (res.status === 404) throw new ServerProblem('down', say('server_no_panel'));

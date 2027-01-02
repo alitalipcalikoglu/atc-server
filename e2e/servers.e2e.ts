@@ -6,7 +6,13 @@ import { expectNoOverflow, ownTest, project } from './fixtures';
 
 // The panel of another server, as its REST API answers; `key` is what it accepts now.
 async function otherPanel(id: string, needsSetup = false) {
-	const state = { id, key: 'atc_e2eOtherServerKey0123456789abcdefghijk', asked: 0, needsSetup };
+	const state = {
+		...{ id, key: 'atc_e2eOtherServerKey0123456789abcdefghijk', asked: 0, needsSetup },
+		update: null as string | null,
+		last: null as { id: string; version: string; status: string; error: string } | null,
+		scopes: ['server:read', 'alerts:read'],
+		stopped: [] as string[]
+	};
 	const figures = {
 		version: '9.9.9',
 		hostname: 'web-2',
@@ -26,11 +32,28 @@ async function otherPanel(id: string, needsSetup = false) {
 	const server = createServer((req, res) => {
 		state.asked++;
 		const known = req.headers.authorization === `Bearer ${state.key}`;
+		const { needsSetup, scopes, update, last } = state;
+		const stop = /^\/api\/v1\/services\/(.+)\/stop$/.exec(req.url ?? '');
+		if (known && stop) state.stopped.push(decodeURIComponent(stop[1]));
+		if (known && req.method === 'POST' && req.url === '/api/v1/server/update')
+			state.last = { id: 'run', version: '10.0.0', status: 'failed', error: 'disk dolu' };
+		const answers: Record<string, unknown> = {
+			server: { ...figures, id: state.id, needsSetup, scopes, panelUpdate: update },
+			alerts,
+			apps: [{ id: 'a1', name: 'Blog', port: 4010, processKnown: true, process: null }],
+			services: ['nginx.service', 'cron.service'].map((name) => ({
+				...{ name, description: 'Bir servis' },
+				active: state.stopped.includes(name) ? 'inactive' : 'active'
+			}))
+		};
+		const at = (req.url ?? '').replace(/^\/api\/v1\/|\?.*$/g, '');
 		const body = !known
 			? { error: 'x' }
-			: req.url === '/api/v1/server'
-				? { ...figures, id: state.id, needsSetup: state.needsSetup }
-				: alerts;
+			: req.method === 'POST'
+				? { ok: true }
+				: at === 'server/update'
+					? { version: figures.version, available: update, waiting: false, last }
+					: answers[at];
 		res.writeHead(known ? 200 : 401, { 'content-type': 'application/json' });
 		res.end(JSON.stringify(body));
 	});
@@ -191,6 +214,81 @@ ownTest(
 			await expect(row).toHaveCount(0);
 		} finally {
 			other.close();
+		}
+	}
+);
+
+ownTest(
+	'manages other servers: stops a service there, and updates in turn until one fails',
+	{ tag: '@phone' },
+	async ({ own }, info) => {
+		const { page } = own;
+		const group = `Grup ${project(info)}`;
+		const names = ['Bir', 'Iki', 'Oku'].map((n) => `${n} ${project(info)}`);
+		const others = await Promise.all(names.map((n) => otherPanel(`e2e-${n}`)));
+		try {
+			await page.goto('/servers');
+			for (const [i, { url, state }] of others.entries()) {
+				state.update = '10.0.0';
+				// the last one gave a key that can only look
+				if (i < 2) state.scopes = ['server:write', 'alerts:read', 'apps:read', 'services:write'];
+				await page.getByRole('button', { name: 'Sunucu ekle…' }).click();
+				const dialog = page.getByRole('dialog', { name: 'Sunucu ekle' });
+				await dialog.getByLabel('Ad', { exact: true }).fill(names[i]);
+				await dialog.getByLabel('Grup').fill(group);
+				await dialog.getByLabel('Panel adresi').fill(url);
+				await dialog.getByLabel('API anahtarı').fill(state.key);
+				await dialog.getByLabel('Şifresiz bağlantıyı kabul et').click();
+				await dialog.getByRole('button', { name: 'Sunucu ekle', exact: true }).click();
+				await expect(dialog).toHaveCount(0);
+			}
+			const row = page.getByTestId('server-row').filter({ hasText: names[0] });
+			await expect(row).toContainText(group);
+
+			await row.getByRole('button', { name: `${names[0]} için işlemler` }).click();
+			await page.getByRole('menuitem', { name: 'Uygulama ve servisler…' }).click();
+			const parts = page.getByTestId('server-parts');
+			const part = (name: string) => parts.getByTestId('server-part').filter({ hasText: name });
+			await expect(part('Blog')).toContainText('Port 4010');
+			await expect(parts).toContainText('yalnız okuyabilir');
+			await parts.getByRole('radio', { name: 'Servisler' }).click();
+			await expect(part('nginx.service')).toHaveAttribute('data-state', 'active');
+			await expectNoOverflow(page);
+			await part('nginx.service').getByRole('button', { name: 'işlemler' }).click();
+			await page.getByRole('menuitem', { name: 'Durdur…' }).click();
+			const sure = page.getByRole('alertdialog');
+			await expect(sure).toContainText(names[0]);
+			await sure.getByRole('button', { name: 'Durdur', exact: true }).click();
+			await expect(part('nginx.service')).toHaveAttribute('data-state', 'inactive');
+			expect(others[0].state.stopped).toEqual(['nginx.service']);
+			await parts.getByRole('button', { name: 'Kapat', exact: true }).click();
+
+			await page.getByRole('button', { name: 'Panelleri güncelle…' }).click();
+			const dialog = page.getByRole('dialog', { name: 'Panelleri güncelle' });
+			await dialog.getByLabel('Grup').click();
+			await page.getByRole('option', { name: group }).click();
+			await expect(dialog.getByRole('checkbox')).toHaveCount(2);
+			await expect(dialog).toContainText(names[2]);
+			await expectNoOverflow(page);
+			await dialog.getByRole('button', { name: '2 sunucuyu güncelle' }).click();
+			const job = page.getByTestId('job-dialog');
+			await expect(job).toContainText('güncelleme başarısız oldu: disk dolu', { timeout: 20_000 });
+			await expect(job).toContainText(`Başlanmayan: ${names[1]}`);
+			expect(others.map((o) => o.state.last?.status)).toEqual(['failed', undefined, undefined]);
+			await job.getByRole('button', { name: 'Kapat', exact: true }).last().click();
+
+			for (const name of names) {
+				const its = page.getByTestId('server-row').filter({ hasText: name });
+				await its.getByRole('button', { name: `${name} için işlemler` }).click();
+				await page.getByRole('menuitem', { name: 'Listeden çıkar…' }).click();
+				await page
+					.getByRole('alertdialog')
+					.getByRole('button', { name: 'Listeden çıkar', exact: true })
+					.click();
+				await expect(its).toHaveCount(0);
+			}
+		} finally {
+			for (const o of others) o.close();
 		}
 	}
 );

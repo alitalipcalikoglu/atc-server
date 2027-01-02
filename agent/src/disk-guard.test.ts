@@ -191,6 +191,11 @@ it('holds the size of a dump on the disk of Docker while it is loaded into a dat
 	// a command that reads and writes no file is not looked at
 	const plain = { id: 'db', cmd: ['true'], env: [], timeoutMs: 1000 } as never;
 	expect((await guardDisk('docker.exec', plain, vi.fn(), own)).end()).toBeNull();
+	// regression: a log of changes that is played fills the volume without reading a file of this server
+	const grows = { ...(plain as object), grows: true } as never;
+	await expect(guardDisk('docker.exec', grows, vi.fn(), own)).rejects.toMatchObject({
+		code: 'no_space'
+	});
 });
 
 it('asks for the room a whole update takes on the disks it is made on', async () => {

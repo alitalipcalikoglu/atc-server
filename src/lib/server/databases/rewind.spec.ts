@@ -11,16 +11,23 @@ import {
 	listBases,
 	rewindView,
 	setRewind,
-	tendRewinds
+	tendRewinds,
+	whileRead
 } from '#lib/server/databases/rewind.js';
 import { baseFolder, logFolder, rewindFolder } from '#lib/server/databases/rewind-files.js';
-import { momentProblem, rewindInPlace, rewindToNew } from '#lib/server/databases/rewind-restore.js';
+import {
+	momentProblem,
+	rewindInPlace,
+	rewindToNew,
+	sweepRewinds
+} from '#lib/server/databases/rewind-restore.js';
 import {
 	createDatabase,
 	databaseInput,
 	getDatabase,
 	listDatabases
 } from '#lib/server/databases/rows.js';
+import { containerNamed } from '#lib/server/databases/containers.js';
 import type { BaseRow, Engine } from '#lib/server/databases/types.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 import { database, dbBase } from '#lib/server/db/schema.js';
@@ -106,6 +113,8 @@ describe('what the engines are started with', () => {
 		}
 		expect(cmd('mysql', true)).not.toContain('--disable-log-bin');
 		expect(cmd('mysql', false)).toContain('--disable-log-bin');
+		// regression: with pipefail, `grep -q` failed the check whenever it was faster than the help
+		expect(engineOf({ engine: 'mysql' }).rewind!.able.join(' ')).not.toContain('grep -q');
 		// the same dump as by hand, which also says where it stands in the log
 		const dump = engineOf({ engine: 'mysql' }).rewind!.base(names, secrets).cmd.join(' ');
 		expect(dump).toContain('mysqldump -uroot --source-data=2 --single-transaction');
@@ -206,7 +215,10 @@ describe('turning it on and off', { timeout: 30_000 }, () => {
 		await follow(setRewind(s.row(), null, s.deps), quiet);
 		expect(s.row().rewindDays).toBeNull();
 		expect(listBases(s.id, s.db)).toEqual([]);
-		expect(s.calls.at(-1)!.params).toEqual({ paths: [rewindFolder(s.id)], recursive: true });
+		expect(s.calls.findLast((c) => c.op === 'fs.delete')!.params).toEqual({
+			paths: [rewindFolder(s.id)],
+			recursive: true
+		});
 	});
 
 	it('changes nothing when the image cannot do it', async () => {
@@ -228,6 +240,66 @@ describe('turning it on and off', { timeout: 30_000 }, () => {
 		expect(s.files.get(baseFolder(s.id))!.size).toBe(1);
 		broken = 'pg_stat_archiver';
 		await expect(tendRewinds(s.deps)).rejects.toThrow('Shop: log: exited with 1');
+	});
+
+	// regression: the looks between two tries went well, and no notification ever came of the failures
+	it('says at every look that the newest copy failed', async () => {
+		let broken = '';
+		const s = setup('postgres', (cmd) => (broken && cmd.includes(broken) ? 1 : 0));
+		await follow(setRewind(s.row(), 3, s.deps), quiet);
+		s.db.update(dbBase).set({ volume: 'another' }).run();
+		broken = 'exec pg_basebackup';
+		for (let look = 0; look < 3; look++)
+			await expect(tendRewinds(s.deps)).rejects.toThrow('copy: exited with 1');
+		expect(s.calls.filter((c) => c.cmd?.includes(broken))).toHaveLength(2);
+	});
+
+	// regression: MariaDB turns its log off when the disk is full, and what came after was lost in silence
+	it('notices a MariaDB without its log, and begins with a new copy after that', async () => {
+		let off = false;
+		const s = setup('mariadb', (cmd) => (off && cmd.includes('SHOW MASTER STATUS') ? 1 : 0));
+		await follow(setRewind(s.row(), 3, s.deps), quiet);
+		off = true;
+		await expect(tendRewinds(s.deps)).rejects.toThrow('log: exited with 1');
+		const [first] = listBases(s.id, s.db);
+		expect(Date.parse(first.closedAt!)).toBeLessThan(Date.now() - 9 * 60_000);
+		off = false;
+		await tendRewinds(s.deps);
+		expect(listBases(s.id, s.db).at(-1)).toMatchObject({ status: 'ok', closedAt: null });
+	});
+
+	// regression: a start that took long turned it off in the record while the log went on for ever
+	it('stays on when the database is slow to start with its log', async () => {
+		const s = setup();
+		const call = (s.deps.agent as { call: (...a: unknown[]) => Promise<object> }).call;
+		const agent = {
+			call: async (op: string, p: unknown, o: unknown) => ({
+				...(await call(op, p, o)),
+				...(op === 'docker.container.inspect' && { health: 'starting' })
+			})
+		} as never;
+		await expect(follow(setRewind(s.row(), 3, { ...s.deps, agent }), quiet)).rejects.toThrow(
+			'does not answer'
+		);
+		expect(s.row().rewindDays).toBe(3);
+		// the next look takes the copy
+		await tendRewinds(s.deps);
+		expect(listBases(s.id, s.db)).toMatchObject([{ status: 'ok' }]);
+	});
+
+	// regression: the first of two that read it took the mark of both away
+	it('removes nothing while anybody reads the copies', async () => {
+		const s = setup();
+		await follow(setRewind(s.row(), 3, s.deps), quiet);
+		const purges = () => s.calls.filter((c) => c.cmd?.includes('-mmin')).length;
+		const before = purges();
+		await whileRead(s.id, async () => {
+			await whileRead(s.id, () => Promise.resolve());
+			await follow(baseJob(s.row(), s.deps), quiet);
+			expect(purges()).toBe(before);
+		});
+		await follow(baseJob(s.row(), s.deps), quiet);
+		expect(purges()).toBe(before + 1);
 	});
 
 	it('takes a copy at the next look when the files of the ones it knows are not on this server', async () => {
@@ -320,6 +392,62 @@ describe('going back', { timeout: 30_000 }, () => {
 		const { job } = rewindToNew(s.row(), at(), 'Shop eski', { ...s.deps, agent });
 		await follow(job, quiet);
 		expect(tries).toBe(1);
+	});
+
+	// regression: of a database that was down, an older state was given for the one asked for
+	it('does not take the end of the log for the moment while the database is down', async () => {
+		const s = await kept((cmd) => (cmd.includes('pg_ctl') ? 3 : 0));
+		const call = (s.deps.agent as { call: (...a: unknown[]) => Promise<object> }).call;
+		const down = s.row().containerName;
+		const agent = {
+			call: async (op: string, p: { id?: string }, o: unknown) => ({
+				...(await call(op, p, o)),
+				...(op === 'docker.container.inspect' && p.id === down && { state: 'exited' })
+			})
+		} as never;
+		const { job } = rewindToNew(s.row(), at(), 'Shop eski', { ...s.deps, agent });
+		await expect(follow(job, quiet)).rejects.toThrow(m.rewind_error_log_open());
+		expect(listDatabases(s.db).map((d) => d.name)).toEqual(['Shop']);
+	});
+
+	// regression: the log already had the new name, and the password was set for the old one
+	it('renames what the log renamed after the copy', async () => {
+		const s = await kept();
+		s.db.update(database).set({ dbUser: 'owner' }).run();
+		await follow(rewindToNew(s.row(), at(), 'Shop eski', s.deps).job, quiet);
+		const cmds = s.calls.map((c) => c.cmd ?? '');
+		const renamed = cmds.findIndex((c) => c.includes('ALTER ROLE "owner" RENAME TO "shop"'));
+		expect(renamed).toBeGreaterThan(-1);
+		expect(cmds.findIndex((c) => c.includes('ALTER ROLE "shop" PASSWORD'))).toBeGreaterThan(
+			renamed
+		);
+	});
+
+	// regression: "try the setup again" made an empty server under the name of the old data
+	it('removes a new one the panel ended in the middle of, and no other', async () => {
+		const s = await kept();
+		const half = createDatabase(databaseInput.parse({ name: 'Yarim', engine: 'postgres' }), s.db);
+		const plain = createDatabase(databaseInput.parse({ name: 'Yeni', engine: 'postgres' }), s.db);
+		s.db
+			.update(database)
+			.set({ volume: `${half.volume}-x` })
+			.where(eq(database.id, half.id))
+			.run();
+		const call = (s.deps.agent as { call: (...a: unknown[]) => Promise<object> }).call;
+		const agent = {
+			call: (op: string, p: { id?: string }, o: unknown) =>
+				op === 'docker.container.inspect' && p.id === half.containerName
+					? Promise.reject(new AgentError('not_found', 'no such container'))
+					: call(op, p, o)
+		} as never;
+		expect(await containerNamed(agent, half.containerName)).toBeNull();
+		expect(await sweepRewinds(agent, s.db)).toBe(1);
+		expect(
+			listDatabases(s.db)
+				.map((d) => d.id)
+				.sort()
+		).toEqual([s.id, plain.id].sort());
+		expect(s.calls.at(-1)).toMatchObject({ op: 'docker.volume.remove', id: `${half.volume}-x` });
 	});
 
 	it('leaves nothing of a new one that failed', async () => {

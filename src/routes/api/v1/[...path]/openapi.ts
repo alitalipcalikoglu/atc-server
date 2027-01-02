@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import pkg from '../../../../../package.json' with { type: 'json' };
 import { API_TOKEN_PREFIX } from '#lib/api.js';
-import type { Endpoint } from './endpoints.js';
+import type { Endpoint } from './endpoint.js';
 
 const schema = (t: z.ZodType) => z.toJSONSchema(t, { io: 'output', unrepresentable: 'any' });
 const error = {

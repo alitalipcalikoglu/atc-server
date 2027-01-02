@@ -1293,6 +1293,8 @@ export const mailReport = sqliteTable(
 export const remoteServer = sqliteTable('remote_server', {
 	id: text('id').primaryKey(),
 	name: text('name').notNull().unique(),
+	/** What its owner calls the servers it belongs with; empty: none. */
+	group: text('group_name').notNull().default(''),
 	/** The origin of its panel, without a path. */
 	url: text('url').notNull(),
 	/** An API key of that panel, encrypted. */

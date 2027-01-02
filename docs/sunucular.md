@@ -2,7 +2,7 @@
 
 **Öteki sunucular** penceresi, menünün üstünde **Dosyalar** simgesinden sonra gelen simgeyle her sayfadan açılır ve birden çok sunucunuzu tek yerden gösterir: hangisi yanıt veriyor, işlemci, bellek ve disk ne kadar dolu, açık uyarı var mı.
 
-Her sunucunun kendi paneli vardır ve tek başına çalışır. Bu panel ötekilere yalnızca sorar; onlarda hiçbir şey değiştiremez. Biri kapanırsa öbürleri etkilenmez. Bir sunucuda iş yapmak için satırındaki bağlantı düğmesi o sunucunun panelini yeni sekmede açar; orada kendi hesabınızla girersiniz.
+Her sunucunun kendi paneli vardır ve tek başına çalışır. Bu panel ötekilere sorar; onlarda bir şey değiştirebilmesi, öteki panelin verdiği anahtarın iznine bağlıdır. Yalnız okuma izni olan anahtarla hiçbir şey değiştiremez. Biri kapanırsa öbürleri etkilenmez. Bir sunucuda iş yapmak için satırındaki bağlantı düğmesi o sunucunun panelini yeni sekmede açar; orada kendi hesabınızla girersiniz.
 
 ## Yeni sunucuya kurmak
 
@@ -27,15 +27,16 @@ Bitince sunucu listede **İlk hesap açılmadı** rozetiyle görünür. Satır m
 
 Öteki sunucuda panel kurulu ve 1.77.0 ya da daha yeni olmalıdır.
 
-1. Öteki panelde **Ayarlar › API** sekmesinde **Anahtar ekle…** düğmesine basın. **Sunucu** ve **Uyarılar** için **Okuma** verin, öbür bölümleri **Yok** bırakın. **İzinli adresler** alanına bu sunucunun adresini yazarsanız anahtar başka yerden kullanılamaz.
+1. Öteki panelde **Ayarlar › API** sekmesinde **Anahtar ekle…** düğmesine basın. İzlemek için **Sunucu** ve **Uyarılar** bölümlerine **Okuma** verin, öbür bölümleri **Yok** bırakın. O sunucuyu buradan da yönetecekseniz [aşağıdaki](#sunucuları-buradan-yönetmek) izinleri ekleyin. **İzinli adresler** alanına bu sunucunun adresini yazarsanız anahtar başka yerden kullanılamaz.
 2. Bu panelde **Sunucu ekle…** düğmesine basın; **Panel kurulu** seçiliyken ad, panel adresi ve anahtarı girin.
 
-Anahtarı terminalden de oluşturabilirsiniz: öteki sunucuda `sudo atc pair <bu sunucunun adı>` adresi ve anahtarı yazar. `sudo atc pair --remove <ad>` bu anahtarı siler.
+Anahtarı terminalden de oluşturabilirsiniz: öteki sunucuda `sudo atc pair <bu sunucunun adı>` adresi ve anahtarı yazar. `sudo atc pair --remove <ad>` bu anahtarı siler. Bu anahtar yalnız izlemeye yeter.
 
 Bağlantı kaydetmeden önce denenir. Yanıt gelmezse ya da anahtarın izni eksikse nedeni alanın altında yazar.
 
 - Adres `https://` ile başlamalıdır. `http://` adresinde anahtar ağda açık metin olarak gider; bunu yalnızca VPN ya da yerel ağ için kabul edin.
 - Anahtar şifrelenmiş olarak saklanır ve bir daha gösterilmez. Adresi değiştirirseniz anahtarı yeniden girmeniz gerekir.
+- **Grup** isteğe bağlıdır. Aynı grubu yazdığınız sunucular listede yan yana durur ve birlikte güncellenebilir.
 - En çok 50 sunucu eklenir. Aynı sunucu iki kez eklenemez.
 
 ## İzleme ve bildirimler
@@ -47,6 +48,31 @@ Her sunucuya dakikada bir sorulur. Üç kez üst üste yanıt gelmezse bildirim 
 **Ayrıntılar…** son yanıtı gösterir: panel sürümü, çalışma süresi, yük, kullanım ve açık uyarılar. Yanıt vermeyen sunucuda bunlar son yanıtın alındığı ana aittir.
 
 Son deneme başarısız olduysa ya da son yanıt beş dakikadan eskiyse durum **Şu an doğrulanamıyor** olarak görünür. Üç deneme art arda başarısız olunca **Yanıt vermiyor** yazar ve bildirim gider.
+
+## Sunucuları buradan yönetmek
+
+Öteki panelde oluşturduğunuz anahtarın izinleri, buradan ne yapılabileceğini belirler:
+
+| Buradan yapılan | Anahtarın izni |
+| --- | --- |
+| Paneli güncelleme | **Sunucu**: Yazma |
+| Uygulamaları görme; başlatma, durdurma, yeniden başlatma | **Uygulamalar**: Okuma; Yazma |
+| Kapsayıcıları görme; başlatma, durdurma, yeniden başlatma | **Docker**: Okuma; Yazma |
+| Sistem servislerini görme; başlatma, durdurma, yeniden başlatma | **Servisler**: Okuma; Yazma |
+
+Bir anahtarın izinleri sonradan değişmez. Daha önce eklediğiniz bir sunucu için öteki panelde yeni bir anahtar oluşturun ve satır menüsündeki **Düzenle…** penceresine yazın.
+
+Yazma izni olan anahtarlar bu panelde durduğu için buraya giren biri öteki sunucuları da yönetebilir. Yalnız kullanacağınız izinleri verin ve anahtarın **İzinli adresler** alanına bu sunucunun adresini yazın.
+
+**Uygulama ve servisler…** (satır menüsünde) öteki sunucuda o anda nelerin çalıştığını gösterir. Öteki sunucunun sürümü 1.96.0 ya da daha yeni olmalıdır. Başlatıp durdurduklarınız o sunucunun denetim günlüğüne anahtarın adıyla yazılır.
+
+**Panelleri güncelle…** yeni sürüm bekleyen sunucuları sırayla günceller:
+
+1. Önce listedeki ilk sunucu tek başına güncellenir. O sunucudaki işlerin bitmesi beklenir.
+2. Yeni sürüm bir dakika izlenir. Panel yanıt veriyorsa, sürüm doğruysa ve yeni bir kritik uyarı açılmadıysa sıradakilere geçilir; kaçının aynı anda güncelleneceğini siz seçersiniz.
+3. Bir sunucuda güncelleme başarısız olur, eski sürüme döner, on dakika yanıt alınamaz ya da yeni bir kritik uyarı açılırsa sıradakilere başlanmaz. Aynı anda güncellenenler kendi güncellemesini bitirir.
+
+Bütün sunucular ilkinin geçtiği sürüme geçer; arada daha yeni bir sürüm yayımlanırsa iş durur. İşi iptal etmek yeni sunucuya başlanmasını önler, bir sunucuda başlamış olan güncelleme orada sürer. Bu sunucunun paneli listeye girmez; onu **Ayarlar › Güncellemeler** sekmesinden güncelleyin.
 
 ## Listeden çıkarmak
 

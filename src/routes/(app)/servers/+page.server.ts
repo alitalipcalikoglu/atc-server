@@ -1,7 +1,9 @@
 import {
 	serverCheckAction,
+	serverPartAction,
 	serverRemoveAction,
-	serverSaveAction
+	serverSaveAction,
+	serverUpdateAction
 } from '#lib/server/servers/server-actions.js';
 import { serverInstallAction, serverSetupKeyAction } from '#lib/server/servers/install-actions.js';
 import { toWindow } from '#lib/server/platform/tool-window.js';
@@ -13,6 +15,8 @@ export const actions: Actions = {
 	save: serverSaveAction,
 	remove: serverRemoveAction,
 	check: serverCheckAction,
+	rollout: serverUpdateAction,
+	part: serverPartAction,
 	install: serverInstallAction,
 	setupKey: serverSetupKeyAction
 };

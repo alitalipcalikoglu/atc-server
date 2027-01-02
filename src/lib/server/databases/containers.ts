@@ -537,7 +537,7 @@ export async function destroyDatabase(
 		.catch(failed);
 	if (opts.removeVolume)
 		await a.call('docker.volume.remove', { name: row.volume }, { timeoutMs: 60_000 }).catch(failed);
-	if (row.rewindDays !== null) await removeGone(a, rewindFolder(row.id), { recursive: true });
+	if (engineOf(row).rewind) await removeGone(a, rewindFolder(row.id), { recursive: true });
 	if (opts.dumps) {
 		for (const dump of listDumps(row.id, 10_000, db)) await deleteDump(dump, db, a);
 		await removeGone(a, `${DUMPS_DIR()}/${row.id}`, { recursive: true });

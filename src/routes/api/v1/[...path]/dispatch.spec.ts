@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 import type { Db } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';
@@ -44,6 +44,7 @@ const { createApp } = await import('#lib/server/apps/apps.js');
 const { createSite, siteInput } = await import('#lib/server/sites/sites.js');
 const { GET, POST } = await import('./+server.js');
 const { ENDPOINTS } = await import('./endpoints.js');
+const { setSource } = await import('#lib/server/panel/updates.js');
 const { startAnyJob } = await import('#lib/server/platform/jobs.js');
 const uptime = await import('../../uptime/[id]/+server.js');
 
@@ -52,7 +53,8 @@ const ALL = [
 	'sites:write',
 	'docker:write',
 	'jobs:read',
-	'server:read',
+	'server:write',
+	'services:write',
 	'backups:write',
 	'alerts:read'
 ];
@@ -111,6 +113,9 @@ describe('REST API v1: what it answers', () => {
 		});
 		await vi.waitFor(() => expect(job.status).toBe('ok'));
 		state.answers['docker.containers'] = { containers: [] };
+		state.answers['service.list'] = {
+			services: [{ name: 'a@b.service', description: 'A', active: 'active', enabled: 'enabled' }]
+		};
 		const ids: Record<string, string> = { apps: app.id, sites: site.id, jobs: job.id };
 		for (const e of ENDPOINTS.filter((x) => x.method === 'GET')) {
 			const path = e.path.slice(1);
@@ -130,6 +135,35 @@ it('reads the containers once for everyone who asks at the same time', async () 
 	state.asked = [];
 	await Promise.all(Array.from({ length: 20 }, () => ask('GET', 'containers')));
 	expect(state.asked).toEqual(['docker.containers']);
+});
+
+describe('REST API v1: a server that is run from another one', () => {
+	const posts = () => state.asked.filter((op) => op === 'panel.update.start');
+	beforeEach(() => {
+		vi.stubEnv('ATC_E2E_FAKE_STATS', '1');
+		state.asked = [];
+	});
+	afterEach(() => vi.unstubAllEnvs());
+
+	it('says what the key may, and refuses a version that is not the newest one', async () => {
+		expect((await ask('GET', 'server'))[1]).toMatchObject({ scopes: ALL });
+		expect(await ask('POST', 'server/update', '', { version: '9.9.8' })).toEqual([
+			409,
+			{ error: 'other_version' }
+		]);
+		setSource({ repo: 'e2e/uptodate', includePrerelease: false, autoCheck: true }, state.db!);
+		expect(await ask('POST', 'server/update')).toEqual([409, { error: 'up_to_date' }]);
+		expect(posts()).toEqual([]);
+	});
+
+	it('stops a service by its name, and never the panel itself', async () => {
+		state.answers['service.action'] = { active: 'inactive', enabled: 'enabled' };
+		expect((await ask('POST', 'services/a@b.service/stop'))[0]).toBe(200);
+		state.asked = [];
+		expect((await ask('POST', 'services/atc-panel.service/stop'))[0]).toBe(400);
+		expect(state.asked).toEqual([]);
+		expect(await ask('POST', 'services/a b/stop')).toEqual([400, { error: 'invalid_path' }]);
+	});
 });
 
 describe('REST API v1: what an address names', () => {

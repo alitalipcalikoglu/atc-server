@@ -25,6 +25,15 @@
 	error={errors.name}
 />
 <TextField
+	id="server-group"
+	name="group"
+	label={m.servers_group()}
+	help={m.servers_group_help()}
+	value={server?.group ?? ''}
+	maxlength={40}
+	error={errors.group}
+/>
+<TextField
 	id="server-url"
 	name="url"
 	label={m.servers_url()}

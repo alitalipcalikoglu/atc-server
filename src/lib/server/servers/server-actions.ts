@@ -6,8 +6,11 @@ import { API_TOKEN_PREFIX } from '#lib/api.js';
 import * as m from '#lib/paraglide/messages.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { renderText } from '#lib/server/notify/text.js';
-import { guarded, invalid, type Outcome } from '#lib/server/platform/action-kit.js';
+import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
 import { parseForm } from '#lib/server/platform/forms.js';
+import { PART_ACTIONS, PART_KINDS, SERVERS_MAX, UPDATE_AT_ONCE } from '#lib/servers.js';
+import { actOnPart } from './parts.js';
+import { updateServers } from './rollout.js';
 import { askServer, ServerProblem, type Answer } from './ask.js';
 import {
 	addServer,
@@ -15,6 +18,7 @@ import {
 	checkServer,
 	getServer,
 	keyOf,
+	listServers,
 	mustFit,
 	NotListed,
 	removeServer,
@@ -32,6 +36,7 @@ const input = z
 	.object({
 		id: z.string().uuid().optional(),
 		name: z.string().trim().min(1).max(60),
+		group: z.string().trim().max(40).default(''),
 		url: z.string().trim().min(1).max(300),
 		// left empty when a server is changed: the stored one stays
 		key: token.or(z.literal('')).default(''),
@@ -105,7 +110,7 @@ export async function serverSaveAction(event: RequestEvent): Promise<Outcome> {
 				refused.reason = bad('key', m.servers_error_other_machine());
 				throw new Error(m.servers_error_other_machine());
 			}
-			const saved = { name: data.name, url: url.origin, key };
+			const saved = { name: data.name, group: data.group, url: url.origin, key };
 			try {
 				if (row) changeServer(row, saved, answer);
 				else addServer(saved, answer);
@@ -136,3 +141,66 @@ export const withServer =
 
 export const serverRemoveAction = withServer('remove', (row) => removeServer(row));
 export const serverCheckAction = withServer('check', (row) => checkServer(row));
+
+/** The chosen servers, in the order of the list. */
+const rolloutForm = z
+	.object({
+		servers: z
+			.string()
+			.transform((s) => s.split(',').filter(Boolean))
+			.pipe(z.array(z.string().uuid()).min(1).max(SERVERS_MAX)),
+		atOnce: z.coerce.number().int().min(UPDATE_AT_ONCE.min).max(UPDATE_AT_ONCE.max)
+	})
+	.strict();
+
+export async function serverUpdateAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const kind = 'rollout';
+	const { data } = await parseForm(event.request, rolloutForm);
+	if (!data) return invalid(kind, m.servers_update_none());
+	const rows = listServers().filter((r) => data.servers.includes(r.id));
+	if (!rows.length) return invalid(kind, m.servers_error_gone());
+	return startAudited(
+		event,
+		AREA,
+		kind,
+		rows.map((r) => r.name).join(', '),
+		() =>
+			updateServers(
+				rows.map((r) => r.id),
+				data.atOnce
+			),
+		m.servers_update_busy(),
+		{ atOnce: data.atOnce }
+	);
+}
+
+const partForm = z
+	.object({
+		id: z.string().uuid(),
+		kind: z.enum(PART_KINDS),
+		part: z.string().min(1).max(256),
+		action: z.enum(PART_ACTIONS)
+	})
+	.strict();
+
+export async function serverPartAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const { data } = await parseForm(event.request, partForm);
+	const row = data && getServer(data.id);
+	if (!row) return invalid('part', m.servers_error_gone());
+	const { kind, part, action } = data;
+	return guarded(
+		event,
+		AREA,
+		'part',
+		`${row.name}: ${part}`,
+		async () => {
+			// what answers there now may be another machine than the one this was chosen on
+			if (row.state === 'changed') throw new Error(m.servers_error_other_machine());
+			await actOnPart(row, kind, part, action);
+			return { name: part };
+		},
+		{ kind, action }
+	);
+}

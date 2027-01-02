@@ -68,7 +68,8 @@ const sql = (secrets: Secrets, text: string): Command => ({
 
 /** `script`: the dump of the engine (mysql.ts), which then also says where it stands in the log. */
 export const mysqlRewind = (script: string): DatabaseRewind => ({
-	able: bash('command -v gzip >/dev/null && mysqldump --help | grep -q -- --source-data'),
+	// not `grep -q`: it ends at the first match, and the rest of the help then fails the pipe
+	able: bash('command -v gzip >/dev/null && mysqldump --help | grep -- --source-data >/dev/null'),
 	args: [
 		`--log-bin=${LOG_DIR}/binlog`,
 		'--server-id=1',

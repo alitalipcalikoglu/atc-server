@@ -28,18 +28,19 @@ import {
 import { RESTORING_LABEL } from '#lib/server/databases/load.js';
 import {
 	baseFor,
-	beingRead,
 	listBases,
 	type RewindDeps,
 	rewindOf,
 	runIn,
-	takeBase
+	takeBase,
+	whileRead
 } from '#lib/server/databases/rewind.js';
 import { baseFolder, logFolder } from '#lib/server/databases/rewind-files.js';
 import {
 	createDatabase,
 	deleteDatabaseRow,
 	generatePassword,
+	listDatabases,
 	secretsOf,
 	volumeFor
 } from '#lib/server/databases/rows.js';
@@ -51,6 +52,7 @@ import { swapContainer } from '#lib/server/docker/container-swap.js';
 import { imageAsRun } from '#lib/server/docker/image-local.js';
 import { follow, type Job } from '#lib/server/platform/jobs.js';
 import { formatDateTime } from '#lib/format.js';
+import { notThere } from '#lib/shared/agent/protocol.js';
 import { errMessage } from '#lib/shared/error-message.js';
 
 type Work = {
@@ -63,6 +65,8 @@ type Work = {
 	emit: (line: string) => void;
 	waitMs?: number;
 };
+
+const restoringName = (row: DatabaseRow): string => `${row.containerName}-restoring`;
 
 /** The image the copy was taken with; its tag when that one is not on this server any more. */
 async function imageOf({ a, base, emit }: Work): Promise<string> {
@@ -79,18 +83,27 @@ async function imageOf({ a, base, emit }: Work): Promise<string> {
 	return base.image;
 }
 
-/** What was written a moment ago is in the log too; a database that is down has nothing new. */
-async function closeLog({ a, row, emit }: Work): Promise<void> {
-	if ((await containerNamed(a, row.containerName))?.state !== 'running') return;
+/**
+ * What was written a moment ago is in the log too. False when nobody can say so: a database that is
+ * down may have kept its newest changes to itself.
+ */
+async function closeLog({ a, row, emit }: Work): Promise<boolean> {
+	if ((await containerNamed(a, row.containerName))?.state !== 'running') return false;
 	emit('== everything until now is written to the log');
 	await runIn(a, row.containerName, 'close the log', rewindOf(row).mark(row, secretsOf(row)));
+	return true;
 }
 
 /**
  * Fills the volume of `target`, a database that does not run yet, with the data as it was, under the
  * names and the password of `target`.
  */
-async function fill(w: Work, target: DatabaseRow, image: string): Promise<void> {
+async function fill(
+	w: Work,
+	target: DatabaseRow,
+	image: string,
+	logClosed: boolean
+): Promise<void> {
 	const { a, row, base, until, emit } = w;
 	const rewind = rewindOf(row);
 	const before = { dbName: base.dbName, dbUser: base.dbUser };
@@ -99,7 +112,7 @@ async function fill(w: Work, target: DatabaseRow, image: string): Promise<void> 
 		...row,
 		...before,
 		image,
-		containerName: `${target.containerName}-restoring`,
+		containerName: restoringName(target),
 		volume: target.volume,
 		port: null,
 		rewindDays: null
@@ -126,6 +139,8 @@ async function fill(w: Work, target: DatabaseRow, image: string): Promise<void> 
 			until,
 			emit,
 			ready: up,
+			// the log of a volume that is not in use any more ended with it
+			complete: logClosed || base.closedAt !== null,
 			binlogEnd: (from) =>
 				a.call(
 					'rewind.binlogEnd',
@@ -140,7 +155,7 @@ async function fill(w: Work, target: DatabaseRow, image: string): Promise<void> 
 				emit(`== ${label}`);
 				const { lines } = await runIn(
 					...([a, helper.containerName, label, command] as const),
-					stdin ? { stdinFile: base.path } : {}
+					stdin ? { stdinFile: base.path } : { grows: true }
 				);
 				for (const line of lines) if (line.startsWith('-- ')) emit(line);
 				return lines;
@@ -155,6 +170,8 @@ async function fill(w: Work, target: DatabaseRow, image: string): Promise<void> 
 			a,
 			helper,
 			[
+				// the log may hold a change of names, from after the copy: those of now are there then
+				...engine.rename(row, target, secrets, generatePassword()),
 				...engine.rename(before, target, secrets, generatePassword()),
 				...engine.setPassword(target, secrets, secretsOf(target).password)
 			],
@@ -169,16 +186,6 @@ async function fill(w: Work, target: DatabaseRow, image: string): Promise<void> 
 
 const dropVolume = (a: AgentLike, name: string) =>
 	a.call('docker.volume.remove', { name }, { timeoutMs: 60_000 }).catch(() => undefined);
-
-/** Reads the copies and the log of `row` while nothing removes any of them. */
-async function reading<T>(row: DatabaseRow, work: () => Promise<T>): Promise<T> {
-	beingRead.add(row.id);
-	try {
-		return await work();
-	} finally {
-		beingRead.delete(row.id);
-	}
-}
 
 const newVolume = (id: string): string => `${volumeFor(id)}-${Date.now().toString(36)}`;
 
@@ -232,10 +239,10 @@ export function rewindToNew(
 			async (emit, signal) => {
 				try {
 					const w = { ...work, emit };
-					await reading(row, () =>
+					await whileRead(row.id, () =>
 						shareDatabase(row.id, signal, async () => {
-							await closeLog(w);
-							await fill(w, target, await imageOf(w));
+							const closed = await closeLog(w);
+							await fill(w, target, await imageOf(w), closed);
 						})
 					);
 				} catch (e) {
@@ -254,6 +261,28 @@ export function rewindToNew(
 		deleteDatabaseRow(target.id, db);
 		throw e;
 	}
+}
+
+/**
+ * New databases a panel that ended was still filling (`rewindToNew`): set up again, one of them
+ * would be an empty server under the name of the old data. Their volume has a name of its own.
+ */
+export async function sweepRewinds(a: AgentLike = agent, db: Db = getDb()): Promise<number> {
+	let removed = 0;
+	for (const row of listDatabases(db)) {
+		if (row.made || row.volume === volumeFor(row.id)) continue;
+		if (await containerNamed(a, row.containerName)) continue;
+		const helper = restoringName(row);
+		if (await containerNamed(a, helper)) await stopAndRemove(a, helper, () => undefined);
+		await a
+			.call('docker.volume.remove', { name: row.volume }, { timeoutMs: 60_000 })
+			.catch((e: unknown) => {
+				if (!notThere(e)) throw e;
+			});
+		deleteDatabaseRow(row.id, db);
+		removed++;
+	}
+	return removed;
 }
 
 /** The database itself goes back; what it holds now is kept as a database of its own. */
@@ -277,10 +306,10 @@ export function rewindInPlace(row: DatabaseRow, until: Date, deps: RewindDeps = 
 			const runs = await imageAsRun(row.image, current.imageId, emit, a);
 			const upgrade = { database: row.id, image: next.image, volume: next.volume, oldVolume };
 			try {
-				const image = await reading(row, async () => {
-					await closeLog(w);
+				const image = await whileRead(row.id, async () => {
+					const closed = await closeLog(w);
 					const from = await imageOf(w);
-					await fill(w, next, from);
+					await fill(w, next, from, closed);
 					return from;
 				});
 				emit('== it takes the place of the database; apps cannot connect until it runs');

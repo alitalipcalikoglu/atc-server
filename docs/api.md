@@ -19,11 +19,12 @@ Her bölüm için okuma ve yazma ayrı verilir. Yazma, aynı bölümün okuması
 
 | Bölüm | Okuma | Yazma |
 | --- | --- | --- |
-| `server` | Sunucu bilgisi: sürüm, kullanım, açık uyarı sayısı | yok (yalnız okuma) |
+| `server` | Sunucu bilgisi: sürüm, kullanım, açık uyarı sayısı, panel güncellemesinin durumu | Paneli güncelleme |
 | `alerts` | Açık uyarılar | yok (yalnız okuma) |
 | `sites` | Siteler | Statik siteyi Git kaynağından dağıtma |
 | `apps` | Uygulamalar ve süreçleri | Dağıtma, başlatma, durdurma, yeniden başlatma, kesintisiz yenileme |
 | `docker` | Kapsayıcılar | Kapsayıcıyı başlatma, durdurma, yeniden başlatma |
+| `services` | Sistem servisleri | Servisi başlatma, durdurma, yeniden başlatma |
 | `backups` | Yedek depoları ve son çalışmalar | Şimdi yedek alma |
 | `jobs` | Bir işin durumu ve günlüğü | yok (yalnız okuma) |
 
@@ -38,6 +39,7 @@ Gereken izin yoksa istek 403 ve `{"error":"scope","needed":"…"}` döner. İzin
 - Hata yanıtı `{"error": "..."}` biçimindedir. Geçersiz alanlar ayrıca `fieldErrors` içinde adlarıyla yazar. Kodlar: 400 (geçersiz ya da bilinmeyen alan), 401 (anahtar yok, geçersiz ya da süresi dolmuş), 403 (izin ya da adres), 404 (olmayan yol ya da kayıt), 405 (yol var ama bu yöntemle değil), 409 (aynı hedefte başka bir iş sürüyor ya da istek o durumda yapılamaz), 413 (gövde çok büyük), 429 (sınır aşıldı), 500 (panelin kendi hatası; ayrıntı panel günlüğünde), 502 (sunucu ajanına ulaşılamıyor), 503 (sunucu meşgul; `Retry-After` başlığı kaç saniye sonra yeniden denenebileceğini söyler), 504 (ajan zamanında yanıt vermedi). 409, 502, 503 ve 504 yanıtlarında `reason` alanı da bulunur: `conflict`, `unreachable`, `busy`, `timeout`. Gövde almayan bir uca gönderilen her alan 400 `invalid_body` ile reddedilir.
 - `/apps` yanıtlarındaki `processKnown` alanı, süreç yöneticisinin (pm2) yanıt verip vermediğini söyler. `false` ise `process` alanı `null` gelir ama bu uygulamanın sürecinin olmadığı anlamına gelmez: durum okunamamıştır, kısa süre sonra yeniden sorun.
 - Olmayan bir uygulama ya da site kimliğine yapılan istek, okuma da yazma da olsa 404 döner (izin varsa). Statik olmayan bir sitenin dağıtımı 409 ve `not_a_static_site` alır: öyle bir site kendi uygulaması olarak dağıtılır.
+- `POST /server/update` paneli bulduğu en yeni sürüme geçirir; `version` alanı verilirse yalnız o sürüme. Yeni sürüm yoksa 409 `up_to_date`, en yeni sürüm başkaysa 409 `other_version` döner. Güncelleme süren işler bitince başlar ve panel bu sırada kısa süre yanıt vermez; sonucunu `GET /server/update` ile izleyin.
 - Adresteki kimlik harf ya da rakamla başlar ve yalnız harf, rakam, `_`, `.`, `:`, `-` içerir; başka bir karakter 400 alır.
 
 ## Liste sayfalama

@@ -3,6 +3,8 @@ import * as m from '#lib/paraglide/messages.js';
 
 export const ENDPOINT_LABELS: Record<string, () => string> = {
 	'GET /server': m.api_ep_server,
+	'GET /server/update': m.api_ep_server_update_state,
+	'POST /server/update': m.api_ep_server_update,
 	'GET /alerts': m.api_ep_alerts,
 	'GET /sites': m.api_ep_sites,
 	'GET /sites/{id}': m.api_ep_site,
@@ -18,6 +20,10 @@ export const ENDPOINT_LABELS: Record<string, () => string> = {
 	'POST /containers/{id}/start': m.api_ep_container_start,
 	'POST /containers/{id}/stop': m.api_ep_container_stop,
 	'POST /containers/{id}/restart': m.api_ep_container_restart,
+	'GET /services': m.api_ep_services,
+	'POST /services/{name}/start': m.api_ep_service_start,
+	'POST /services/{name}/stop': m.api_ep_service_stop,
+	'POST /services/{name}/restart': m.api_ep_service_restart,
 	'GET /backups': m.api_ep_backups,
 	'POST /backups/run': m.api_ep_backup_run,
 	'GET /jobs/{id}': m.api_ep_job

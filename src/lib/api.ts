@@ -5,6 +5,7 @@ export const API_SECTIONS = [
 	'sites',
 	'apps',
 	'docker',
+	'services',
 	'backups',
 	'jobs'
 ] as const;
@@ -13,7 +14,7 @@ export type ApiLevel = 'read' | 'write';
 export type ApiScope = `${ApiSection}:${ApiLevel}`;
 
 /** Sections that only read: nothing in them changes anything. */
-export const READ_ONLY_SECTIONS: readonly ApiSection[] = ['server', 'alerts', 'jobs'];
+export const READ_ONLY_SECTIONS: readonly ApiSection[] = ['alerts', 'jobs'];
 
 export const isApiScope = (s: string): s is ApiScope => {
 	const [section, level] = s.split(':');

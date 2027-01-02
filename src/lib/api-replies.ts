@@ -7,7 +7,7 @@ import type { DiskUse } from '#lib/disk-use.js';
 import type { ImageInfo } from '#lib/docker-image.js';
 import type { HubTag, PruneImpact, PruneVolumes, VolumeOption } from '#lib/docker.js';
 import type { RunProblem } from '#lib/backups.js';
-import type { ServerView } from '#lib/servers.js';
+import type { ServerPart, ServerView } from '#lib/servers.js';
 import type { Place } from '#lib/files.js';
 import type { BranchOption, DeviceState, RepoOption } from '#lib/git-accounts.js';
 import type { JobSummary } from '#lib/jobs.js';
@@ -56,6 +56,7 @@ export type Replies = {
 	'mail/dns/removal': { view: MailDnsRemoval } | { error: string };
 	'mail/dns': { view: MailDnsView } | { error: string };
 	servers: { servers: ServerView[] };
+	'servers/parts': { parts: ServerPart[] } | { error: string };
 	'backups/problems': { problems: RunProblem[] };
 	search: { items: SearchItem[] };
 	'security/bans': BansPage;

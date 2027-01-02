@@ -30,6 +30,8 @@ export type RewindWork = {
 	run: (label: string, command: Command, stdin?: 'base') => Promise<string[]>;
 	/** Waits until the server in the container answers. */
 	ready: () => Promise<void>;
+	/** Everything until the moment is in the log for certain: one that ends earlier is whole. */
+	complete: boolean;
 	/** Where the replay of MySQL's logs ends (agent/src/ops/rewind.ts). */
 	binlogEnd: (from: string) => Promise<{ file: string; position: number }>;
 	emit: (line: string) => void;
@@ -48,7 +50,9 @@ export type DatabaseRewind = {
 	/** Everything done until now is in the log once it ends; also run before a copy. */
 	mark(row: Names, secrets: Secrets): Command;
 	/** Ends with an error when the log is not being written; not there: the server itself stops then. */
-	watch?(row: Names, secrets: Secrets): Command;
+	watch?: (row: Names, secrets: Secrets) => Command;
+	/** It goes on without its log when that cannot be written: what was changed then is nowhere. */
+	logGaps?: boolean;
 	/** Writes a packed copy of the whole server to its standard output. */
 	base(row: Names, secrets: Secrets): Command & { ext: string };
 	/** Removes the logs that ended before this moment, in the running container. */

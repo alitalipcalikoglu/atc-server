@@ -112,7 +112,7 @@ describe('api scopes', () => {
 		expect(scopeAllows(['apps:write'], 'apps:read')).toBe(true);
 		expect(scopeAllows(['apps:read'], 'apps:write')).toBe(false);
 		expect(scopeAllows(['apps:write'], 'sites:read')).toBe(false);
-		expect(isApiScope('server:write')).toBe(false);
+		expect(isApiScope('alerts:write')).toBe(false);
 		expect(isApiScope('jobs:read')).toBe(true);
 		expect(isApiScope('root:read')).toBe(false);
 	});

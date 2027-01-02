@@ -1,5 +1,6 @@
 // The other servers this panel watches: asked once a minute, told when one stops answering. Each has
-// its own panel and its own agent; this one only reads, so nothing here can harm them.
+// its own panel and its own agent. This file only reads; what changes something there is in parts.ts
+// and rollout.ts, and only as far as the key that server gave allows.
 import { youngerThan } from '#lib/shared/age.js';
 import { randomUUID } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
@@ -49,6 +50,7 @@ const viewOf = (row: ServerRow, full: boolean, now = Date.now()): ServerView => 
 	return {
 		id: row.id,
 		name: row.name,
+		group: row.group,
 		url: row.url,
 		state: row.state,
 		unsure:
@@ -70,6 +72,7 @@ export async function serverViews(full = true): Promise<ServerView[]> {
 	const own: ServerView = {
 		id: null,
 		name: figures.hostname,
+		group: '',
 		url: null,
 		state: 'up',
 		unsure: false,
@@ -125,7 +128,7 @@ const answered = (answer: Answer, at: string) => ({
 });
 
 export function addServer(
-	input: { name: string; url: string; key: string; setupToken?: string | null },
+	input: { name: string; group?: string; url: string; key: string; setupToken?: string | null },
 	answer: Answer,
 	db: Db = getDb()
 ): ServerRow {
@@ -138,6 +141,7 @@ export function addServer(
 			.values({
 				id: randomUUID(),
 				name: input.name,
+				group: input.group ?? '',
 				url: input.url,
 				keySecret: encryptSecret(input.key),
 				setupSecret: input.setupToken ? encryptSecret(input.setupToken) : null,
@@ -157,7 +161,7 @@ export function addServer(
  */
 export function changeServer(
 	row: ServerRow,
-	input: { name: string; url: string; key: string },
+	input: { name: string; group?: string; url: string; key: string },
 	answer: Answer,
 	db: Db = getDb()
 ): void {
@@ -169,6 +173,7 @@ export function changeServer(
 		db.update(remoteServer)
 			.set({
 				name: input.name,
+				group: input.group ?? now.group,
 				url: input.url,
 				keySecret: encryptSecret(input.key),
 				...(now.machine === machine ? {} : { machine, setupSecret: null })

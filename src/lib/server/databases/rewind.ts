@@ -32,6 +32,8 @@ import { REWIND_DIR } from '#lib/shared/paths.js';
 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
+/** Between two looks at the databases (`registerRewinds`). */
+const LOOK_MS = 10 * 60_000;
 
 export type RewindDeps = {
 	db?: Db;
@@ -49,8 +51,19 @@ export function rewindOf(row: Pick<DatabaseRow, 'engine'>): DatabaseRewind {
 	return rewind;
 }
 
-/** Databases somebody is putting back right now: their copies and logs are read, and stay. */
-export const beingRead = new Set<string>();
+/** How many read the copies and the log of a database right now, to put it back: these stay. */
+const readers = new Map<string, number>();
+/** Runs `work` while nothing removes a copy or a log of this database. */
+export async function whileRead<T>(id: string, work: () => Promise<T>): Promise<T> {
+	readers.set(id, (readers.get(id) ?? 0) + 1);
+	try {
+		return await work();
+	} finally {
+		const left = (readers.get(id) ?? 1) - 1;
+		if (left > 0) readers.set(id, left);
+		else readers.delete(id);
+	}
+}
 
 /** Runs a command in a container and gives the lines it wrote; what it says of an error is the error. */
 export async function runIn(
@@ -58,7 +71,7 @@ export async function runIn(
 	container: string,
 	label: string,
 	{ cmd, env }: Command,
-	files: { stdoutFile?: string; stdinFile?: string } = {},
+	files: { stdoutFile?: string; stdinFile?: string; grows?: boolean } = {},
 	timeoutMs = UNLIMITED_MS
 ): Promise<{ lines: string[]; bytes: number }> {
 	const lines: string[] = [];
@@ -162,7 +175,7 @@ async function filesOf({ db, a, row }: Pick<Work, 'db' | 'a' | 'row'>): Promise<
 
 async function prune(w: Work, tight = false): Promise<void> {
 	const { db, a, row, now, emit } = w;
-	if (beingRead.has(row.id)) return;
+	if (readers.has(row.id)) return;
 	const folder = baseFolder(row.id);
 	const files = await filesOf(w);
 	const all = listBases(row.id, db);
@@ -195,6 +208,9 @@ async function prune(w: Work, tight = false): Promise<void> {
 		);
 }
 
+const hasLog = (mounts: readonly { source: string; destination: string }[], row: DatabaseRow) =>
+	mounts.some((x) => x.destination === LOG_DIR && x.source === logFolder(row));
+
 /** Takes a copy of the whole, written down from its start; the file of one that fails is removed. */
 export async function takeBase(w: Omit<Work, 'now'>, deps: RewindDeps = {}): Promise<void> {
 	const { db, a, row, emit } = w;
@@ -206,8 +222,7 @@ export async function takeBase(w: Omit<Work, 'now'>, deps: RewindDeps = {}): Pro
 		{ id: row.containerName },
 		{ timeoutMs: 20_000 }
 	);
-	if (!c.mounts.some((x) => x.destination === LOG_DIR && x.source === logFolder(row)))
-		throw new Error(m.rewind_error_no_log());
+	if (!hasLog(c.mounts, row)) throw new Error(m.rewind_error_no_log());
 	// nobody takes a copy of this database beside this one: those that did not end never will
 	db.delete(dbBase)
 		.where(and(eq(dbBase.databaseId, row.id), ne(dbBase.status, 'ok')))
@@ -307,21 +322,24 @@ export function setRewind(row: DatabaseRow, days: number | null, deps: RewindDep
 						throw new Error(m.rewind_error_image({ image: row.image }), { cause: e });
 					}
 				);
-			// the record first: whatever makes the container again meanwhile makes it with its log
-			setDays(db, row.id, days);
+			// turned on, the record comes first: a log that grows while the panel says "off" has nobody
+			if (days !== null) setDays(db, row.id, days);
 			try {
 				await recreateContainer({ db, a, row, secrets: secretsOf(row), emit }, { next });
-				emit('== waiting until it answers');
-				if (!(await answers(row, a, deps.waitMs)))
-					throw new Error(`${row.name} started but does not answer; see the log of its container`);
 			} catch (e) {
 				setDays(db, row.id, row.rewindDays);
 				throw e;
 			}
+			// from here on the container is the new one: the record says so, whatever comes next
 			if (days === null) {
+				setDays(db, row.id, null);
 				db.delete(dbBase).where(eq(dbBase.databaseId, row.id)).run();
 				await removeGone(a, rewindFolder(row.id), { recursive: true });
-			} else await takeBase(work, deps);
+			}
+			emit('== waiting until it answers');
+			if (!(await answers(row, a, deps.waitMs)))
+				throw new Error(`${row.name} started but does not answer; see the log of its container`);
+			if (days !== null) await takeBase(work, deps);
 			emit('== done');
 			return { ok: true };
 		},
@@ -343,11 +361,26 @@ async function tend(row: DatabaseRow, deps: RewindDeps): Promise<void> {
 		.run();
 	const c = await containerNamed(a, row.containerName);
 	if (c?.state !== 'running') return;
-	const watch = rewindOf(row).watch?.(row, secretsOf(row));
-	if (watch) await runIn(a, row.containerName, 'log', watch, {}, 60_000);
+	if (!hasLog(c.mounts, row)) throw new Error(m.rewind_error_no_log());
+	const { watch, logGaps } = rewindOf(row);
+	if (watch)
+		await runIn(a, row.containerName, 'log', watch(row, secretsOf(row)), {}, 60_000).catch(
+			(e: unknown) => {
+				// what was changed since is in no log: a later moment needs a copy from after that
+				if (logGaps)
+					db.update(dbBase)
+						.set({ closedAt: new Date(now.getTime() - LOOK_MS).toISOString() })
+						.where(and(eq(dbBase.databaseId, row.id), isNull(dbBase.closedAt)))
+						.run();
+				throw e;
+			}
+		);
 	await filesOf({ db, a, row });
-	if (baseDue(row, listBases(row.id, db), c.imageId, now))
-		await follow(baseJob(row, deps), () => undefined);
+	const bases = listBases(row.id, db);
+	if (baseDue(row, bases, c.imageId, now)) await follow(baseJob(row, deps), () => undefined);
+	// every look until the next try says it again: a look without trouble would end the count that
+	// leads to a notification
+	else if (bases.at(-1)?.status === 'failed') throw new Error(bases.at(-1)?.error ?? 'copy');
 }
 
 /** Every database that keeps its changes, one after the other; names those with a problem. */

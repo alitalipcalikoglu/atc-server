@@ -25,7 +25,7 @@ import { dataPage } from '#lib/server/databases/data-view.js';
 import { connectionInfo } from '#lib/server/databases/connection.js';
 import { countDumps, listDumps } from '#lib/server/databases/dumps.js';
 import { rewindView } from '#lib/server/databases/rewind.js';
-import { provisionJobKind } from '#lib/server/databases/holds.js';
+import { copyJobKind, provisionJobKind } from '#lib/server/databases/holds.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { secretsOf } from '#lib/server/databases/rows.js';
 import { runningJob } from '#lib/server/platform/jobs.js';
@@ -42,7 +42,11 @@ const TABS = ['overview', 'data', 'dumps', 'settings'] as const;
 
 /** How far the first setup of a database got; see `Overview` of the tab. */
 const setupOf = (row: DatabaseRow): 'done' | 'making' | 'failed' =>
-	row.made ? 'done' : runningJob(provisionJobKind(row.id)) ? 'making' : 'failed';
+	row.made
+		? 'done'
+		: [provisionJobKind, copyJobKind].some((kind) => runningJob(kind(row.id)))
+			? 'making'
+			: 'failed';
 
 export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.database);

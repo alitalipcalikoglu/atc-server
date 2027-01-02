@@ -69,6 +69,7 @@
 		sites: m.nav_sites,
 		apps: m.nav_apps,
 		docker: m.nav_docker,
+		services: m.api_section_services,
 		backups: m.nav_backups,
 		jobs: m.api_section_jobs
 	};

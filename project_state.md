@@ -278,6 +278,6 @@
 | 266 | Uygulama başına çıkış trafiği | bitti (2027-01-02) |
 | 267 | Kiracı ayrımı | bitti (2027-01-02) |
 | 268 | Veritabanını istenen ana döndürme | bitti (2027-01-02) |
-| 269 | Merkezi çoklu sunucu yönetimi | bekliyor |
-| 270 | Veritabanı kümesi ve otomatik devralma | bekliyor |
+| 269 | Merkezi çoklu sunucu yönetimi | bitti (2027-01-02) |
+| 270 | Veritabanı kümesi ve otomatik devralma | sürüyor |
 | 271 | Bağımsız tarama ve canlı deneme | bekliyor |

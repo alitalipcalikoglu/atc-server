@@ -1,9 +1,11 @@
 // Where a replay of MySQL's log of changes ends. Its image brings no program that reads binary logs
 // (mysqlbinlog), so the heads of the events are read here: each says when it was written and how
 // long it is.
-import { open, readdir } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { openFile } from '../open-file.ts';
 import { defineOp } from './registry.ts';
 
 const MAGIC = Buffer.from([0xfe, 0x62, 0x69, 0x6e]);
@@ -23,7 +25,8 @@ export async function scanBinlog(
 	path: string,
 	until: number
 ): Promise<{ end: number | null; over: boolean }> {
-	const file = await open(path, 'r');
+	// the folder is the container's own: a link there would have root read whatever it points to
+	const file = await openFile(path, constants.O_NOFOLLOW);
 	try {
 		const buffer = Buffer.alloc(PIECE);
 		let from = 0;

@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { tempDir } from '#lib/shared/temp-dir-testing.js';
@@ -63,6 +64,15 @@ describe('where a replay of a binary log ends', () => {
 		expect(await scanBinlog(file, 9)).toEqual({ end: 4 + 3_000_019, over: false });
 		writeFileSync(file, 'something else');
 		await expect(scanBinlog(file, 9)).rejects.toThrow('is no binary log');
+	});
+
+	// regression: the container writes to this folder, and root opened whatever stood there
+	it('follows no link and waits for no pipe', { timeout: 5000 }, async () => {
+		writeFileSync(file, binlog([{ at: 1, kind: 34 }]));
+		symlinkSync(file, join(base, 'link'));
+		await expect(scanBinlog(join(base, 'link'), 9)).rejects.toThrow();
+		execFileSync('mkfifo', [join(base, 'pipe')]);
+		await expect(scanBinlog(join(base, 'pipe'), 9)).rejects.toThrow('not a regular file');
 	});
 
 	it('goes through the files in their order and refuses a gap', async () => {

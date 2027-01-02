@@ -19,11 +19,12 @@ Read and write are given separately for every section. Write also covers read fo
 
 | Section | Read | Write |
 | --- | --- | --- |
-| `server` | Server information: release, use, number of open alerts | none (read only) |
+| `server` | Server information: release, use, number of open alerts, state of the panel update | Updating the panel |
 | `alerts` | Open alerts | none (read only) |
 | `sites` | Sites | Deploying a static site from its Git source |
 | `apps` | Apps and their processes | Deploy, start, stop, restart, reload without a gap |
 | `docker` | Containers | Starting, stopping and restarting a container |
+| `services` | System services | Starting, stopping and restarting a service |
 | `backups` | Backup repositories and the last runs | Taking a backup now |
 | `jobs` | The state and log of a job | none (read only) |
 
@@ -38,6 +39,7 @@ If the needed permission is missing, the request returns 403 and `{"error":"scop
 - The error response is in the form `{"error": "..."}`. Invalid fields are also written by name in `fieldErrors`. The codes: 400 (an invalid or unknown field), 401 (no key, invalid or expired), 403 (permission or address), 404 (a path or record that does not exist), 405 (the path exists but not with this method), 409 (another job is running on the same target, or the request cannot be done in that state), 413 (the body is too big), 429 (the limit was exceeded), 500 (the panel's own error; the detail is in the panel log), 502 (the server agent cannot be reached), 503 (the server is busy; the `Retry-After` header says after how many seconds you can try again), 504 (the agent did not answer in time). The 409, 502, 503 and 504 answers also have a `reason` field: `conflict`, `unreachable`, `busy`, `timeout`. Every field that is sent to an endpoint that takes no body is refused with 400 `invalid_body`.
 - The `processKnown` field in `/apps` answers says whether the process manager (pm2) answered. If it is `false`, the `process` field comes as `null`, but this does not mean the app has no process: the state could not be read. Ask again after a short time.
 - A request to an app or site ID that does not exist returns 404, whether it is read or write (if you have the permission). Deploying a site that is not static gets 409 and `not_a_static_site`: such a site is deployed as its own app.
+- `POST /server/update` moves the panel to the newest release it finds; if the `version` field is given, only to that one. If there is no newer release, it returns 409 `up_to_date`. If the newest release is another one, it returns 409 `other_version`. The update begins when the running work has ended, and the panel does not answer for a short time. Follow the result with `GET /server/update`.
 - The ID in the address starts with a letter or a digit and contains only letters, digits, `_`, `.`, `:`, `-`. Any other character gets 400.
 
 ## List paging

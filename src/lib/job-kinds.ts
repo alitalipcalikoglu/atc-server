@@ -202,6 +202,7 @@ export const JOB_KINDS = {
 	'system.locale': { label: () => m.jobkind_system_locale(), area: 'server' },
 	'vpn.apply': { label: () => m.jobkind_vpn_apply(), area: 'server' },
 	'vpn.install': { label: () => m.jobkind_vpn_install(), area: 'server' },
+	'servers.update': { label: () => m.jobkind_servers_update(), area: 'servers' },
 	'servers.install': { label: (host) => m.jobkind_server_install({ host }), area: 'servers' }
 } as const satisfies Record<string, JobInfo>;
 

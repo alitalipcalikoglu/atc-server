@@ -88,6 +88,7 @@ export const ACCESS: Readonly<Record<string, Rule>> = {
 	'/api/store/[stack]': 'admin',
 	'/api/uptime/[id]': {},
 	'/api/servers': {},
+	'/api/servers/[id]/[kind]': 'admin',
 
 	'/api/apps/[id]/archive': 'admin',
 	'/api/apps/[id]/logs/stream': 'admin',

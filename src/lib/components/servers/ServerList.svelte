@@ -28,6 +28,10 @@
 	import ServerAdd from '#lib/components/servers/ServerAdd.svelte';
 	import ServerDetails from '#lib/components/servers/ServerDetails.svelte';
 	import ServerFields from '#lib/components/servers/ServerFields.svelte';
+	import ServerParts from '#lib/components/servers/ServerParts.svelte';
+	import ServerRollout from '#lib/components/servers/ServerRollout.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import BoxesIcon from '@lucide/svelte/icons/boxes';
 	import ServerSetup from '#lib/components/servers/ServerSetup.svelte';
 
 	let { servers, onrefresh }: { servers: readonly ServerView[]; onrefresh: () => Promise<void> } =
@@ -39,6 +43,19 @@
 	let removing = $state<ServerView | null>(null);
 	let viewing = $state<ServerView | null>(null);
 	let opening = $state<ServerView | null>(null);
+	let parts = $state<ServerView | null>(null);
+	let updating = $state(false);
+
+	/** This server first, then group by group; those in none come last. */
+	const sorted = $derived(
+		[...servers].sort(
+			(a, b) =>
+				Number(a.id !== null) - Number(b.id !== null) ||
+				Number(a.group === '') - Number(b.group === '') ||
+				a.group.localeCompare(b.group) ||
+				a.name.localeCompare(b.name)
+		)
+	);
 
 	const stateLabels: Record<ServerState, () => string> = {
 		unknown: m.servers_state_unknown,
@@ -80,6 +97,7 @@
 		{:else}
 			<StatusBadge {...stateOf(s)} />
 		{/if}
+		{#if s.group}<StatusBadge tone="muted" icon={false} text={s.group} />{/if}
 		{#if s.firstAccount}<StatusBadge tone="warn" text={m.servers_state_new()} />{/if}
 		{#if now(s)?.openAlerts}
 			<StatusBadge tone="warn" text={m.servers_alerts({ count: now(s)?.openAlerts ?? 0 })} />
@@ -121,13 +139,18 @@
 		bind:value={query}
 	/>
 	<RefreshButton {onrefresh} />
+	{#if servers.some((s) => s.id && s.figures?.panelUpdate)}
+		<Button variant="secondary" class="tap" onclick={() => (updating = true)}>
+			{m.servers_rollout()}
+		</Button>
+	{/if}
 	<AddButton label={m.servers_add()} onclick={() => (adding = true)} />
 </div>
 <RecordTable
 	label={m.servers_title()}
-	items={servers}
+	items={sorted}
 	{query}
-	match={(s: ServerView) => [s.name, s.url ?? '', s.figures?.hostname ?? '']}
+	match={(s: ServerView) => [s.name, s.group, s.url ?? '', s.figures?.hostname ?? '']}
 	empty={{ icon: ServerIcon, title: m.servers_title() }}
 	rowKey={(s: ServerView) => s.id ?? 'this'}
 	row={(s: ServerView) => ({ 'data-testid': 'server-row', 'data-state': s.state })}
@@ -158,6 +181,7 @@
 				<RowMenuItem icon={KeyRoundIcon} label={m.servers_setup()} onselect={() => (opening = s)} />
 			{/if}
 			{#if s.id}
+				<RowMenuItem look icon={BoxesIcon} label={m.servers_parts()} onselect={() => (parts = s)} />
 				<RowMenuItem icon={RadarIcon} label={m.servers_check()} onselect={() => void check(s)} />
 				<RowMenuItem icon={PencilIcon} label={m.action_edit()} onselect={() => (editing = s)} />
 				<RowMenuItem
@@ -203,3 +227,5 @@
 
 <ServerDetails bind:server={viewing} />
 <ServerSetup bind:server={opening} />
+<ServerParts bind:server={parts} />
+<ServerRollout bind:open={updating} {servers} />
