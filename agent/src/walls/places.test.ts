@@ -228,8 +228,9 @@ it('holds each container of a shared network to its address, and to what it was 
 		'iifname "veth2" ip daddr { 172.18.0.1, 172.18.0.2, 172.18.0.3 } accept',
 		'iifname "veth2" ip daddr { 172.18.0.0/16 } goto near_0',
 		`meta ibrname "br-${'a'.repeat(12)}" iifname != { "veth2", "veth3", "veth4" } ip daddr { 172.18.0.0/16 } tcp flags & (syn | ack) == syn drop`,
-		// a resolver answers who asks it
-		'udp sport < 32768 udp dport >= 32768 accept'
+		// a resolver answers who asked it, and nobody else from the port of its choice
+		'ip daddr { 172.18.0.2 } update @asked4 { ip daddr . udp dport . ip saddr . udp sport }',
+		'ip saddr . udp sport . ip daddr . udp dport @asked4 accept'
 	])
 		expect(lines).toContain(line);
 	// nobody else is held, and where the app may go outside is not touched
@@ -275,5 +276,5 @@ it('a limited stack waits before any of it is known, and ends what it should not
 		)
 	);
 	// the other one may have begun it, and its answers are free
-	expect(known).toContain('iifname "veth2" ip daddr { 172.18.0.3 } goto closed_0');
+	expect(known).toContain('iifname "veth2" ip daddr { 172.18.0.3 } meta l4proto tcp goto closed_0');
 });

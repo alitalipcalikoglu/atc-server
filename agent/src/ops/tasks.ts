@@ -2,7 +2,7 @@
 // slice) started by a timer. A small recorder notes each run's start and end with systemd's
 // invocation id, so the panel can list the runs and read each one's output from the journal.
 import { resolveUser } from '../account-ids.ts';
-import { tmpEnv } from '../app-tmp.ts';
+import { appTmp, tmpEnv } from '../app-tmp.ts';
 import { shellQuote } from '../../../src/lib/shared/shell-quote.ts';
 import { writeDurable } from '../os/system-file.ts';
 import { chmod, chown, mkdir, open, readdir, readFile, rm, stat } from 'node:fs/promises';
@@ -85,7 +85,7 @@ ${Object.entries(tmp)
 	.map(([name, value]) => `Environment="${name}=${unitValue(value)}"\n`)
 	.join(
 		''
-	)}${Object.keys(tmp).length ? 'ProtectProc=invisible\n' : ''}ExecStartPre=-+${RECORDER} start ${t.id}
+	)}${t.user !== 'root' && appTmp(t.cwd) ? 'ProtectProc=invisible\n' : ''}ExecStartPre=-+${RECORDER} start ${t.id}
 ExecStart=/bin/bash ${SCRIPT_DIR}/${t.id}.sh
 ExecStopPost=-+${RECORDER} stop ${t.id}
 TimeoutStartSec=${t.timeoutSec}

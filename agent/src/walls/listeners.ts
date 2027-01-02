@@ -2,6 +2,7 @@
 // refused here: nothing answers there, and an app that opens a port of its own a moment later must
 // reach it at once.
 import { readFile } from 'node:fs/promises';
+import { parseRange, rangeText } from '../../../src/lib/shared/walls.ts';
 import type { Published } from './places.ts';
 
 export type Proto = 'tcp' | 'udp';
@@ -18,12 +19,18 @@ export type Closed = Omit<Listener, 'uid'>;
 /** UDP knows no listening: a port from here on is the near end of somebody's question. */
 export const EPHEMERAL = 32_768;
 
+/** An IPv6 address has many spellings: Docker says `::1`, /proc all of its digits. */
+const oneForm = (address: string): string => {
+	const range = parseRange(address);
+	return range ? rangeText(range) : address;
+};
+
 /** The bytes of an address as /proc tells them: words of four, each the other way round. */
 function addressOf(hex: string): string {
 	const bytes = (hex.match(/.{8}/g) ?? []).flatMap((word) => (word.match(/../g) ?? []).reverse());
 	if (bytes.length === 4) return bytes.map((b) => parseInt(b, 16)).join('.');
 	const groups = Array.from({ length: 8 }, (_, i) => `${bytes[i * 2]}${bytes[i * 2 + 1]}`);
-	return groups.map((g) => parseInt(g, 16).toString(16)).join(':');
+	return oneForm(groups.join(':'));
 }
 
 /** `::ffff:` in front of an IPv4 address: what is sent there is an IPv4 packet. */
@@ -80,7 +87,7 @@ export function closedTo(
 			(p) =>
 				p.port === c.port &&
 				p.proto === c.proto &&
-				p.address === c.address &&
+				(p.address && oneForm(p.address)) === c.address &&
 				(p.address === null || given.isGiven(p))
 		);
 	const own = listeners.filter((l) => l.uid === uid);
@@ -98,6 +105,7 @@ export function closedTo(
 		}
 	}
 	for (const { address, port, proto } of published)
-		if (address !== null) close({ v6: address.includes(':'), address, port, proto });
+		if (address !== null)
+			close({ v6: address.includes(':'), address: oneForm(address), port, proto });
 	return [...closed.values()].sort((a, b) => a.port - b.port || key(a).localeCompare(key(b)));
 }

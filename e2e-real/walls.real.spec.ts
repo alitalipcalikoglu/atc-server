@@ -328,6 +328,20 @@ describe.skipIf(!ready)('apps under rules', () => {
 			expect(inside('atc-real-near', 'atc-real-db')).toBe('ok');
 			expect(inside('atc-real-near', 'atc-real-else')).toBe('no');
 			expect(inside('atc-real-near', ONE)).toBe('ok');
+			// UDP: it answers who asks, and reaches nobody by choosing its own port
+			docker(
+				...['exec', '-d', 'atc-real-near', 'sh', '-c'],
+				'while :; do echo hello | nc -u -l -p 5353 -w 1; done'
+			);
+			docker(...['exec', '-d', 'atc-real-else', 'sh', '-c'], 'nc -u -l -p 40000 > /tmp/knocked');
+			const ask = () =>
+				docker('exec', 'atc-real-else', 'sh', '-c', 'echo hi | nc -u -w 2 atc-real-near 5353');
+			await vi.waitFor(() => expect(ask()).toContain('hello'), 15_000);
+			docker(
+				...['exec', 'atc-real-near', 'sh', '-c'],
+				'echo knock | nc -u -p 53 -w 1 atc-real-else 40000; true'
+			);
+			expect(docker('exec', 'atc-real-else', 'cat', '/tmp/knocked')).toBe('');
 			// whoever is not held goes on as before, and reaches it
 			expect(inside('atc-real-db', 'atc-real-else')).toBe('ok');
 			expect((await status()).refused.map((r) => [r.near, r.container])).toContainEqual([

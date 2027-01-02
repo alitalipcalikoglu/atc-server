@@ -63,8 +63,11 @@ describe('scheduled task units', () => {
 		expect(unit).toContain('Slice=system-atctask.slice');
 		expect(unit).toContain('TimeoutStartSec=3600');
 		expect(serviceUnit({ ...task, cwd: '/srv/100%' })).toContain('WorkingDirectory=/srv/100%%');
+		// the processes of the others are not its business, whether or not it has a TMPDIR
+		expect(unit).toContain('\nProtectProc=invisible\n');
+		expect(serviceUnit({ ...task, user: 'root' })).not.toContain('ProtectProc');
 		// regression: a task of no app that watches the processes of others saw none any more
-		expect(unit).not.toContain('ProtectProc');
+		expect(serviceUnit({ ...task, cwd: '/home/ops' })).not.toContain('ProtectProc');
 		expect(serviceUnit(task, { TMPDIR: '/srv/apps/a%b/tmp' })).toContain(
 			'\nEnvironment="TMPDIR=/srv/apps/a%%b/tmp"\nProtectProc=invisible\n'
 		);

@@ -134,19 +134,22 @@ for table in snap["tables"].values():
             print(f"column {table['name']}.{col['name']}")
 PY
 }
-# What a newer release set up and an older one knows nothing of, once the older one runs: rules nobody
-# keeps up to date would hold containers that start later, and it looks for the DNS account in the
-# settings, where it was before there could be several.
-leave_to_older() { # leave_to_older <release dir> <db>
-	if [ -d /var/lib/atc-walls ] && ! grep -qs atc_walls "$1/install/uninstall.sh"; then
-		systemctl disable --now atc-walls.service >/dev/null 2>&1 || true
-		rm -f /etc/systemd/system/atc-walls.service
-		nft delete table inet atc_walls >/dev/null 2>&1 || true
-		nft delete table bridge atc_walls >/dev/null 2>&1 || true
-		rm -rf /var/lib/atc-walls
-		log "bu sürüm uygulamaların nereye bağlanabileceğini sınırlayamaz; sınırlar kalktı, uygulamalar her yere bağlanabilir" "this release cannot limit where the apps connect to; the limits are gone and the apps can connect anywhere"
-	fi
-	[ -e "$1/drizzle/0094_dns_accounts.sql" ] || [ ! -f "$2" ] || python3 -I - "$2" <<'PY' || log "DNS hesabı bu sürümün ayarlarına yazılamadı; Ayarlar › DNS sayfasında yeniden bağlayın" "the DNS account could not be written to the settings of this release; connect it again in Settings › DNS"
+# Rules a newer release set up and an older one knows nothing of, once the older one runs: with nobody
+# to keep them up to date they would hold containers that start later.
+drop_walls_for() { # drop_walls_for <release dir>
+	[ -d /var/lib/atc-walls ] && ! grep -qs atc_walls "$1/install/uninstall.sh" || return 0
+	systemctl disable --now atc-walls.service >/dev/null 2>&1 || true
+	rm -f /etc/systemd/system/atc-walls.service
+	nft delete table inet atc_walls >/dev/null 2>&1 || true
+	nft delete table bridge atc_walls >/dev/null 2>&1 || true
+	rm -rf /var/lib/atc-walls
+	log "bu sürüm uygulamaların nereye bağlanabileceğini sınırlayamaz; sınırlar kalktı, uygulamalar her yere bağlanabilir" "this release cannot limit where the apps connect to; the limits are gone and the apps can connect anywhere"
+}
+# An older release looks for the DNS account in the settings, where it was before there could be
+# several. Before it starts: with none there it lets go of the certificates that came through it.
+dns_account_for() { # dns_account_for <release dir> <db>
+	[ ! -e "$1/drizzle/0094_dns_accounts.sql" ] && [ -f "$2" ] || return 0
+	python3 -I - "$2" <<'PY' || log "DNS hesabı bu sürümün ayarlarına yazılamadı; Ayarlar › DNS sayfasında yeniden bağlayın" "the DNS account could not be written to the settings of this release; connect it again in Settings › DNS"
 import sqlite3, sys
 db = sqlite3.connect(sys.argv[1], timeout=20)
 if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'dns_account'").fetchone():
@@ -543,11 +546,12 @@ if [ -n "$SWITCH" ]; then
 		switched=0
 	fi
 	if [ "$switched" = 1 ]; then
+		dns_account_for "$RELEASE" "$DB"
 		systemctl restart atc-agent atc-panel
 		PHASE=verify; state running "$PHASE"
 		if health "$(version_of "$RELEASE")" deep; then
 			[ "$RECORDED" = 0 ] || { sync; txn_phase healthy; txn_end; }
-			leave_to_older "$RELEASE" "$DB"
+			drop_walls_for "$RELEASE"
 			state done "$PHASE"; log "$(version_of "$RELEASE") sürümüne geçildi" "switched to $(version_of "$RELEASE")"; exit 0
 		fi
 	fi

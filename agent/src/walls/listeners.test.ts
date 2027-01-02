@@ -19,7 +19,7 @@ it('reads who listens from what the kernel tells', () => {
 		line('00000000000000000000000001000000:0016', '0A', 0) +
 		line('0'.repeat(32) + ':0050', '0A', 33);
 	expect(listenersIn(six, 'tcp').map((l) => [l.v6, l.address, l.port])).toEqual([
-		[true, '0:0:0:0:0:0:0:1', 22],
+		[true, '::1', 22],
 		[true, null, 80]
 	]);
 	// regression: an IPv4 address in the clothes of IPv6 was closed for IPv6, where nobody knocks
@@ -99,6 +99,9 @@ it('opens the very place that was given, not its number', () => {
 	const docker = [container(5433, 'atc-db-shop', '10.0.0.1'), container(587, 'mail', null)];
 	const others = [on(502, 5433), on(502, 587)];
 	expect(ports(501, others, docker, given)).toEqual(['4 127.0.0.1 587', '4 127.0.0.1 5433']);
+	// regression: of a port on IPv6 the two spellings were two places
+	const six = [container(5434, 'atc-db-shop', '::1')];
+	expect(ports(501, [on(0, 5434, '::1', true)], six, given)).toEqual([]);
 	const udp = { ...on(502, 587, null), proto: 'udp' as const };
 	expect(ports(501, [udp], docker, given)).toEqual(['4 * 587']);
 });

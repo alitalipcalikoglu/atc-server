@@ -155,6 +155,8 @@ export function reachView(
 		],
 		refused: [...refused]
 			.filter((v) => !items.includes(v) && !open.has(v))
+			// a stack has no field for a port, which is what a container that is gone by now looks like
+			.filter((v) => kind === 'app' || options.some((o) => o.value === v))
 			.map((value) => ({ value, label: labelOf(value) }))
 	};
 }

@@ -272,6 +272,7 @@ describe('which services of the server an app may use', () => {
 		const own = { kind: 'stack' as const, target: 'blog', proto: 'tcp' as const, near: true };
 		status.refused = [
 			{ ...own, address: '172.18.0.9', port: 6400, container: 'alone' },
+			{ ...own, address: '172.18.0.7', port: 6400, container: null },
 			{ ...own, address: '172.18.0.8', port: 80, container: 'shop-web-1' }
 		];
 		const view = reachView('stack', row, status, services, []);

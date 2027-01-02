@@ -176,9 +176,32 @@ function heldToAddress(port: string, addresses: readonly string[]): string[] {
 
 /** TCP that begins a conversation: what answers one is free. */
 const BEGINS = 'tcp flags & (syn | ack) == syn';
-/** UDP to a service; what goes from a service to a port from there on answers a question. */
+/** UDP to a service, as far as its port tells. */
 const UDP_ASKS = `udp dport < ${EPHEMERAL}`;
-const UDP_ANSWERS = `udp sport < ${EPHEMERAL} udp dport >= ${EPHEMERAL} accept`;
+/** Who asked a container under rules over UDP, as its answer will look: a port alone tells nothing. */
+const ASKED = ['ipv4_addr', 'ipv6_addr'].map(
+	(type, i) =>
+		`	set asked${i ? 6 : 4} { type ${type} . inet_service . ${type} . inet_service; size 65536; flags dynamic,timeout; timeout 2m; }`
+);
+const UDP_ANSWERS = [
+	'ip saddr . udp sport . ip daddr . udp dport @asked4 accept',
+	'ip6 saddr . udp sport . ip6 daddr . udp dport @asked6 accept'
+];
+/** After the rules: a question that was refused is none. */
+const noteAsked = (addresses: readonly string[]): string[] =>
+	chain('asked', [
+		'type filter hook prerouting priority -299; policy accept;',
+		...matchAddresses(
+			'daddr',
+			addresses.filter((a) => !a.includes(':')),
+			'update @asked4 { ip daddr . udp dport . ip saddr . udp sport }'
+		),
+		...matchAddresses(
+			'daddr',
+			addresses.filter((a) => a.includes(':')),
+			'update @asked6 { ip6 daddr . udp dport . ip6 saddr . udp sport }'
+		)
+	]);
 
 /** Nobody begins from a port nobody knows: a container that starts waits for the next look. */
 function unknownWaits({ device, subnets, members }: SharedBridge): string[] {
@@ -200,8 +223,10 @@ function bridgeTable(shared: readonly SharedBridge[]): string[] {
 	const near = [
 		...new Set(shared.flatMap((b) => b.members.flatMap((m) => (m.near ? [m.number!] : []))))
 	].sort((a, b) => a - b);
+	const held = shared.flatMap((b) => b.members.flatMap((m) => (m.near ? m.addresses : [])));
 	return [
 		`table bridge ${TABLE} {`,
+		...(held.length ? ASKED : []),
 		...near.flatMap((n) => [
 			...noteSets('near', n),
 			...chain(`closed_${n}`, [
@@ -211,7 +236,7 @@ function bridgeTable(shared: readonly SharedBridge[]): string[] {
 			]),
 			...chain(`near_${n}`, [
 				`${BEGINS} goto closed_${n}`,
-				UDP_ANSWERS,
+				...UDP_ANSWERS,
 				`meta l4proto udp goto closed_${n}`
 			])
 		]),
@@ -223,7 +248,7 @@ function bridgeTable(shared: readonly SharedBridge[]): string[] {
 					...(m.near
 						? [
 								...matchAddresses('daddr', m.near, 'accept'),
-								...matchAddresses('daddr', m.apart, `goto closed_${m.number}`),
+								...matchAddresses('daddr', m.apart, `meta l4proto tcp goto closed_${m.number}`),
 								...matchAddresses('daddr', b.subnets, `goto near_${m.number}`)
 							].map((l) => `iifname ${JSON.stringify(m.port)} ${l}`)
 						: [])
@@ -231,6 +256,7 @@ function bridgeTable(shared: readonly SharedBridge[]): string[] {
 				...(b.limited ? unknownWaits(b) : [])
 			])
 		]),
+		...(held.length ? noteAsked(held) : []),
 		'}'
 	];
 }

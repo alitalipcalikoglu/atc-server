@@ -140,7 +140,11 @@ const otherBridges = async (): Promise<string[]> =>
 let listening = '';
 const wantsListeners = (): boolean => targets.some((t) => t.kind === 'app' && t.near);
 
-async function makeWalls(): Promise<{ walls: Walls; problems: WallProblem[] }> {
+async function makeWalls(): Promise<{
+	walls: Walls;
+	problems: WallProblem[];
+	names: Map<string, string>;
+}> {
 	const needsDocker = targets.some((t) => t.kind !== 'app' || t.near);
 	// a list Docker did not give fails the rules of the containers: an empty one would free them
 	const view = (await dockerInstalled())
@@ -149,7 +153,6 @@ async function makeWalls(): Promise<{ walls: Walls; problems: WallProblem[] }> {
 				return NO_DOCKER;
 			})
 		: NO_DOCKER;
-	containerNames = namesOf(view);
 	const places = placesOf(view, targets, await readPorts(behindPorts(view, targets)));
 	const listeners = wantsListeners() ? await readListeners() : [];
 	listening = JSON.stringify(listeners);
@@ -182,7 +185,8 @@ async function makeWalls(): Promise<{ walls: Walls; problems: WallProblem[] }> {
 			resolvers: await readResolvers(),
 			free: scopesWorkers() ? `system.slice/${WORKER_SLICE}` : null
 		},
-		problems: places.problems
+		problems: places.problems,
+		names: namesOf(view)
 	};
 }
 
@@ -256,9 +260,14 @@ async function setRules(): Promise<void> {
 	const group = made.walls.free ? await groupNow() : null;
 	if (script === current && group === freeGroup && (await tableStands('inet'))) {
 		// with a table of the bridges in the rules, that one stands as well
-		if (made.walls.hadShared || !made.walls.shared.length) return;
+		if (made.walls.hadShared || !made.walls.shared.length) {
+			containerNames = made.names;
+			return;
+		}
 	}
+	// under the names they had: a container that was made again has another address by now
 	await takeRefused();
+	containerNames = made.names;
 	await load(script);
 	current = script;
 	freeGroup = group;

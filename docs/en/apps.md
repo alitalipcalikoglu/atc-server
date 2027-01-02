@@ -151,7 +151,7 @@ Every app has an account of its own on the server; the other apps cannot see its
 - **The steps of a deploy** (such as `npm install`) are inside the same limit.
 - **Temporary files**: the app gets the folder `tmp` in its own folder through the variable `TMPDIR`. A file not used for ten days is deleted. What a program writes straight into `/tmp`, without looking at this variable, other accounts can read.
 - **Processes**: if you updated from an older version, they are hidden once pm2 is renewed on the **Server › Updates** page. If the server is an LXC container, systemd may have switched this off; then it holds for the steps of a deploy only.
-- **Not covered**: containers opened without a stack and programs installed on the server by hand are not limited. They can reach others; limited apps reach them only when allowed. A container without a stack appears in the list by its name after the first refused attempt.
+- **Not covered**: containers opened without a stack and programs installed on the server by hand are not limited. They can reach others; limited apps reach them only when allowed. A container without a stack appears in the list by its name after the first refused attempt. If a database connects to a limited stack itself (replication or `postgres_fdw`), pick that database in the list of the stack as well.
 
 ### Scheduled commands
 

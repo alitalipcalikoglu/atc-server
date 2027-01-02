@@ -87,6 +87,7 @@ function server() {
 	script(
 		'systemctl',
 		`echo "$*" >> "${at('calls')}"
+case "$*" in restart*atc-panel*) python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("select count(*) from setting").fetchone()[0])' "${at('var/lib/atc-server/panel.db')}" > "${at('settings')}" 2>/dev/null ;; esac
 case "$*" in start*atc-panel*|restart*atc-panel*) "${process.execPath}" "${at('bin/boot.cjs')}" ;; esac`
 	);
 	script(
@@ -264,6 +265,8 @@ test('an older release is left no rules it cannot keep, and its DNS account wher
 	assert.equal(s.run(SWITCH(s, 'older')).status, 0, s.log('older'));
 	assert.ok(!existsSync(walls));
 	assert.match(s.log('older'), /cannot limit where the apps connect/);
+	// there before the release starts: it would let go of the certificates otherwise
+	assert.equal(readFileSync(s.at('settings'), 'utf8').trim(), '1');
 	const after = s.db();
 	const value = after.prepare("SELECT value FROM setting WHERE key = 'dns_provider'").pluck().get();
 	after.close();
