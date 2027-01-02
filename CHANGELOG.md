@@ -4,6 +4,15 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Yayımlanmadı]
 
+### Düzeltmeler
+
+- **Verisi duran bir sunucuya yeniden kurulum.** Kurulum yarıda kalmışsa ya da panel verisi saklanarak kaldırılmışsa, yeni kurulum olmayan bir önceki sürümü arıyor ve "ön denemede açılmadı" diyerek duruyordu. Artık eldeki veriyle kurulur.
+- Sunucuda Caddy'nin yalnız programı varsa ve servisi yoksa kurulum artık resmi paketi kurar; önceden sonda "Unit caddy.service not found" hatasıyla bitiyordu.
+- Öteki sunucunun paneli kapalıyken "kabul etmedi: HTTP 502" yazan işler artık panelin çalışmadığını ve ne yapılacağını söyler.
+- Yedek sunucu belgesi, öteki sunucuda oluşturulacak anahtarın **Uyarılar** bölümünü okuma iznini saymıyordu.
+- DNS hesabı eklerken reddedilen anahtarda yalnız sağlayıcının İngilizce sözü ("Invalid access token") çıkıyordu; artık hangi sağlayıcının kabul etmediği yazılır. Anahtarın izni eksikken çıkan iki uyarı da Türkçe oldu.
+- **Kendiliğinden devralmayı aç…** penceresi, listede tanık olabilecek bir sunucu yokken boş bir seçim kutusu gösteriyordu; artık ne yapılacağını yazar.
+
 ## [1.96.0] - 2027-01-02
 
 ### Eklenenler

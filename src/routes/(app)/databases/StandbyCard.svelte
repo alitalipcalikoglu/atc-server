@@ -203,16 +203,22 @@
 		{onjob}
 	>
 		{#snippet children(errors: Record<string, string>)}
-			<SelectField
-				id="standby-witness"
-				name="witness"
-				placeholder={m.standby_choose()}
-				label={m.standby_witness()}
-				help={m.standby_witness_help()}
-				options={thirds}
-				bind:value={witness}
-				error={errors.witness}
-			/>
+			{#if thirds.length}
+				<SelectField
+					id="standby-witness"
+					name="witness"
+					placeholder={m.standby_choose()}
+					label={m.standby_witness()}
+					help={m.standby_witness_help()}
+					options={thirds}
+					bind:value={witness}
+					error={errors.witness}
+				/>
+			{:else}
+				<Notice tone="info" testid="standby-no-third">
+					{m.standby_no_third({ server: s.server })}
+				</Notice>
+			{/if}
 			<Notice tone="warn">{m.standby_auto_warn({ server: s.server })}</Notice>
 		{/snippet}
 	</FormDialog>

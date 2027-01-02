@@ -53,6 +53,7 @@ import {
 	removeDnsAccount
 } from './accounts.js';
 import { DnsError, zoneOf } from './provider.js';
+import * as m from '#lib/paraglide/messages.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 const ok = (result: unknown, info?: unknown) => ({
@@ -216,6 +217,14 @@ describe('provider settings', () => {
 	it('stores a working token encrypted with its zones, never one that sees nothing', async () => {
 		state.answers.push(ok([]));
 		await expect(addDnsAccount({ kind: 'cloudflare', token: 'empty' })).rejects.toThrow(DnsError);
+		// regression: only the English words of the provider stood at the field
+		state.answers.push({
+			status: 401,
+			body: { success: false, errors: [{ code: 1000, message: 'Invalid API Token' }] }
+		});
+		await expect(addDnsAccount({ kind: 'cloudflare', token: 'wrong' })).rejects.toThrow(
+			m.dns_said_no({ provider: 'Cloudflare', said: 'Invalid API Token' })
+		);
 		expect(dnsConnected()).toBe(false);
 
 		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]), ok([]));
@@ -258,7 +267,7 @@ describe('provider settings', () => {
 		};
 		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]), denied);
 		await expect(addDnsAccount({ kind: 'cloudflare', token: 'zone-read-only' })).rejects.toThrow(
-			'The token lists the zones but cannot read their DNS records (Authentication error): give it Zone › DNS › Edit on the zones.'
+			/\(Authentication error\)\. .*Zone › DNS › Edit/
 		);
 		expect(dnsConnected()).toBe(false);
 

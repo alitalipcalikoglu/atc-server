@@ -90,7 +90,7 @@ A copy of a PostgreSQL database can be kept on another server and brought up to 
 **To set it up** (A is the server of the database today, B is the server that keeps the standby):
 
 1. On A, turn on **Going back to any moment** in the **Backups** tab of the database. The standby reads the log that it writes.
-2. On A, create a key with the write permission for the **Databases** section in the **Settings › API** tab. This key can read all of the data in the databases. Write the address of B in the **Allowed addresses** field.
+2. On A, create a key in the **Settings › API** tab: give it the write permission for the **Databases** section and the read permission for the **Server** and **Alerts** sections. This key can read all of the data in the databases. Write the address of B in the **Allowed addresses** field.
 3. On B, [add A to the **Servers** window](servers.md). Then press **Add standby…** on the **Standby databases** card of the **Databases** page. The card is shown while another server is in the list.
 
 B first fetches the full copy, and then the new changes every minute. It follows a minute or two behind. Both servers need the same type of processor. B needs as much disk space as the database, and about as much memory.

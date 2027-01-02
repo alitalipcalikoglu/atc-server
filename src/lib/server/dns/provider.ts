@@ -2,7 +2,8 @@
 // and removing records (the connected accounts are in accounts.ts). Under ATC_E2E_FAKE_STATS=1 an in-memory provider with the zone `example.test`
 // stands in for all of them.
 import { fake } from '#lib/server/fake.js';
-import type { DnsKind } from '#lib/dns-providers.js';
+import { DNS_NAMES, type DnsKind } from '#lib/dns-providers.js';
+import * as m from '#lib/paraglide/messages.js';
 import { cloudflare } from './cloudflare.js';
 import { digitalocean } from './digitalocean.js';
 import { hetzner } from './hetzner.js';
@@ -36,9 +37,13 @@ export const providerFor = (kind: DnsKind, token: string): DnsProvider =>
  * zone is the real test. Throws DnsError when no zone is usable.
  */
 export async function usableZones(kind: DnsKind, provider: DnsProvider): Promise<DnsZone[]> {
-	const zones = await provider.zones();
-	if (!zones.length)
-		throw new DnsError(`The token sees no zone${needs('Zone › Zone › Read', kind)}`);
+	const zones = await provider.zones().catch((e: unknown) => {
+		// the provider's own words are short and in English: its name goes with them
+		throw e instanceof DnsError
+			? new DnsError(m.dns_said_no({ provider: DNS_NAMES[kind], said: e.message }))
+			: e;
+	});
+	if (!zones.length) throw new DnsError(m.dns_sees_no_zone() + needs('Zone › Zone › Read', kind));
 	const ok: DnsZone[] = [];
 	let refused = '';
 	for (let i = 0; i < zones.length; i += ZONE_CHECKS) {
@@ -52,13 +57,13 @@ export async function usableZones(kind: DnsKind, provider: DnsProvider): Promise
 	}
 	if (!ok.length)
 		throw new DnsError(
-			`The token lists the zones but cannot read their DNS records${refused ? ` (${refused})` : ''}${needs('Zone › DNS › Edit', kind)}`
+			m.dns_reads_no_records({ said: refused }) + needs('Zone › DNS › Edit', kind)
 		);
 	return ok;
 }
 /** Which permission of Cloudflare's is missing; the others have none of their own for this. */
 const needs = (permission: string, kind: DnsKind): string =>
-	kind === 'cloudflare' ? `: give it ${permission} on the zones.` : '.';
+	kind === 'cloudflare' ? ` ${m.dns_needs_permission({ permission })}` : '';
 /** Zones checked at once. */
 const ZONE_CHECKS = 4;
 

@@ -43,6 +43,9 @@ export function callText(e: unknown): string | null {
 	if (e.status === 403) return m.servers_key_lacks();
 	// a panel from before this could be asked has no such address
 	if (e.status === 404 && e.said === 'not_found') return m.event_server_too_old();
+	// the web server of that machine answers for a panel that is stopped
+	if (e.said === `HTTP ${e.status}` && [502, 503, 504].includes(e.status))
+		return m.servers_panel_stopped({ status: e.status });
 	return m.servers_declined({ reason: e.said });
 }
 export const inWords = <T>(work: Promise<T>): Promise<T> =>

@@ -90,7 +90,7 @@ Bir PostgreSQL veritabanının sürekli güncellenen kopyası başka bir sunucud
 **Kurmak için** (A veritabanının bugünkü sunucusu, B yedeğin duracağı sunucu):
 
 1. A'da veritabanının **Yedekler** sekmesinden **İstenen ana dönme**yi açın. Yedek, onun yazdığı günlüğü okur.
-2. A'da **Ayarlar › API** sekmesinden **Veritabanları** bölümüne yazma izni olan bir anahtar oluşturun. Bu anahtar veritabanlarındaki verinin tamamını okuyabilir; **İzinli adresler** alanına B'nin adresini yazın.
+2. A'da **Ayarlar › API** sekmesinden bir anahtar oluşturun: **Veritabanları** bölümüne yazma, **Sunucu** ve **Uyarılar** bölümlerine okuma izni verin. Bu anahtar veritabanlarındaki verinin tamamını okuyabilir; **İzinli adresler** alanına B'nin adresini yazın.
 3. B'de [A'yı **Sunucular** penceresine ekleyin](sunucular.md), sonra **Veritabanları** sayfasındaki **Yedek veritabanları** kartında **Yedek ekle…** düğmesine basın. Kart, listede başka bir sunucu varken görünür.
 
 B önce tam kopyayı alır, sonra her dakika yeni değişiklikleri getirir; bir iki dakika geriden izler. İki sunucunun işlemci türü aynı olmalıdır. B'de veritabanı kadar disk ve ona yakın bellek gerekir.

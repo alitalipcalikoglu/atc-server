@@ -302,7 +302,9 @@ fi
 log "Paketler" "Packages"
 install_packages
 [ -e "$APP_DIR/current" ] || install_extras
-if ! command -v caddy >/dev/null; then
+# a program that somebody put there alone has no service: the panel could not start it
+caddy_ready() { command -v caddy >/dev/null && systemctl cat caddy.service >/dev/null 2>&1; }
+if ! caddy_ready; then
 	log "Caddy (resmi paket deposu)" "Caddy (official package repository)"
 	install_caddy
 fi
@@ -553,7 +555,9 @@ copy_for() { # copy_for <release dir> <copies folder>
 }
 DB="$(db_path "$CONF_DIR")"
 # The release in use (empty on a first installation).
-PREV="$(readlink -f "$APP_DIR/current" 2>/dev/null || true)"
+# (-e: a first installation has none; -f named the link that was about to be made, and the way back
+# made it point to itself)
+PREV="$(readlink -e "$APP_DIR/current" 2>/dev/null || true)"
 # A release from before a migration that dropped or renamed something starts on the database, answers
 # and fails later, at the first page that asks for what is gone: refused here, before the build.
 if [ -n "$DATABASE" ]; then

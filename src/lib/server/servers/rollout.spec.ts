@@ -14,8 +14,8 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<Record<string, unknown>>()),
 	getDb: () => state.db
 }));
-import { askServer } from './ask.js';
-import { actOnPart, partsOf } from './parts.js';
+import { askServer, Declined } from './ask.js';
+import { actOnPart, callText, partsOf } from './parts.js';
 import { pace, updateServers } from './rollout.js';
 import { addServer, serverViews, type ServerRow } from './servers.js';
 
@@ -233,6 +233,15 @@ describe('what runs on another server', () => {
 		await expect(partsOf(row, 'apps')).rejects.toThrow(m.event_server_too_old());
 		await actOnPart(row, 'services', 'a@b.service', 'stop');
 		await expect(actOnPart(row, 'containers', 'x', 'stop')).rejects.toThrow(m.servers_key_lacks());
+	});
+
+	// regression: a takeover said "did not take it: HTTP 502" of a server whose panel was stopped
+	it('says that the panel is stopped when only the web server of that machine answers', () => {
+		expect(callText(new Declined(502, 'HTTP 502'))).toBe(m.servers_panel_stopped({ status: 502 }));
+		expect(callText(new Declined(503, 'busy'))).toBe(m.servers_declined({ reason: 'busy' }));
+		expect(callText(new Declined(500, 'HTTP 500'))).toBe(
+			m.servers_declined({ reason: 'HTTP 500' })
+		);
 	});
 
 	it('can be updated from here only with a key that may', async () => {

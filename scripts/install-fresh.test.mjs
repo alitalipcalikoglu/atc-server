@@ -3,7 +3,15 @@ import { tempDir } from './lib/temp-dir.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -899,4 +907,43 @@ end`;
 	assert.equal(r.status, 0, r.stderr);
 	// left as it was, the record would take the release back at the next restart
 	assert.match(r.stdout, /^gone$/m);
+});
+
+// regression: a server whose data was kept but that had no release (a cut installation, a removal that
+// keeps the data) was treated as an update of a release that is not there: the trial failed, and the
+// way back made `current` a link to itself
+test('install.sh takes only a release that is there for the one before', () => {
+	const line = install.split('\n').find((l) => l.startsWith('PREV='));
+	const dir = tempDir('atc-prev-');
+	const prev = () => {
+		const r = spawnSync(
+			'bash',
+			['-c', `set -euo pipefail\nAPP_DIR="$1"\n${line}\necho "[$PREV]"`, 'x', dir],
+			{ encoding: 'utf8' }
+		);
+		assert.equal(r.status, 0, r.stderr);
+		return r.stdout.trim();
+	};
+	assert.equal(prev(), '[]');
+	symlinkSync(join(dir, 'gone'), join(dir, 'current'));
+	assert.equal(prev(), '[]');
+	rmSync(join(dir, 'current'));
+	mkdirSync(join(dir, 'releases/1.0.0'), { recursive: true });
+	symlinkSync(join(dir, 'releases/1.0.0'), join(dir, 'current'));
+	assert.match(prev(), /\/releases\/1\.0\.0\]$/);
+});
+
+// regression: a Caddy program without a service counted as installed, and the installation ended with
+// "Unit caddy.service not found"
+test('install.sh installs Caddy when there is only its program and no service', () => {
+	const line = install.split('\n').find((l) => l.startsWith('caddy_ready() {'));
+	const ready = (program, service) =>
+		spawnSync('bash', [
+			'-c',
+			`set -euo pipefail\ncommand() { return ${program}; }\nsystemctl() { return ${service}; }\n${line}\ncaddy_ready`
+		]).status;
+	assert.equal(ready(0, 0), 0);
+	assert.notEqual(ready(0, 1), 0);
+	assert.notEqual(ready(1, 1), 0);
+	assert.match(install, /\nif ! caddy_ready; then\n/);
 });
