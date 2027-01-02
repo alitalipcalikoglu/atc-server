@@ -12,7 +12,8 @@ import {
 	answers,
 	dumps,
 	STACK,
-	stackPage
+	stackPage,
+	suggested
 } from './shared.mjs';
 
 export const apps = {

@@ -8,6 +8,7 @@ import {
 	basic,
 	node,
 	PROJECTS,
+	GITEA,
 	STATIC,
 	answers,
 	stackPage,

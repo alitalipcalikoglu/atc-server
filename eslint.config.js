@@ -32,6 +32,11 @@ export default defineConfig(
 		}
 	},
 	{
+		// nothing else reads these: a name that a split left without its import came out in the run only
+		files: ['**/*.{js,mjs,cjs}'],
+		rules: { 'no-undef': 'error' }
+	},
+	{
 		files: ['**/*.svelte', '**/*.svelte.ts', '**/*.svelte.js'],
 		languageOptions: {
 			parserOptions: {

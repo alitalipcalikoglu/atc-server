@@ -8,6 +8,7 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { restGrowth } from '../lib/heap-floor.mjs';
 import { unitsGrown } from '../lib/held-memory.mjs';
 import { must, sh, until } from './kit.mjs';
