@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as m from '#lib/paraglide/messages.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { testDb } from '#lib/server/db/db-testing.js';
-import { remoteServer } from '#lib/server/db/schema.js';
+import { database, dbWitness, notificationEvent, remoteServer } from '#lib/server/db/schema.js';
+import { createDatabase, databaseInput } from '#lib/server/databases/rows.js';
+import { Declined } from '#lib/server/servers/ask.js';
 import { isOpen } from '#lib/server/notify/events.js';
 import { jobsEnded } from '#lib/server/platform/jobs-testing.js';
 import { follow, resetJobs } from '#lib/server/platform/jobs.js';
@@ -15,13 +17,14 @@ import {
 	addStandby,
 	getStandby,
 	hasRead,
+	ownKind,
 	setStandby,
 	type StandbyRow,
 	tellStanding,
 	tendStandbys,
 	unfit
 } from './standby.js';
-import { autoOff, autoOn, removeStandby, takeOver, tendLeases } from './takeover.js';
+import { autoOff, autoOn, removeStandby, takeOver, tellTaken, tendLeases } from './takeover.js';
 import { beginWitness, closeWitness, endWitness, tendWitnesses } from './witness.js';
 
 const quiet = () => undefined;
@@ -33,7 +36,8 @@ afterEach(resetJobs);
 const PIECE = '000000010000000000000003.gz';
 const feed = (more: Partial<Feed> = {}): Feed => ({
 	...{ arch: process.arch, engine: 'postgres', image: 'postgres:18', volume: 'v1' },
-	...{ dbName: 'shop', dbUser: 'shop', memoryMb: null, movedTo: null },
+	...{ dbName: 'shop', dbUser: 'shop', memoryMb: null, movedTo: null, movedBy: null },
+	...{ busy: false },
 	...{ logged: true, running: true, problem: null, base: { id: 1, size: 10 } },
 	...{ pieces: [], histories: [], more: false, gap: false },
 	...more
@@ -62,6 +66,16 @@ describe('how far a copy is', () => {
 		expect(unfit(s, feed({ volume: 'v2' }))).toBe(m.standby_error_volume());
 		expect(unfit(s, feed({ gap: true }))).toBe(m.standby_error_gap());
 	});
+});
+
+it('runs only the image of PostgreSQL itself, with names of its own kind', () => {
+	const of = (more: object) => ownKind({ image: 'postgres:18', dbName: 'a', dbUser: 'b', ...more });
+	expect(of({})).toBe(true);
+	expect(of({ image: 'postgres:14-alpine' })).toBe(true);
+	for (const image of ['evil/postgres:18', 'registry.test/postgres:18', 'postgres', 'postgres:a b'])
+		expect(of({ image }), image).toBe(false);
+	expect(of({ dbName: '-c x' })).toBe(false);
+	expect(of({ dbUser: null })).toBe(false);
 });
 
 describe('the word of one server to another', () => {
@@ -130,12 +144,30 @@ describe('the third server', () => {
 		expect(closeWitness(l.id, db, Infinity)).toBe(false);
 	});
 
+	it('forgets a database nobody has heard of for a month', async () => {
+		const db = testDb();
+		const give = vi.fn(() => Promise.resolve('given' as const));
+		const l = { id: 'aaaaaaaaaa', url: 'http://a.test', remoteId: 'shop', token: TOKEN };
+		await beginWitness(l, { db, give });
+		const days = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+		db.update(dbWitness)
+			.set({ heardAt: days(29) })
+			.run();
+		await tendWitnesses({ db, give });
+		expect(db.select().from(dbWitness).get()!.heardAt! > days(1)).toBe(true);
+		db.update(dbWitness)
+			.set({ heardAt: days(31) })
+			.run();
+		await tendWitnesses({ db, give });
+		expect(db.select().from(dbWitness).all()).toEqual([]);
+	});
+
 	it('does not begin when it cannot reach the database', async () => {
 		const db = testDb();
 		const l = { id: 'aaaaaaaaaa', url: 'http://a.test', remoteId: 'shop', token: TOKEN };
 		await expect(
 			beginWitness(l, { db, give: () => Promise.reject(new Error('timeout')) })
-		).rejects.toThrow('timeout');
+		).rejects.toThrow(m.standby_error_unreached());
 		expect(closeWitness(l.id, db, Infinity)).toBe(false);
 	});
 });
@@ -165,7 +197,9 @@ function setup(row: Partial<StandbyRow> = {}) {
 		feed: feed(),
 		following: true,
 		said: [] as string[],
-		dead: false
+		dead: false,
+		refuses: null as Error | null,
+		before: null as string | null
 	};
 	const say = <T>(what: string, answer: T): Promise<T> => {
 		s.said.push(what);
@@ -175,7 +209,8 @@ function setup(row: Partial<StandbyRow> = {}) {
 		feed: () => say('feed', s.feed),
 		base: () => Promise.reject(new Error('unused')),
 		piece: () => Promise.reject(new Error('unused')),
-		handOver: (_to, late) => say(`handOver ${late}`, undefined),
+		handOver: (_to, { late }) =>
+			s.refuses ? Promise.reject(s.refuses) : say(`handOver ${late}`, s.before),
 		guard: (on) => say(`guard ${on}`, on ? TOKEN : null)
 	};
 	const call = vi.fn((op: string, p: Record<string, unknown>, opts?: { onEvent?: Say }) => {
@@ -194,7 +229,7 @@ function setup(row: Partial<StandbyRow> = {}) {
 	});
 	const deps = {
 		...{ db, agent: { call } as never, waitMs: 0, link: () => link },
-		here: () => Promise.resolve('server-b'),
+		here: () => ({ name: 'server-b', id: 'b' }),
 		witness: () => ({
 			begin: () => say('begin', undefined),
 			close: () => {
@@ -212,7 +247,8 @@ function setup(row: Partial<StandbyRow> = {}) {
 	};
 	const silent = (ms = OVER_MS + 1000) => noteHeard(`copy:${id}`, performance.now() - ms);
 	const get = () => getStandby(id, db)!;
-	return { db, id, s, deps, get, silent };
+	const calls = () => call.mock.calls.map(([op]) => op);
+	return { db, id, s, deps, get, silent, calls };
 }
 type Say = (event: string, data: unknown) => void;
 const guarded = { witnessId: THIRD, tokenEnc: encryptSecret(TOKEN) };
@@ -236,6 +272,7 @@ describe('taking the place by itself', () => {
 		expect(t.s.said).not.toContain('promote');
 		Object.assign(t.s, { dead: false, closes: true });
 		await tendLeases(t.deps);
+		await jobsEnded();
 		expect(t.s.said.at(-1)).not.toBe('close');
 		expect(t.s.said).toContain('promote');
 	});
@@ -254,6 +291,7 @@ describe('taking the place by itself', () => {
 		t.s.up = false;
 		t.silent();
 		await tendLeases(t.deps);
+		await jobsEnded();
 		expect(t.deps.give).not.toHaveBeenCalled();
 		expect(t.s.said).toContain('promote');
 	});
@@ -329,6 +367,95 @@ describe('taking the place because somebody asks for it', () => {
 	});
 });
 
+/** A copy whose takeover was cut when it was the database `made` already. */
+function cut() {
+	const t = setup({ state: 'taking' });
+	const made = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), t.db);
+	t.db
+		.update(database)
+		.set({ made: true, volume: `atc-standby-${t.id}-data` })
+		.run();
+	setStandby(t.db, t.id, { databaseId: made.id });
+	return { ...t, made };
+}
+
+describe('a taking that was cut', () => {
+	// regression: asked for again it was done without telling the other server, and both ran
+	it('ends with telling the other server when this run did not stop it', async () => {
+		const t = cut();
+		await follow(takeOver(t.get(), { name: 'Shop', how: 'asked' }, t.deps), quiet);
+		expect(t.s.said).not.toContain('handOver false');
+		expect(t.get()).toMatchObject({ state: 'telling', databaseId: t.made.id });
+		await tellTaken(t.deps);
+		expect(t.s.said).toContain('handOver true');
+		expect(t.get()).toBeUndefined();
+	});
+
+	it('is gone on with by itself, guarded or not', async () => {
+		const t = cut();
+		await tendLeases(t.deps);
+		await jobsEnded();
+		expect(t.get()).toMatchObject({ state: 'telling' });
+	});
+
+	// regression: it deleted the volume the new database has
+	it('is not removed, and never with the data of the new database', async () => {
+		const t = cut();
+		await expect(removeStandby(t.get(), t.deps)).rejects.toThrow(m.standby_error_finish());
+		t.db.delete(database).run();
+		await removeStandby(t.get(), t.deps);
+		expect(t.get()).toBeUndefined();
+		expect(t.calls()).not.toContain('docker.volume.remove');
+	});
+
+	// regression: the other server stopped after the answer was given up, and nobody ran it
+	it('goes on when the other server ended it for this one after all', async () => {
+		const t = setup();
+		t.s.feed = feed({ busy: true });
+		t.s.refuses = new Error('the connection ended');
+		await expect(
+			follow(takeOver(t.get(), { name: 'Shop', how: 'asked' }, t.deps), quiet)
+		).rejects.toThrow('the connection ended');
+		await tendStandbys(t.deps);
+		expect(t.get().state).toBe('taking');
+		setStandby(t.db, t.id, { state: 'following' });
+		t.s.refuses = null;
+		t.s.feed = feed({ movedTo: 'server-b', movedBy: 'b' });
+		await tendStandbys(t.deps);
+		expect(t.get().state).toBe('taking');
+		await tendLeases(t.deps);
+		await jobsEnded();
+		expect(t.s.said).toContain('promote');
+	});
+});
+
+describe('telling the other server', () => {
+	it('says so when it answers and does not stop its own', async () => {
+		const t = setup({ state: 'telling' });
+		const key = `copy:${t.id}`;
+		// not the word of its API: something in front of a panel that is still starting
+		t.s.refuses = new Declined(404, 'HTTP 404');
+		await tellTaken(t.deps);
+		await tellTaken(t.deps);
+		expect(isOpen('db.standby', key, t.db)).toBe(false);
+		await tellTaken(t.deps);
+		expect(isOpen('db.standby', key, t.db)).toBe(true);
+		expect(t.get().state).toBe('telling');
+		t.s.refuses = new Declined(404, 'database not found');
+		await tellTaken(t.deps);
+		expect(t.get()).toBeUndefined();
+		expect(isOpen('db.standby', key, t.db)).toBe(false);
+	});
+
+	it('tells of a third server that had taken it too', async () => {
+		const t = setup({ state: 'telling' });
+		t.s.before = 'server-c';
+		await tellTaken(t.deps);
+		expect(t.get()).toBeUndefined();
+		expect(JSON.stringify(t.db.select().from(notificationEvent).all())).toContain('server-c');
+	});
+});
+
 describe('what is told of a copy', () => {
 	it('warns once it is late or ended, and ends with the copy', async () => {
 		const t = setup({ syncedAt: new Date(Date.now() - 20 * 60_000).toISOString() });
@@ -352,8 +479,14 @@ describe('what is told of a copy', () => {
 		t.s.up = false;
 		await expect(removeStandby(t.get(), t.deps)).rejects.toThrow('no answer');
 		// from the first try on it takes no place by itself
-		expect(t.get()).toMatchObject({ witnessId: null });
+		expect(t.get()).toMatchObject({ ending: true });
+		t.silent();
+		await tendLeases(t.deps);
+		await jobsEnded();
+		expect(t.s.said).not.toContain('promote');
 		await removeStandby(t.get(), { ...t.deps, forget: true });
+		// regression: the witness went on giving the word for a copy that was gone
+		expect(t.s.said).toContain('end');
 		expect(getStandby(t.id, t.db)).toBeUndefined();
 	});
 });

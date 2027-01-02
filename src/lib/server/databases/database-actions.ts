@@ -49,6 +49,8 @@ import { restoreDatabase, restoreToNewDatabase } from '#lib/server/databases/loa
 import { testConnection } from '#lib/server/databases/connection.js';
 import { changeVersion } from '#lib/server/databases/database-upgrade.js';
 import { forgetStarted } from '#lib/server/databases/started-for-dump.js';
+import { agent } from '#lib/server/agent/client.js';
+import { containerNamed } from '#lib/server/databases/containers.js';
 import { containerAction } from '#lib/server/docker/docker.js';
 import { needsDocker } from '#lib/server/docker/needs-docker.js';
 import { parseForm } from '#lib/server/platform/forms.js';
@@ -165,6 +167,12 @@ export async function controlAction(event: RequestEvent): Promise<Outcome> {
 	const away = action === 'stop' ? null : movedAway('control', row);
 	if (away) return away;
 	if (row.guard && action === 'stop') return invalid('control', m.db_guard_no_stop());
+	// stopped, it waits for the word of another server, which may be running it by now
+	if (
+		row.guard &&
+		(action === 'start' || (await containerNamed(agent, row.containerName))?.state !== 'running')
+	)
+		return invalid('control', m.db_guard_no_start());
 	// not under a restore, an update or a new password: they stop and start the container themselves
 	return guarded(event, AREA, action, row.id, () =>
 		withDatabase(row.id, async () => {

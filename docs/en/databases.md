@@ -110,7 +110,10 @@ Every time B takes over, the database gets a new address and a new password ther
 - Only a panel of A that cannot be reached starts the taking over. When the database breaks while the panel of A answers, nothing is taken over by itself. You do it.
 - A panel that is down for long (a stopped service, an update that did not end) counts as out of reach as well.
 - When A is a virtual machine that is suspended and later resumed, the time until the stop does not run while it is suspended: A can go on for a short while. After a takeover, cut the network of a suspended machine before you resume it.
-- Turning it on and off interrupts the database on A for a moment.
+- Turning it on and off interrupts the database on A for a moment. While it is on, the database cannot be stopped, and while it waits for permission it cannot be started by hand. The way out for the administrator of A is **Set free…** in the **Overview** tab.
+- Only one server can take over a database by itself. While that is on, a standby on another server cannot take over as long as A answers. When two servers both take over a database because A “is down”, there are two separate databases; the panel tells you once A is back. So keep a single standby for each database.
+
+When A is back and answers, but does not stop its database (because the key has no write permission, for example), B sends a notification and keeps trying.
 
 When the standby stops following (the database on A went back to a moment, changed its version, or a part of the log was deleted), you get a notification. **Copy anew…** makes it again. **Remove standby…** deletes only the copy on B.
 

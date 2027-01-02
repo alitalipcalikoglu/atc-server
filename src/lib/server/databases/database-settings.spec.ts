@@ -39,6 +39,7 @@ describe('database settings patch', () => {
 		pending: null,
 		guard: null,
 		movedTo: null,
+		movedBy: null,
 		rewindDays: null,
 		memoryMb: null,
 		replicaSet: false,

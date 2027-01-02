@@ -13,7 +13,7 @@ import { database } from '#lib/server/db/schema.js';
 import { isOpen } from '#lib/server/notify/events.js';
 import { follow, resetJobs } from '#lib/server/platform/jobs.js';
 import { answerGuard, handOver, runHere, setGuard, tendGuards } from './guard.js';
-import { LEASE_MS, OVER_MS } from './lease.js';
+import { LEASE_MS, OtherGuard, OVER_MS } from './lease.js';
 
 const quiet = () => undefined;
 afterEach(resetJobs);
@@ -29,13 +29,15 @@ function setup({ ready = [] as string[] } = {}) {
 		now: OVER_MS + 1,
 		fences: [] as (number | null)[],
 		acts: [] as string[],
+		exitCode: 0,
+		stuck: 0,
 		onFence: quiet as () => void
 	};
 	const row = () => getDatabase(id, db)!;
 	const call = vi.fn((op: string, p: Record<string, unknown>) => {
 		if (op === 'docker.container.inspect')
 			return Promise.resolve({
-				...{ state: s.state, health: 'healthy', restartPolicy: s.policy },
+				...{ state: s.state, health: 'healthy', restartPolicy: s.policy, exitCode: s.exitCode },
 				...{ imageId: 'i1', imageEnv: ['PGDATA=/var/lib/postgresql/18/docker', 'PG_MAJOR=18'] },
 				mounts: [{ type: 'volume', source: row().volume, destination: '/var/lib/postgresql' }]
 			});
@@ -47,6 +49,7 @@ function setup({ ready = [] as string[] } = {}) {
 			Object.assign(s, { policy: p.restartPolicy, state: 'running' });
 		if (op === 'docker.container.action') {
 			s.acts.push(p.action as string);
+			if (p.action === 'stop' && s.stuck-- > 0) return Promise.reject(new Error('docker is slow'));
 			if (p.action === 'stop') s.state = 'exited';
 			if (p.action === 'start') s.state = 'running';
 		}
@@ -137,6 +140,26 @@ describe('every minute', () => {
 		expect(isOpen('db.standby', key, g.db)).toBe(false);
 	});
 
+	// regression: the answer with the token was lost, and after a restart nobody started it
+	it('starts one that is stopped while nobody has given a word yet', async () => {
+		const g = setup();
+		await g.on();
+		g.s.state = 'exited';
+		await tendGuards(g.deps);
+		expect(g.s.acts).toEqual(['start']);
+	});
+
+	// regression: one server chose a witness while another was giving the word: both could run it
+	it('is changed by nobody else once it is in force', async () => {
+		const g = setup();
+		const token = await g.on();
+		await g.give(token);
+		expect(() => setGuard(g.row(), true, g.deps)).toThrow(OtherGuard);
+		expect(() => setGuard(g.row(), false, { ...g.deps, token: 'x' })).toThrow(OtherGuard);
+		await follow(setGuard(g.row(), false, { ...g.deps, token }).job, quiet);
+		expect(g.row().guard).toBeNull();
+	});
+
 	it('stops nothing right after the panel began, and starts nothing under other work', async () => {
 		const g = setup();
 		const token = await g.on();
@@ -155,23 +178,31 @@ describe('every minute', () => {
 	});
 });
 
+type G = ReturnType<typeof setup>;
+const hand = async (g: G, to: string, late: boolean, token?: string) => {
+	const { job, before } = handOver(g.row(), { to, by: `id-${to}`, late, token }, g.deps);
+	await follow(job, quiet);
+	return before;
+};
+
 describe('handing over', () => {
 	it('ends here once the whole log is packed away, and only then', async () => {
 		const g = setup();
-		await g.on();
-		await follow(handOver(g.row(), 'server-b', { ...g.deps, late: false }), quiet);
+		const token = await g.on();
+		await g.give(token);
+		// another copy takes this one by itself: it alone may ask for it
+		await expect(hand(g, 'server-c', false)).rejects.toThrow(OtherGuard);
+		await hand(g, 'server-b', false, token);
 		expect(g.row()).toMatchObject({ movedTo: 'server-b', guard: null });
 		expect(g.s.state).toBe('exited');
 		// asked again, by the same one or another
-		await follow(handOver(g.row(), 'server-b', { ...g.deps, late: false }), quiet);
-		await expect(
-			follow(handOver(g.row(), 'server-c', { ...g.deps, late: false }), quiet)
-		).rejects.toThrow(m.standby_error_moved({ server: 'server-b' }));
+		await hand(g, 'server-b', false);
+		await expect(hand(g, 'server-c', false)).rejects.toThrow(
+			m.standby_error_moved({ server: 'server-b' })
+		);
 
 		const left = setup({ ready: ['000000010000000000000007.ready'] });
-		await expect(
-			follow(handOver(left.row(), 'server-b', { ...left.deps, late: false }), quiet)
-		).rejects.toThrow(m.standby_error_end());
+		await expect(hand(left, 'server-b', false)).rejects.toThrow(m.standby_error_end());
 		expect(left.row().movedTo).toBeNull();
 		expect(left.s.state).toBe('running');
 	});
@@ -179,7 +210,7 @@ describe('handing over', () => {
 	it('stops at once when it runs on the other server already, and can be brought back', async () => {
 		const g = setup();
 		await g.on();
-		await follow(handOver(g.row(), 'server-b', { ...g.deps, late: true }), quiet);
+		await hand(g, 'server-b', true);
 		expect(g.row().movedTo).toBe('server-b');
 		expect(g.s.fences.at(-1)).toBeNull();
 		// nobody guards what another server runs
@@ -190,6 +221,37 @@ describe('handing over', () => {
 		await follow(runHere(g.row(), g.deps), quiet);
 		expect(g.row()).toMatchObject({ movedTo: null, guard: null });
 		expect(g.s).toMatchObject({ state: 'running', policy: 'unless-stopped' });
+	});
+
+	// regression: written down as moved before it was stopped, the next call said "done" while it ran
+	it('stands still in the end, whenever the stop failed', async () => {
+		const g = setup();
+		g.s.stuck = 1;
+		await expect(hand(g, 'server-b', true)).rejects.toThrow('docker is slow');
+		expect(g.row().movedTo).toBe('server-b');
+		expect(g.s.state).toBe('running');
+		g.s.state = 'restarting';
+		expect(await hand(g, 'server-b', true)).toBeNull();
+		expect(g.s.state).toBe('exited');
+		// whatever brings it up again, it does not stay
+		g.s.state = 'running';
+		await tendGuards(g.deps);
+		expect(g.s.state).toBe('exited');
+		// a second server that took it is no quiet "done"; its name may be the same
+		expect(handOver(g.row(), { to: 'server-b', by: 'another', late: true }, g.deps).before).toBe(
+			'server-b'
+		);
+	});
+
+	// regression: killed, its last changes were in no piece of the log and nothing said so
+	it('goes on here when it did not end cleanly or could not be stopped', async () => {
+		const g = setup();
+		g.s.exitCode = 137;
+		await expect(hand(g, 'server-b', false)).rejects.toThrow(m.standby_error_end());
+		g.s.stuck = 1;
+		await expect(hand(g, 'server-b', false)).rejects.toThrow('docker is slow');
+		expect(g.s.acts.at(-1)).toBe('start');
+		expect(g.row().movedTo).toBeNull();
 	});
 
 	it('asks for the log before it guards', async () => {

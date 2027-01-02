@@ -19,13 +19,18 @@ export async function beginWitness(
 	l: Lease,
 	{ db = getDb(), give = giveLease }: { db?: Db; give?: typeof giveLease } = {}
 ): Promise<void> {
-	if ((await give({ ...l, id: key(l.id) }, () => true)) !== 'given')
-		throw new Error(m.standby_error_answer());
+	// whoever asks learns only whether it worked: the address is theirs, the network is this one's
+	const end = await give({ ...l, id: key(l.id) }, () => true).catch((err: unknown) => {
+		log.warn({ witness: l.id, err: errMessage(err) }, 'witness: no answer');
+		return null;
+	});
+	if (end !== 'given') throw new Error(m.standby_error_unreached());
 	const set = {
 		url: l.url,
 		remoteId: l.remoteId,
 		tokenEnc: encryptSecret(l.token),
 		closedAt: null,
+		heardAt: new Date().toISOString(),
 		createdAt: new Date().toISOString()
 	};
 	db.insert(dbWitness)
@@ -55,15 +60,21 @@ export function closeWitness(id: string, db: Db = getDb(), now = performance.now
 	return true;
 }
 
+/** One nobody has heard of for this long was forgotten by its copy. */
+const GONE_MS = 30 * 86_400_000;
+
 /** Every minute: the word for each database whose server answers. */
 export async function tendWitnesses({
 	db = getDb(),
 	give = giveLease
 }: { db?: Db; give?: typeof giveLease } = {}): Promise<void> {
+	const age = (r: { heardAt: string | null; createdAt: string }): number =>
+		Date.now() - Date.parse(r.heardAt ?? r.createdAt);
 	const rows = db.select().from(dbWitness).all();
+	for (const r of rows) if (age(r) > GONE_MS) endWitness(r.id, db);
 	await Promise.all(
 		rows
-			.filter((r) => !r.closedAt)
+			.filter((r) => !r.closedAt && age(r) <= GONE_MS)
 			.map(async (r) => {
 				const lease = { ...r, id: key(r.id), token: decryptSecret(r.tokenEnc) };
 				const open = () => {
@@ -74,6 +85,11 @@ export async function tendWitnesses({
 					log.info({ witness: r.id, err: errMessage(err) }, 'witness: no answer')
 				);
 				if (end === 'gone') endWitness(r.id, db);
+				if (end === 'given' && age(r) > 3600_000)
+					db.update(dbWitness)
+						.set({ heardAt: new Date().toISOString() })
+						.where(eq(dbWitness.id, r.id))
+						.run();
 			})
 	);
 }

@@ -7,7 +7,9 @@ import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { guarded } from '#lib/server/platform/action-kit.js';
 import { follow, type Job } from '#lib/server/platform/jobs.js';
 import { feedFile, feedOf, feedOut, offered, offeredOut } from '#lib/server/standby/feed.js';
-import { handOver, setGuard } from '#lib/server/standby/guard.js';
+import { handOver, setGuard, type Taker } from '#lib/server/standby/guard.js';
+import { OtherGuard } from '#lib/server/standby/lease.js';
+import { SAID } from '#lib/server/standby/link.js';
 import { beginWitness, closeWitness, endWitness } from '#lib/server/standby/witness.js';
 import { WAL_PIECE } from '#lib/shared/agent/ops/rewind.js';
 import { ApiFailure, type Endpoint, failureOf } from './endpoint.js';
@@ -16,11 +18,13 @@ import type { RequestEvent } from '@sveltejs/kit';
 const id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const own = z.object({ id }).strict();
 const copy = z.object({ id: z.string().regex(/^[0-9a-f]{10}$/) }).strict();
+/** Of the guard the asking server has; null: none. */
+const token = z.string().max(200).nullable();
 const done = z.object({ ok: z.literal(true) });
 
 const known = (name: string): DatabaseRow => {
 	const row = getDatabase(name);
-	if (!row) throw new ApiFailure(404, 'database not found');
+	if (!row) throw new ApiFailure(404, SAID.gone);
 	return row;
 };
 const file = ({ size, body }: { size: number; body: ReadableStream<Uint8Array> }): Response =>
@@ -40,6 +44,7 @@ async function changed(
 	work: () => Job | Promise<void> | void,
 	detail?: Record<string, unknown>
 ): Promise<{ ok: true }> {
+	let others = false;
 	const o = await guarded(
 		event,
 		AREA,
@@ -49,8 +54,13 @@ async function changed(
 			const job = await work();
 			if (job) await follow(job, () => undefined);
 		},
-		detail
+		detail,
+		(e) => {
+			others = e instanceof OtherGuard;
+			return null;
+		}
 	);
+	if (others) throw new ApiFailure(409, SAID.others);
 	if (!o.ok) throw failureOf(o.error, o.reason);
 	return { ok: true };
 }
@@ -100,12 +110,32 @@ export const DATABASE_ENDPOINTS: Endpoint[] = [
 		scope: 'databases:write',
 		summary: 'Stop a database for good because another server runs it from now on',
 		params: own,
-		body: z.object({ to: z.string().min(1).max(200), late: z.boolean() }).strict(),
-		response: done,
-		handle: ({ event, params, body }) => {
+		body: z
+			.object({
+				to: z.string().min(1).max(200),
+				by: z.string().min(1).max(64),
+				late: z.boolean(),
+				token
+			})
+			.strict(),
+		response: done.extend({ before: z.string().nullable() }),
+		handle: async ({ event, params, body }) => {
 			const row = known(params.id);
-			const { to, late } = body as { to: string; late: boolean };
-			return changed(event, 'hand.over', row.id, () => handOver(row, to, { late }), { to, late });
+			const taker = body as Taker;
+			const { to, late } = taker;
+			let before: string | null = null;
+			await changed(
+				event,
+				'hand.over',
+				row.id,
+				() => {
+					const made = handOver(row, taker);
+					before = made.before;
+					return made.job;
+				},
+				{ to, late }
+			);
+			return { ok: true, before };
 		}
 	},
 	{
@@ -114,7 +144,7 @@ export const DATABASE_ENDPOINTS: Endpoint[] = [
 		scope: 'databases:write',
 		summary: 'Let a database run only while another server says so, or no longer',
 		params: own,
-		body: z.object({ on: z.boolean() }).strict(),
+		body: z.object({ on: z.boolean(), token }).strict(),
 		response: done.extend({ token: z.string().nullable() }),
 		handle: async ({ event, params, body }) => {
 			const row = known(params.id);
@@ -125,7 +155,7 @@ export const DATABASE_ENDPOINTS: Endpoint[] = [
 				'guard',
 				row.id,
 				() => {
-					const made = setGuard(row, on);
+					const made = setGuard(row, on, { token: body.token as string | null });
 					token = made.token;
 					return made.job;
 				},
@@ -142,7 +172,11 @@ export const DATABASE_ENDPOINTS: Endpoint[] = [
 		params: copy,
 		body: z
 			.object({
-				url: z.url({ protocol: /^https?$/ }).max(300),
+				// its address and nothing behind it: what is asked there is this panel's own choice
+				url: z
+					.url({ protocol: /^https?$/ })
+					.max(300)
+					.refine((u) => new URL(u).origin === u),
 				remoteId: id,
 				token: z.string().regex(/^[A-Za-z0-9_-]{20,100}$/)
 			})

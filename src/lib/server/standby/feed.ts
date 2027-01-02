@@ -5,12 +5,14 @@ import * as m from '#lib/paraglide/messages.js';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { containerNamed } from '#lib/server/databases/containers.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
+import { updateJobKind } from '#lib/server/databases/holds.js';
 import { listBases, runIn } from '#lib/server/databases/rewind.js';
 import { logFolder } from '#lib/server/databases/rewind-files.js';
 import { listDatabases, secretsOf } from '#lib/server/databases/rows.js';
 import type { BaseRow, DatabaseRow } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { downloadStream } from '#lib/server/host/files.js';
+import { runningJob } from '#lib/server/platform/jobs.js';
 import { WAL_HISTORY, WAL_PIECE } from '#lib/shared/agent/ops/rewind.js';
 import { errMessage } from '#lib/shared/error-message.js';
 
@@ -45,8 +47,11 @@ export const feedOut = z.object({
 	volume: text,
 	dbName: text.nullable(),
 	dbUser: text.nullable(),
-	memoryMb: z.number().nullable(),
+	memoryMb: z.number().int().positive().max(4_194_304).nullable(),
 	movedTo: text.nullable(),
+	movedBy: text.nullable(),
+	/** Work on it is going on there: it may be about to move. */
+	busy: z.boolean(),
 	/** Every change is written to the log. */
 	logged: z.boolean(),
 	running: z.boolean(),
@@ -105,6 +110,8 @@ export async function feedOf(
 		dbUser: row.dbUser,
 		memoryMb: row.memoryMb,
 		movedTo: row.movedTo,
+		movedBy: row.movedBy,
+		busy: runningJob(updateJobKind(row.id)) !== undefined,
 		logged,
 		running,
 		problem,

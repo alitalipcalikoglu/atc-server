@@ -80,7 +80,8 @@
 	<Muted as="div">
 		<span class="wrap-anywhere">
 			{m.standby_of({ server: s.server })}
-			{#if s.state === 'telling'}· {m.standby_telling_desc()}{:else if s.error}· {s.error}{/if}
+			{#if s.state === 'telling'}· {m.standby_telling_desc()}{/if}
+			{#if s.error}· {s.error}{/if}
 		</span>
 	</Muted>
 {/snippet}

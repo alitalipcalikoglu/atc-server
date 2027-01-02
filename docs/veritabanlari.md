@@ -110,7 +110,10 @@ Her devralmada B'de yeni bir adres ve yeni bir parola oluşur. **Uygulamaların 
 - Yalnız A'nın paneline ulaşılamaması devralmayı başlatır. A'nın paneli yanıt verirken veritabanı bozulursa devralma başlamaz; siz devralırsınız.
 - Panel uzun süre kapalı kalırsa (durdurulmuş servis, yarım kalmış güncelleme) bu da ulaşılamama sayılır.
 - A bir sanal makineyse ve askıya alınıp sonradan sürdürülürse, durdurma süresi askıdayken işlemez: A kısa süre çalışmaya devam edebilir. Devralmadan sonra askıdaki makineyi açmadan önce ağını kesin.
-- Açmak ve kapatmak A'daki veritabanını kısa süre keser.
+- Açmak ve kapatmak A'daki veritabanını kısa süre keser. Açıkken veritabanı durdurulamaz; izin beklerken elle de başlatılamaz. A'nın adminine düşen çıkış yolu **Genel bakış** sekmesindeki **Serbest bırak…** düğmesidir.
+- Bir veritabanını yalnız bir sunucu kendiliğinden devralabilir. O açıkken başka bir sunucudaki yedek, A yanıt veriyorsa devralamaz. A kapalıyken iki sunucu birden “kapalı” diye devralırsa iki ayrı veritabanı oluşur; A geri gelince panel bunu bildirir. Bu yüzden veritabanı başına tek yedek tutun.
+
+A geri gelip yanıt verdiği hâlde veritabanını durdurmazsa (örneğin anahtarın yazma izni yoksa) B bildirim gönderir ve denemeyi sürdürür.
 
 Yedek izlemeyi bırakırsa (A'da eski bir ana dönüldü, sürüm değişti ya da günlüğün bir bölümü silindi) bildirim gelir; **Baştan kopyala…** yeniden kurar. **Yedeği kaldır…** yalnız B'deki kopyayı siler.
 

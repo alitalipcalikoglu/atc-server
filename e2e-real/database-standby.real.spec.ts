@@ -79,11 +79,15 @@ describe.skipIf(!ready)('a copy on another server', () => {
 			feed: (after) => ask(() => feedOf(of(), after, a())),
 			base: (base) => ask(() => feedFile(of(), { base }, a())),
 			piece: (piece) => ask(() => feedFile(of(), { piece }, a())),
-			handOver: (to, late) =>
-				ask(async () => void (await follow(handOver(of(), to, { ...a(), late }), say))),
-			guard: (on) =>
+			handOver: ({ name, id }, how) =>
 				ask(async () => {
-					const { job, token } = setGuard(of(), on, a());
+					const { job, before } = handOver(of(), { to: name, by: id, ...how }, a());
+					await follow(job, say);
+					return before;
+				}),
+			guard: (on, own) =>
+				ask(async () => {
+					const { job, token } = setGuard(of(), on, { ...a(), token: own });
 					await follow(job, say);
 					return token;
 				})
@@ -95,7 +99,7 @@ describe.skipIf(!ready)('a copy on another server', () => {
 		agent,
 		link,
 		waitMs: 500,
-		here: () => Promise.resolve('server-b'),
+		here: () => ({ name: 'server-b', id: 'b' }),
 		witness: (s: StandbyRow) => ({
 			begin: (l: { remoteId: string; token: string }) =>
 				beginWitness({ id: s.id, ...l, url: url() }, { db: third }),
@@ -250,6 +254,10 @@ describe.skipIf(!ready)('a copy on another server', () => {
 		expect(getStandby(copy, here)!.state).toBe('following');
 		noteHeard(`copy:${copy}`, performance.now() - OVER_MS - 1000);
 		await tendLeases(b());
+		await vi.waitFor(() => expect(getStandby(copy, here)!.state).toBe('telling'), {
+			timeout: 120_000,
+			interval: 500
+		});
 		const s = getStandby(copy, here)!;
 		expect(s).toMatchObject({ state: 'telling', error: null, witnessId: null });
 		const now = getDatabase(s.databaseId!, here)!;
@@ -262,6 +270,10 @@ describe.skipIf(!ready)('a copy on another server', () => {
 		expect(running(name)).toBe(false);
 		expect(timers().trim()).toBe('');
 		expect(getStandby(copy, here)).toBeUndefined();
+		// whatever brings it up there, it does not stay
+		docker('start', name);
+		await tendGuards(a());
+		expect(running(name)).toBe(false);
 	}, 600_000);
 
 	it('says what ended the following, and goes without a trace', async () => {

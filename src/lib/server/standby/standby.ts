@@ -3,6 +3,7 @@
 // away. This side asks and the other one only answers. A piece that is missing in between ends the
 // following: then the copy is made anew.
 import { randomBytes } from 'node:crypto';
+import { hostname } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { eq } from 'drizzle-orm';
 import * as m from '#lib/paraglide/messages.js';
@@ -24,6 +25,7 @@ import { dbStandby } from '#lib/server/db/schema.js';
 import { stopAndRemove } from '#lib/server/docker/container-ops.js';
 import { uploadFromBody } from '#lib/server/host/files.js';
 import { type Job, runningJob, startJob } from '#lib/server/platform/jobs.js';
+import { ownIdentity } from '#lib/server/platform/own-identity.js';
 import { publishScopes } from '#lib/server/platform/live.js';
 import { removeGone } from '#lib/server/platform/remove-files.js';
 import { noSpaceText } from '#lib/server/platform/room.js';
@@ -31,6 +33,7 @@ import { fire, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { callText } from '#lib/server/servers/parts.js';
 import { getServer } from '#lib/server/servers/servers.js';
+import { engineRepo, IMAGE_TAG, NAME_FORM } from '#lib/databases.js';
 import type { JobKind } from '#lib/job-kinds.js';
 import { WAL_HISTORY, WAL_PIECE } from '#lib/shared/agent/ops/rewind.js';
 import { notThere } from '#lib/shared/agent/protocol.js';
@@ -38,7 +41,7 @@ import { lacking } from '#lib/shared/disk-room.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { REWIND_DIR } from '#lib/shared/paths.js';
 import type { Feed } from './feed.js';
-import { type Link, linkOf, type Piece } from './link.js';
+import { type Here, type Link, linkOf, type Piece } from './link.js';
 
 export type StandbyRow = typeof dbStandby.$inferSelect;
 export type StandbyDeps = {
@@ -47,8 +50,10 @@ export type StandbyDeps = {
 	link?: (s: StandbyRow) => Link;
 	waitMs?: number;
 	room?: typeof lacking;
+	here?: () => Here;
 };
-export type Kept = { db: Db; a: AgentLike; link: Link; waitMs: number };
+export type Kept = { db: Db; a: AgentLike; link: Link; waitMs: number; here: () => Here };
+const thisServer = (): Here => ({ name: hostname(), id: ownIdentity().id });
 
 export const standbyJobKind = (id: string): JobKind => `db.standby:${id}`;
 const alertKey = (id: string): string => `copy:${id}`;
@@ -73,7 +78,8 @@ export function keptOf(s: StandbyRow, deps: StandbyDeps): Kept {
 		db,
 		a: deps.agent ?? agent,
 		link: deps.link ? deps.link(s) : serverLink(s, db),
-		waitMs: deps.waitMs ?? 3000
+		waitMs: deps.waitMs ?? 3000,
+		here: deps.here ?? thisServer
 	};
 }
 export const serverNameOf = (s: StandbyRow, db: Db): string =>
@@ -103,6 +109,7 @@ export const asDatabase = (s: StandbyRow): DatabaseRow => ({
 	rewindDays: null,
 	guard: null,
 	movedTo: null,
+	movedBy: null,
 	createdAt: s.createdAt,
 	updatedAt: s.createdAt
 });
@@ -215,6 +222,19 @@ export async function removeParts(
 	await removeGone(a, folderOf(s.id), { recursive: true });
 }
 
+/**
+ * What the other server names is run and given to commands here: only PostgreSQL's own image, and
+ * names of the form this panel makes itself.
+ */
+export function ownKind({ image, dbName, dbUser }: Pick<Feed, 'image' | 'dbName' | 'dbUser'>) {
+	const cut = image.indexOf(':');
+	return (
+		image.slice(0, cut) === engineRepo('postgres') &&
+		IMAGE_TAG.test(image.slice(cut + 1)) &&
+		[dbName, dbUser].every((n) => n !== null && NAME_FORM.test(n))
+	);
+}
+
 /** Makes the copy, or makes it anew. */
 async function copy(
 	k: Kept,
@@ -234,6 +254,7 @@ async function copy(
 	if (feed.arch !== process.arch)
 		throw new Error(m.standby_error_arch({ there: feed.arch, here: process.arch }));
 	if (!feed.base) throw new Error(m.standby_error_no_base());
+	if (!ownKind(feed)) throw new Error(m.standby_error_answer());
 	emit(m.standby_step_clean());
 	await removeParts(k, before);
 	const short = await room([REWIND_DIR]);
@@ -328,6 +349,11 @@ const stood = new Map<string, string>();
 /** One look at a copy: the log behind the last piece is fetched, and what it has read goes. */
 export async function follow(k: Kept, s: StandbyRow, now = new Date()): Promise<void> {
 	const feed = await k.link.feed(s.lastPiece);
+	if (feed.movedBy === k.here().id) {
+		// it was asked to come here, and ended there after the answer was given up: on with it
+		setStandby(k.db, s.id, { state: 'taking', error: null });
+		return;
+	}
 	const no = unfit(s, feed);
 	if (no) {
 		setStandby(k.db, s.id, { state: 'broken', error: no });
@@ -395,7 +421,8 @@ export async function tendStandbys(deps: StandbyDeps & { now?: Date } = {}): Pro
 			if (s.state === 'taking' && !s.databaseId) {
 				const k = keptOf(s, deps);
 				const kept = await k.link.feed(s.lastPiece).catch(() => null);
-				const at = kept?.movedTo === null ? await standingOf(k, s).catch(() => null) : null;
+				const stays = kept?.movedTo === null && !kept.busy;
+				const at = stays ? await standingOf(k, s).catch(() => null) : null;
 				if (at?.following) setStandby(db, s.id, { state: 'following', error: null });
 			}
 			if (s.state === 'following')

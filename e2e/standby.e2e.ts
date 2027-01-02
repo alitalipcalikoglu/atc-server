@@ -26,11 +26,12 @@ async function otherPanel(id: string) {
 				alerts: [],
 				databases: [
 					{ id: 'crm', name: 'CRM', engine: 'mysql', image: 'mysql:9', ready: false },
-					{ id: 'shop', name: 'Mağaza', engine: 'postgres', image: 'postgres:18', ready: true }
+					{ id: 'shop', name: 'Depo', engine: 'postgres', image: 'postgres:18', ready: true }
 				],
 				'databases/shop/log': {
 					...{ arch: process.arch, engine: 'postgres', image: 'postgres:18', volume: 'v1' },
 					...{ dbName: 'shop', dbUser: 'shop', memoryMb: null, movedTo: null, logged: true },
+					...{ movedBy: null, busy: false },
 					...{ running: true, problem: null, base: null, ...none }
 				},
 				'databases/shop/guard': { ok: true, token: body?.on ? TOKEN : null },
@@ -82,7 +83,7 @@ ownTest(
 			await page.getByRole('option', { name: names[0] }).click();
 			// only what can be followed is offered, and the first of it chosen
 			const which = dialog.getByRole('combobox', { name: 'Veritabanı' });
-			await expect(which).toHaveText('Mağaza (postgres:18)');
+			await expect(which).toHaveText('Depo (postgres:18)');
 			await expectNoOverflow(page);
 			await dialog.getByRole('button', { name: 'Kopyala', exact: true }).click();
 			const job = page.getByTestId('job-dialog');
@@ -98,7 +99,7 @@ ownTest(
 			await page.getByRole('button', { name: 'Yedek ekle…' }).click();
 			await dialog.getByRole('combobox', { name: 'Sunucu' }).click();
 			await page.getByRole('option', { name: names[0] }).click();
-			await expect(which).toHaveText('Mağaza (postgres:18)');
+			await expect(which).toHaveText('Depo (postgres:18)');
 			await dialog.getByRole('button', { name: 'Kopyala', exact: true }).click();
 			await expect(dialog).toContainText('burada zaten bir yedeği var');
 			await dialog.getByRole('button', { name: 'Vazgeç' }).click();
@@ -115,8 +116,8 @@ ownTest(
 			await page.reload();
 			await expect(row).toContainText('İzliyor');
 			await rowMenu(row, 'Devral…');
-			const take = page.getByRole('dialog', { name: 'Mağaza bu sunucuda devralınsın mı?' });
-			await expect(take.getByLabel('Ad', { exact: true })).toHaveValue('Mağaza');
+			const take = page.getByRole('dialog', { name: 'Depo bu sunucuda devralınsın mı?' });
+			await expect(take.getByLabel('Ad', { exact: true })).toHaveValue('Depo');
 			await expect(take).not.toContainText('ayrı ayrı değişir');
 			await take.getByLabel(`${names[0]} kapalı; ona sormadan devral`).click();
 			await expect(take).toContainText('ayrı ayrı değişir');
@@ -124,7 +125,7 @@ ownTest(
 			await take.getByRole('button', { name: 'Vazgeç' }).click();
 
 			await rowMenu(row, 'Kendiliğinden devralmayı aç…');
-			const auto = page.getByRole('dialog', { name: 'Mağaza kendiliğinden devralınsın mı?' });
+			const auto = page.getByRole('dialog', { name: 'Depo kendiliğinden devralınsın mı?' });
 			await auto.getByRole('combobox', { name: 'Tanık sunucu' }).click();
 			await expect(page.getByRole('option', { name: names[0] })).toHaveCount(0);
 			await page.getByRole('option', { name: names[1] }).click();
@@ -134,8 +135,8 @@ ownTest(
 			await expect(job).toContainText('Başarısız', { timeout: 30_000 });
 			await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 			expect(other.asked.filter(([at]) => at === 'databases/shop/guard')).toEqual([
-				['databases/shop/guard', { on: true }],
-				['databases/shop/guard', { on: false }]
+				['databases/shop/guard', { on: true, token: null }],
+				['databases/shop/guard', { on: false, token: TOKEN }]
 			]);
 
 			// a server with a copy of it is not taken from the list

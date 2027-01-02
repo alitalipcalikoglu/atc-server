@@ -3,6 +3,7 @@
 // over only OVER_MS after the last answer it had: the time is counted on the other side from a
 // moment before that answer, so no clock has to agree with another one.
 import { z } from 'zod';
+import * as m from '#lib/paraglide/messages.js';
 import { jsonBody, safeFetch } from '#lib/server/platform/safe-fetch.js';
 
 export const LEASE_MS = 180_000;
@@ -17,6 +18,13 @@ export const forgetHeard = (id: string): void => void heard.delete(id);
 /** How long the server of this database has not been heard at the least; longer ones may be unknown. */
 export const unheardMs = (id: string, now = performance.now()): number =>
 	now - (heard.get(id) ?? 0);
+
+/** Another server may take the place of this database by itself: only that one ends it or takes it. */
+export class OtherGuard extends Error {
+	constructor() {
+		super(m.standby_error_guarded());
+	}
+}
 
 const nonceOut = z.object({ nonce: z.string().max(100) });
 

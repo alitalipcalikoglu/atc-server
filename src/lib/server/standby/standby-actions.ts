@@ -144,7 +144,7 @@ export async function standbyAutoAction(event: RequestEvent): Promise<Outcome> {
 			...o,
 			kind
 		}));
-	if (row.state !== 'following') return invalid(kind, m.standby_error_state());
+	if (row.state !== 'following' || row.tokenEnc) return invalid(kind, m.standby_error_state());
 	const third = getServer(witness);
 	const main = getServer(row.serverId);
 	if (!third || third.id === row.serverId || third.machine === main?.machine)

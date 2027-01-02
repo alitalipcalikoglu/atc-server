@@ -182,6 +182,7 @@ export function createDatabase(
 		rewindDays: null,
 		guard: null,
 		movedTo: null,
+		movedBy: null,
 		createdAt: now,
 		updatedAt: now
 	};
