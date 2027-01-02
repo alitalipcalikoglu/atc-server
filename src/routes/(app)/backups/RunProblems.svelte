@@ -20,6 +20,7 @@
 		partFailed: { title: m.backup_problem_failed, text: m.backup_problem_failed_text },
 		notStopped: { title: m.backup_problem_not_stopped, text: m.backup_problem_not_stopped_text },
 		databaseBusy: { title: m.backup_problem_busy, text: m.backup_problem_busy_text },
+		databaseWaits: { title: m.backup_problem_waits, text: m.backup_problem_waits_text },
 		notStarted: { title: m.backup_problem_not_started, text: m.backup_problem_not_started_text },
 		stopTooLong: { title: m.backup_problem_too_long, text: m.backup_problem_too_long_text },
 		settings: { title: m.backup_problem_settings, text: m.backup_problem_settings_text },

@@ -118,11 +118,12 @@ export const postgresStandby: DatabaseStandby = {
 			`restore_command=test -f ${LOG_DIR}/%f.gz || exit 1; gzip -dc ${LOG_DIR}/%f.gz > %p || exit 1`
 		]
 	],
-	status: (row) =>
+	status: (row, db = 'postgres') =>
 		plain(
 			shell(
-				'exec psql -U "$1" -d postgres -v ON_ERROR_STOP=1 -tAc "select pg_is_in_recovery(), pg_last_wal_replay_lsn(), redo_wal_file from pg_control_checkpoint()"',
-				userOf(row)
+				'exec psql -U "$1" -d "$2" -v ON_ERROR_STOP=1 -tAc "select pg_is_in_recovery(), pg_last_wal_replay_lsn(), redo_wal_file from pg_control_checkpoint()"',
+				userOf(row),
+				db
 			)
 		),
 	promote: (row) =>

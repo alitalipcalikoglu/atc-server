@@ -113,7 +113,7 @@ Her devralmada B'de yeni bir adres ve yeni bir parola oluşur. **Uygulamaların 
 - Açmak ve kapatmak A'daki veritabanını kısa süre keser. Açıkken veritabanı durdurulamaz; izin beklerken elle de başlatılamaz. A'nın adminine düşen çıkış yolu **Genel bakış** sekmesindeki **Serbest bırak…** düğmesidir.
 - Bir veritabanını yalnız bir sunucu kendiliğinden devralabilir. O açıkken başka bir sunucudaki yedek, A yanıt veriyorsa devralamaz. A kapalıyken iki sunucu birden “kapalı” diye devralırsa iki ayrı veritabanı oluşur; A geri gelince panel bunu bildirir. Bu yüzden veritabanı başına tek yedek tutun.
 
-A geri gelip yanıt verdiği hâlde veritabanını durdurmazsa (örneğin anahtarın yazma izni yoksa) B bildirim gönderir ve denemeyi sürdürür.
+A geri gelip yanıt verdiği hâlde veritabanını durdurmazsa (örneğin anahtarın yazma izni yoksa) B bildirim gönderir ve denemeyi sürdürür. Tanık görevini yapmaz olursa da bildirim gelir: o sürede kendiliğinden devralma çalışmaz.
 
 Yedek izlemeyi bırakırsa (A'da eski bir ana dönüldü, sürüm değişti ya da günlüğün bir bölümü silindi) bildirim gelir; **Baştan kopyala…** yeniden kurar. **Yedeği kaldır…** yalnız B'deki kopyayı siler.
 

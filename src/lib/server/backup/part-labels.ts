@@ -12,6 +12,7 @@ const DB = (rest: string) => (name: string) => `db ${name}: ${rest}` as MarkLabe
 export const partLabel = {
 	notStopped: DB('left running, not stopped again'),
 	databaseBusy: DB('busy'),
+	databaseWaits: DB('not started, another server may run it'),
 	notStarted: (name: string) => `start ${name}` as MarkLabel,
 	stopTooLong: () => 'stopped apps' as MarkLabel,
 	settings: (count: number) => `server settings (${count} not read now)` as MarkLabel,
@@ -35,6 +36,7 @@ export type MarkCode = keyof typeof partLabel;
 const READ: Record<MarkCode, RegExp> = {
 	notStopped: /^db (.+): left running, not stopped again$/,
 	databaseBusy: /^db (.+): busy$/,
+	databaseWaits: /^db (.+): not started, another server may run it$/,
 	notStarted: /^start (.+)$/,
 	stopTooLong: /^(stopped apps)$/,
 	settings: /^server settings \((\d+) not read now\)$/,

@@ -10,7 +10,7 @@ import { feedFile, feedOf, feedOut, offered, offeredOut } from '#lib/server/stan
 import { handOver, setGuard, type Taker } from '#lib/server/standby/guard.js';
 import { OtherGuard } from '#lib/server/standby/lease.js';
 import { SAID } from '#lib/server/standby/link.js';
-import { beginWitness, closeWitness, endWitness } from '#lib/server/standby/witness.js';
+import { beginWitness, closeWitness, endWitness, watches } from '#lib/server/standby/witness.js';
 import { WAL_PIECE } from '#lib/shared/agent/ops/rewind.js';
 import { ApiFailure, type Endpoint, failureOf } from './endpoint.js';
 import type { RequestEvent } from '@sveltejs/kit';
@@ -188,6 +188,15 @@ export const DATABASE_ENDPOINTS: Endpoint[] = [
 				url: l.url
 			});
 		}
+	},
+	{
+		method: 'GET',
+		path: '/witness/{id}',
+		scope: 'databases:read',
+		summary: 'Whether this server is the third one of this copy',
+		params: copy,
+		response: z.object({ watching: z.boolean() }),
+		handle: ({ params }) => ({ watching: watches(params.id) })
 	},
 	{
 		method: 'POST',

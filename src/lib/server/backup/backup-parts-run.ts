@@ -21,6 +21,7 @@ import {
 	forgetWarm,
 	takeSource,
 	warmCopy,
+	StaysStill,
 	whileRunning,
 	withSqlite
 } from '#lib/server/backup/backup-sources.js';
@@ -134,9 +135,10 @@ export function takeDatabase(
 		);
 	};
 	return shareDatabase(row.id, run.signal, dump, { waitMs }).catch((e: unknown) => {
-		if (!(e instanceof DatabaseBusyError)) throw e;
+		if (!(e instanceof DatabaseBusyError || e instanceof StaysStill)) throw e;
 		run.emit(`db ${row.name}: ${e.message}`);
-		mark(partLabel.databaseBusy(row.name), 'failed');
+		const label = e instanceof StaysStill ? partLabel.databaseWaits : partLabel.databaseBusy;
+		mark(label(row.name), 'failed');
 	});
 }
 

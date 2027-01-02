@@ -24,8 +24,9 @@ import {
 	tendStandbys,
 	unfit
 } from './standby.js';
-import { autoOff, autoOn, removeStandby, takeOver, tellTaken, tendLeases } from './takeover.js';
-import { beginWitness, closeWitness, endWitness, tendWitnesses } from './witness.js';
+import { autoOff, autoOn } from './auto.js';
+import { removeStandby, takeOver, tellTaken, tendLeases } from './takeover.js';
+import { beginWitness, closeWitness, endWitness, tendWitnesses, watches } from './witness.js';
 
 const quiet = () => undefined;
 const SERVER = '00000000-0000-4000-8000-000000000001';
@@ -159,7 +160,16 @@ describe('the third server', () => {
 			.set({ heardAt: days(31) })
 			.run();
 		await tendWitnesses({ db, give });
-		expect(db.select().from(dbWitness).all()).toEqual([]);
+		// back after a month: it asks before it forgets, and not only once
+		expect(db.select().from(dbWitness).all()).toHaveLength(1);
+		db.update(dbWitness)
+			.set({ heardAt: days(31) })
+			.run();
+		give.mockRejectedValue(new Error('no answer'));
+		await tendWitnesses({ db, give });
+		expect(watches(l.id, db)).toBe(true);
+		await tendWitnesses({ db, give, up: () => 2 * 86_400_000 });
+		expect(watches(l.id, db)).toBe(false);
 	});
 
 	it('does not begin when it cannot reach the database', async () => {
@@ -198,6 +208,8 @@ function setup(row: Partial<StandbyRow> = {}) {
 		following: true,
 		said: [] as string[],
 		dead: false,
+		watches: true,
+		user: null as string | null,
 		refuses: null as Error | null,
 		before: null as string | null
 	};
@@ -222,6 +234,7 @@ function setup(row: Partial<StandbyRow> = {}) {
 				s.said.push('promote');
 				return Promise.reject(new Error('the trial ends here'));
 			}
+			if (s.user && !cmd.includes(` ${s.user} `)) return Promise.resolve({ exitCode: 2, bytes: 0 });
 			opts?.onEvent?.('log', { stream: 'out', line: `${s.following ? 't' : 'f'}|0/4000000|` });
 			return Promise.resolve({ exitCode: 0, bytes: 0 });
 		}
@@ -231,6 +244,7 @@ function setup(row: Partial<StandbyRow> = {}) {
 		...{ db, agent: { call } as never, waitMs: 0, link: () => link },
 		here: () => ({ name: 'server-b', id: 'b' }),
 		witness: () => ({
+			watches: () => Promise.resolve(s.watches),
 			begin: () => say('begin', undefined),
 			close: () => {
 				s.said.push('close');
@@ -305,6 +319,16 @@ describe('taking the place by itself', () => {
 		t.silent();
 		await tendLeases(t.deps);
 		expect(t.s.said).toEqual([]);
+	});
+
+	// regression: a witness that had forgotten the copy was never asked until it was needed
+	it('begins anew with a witness that forgot, and tells of one that stays away', async () => {
+		const t = setup(guarded);
+		t.s.watches = false;
+		await tendLeases(t.deps);
+		expect(t.s.said).toEqual(['given', 'begin']);
+		await tendLeases(t.deps);
+		expect(t.s.said).toEqual(['given', 'begin', 'given']);
 	});
 
 	it('is turned on with the witness first, and undone when that one cannot', async () => {
@@ -418,7 +442,9 @@ describe('a taking that was cut', () => {
 		).rejects.toThrow('the connection ended');
 		await tendStandbys(t.deps);
 		expect(t.get().state).toBe('taking');
+		expect(t.get().wanted).toBe('Shop');
 		setStandby(t.db, t.id, { state: 'following' });
+		expect(t.get().wanted).toBe('Shop');
 		t.s.refuses = null;
 		t.s.feed = feed({ movedTo: 'server-b', movedBy: 'b' });
 		await tendStandbys(t.deps);
@@ -427,6 +453,30 @@ describe('a taking that was cut', () => {
 		await jobsEnded();
 		expect(t.s.said).toContain('promote');
 	});
+});
+
+// regression: the word of the other server alone made a database of the copy
+it('takes nothing that nobody here asked for', async () => {
+	const t = setup();
+	t.s.feed = feed({ movedTo: 'server-b', movedBy: 'b' });
+	await tendStandbys(t.deps);
+	expect(t.get().state).toBe('broken');
+	setStandby(t.db, t.id, { state: 'taking' });
+	await tendLeases(t.deps);
+	await jobsEnded();
+	expect(t.s.said).not.toContain('promote');
+});
+
+// regression: renamed on the other server, the copy was asked under its old names for good
+it('goes by the new names once the copy has read that far', async () => {
+	const t = setup();
+	t.s.feed = feed({ dbUser: 'seller' });
+	t.s.user = 'shop';
+	await tendStandbys(t.deps);
+	expect(t.get()).toMatchObject({ dbUser: 'shop', error: null });
+	t.s.user = 'seller';
+	await tendStandbys(t.deps);
+	expect(t.get()).toMatchObject({ dbUser: 'seller', renamed: null, error: null });
 });
 
 describe('telling the other server', () => {

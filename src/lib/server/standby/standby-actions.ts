@@ -25,7 +25,8 @@ import {
 	type StandbyRow
 } from './standby.js';
 import { getDb } from '#lib/server/db/index.js';
-import { autoOff, autoOn, removeStandby, takeOver } from './takeover.js';
+import { autoOff, autoOn } from './auto.js';
+import { removeStandby, takeOver } from './takeover.js';
 
 export const standbyViews = (): StandbyView[] =>
 	listStandbys().map((s) => ({

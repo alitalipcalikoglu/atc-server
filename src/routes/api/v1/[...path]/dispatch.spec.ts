@@ -126,6 +126,7 @@ describe('REST API v1: what it answers', () => {
 			state.db!
 		);
 		ids.databases = database.id;
+		ids.witness = 'aaaaaaaaaa';
 		// what answers with a file has a test of its own
 		for (const e of ENDPOINTS.filter(
 			(x) => x.method === 'GET' && !/\{(piece|base)\}/.test(x.path)

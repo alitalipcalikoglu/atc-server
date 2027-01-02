@@ -1,6 +1,8 @@
 // Form-action bodies of /docker and /docker/[id]: parse, run through the docker adapter, audit.
 import { stackWork } from '#lib/server/docker/stack-turn.js';
 import { retryPausedNow } from '#lib/server/backup/backup-pause.js';
+import { elsewhere } from '#lib/server/databases/elsewhere.js';
+import { getDatabase } from '#lib/server/databases/rows.js';
 import { forgetStarted } from '#lib/server/databases/started-for-dump.js';
 import { fake } from '#lib/server/fake.js';
 import { availableParallelism } from 'node:os';
@@ -115,6 +117,9 @@ export const containerActionAction = readingFirst(
 		// what has the container now goes first: a stop in the middle of a load leaves half a database,
 		// one during an update of its stack fails the update
 		const own = row.labels['atc.database'];
+		const base = own && action !== 'stop' ? getDatabase(own) : undefined;
+		const away = base && (await elsewhere(base));
+		if (away) return refusedAs('conflict', action, away);
 		const stack = row.composeProject;
 		if (stack && stackWork(stack))
 			return refusedAs('conflict', action, m.docker_stack_error_running());

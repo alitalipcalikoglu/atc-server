@@ -363,8 +363,10 @@ export function runHere(row: DatabaseRow, deps: GuardDeps = {}): Job {
 		async (emit) => {
 			write(db, row.id, { movedTo: null, movedBy: null });
 			await putGuard({ ...row, movedTo: null, movedBy: null }, null, emit, deps);
-			if ((await containerNamed(a, row.containerName))?.state !== 'running')
-				await act(a, row.containerName, 'start');
+			const c = await containerNamed(a, row.containerName);
+			// somebody removed it: its page offers to make it again
+			if (!c) return { ok: true };
+			if (c.state !== 'running') await act(a, row.containerName, 'start');
 			if (!(await answers(row, a, deps.waitMs)))
 				throw new Error(`${row.name} started but does not answer; see the log of its container`);
 			return { ok: true };

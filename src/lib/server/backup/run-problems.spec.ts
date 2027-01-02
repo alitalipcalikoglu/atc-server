@@ -56,6 +56,7 @@ describe('readProblems', () => {
 	const examples: Record<MarkCode, [MarkLabel, string]> = {
 		notStopped: [partLabel.notStopped('Shop'), 'Shop'],
 		databaseBusy: [partLabel.databaseBusy('Shop'), 'Shop'],
+		databaseWaits: [partLabel.databaseWaits('Shop'), 'Shop'],
 		notStarted: [partLabel.notStarted('Blog'), 'Blog'],
 		stopTooLong: [partLabel.stopTooLong(), 'stopped apps'],
 		settings: [partLabel.settings(2), '2'],

@@ -1,6 +1,6 @@
 // What a backup reads, and how it is read whole: SQLite files copied beside, a stopped database
 // started for its dump, the databases and volumes of a Docker source, the first pass before a stop.
-import * as m from '#lib/paraglide/messages.js';
+import { stillBecause } from '#lib/server/databases/elsewhere.js';
 import { partLabel } from '#lib/server/backup/part-labels.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { OpParams } from '#lib/shared/agent/ops.js';
@@ -86,6 +86,9 @@ async function stopAgain(stop: () => Promise<unknown>): Promise<void> {
 		}
 }
 
+/** Another server runs this database, or may: it is not started here, not even for a dump. */
+export class StaysStill extends Error {}
+
 /**
  * A database the user keeps stopped runs for as long as its dump takes. `leftRunning`: it could not
  * be stopped again; the backup says so in its outcome (before: only its log did).
@@ -102,8 +105,8 @@ export async function whileRunning<T>(
 		() => null
 	);
 	if (state !== 'exited' && state !== 'created') return work();
-	// another server may be running it by now
-	if (row.guard) throw new Error(m.db_guard_no_start());
+	const why = stillBecause(row);
+	if (why) throw new StaysStill(why);
 	const act = (action: 'start' | 'stop') =>
 		a.call('docker.container.action', { id, action, timeoutSec: 60 }, { timeoutMs: 120_000 });
 	emit(`db ${row.name}: is stopped; started for the dump`);

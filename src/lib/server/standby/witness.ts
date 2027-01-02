@@ -39,6 +39,10 @@ export async function beginWitness(
 		.run();
 }
 
+/** It knows this copy and gives the word. */
+export const watches = (id: string, db: Db = getDb()): boolean =>
+	db.select().from(dbWitness).where(eq(dbWitness.id, id)).get()?.closedAt === null;
+
 export function endWitness(id: string, db: Db = getDb()): void {
 	db.delete(dbWitness).where(eq(dbWitness.id, id)).run();
 	forgetHeard(key(id));
@@ -66,15 +70,19 @@ const GONE_MS = 30 * 86_400_000;
 /** Every minute: the word for each database whose server answers. */
 export async function tendWitnesses({
 	db = getDb(),
-	give = giveLease
-}: { db?: Db; give?: typeof giveLease } = {}): Promise<void> {
+	give = giveLease,
+	up = () => performance.now()
+}: { db?: Db; give?: typeof giveLease; up?: () => number } = {}): Promise<void> {
 	const age = (r: { heardAt: string | null; createdAt: string }): number =>
 		Date.now() - Date.parse(r.heardAt ?? r.createdAt);
 	const rows = db.select().from(dbWitness).all();
-	for (const r of rows) if (age(r) > GONE_MS) endWitness(r.id, db);
 	await Promise.all(
 		rows
-			.filter((r) => !r.closedAt && age(r) <= GONE_MS)
+			.filter((r) => {
+				if (!r.closedAt) return true;
+				if (age(r) > GONE_MS) endWitness(r.id, db);
+				return false;
+			})
 			.map(async (r) => {
 				const lease = { ...r, id: key(r.id), token: decryptSecret(r.tokenEnc) };
 				const open = () => {
@@ -84,7 +92,9 @@ export async function tendWitnesses({
 				const end = await give(lease, open).catch((err: unknown) =>
 					log.info({ witness: r.id, err: errMessage(err) }, 'witness: no answer')
 				);
-				if (end === 'gone') endWitness(r.id, db);
+				// (after a month switched off it asks first, for a day)
+				const lost = age(r) > GONE_MS && up() > 86_400_000;
+				if (end === 'gone' || (end !== 'given' && lost)) endWitness(r.id, db);
 				if (end === 'given' && age(r) > 3600_000)
 					db.update(dbWitness)
 						.set({ heardAt: new Date().toISOString() })

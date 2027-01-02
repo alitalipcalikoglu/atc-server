@@ -456,6 +456,7 @@ export type RunProblemCode =
 	| 'partFailed'
 	| 'notStopped'
 	| 'databaseBusy'
+	| 'databaseWaits'
 	| 'notStarted'
 	| 'stopTooLong'
 	| 'settings'

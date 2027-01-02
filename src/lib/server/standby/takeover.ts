@@ -5,7 +5,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { eq } from 'drizzle-orm';
 import * as m from '#lib/paraglide/messages.js';
-import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
+import { decryptSecret } from '#lib/server/crypto.js';
 import { runSteps } from '#lib/server/databases/changes.js';
 import { containerNamed, provisionDatabase } from '#lib/server/databases/containers.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
@@ -18,10 +18,9 @@ import {
 	recordedPorts,
 	secretsOf
 } from '#lib/server/databases/rows.js';
-import { type Db, getDb } from '#lib/server/db/index.js';
+import { getDb } from '#lib/server/db/index.js';
 import { database, dbStandby } from '#lib/server/db/schema.js';
 import { stopAndRemove } from '#lib/server/docker/container-ops.js';
-import { log } from '#lib/server/log.js';
 import { fire, notify, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { follow, type Job, runningJob, startJob } from '#lib/server/platform/jobs.js';
@@ -29,8 +28,19 @@ import { callText } from '#lib/server/servers/parts.js';
 import { Declined } from '#lib/server/servers/ask.js';
 import { getServer } from '#lib/server/servers/servers.js';
 import { errMessage } from '#lib/shared/error-message.js';
-import { forgetHeard, giveLease, type Lease, OtherGuard, OVER_MS, unheardMs } from './lease.js';
-import { isGone, type WitnessLink, witnessOf } from './link.js';
+import {
+	autoOff,
+	endOf,
+	forgetWitness,
+	key,
+	type TakeDeps,
+	tokenOf,
+	UNGUARDED,
+	witnessKnows,
+	witnessLink
+} from './auto.js';
+import { forgetHeard, giveLease, OVER_MS, unheardMs } from './lease.js';
+import { isGone } from './link.js';
 import {
 	asDatabase,
 	fetchLog,
@@ -42,86 +52,11 @@ import {
 	removeParts,
 	serverNameOf,
 	setStandby,
-	type StandbyDeps,
 	standbyJobKind,
 	standbyVolume,
 	type StandbyRow,
 	standingOf
 } from './standby.js';
-
-export type TakeDeps = StandbyDeps & {
-	witness?: (s: StandbyRow) => WitnessLink;
-	give?: typeof giveLease;
-};
-
-const key = (id: string): string => `copy:${id}`;
-const witnessLink = (s: StandbyRow, db: Db, deps: TakeDeps): WitnessLink | null => {
-	if (deps.witness) return deps.witness(s);
-	const server = s.witnessId ? getServer(s.witnessId, db) : undefined;
-	return server ? witnessOf(server, s.id) : null;
-};
-const tokenOf = (s: StandbyRow): string | null => (s.tokenEnc ? decryptSecret(s.tokenEnc) : null);
-const endOf = (witness: WitnessLink | null): Promise<void> =>
-	(witness?.end() ?? Promise.resolve()).catch((err: unknown) =>
-		log.warn({ err: errMessage(err) }, 'standby: the witness was not told of the end')
-	);
-
-/**
- * Turned on, the database there runs only while this server or the witness says so. In this order:
- * whoever may take the place begins last, and ends first (`autoOff`).
- */
-export function autoOn(s: StandbyRow, witnessId: string, deps: TakeDeps = {}): Job {
-	const k = keptOf(s, deps);
-	return startJob(
-		standbyJobKind(s.id),
-		async (emit) => {
-			const url = getServer(s.serverId, k.db)?.url ?? '';
-			if (getStandby(s.id, k.db)?.tokenEnc !== null) throw new Error(m.standby_error_state());
-			emit(m.standby_step_guard());
-			const witness = witnessLink({ ...s, witnessId }, k.db, deps);
-			let token: string | null = null;
-			try {
-				token = await k.link.guard(true, null);
-				if (!token) throw new Error(m.standby_error_answer());
-				await witness?.begin({ url, remoteId: s.remoteId, token });
-				const lease: Lease = { id: key(s.id), url, remoteId: s.remoteId, token };
-				if ((await (deps.give ?? giveLease)(lease, () => true)) !== 'given')
-					throw new Error(m.standby_error_answer());
-			} catch (e) {
-				// nobody gives the word: it goes on without being guarded
-				if (!(e instanceof OtherGuard)) {
-					await k.link
-						.guard(false, token)
-						.catch((err: unknown) =>
-							log.warn({ err: errMessage(err) }, 'standby: the guard was not taken back')
-						);
-					await endOf(witness);
-				}
-				throw new Error(callText(e) ?? errMessage(e), { cause: e });
-			}
-			setStandby(k.db, s.id, { witnessId, tokenEnc: encryptSecret(token), ending: false });
-			return { ok: true };
-		},
-		{ exclusive: true }
-	);
-}
-
-const UNGUARDED = { witnessId: null, tokenEnc: null, ending: false };
-
-/** From the first line on this copy takes no place by itself; then the others are told. */
-export async function autoOff(s: StandbyRow, deps: TakeDeps = {}): Promise<void> {
-	const k = keptOf(s, deps);
-	if (!s.tokenEnc) return;
-	// from here on only the word is still given
-	setStandby(k.db, s.id, { ending: true });
-	await k.link.guard(false, tokenOf(s)).catch((e: unknown) => {
-		// it is not there any more, or another server has it by now
-		if (!isGone(e) && !(e instanceof OtherGuard)) throw e;
-	});
-	setStandby(k.db, s.id, UNGUARDED);
-	await endOf(witnessLink(s, k.db, deps));
-	forgetHeard(key(s.id));
-}
 
 /**
  * Nobody can have told the other server since that it may go on: it has stopped by now. When
@@ -195,8 +130,8 @@ async function take(
 	emit: (line: string) => void,
 	signal: AbortSignal
 ): Promise<{ id: string }> {
-	const s = getStandby(id, k.db)!;
-	const copy = asDatabase(s);
+	let s = getStandby(id, k.db)!;
+	let copy = asDatabase(s);
 	const engine = engineOf(copy);
 	/** The other server has ended it in this very run. */
 	let ended = false;
@@ -204,6 +139,9 @@ async function take(
 		if ((await standingOf(k, s)).following) {
 			await lastChanges(k, s, way, deps, emit, signal);
 			ended = way.how === 'asked';
+			// it may have got other names with the last changes
+			s = getStandby(id, k.db)!;
+			copy = asDatabase(s);
 			signal.throwIfAborted();
 			emit(m.standby_step_promote());
 			await runIn(k.a, copy.containerName, 'promote', engine.standby!.promote(copy));
@@ -238,6 +176,7 @@ async function take(
 	if (ended) k.db.delete(dbStandby).where(eq(dbStandby.id, id)).run();
 	else setStandby(k.db, id, { ...UNGUARDED, state: 'telling', error: null });
 	resumed.delete(id);
+	forgetWitness(s, k.db);
 	return { id: row.id };
 }
 
@@ -249,7 +188,10 @@ export function takeOver(s: StandbyRow, way: Way, deps: TakeDeps = {}): Job {
 		async (emit, signal) => {
 			const server = serverNameOf(s, k.db);
 			// from here on this server gives no word any more
-			setStandby(k.db, s.id, { state: 'taking', error: null });
+			setStandby(k.db, s.id, {
+				...{ state: 'taking', error: null },
+				...(way.how === 'asked' && { wanted: way.name })
+			});
 			try {
 				const made = await take(k, s.id, way, deps, emit, signal);
 				if (way.how === 'alone')
@@ -281,7 +223,7 @@ export function takeOver(s: StandbyRow, way: Way, deps: TakeDeps = {}): Job {
 				if (now)
 					setStandby(k.db, s.id, {
 						error: why.slice(0, 2000),
-						...(back && { state: 'following' })
+						...(back && { state: 'following', wanted: null })
 					});
 				throw new Error(why, { cause: e });
 			}
@@ -304,6 +246,7 @@ async function resume(s: StandbyRow, deps: TakeDeps): Promise<boolean> {
 	let how: Way['how'];
 	if (s.databaseId) how = s.tokenEnc ? 'alone' : 'down';
 	else {
+		if (s.wanted === null) return false;
 		const feed = await k.link.feed(s.lastPiece).catch(() => null);
 		if (feed?.movedBy !== k.here().id) return false;
 		how = 'asked';
@@ -320,7 +263,9 @@ async function resume(s: StandbyRow, deps: TakeDeps): Promise<boolean> {
 function begin(s: StandbyRow, how: Way['how'], deps: TakeDeps): void {
 	if (runningJob(standbyJobKind(s.id))) return;
 	// how it ends is in its record and told from there
-	void follow(takeOver(s, { name: s.name, how }, deps), () => undefined).catch(() => undefined);
+	void follow(takeOver(s, { name: s.wanted ?? s.name, how }, deps), () => undefined).catch(
+		() => undefined
+	);
 }
 
 async function lease(s: StandbyRow, deps: TakeDeps, now: Date): Promise<void> {
@@ -345,8 +290,10 @@ async function lease(s: StandbyRow, deps: TakeDeps, now: Date): Promise<void> {
 	if (end === 'gone') {
 		// its guard was turned off there: this copy may not take the place by itself any more
 		setStandby(db, s.id, { ...UNGUARDED, error: m.standby_error_guard_gone() });
+		forgetWitness(s, db);
 		return;
 	}
+	if (end === 'given') await witnessKnows(s, { url, token }, deps);
 	if (end !== null || (s.state !== 'following' && !cut)) return;
 	if (runningJob(standbyJobKind(s.id))) return;
 	const silent = unheardMs(id);
@@ -436,7 +383,19 @@ export async function removeStandby(
 		await autoOff(s, deps).catch(async (e: unknown) => {
 			if (!forget) throw new Error(callText(e) ?? errMessage(e), { cause: e });
 			// or it went on giving the word for a copy that is gone
-			await endOf(witnessLink(s, k.db, deps));
+			if (!(await endOf(witnessLink(s, k.db, deps))))
+				notify(
+					'db.standby',
+					{
+						severity: 'warning',
+						title: say('standby_witness_left', {
+							name: s.name,
+							server: getServer(s.witnessId ?? '', k.db)?.name ?? ''
+						}),
+						body: say('standby_witness_left_body')
+					},
+					{ db: k.db }
+				);
 		});
 		await removeParts(k, s, { volume: s.databaseId === null });
 	}
@@ -444,6 +403,7 @@ export async function removeStandby(
 	forgetHeard(key(s.id));
 	refused.delete(s.id);
 	resumed.delete(s.id);
+	forgetWitness(s, k.db);
 	resolve(
 		'db.standby',
 		key(s.id),

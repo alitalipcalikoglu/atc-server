@@ -113,7 +113,7 @@ Every time B takes over, the database gets a new address and a new password ther
 - Turning it on and off interrupts the database on A for a moment. While it is on, the database cannot be stopped, and while it waits for permission it cannot be started by hand. The way out for the administrator of A is **Set free…** in the **Overview** tab.
 - Only one server can take over a database by itself. While that is on, a standby on another server cannot take over as long as A answers. When two servers both take over a database because A “is down”, there are two separate databases; the panel tells you once A is back. So keep a single standby for each database.
 
-When A is back and answers, but does not stop its database (because the key has no write permission, for example), B sends a notification and keeps trying.
+When A is back and answers, but does not stop its database (because the key has no write permission, for example), B sends a notification and keeps trying. You are also notified when the witness does not do its part: taking over by itself does not work during that time.
 
 When the standby stops following (the database on A went back to a moment, changed its version, or a part of the log was deleted), you get a notification. **Copy anew…** makes it again. **Remove standby…** deletes only the copy on B.
 

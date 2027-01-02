@@ -26,6 +26,7 @@ export const ENDPOINT_LABELS: Record<string, () => string> = {
 	'GET /databases/{id}/base/{base}': m.api_ep_database_base,
 	'POST /databases/{id}/hand-over': m.api_ep_database_hand_over,
 	'POST /databases/{id}/guard': m.api_ep_database_guard,
+	'GET /witness/{id}': m.api_ep_witness_watches,
 	'POST /witness/{id}': m.api_ep_witness,
 	'POST /witness/{id}/close': m.api_ep_witness_close,
 	'POST /witness/{id}/end': m.api_ep_witness_end,

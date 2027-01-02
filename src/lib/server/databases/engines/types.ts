@@ -73,8 +73,11 @@ export type DatabaseStandby = {
 	helper: string[];
 	/** What the container of the copy runs. */
 	server: string[];
-	/** One line: `still following | how far it is | the oldest piece of the log it may ask for`. */
-	status(row: Names): Command;
+	/**
+	 * One line: `still following | how far it is | the oldest piece of the log it may ask for`.
+	 * `db`: the database asked in; one that is not there (yet) is an error.
+	 */
+	status(row: Names, db?: string): Command;
 	/** Ends the following: from then on it takes changes of its own. */
 	promote(row: Names): Command;
 };

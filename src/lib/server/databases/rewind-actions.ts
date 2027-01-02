@@ -64,7 +64,7 @@ export async function rewindAction(event: RequestEvent): Promise<Outcome> {
 		});
 	const row = ownDatabase(parsed.data.id);
 	const { target, name = '' } = parsed.data;
-	const away = target === 'place' ? movedAway('rewind', row) : null;
+	const away = target === 'place' ? await movedAway('rewind', row) : null;
 	if (away) return away;
 	const text = parsed.data.at;
 	const at = wallInstant(text.length === 16 ? `${text}:00` : text, dateTimePrefs().zone);

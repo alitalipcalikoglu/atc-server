@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import * as m from '#lib/paraglide/messages.js';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { encryptSecret } from '#lib/server/crypto.js';
@@ -117,9 +118,34 @@ const parts = (): DatabaseStandby => engineOf({ engine: 'postgres' }).standby!;
 
 export type Standing = { following: boolean; at: string; oldest: string };
 /** How far the copy is; throws while it does not take questions. */
-export async function standingOf({ a }: Pick<Kept, 'a'>, s: StandbyRow): Promise<Standing> {
+export async function standingOf(k: Pick<Kept, 'a' | 'db'>, s: StandbyRow): Promise<Standing> {
+	const now = getStandby(s.id, k.db) ?? s;
+	if (!now.renamed) return standingAs(k.a, now);
+	// the new names are its own once it has read that far in the log
+	const names = renamedTo.parse(JSON.parse(now.renamed));
+	const as = await standingAs(k.a, { ...now, ...names }, names.dbName).catch(() => null);
+	if (!as) return standingAs(k.a, now);
+	setStandby(k.db, s.id, { ...names, renamed: null });
+	return as;
+}
+const renamedTo = z.object({ dbName: z.string(), dbUser: z.string() });
+/** Keeps the names the database has there, when they are others than the copy's. */
+function noteNames(k: Kept, s: StandbyRow, feed: Feed): void {
+	const { dbName, dbUser } = feed;
+	const same = dbName === s.dbName && dbUser === s.dbUser;
+	const renamed = same || !ownKind(feed) ? null : JSON.stringify({ dbName, dbUser });
+	if (renamed !== s.renamed) setStandby(k.db, s.id, { renamed });
+}
+async function standingAs(a: AgentLike, s: StandbyRow, db?: string): Promise<Standing> {
 	const row = asDatabase(s);
-	const { lines } = await runIn(a, row.containerName, 'status', parts().status(row), {}, 30_000);
+	const { lines } = await runIn(
+		a,
+		row.containerName,
+		'status',
+		parts().status(row, db),
+		{},
+		30_000
+	);
 	const [following, at, oldest] = (lines.at(-1) ?? '').split('|');
 	if (!/^[0-9A-F]+\/[0-9A-F]+$/.test(at ?? '')) throw new Error(lines.join('\n') || 'status');
 	return { following: following === 't', at, oldest: oldest ?? '' };
@@ -166,6 +192,7 @@ export async function fetchLog(
 	feed: Feed,
 	signal?: AbortSignal
 ): Promise<boolean> {
+	noteNames(k, s, feed);
 	const folder = `${folderOf(s.id)}/log`;
 	for (const h of feed.histories) {
 		if (!WAL_HISTORY.test(h.name)) continue;
@@ -244,7 +271,7 @@ async function copy(
 	room: typeof lacking
 ): Promise<void> {
 	const before = getStandby(id, k.db)!;
-	setStandby(k.db, id, { state: 'copying', error: null, syncedAt: null });
+	setStandby(k.db, id, { ...{ state: 'copying', error: null, syncedAt: null }, renamed: null });
 	const feed = await k.link.feed(null);
 	const no = unfit({ remoteVolume: null }, feed);
 	if (no) throw new Error(no);
@@ -349,7 +376,7 @@ const stood = new Map<string, string>();
 /** One look at a copy: the log behind the last piece is fetched, and what it has read goes. */
 export async function follow(k: Kept, s: StandbyRow, now = new Date()): Promise<void> {
 	const feed = await k.link.feed(s.lastPiece);
-	if (feed.movedBy === k.here().id) {
+	if (s.wanted !== null && feed.movedBy === k.here().id) {
 		// it was asked to come here, and ended there after the answer was given up: on with it
 		setStandby(k.db, s.id, { state: 'taking', error: null });
 		return;
@@ -423,7 +450,7 @@ export async function tendStandbys(deps: StandbyDeps & { now?: Date } = {}): Pro
 				const kept = await k.link.feed(s.lastPiece).catch(() => null);
 				const stays = kept?.movedTo === null && !kept.busy;
 				const at = stays ? await standingOf(k, s).catch(() => null) : null;
-				if (at?.following) setStandby(db, s.id, { state: 'following', error: null });
+				if (at?.following) setStandby(db, s.id, { state: 'following', error: null, wanted: null });
 			}
 			if (s.state === 'following')
 				await follow(keptOf(s, deps), s, deps.now).catch((e: unknown) =>

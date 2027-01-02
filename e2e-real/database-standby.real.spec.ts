@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({ dataDir: '', appKey: '', db: null }));
@@ -30,7 +31,7 @@ import {
 	listDatabases
 } from '#lib/server/databases/rows.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
-import { remoteServer } from '#lib/server/db/schema.js';
+import { database, remoteServer } from '#lib/server/db/schema.js';
 import { follow } from '#lib/server/platform/jobs.js';
 import { feedFile, feedOf } from '#lib/server/standby/feed.js';
 import { answerGuard, handOver, runHere, setGuard, tendGuards } from '#lib/server/standby/guard.js';
@@ -45,14 +46,9 @@ import {
 	type StandbyRow,
 	tendStandbys
 } from '#lib/server/standby/standby.js';
-import {
-	autoOn,
-	removeStandby,
-	takeOver,
-	tellTaken,
-	tendLeases
-} from '#lib/server/standby/takeover.js';
-import { beginWitness, closeWitness, endWitness } from '#lib/server/standby/witness.js';
+import { autoOn } from '#lib/server/standby/auto.js';
+import { removeStandby, takeOver, tellTaken, tendLeases } from '#lib/server/standby/takeover.js';
+import { beginWitness, closeWitness, endWitness, watches } from '#lib/server/standby/witness.js';
 import { checkoutAgent, docker, needs } from './lib.js';
 import { sql } from './sql.js';
 
@@ -103,6 +99,7 @@ describe.skipIf(!ready)('a copy on another server', () => {
 		witness: (s: StandbyRow) => ({
 			begin: (l: { remoteId: string; token: string }) =>
 				beginWitness({ id: s.id, ...l, url: url() }, { db: third }),
+			watches: () => Promise.resolve(watches(s.id, third)),
 			// as it would say four minutes later
 			close: () => Promise.resolve(closeWitness(s.id, third, performance.now() + OVER_MS)),
 			end: () => Promise.resolve(endWitness(s.id, third))
@@ -198,6 +195,21 @@ describe.skipIf(!ready)('a copy on another server', () => {
 			await tendStandbys(b());
 			await vi.waitFor(() => expect(inCopy(copy, all)).toBe('çay\nkahve'), 20_000);
 			expect(getStandby(copy, here)).toMatchObject({ state: 'following', error: null });
+
+			// renamed there: the copy goes by the new names once it has read that far
+			const old = row(id);
+			sql(old, 'create role helper superuser login');
+			there.update(database).set({ dbName: 'stock' }).where(eq(database.id, id)).run();
+			docker(
+				...['exec', old.containerName, 'psql', '-h', '/var/run/postgresql', '-U', 'helper'],
+				...['-d', 'postgres', '-c', `alter database "${old.dbName}" rename to stock`]
+			);
+			await sentLog(id);
+			await tendStandbys(b());
+			await vi.waitFor(async () => {
+				await tendStandbys(b());
+				expect(getStandby(copy, here)).toMatchObject({ dbName: 'stock', renamed: null });
+			}, 30_000);
 
 			// written and in no piece of the log yet
 			sql(row(id), "insert into notes values (3, 'su')");

@@ -78,6 +78,8 @@ export const offeredBy = (server: ServerRow): Promise<z.infer<typeof offeredOut>
 /** The third server, which agrees that a copy takes the place or does not. */
 export type WitnessLink = {
 	begin(l: { url: string; remoteId: string; token: string }): Promise<void>;
+	/** It knows the copy and gives the word. */
+	watches(): Promise<boolean>;
 	close(): Promise<boolean>;
 	end(): Promise<void>;
 };
@@ -89,6 +91,16 @@ export function witnessOf(server: ServerRow, id: string): WitnessLink {
 		});
 	return {
 		begin: async (l) => void (await ask('', done, l)),
+		watches: async () =>
+			(
+				await callServer(
+					server.url,
+					keyOf(server),
+					`/witness/${id}`,
+					z.object({ watching: z.boolean() }),
+					{ timeoutMs: 30_000 }
+				)
+			).watching,
 		close: async () => (await ask('/close', z.object({ closed: z.boolean() }))).closed,
 		end: async () => void (await ask('/end', done))
 	};

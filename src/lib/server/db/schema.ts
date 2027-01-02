@@ -709,8 +709,7 @@ export const database = sqliteTable('database', {
 	guard: text('guard'),
 	/** The server that runs it now; its data here is of before and it stays stopped. */
 	movedTo: text('moved_to'),
-	/** The identity of that server: two of them may have the same name. */
-	movedBy: text('moved_by'),
+	movedBy: text('moved_by'), // the identity of that server: two may have the same name
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });
@@ -1326,8 +1325,12 @@ export const dbStandby = sqliteTable('db_standby', {
 	witnessId: text('witness_id').references(() => remoteServer.id),
 	/** Opens the guard of the database there, encrypted; set with `witnessId`. */
 	tokenEnc: text('token_enc'),
+	/** JSON { dbName, dbUser }: renamed there; its own once the copy has read as far. */
+	renamed: text('renamed'),
 	/** Is being turned off: takes no place by itself any more, whoever has been told so far. */
 	ending: integer('ending', { mode: 'boolean' }).notNull().default(false),
+	/** The name somebody here asked to take it under; null: what the other server says starts nothing. */
+	wanted: text('wanted'),
 	/** The database it became here. */
 	databaseId: text('database_id'),
 	createdAt: text('created_at').notNull()
@@ -1344,8 +1347,7 @@ export const dbWitness = sqliteTable('db_witness', {
 	remoteId: text('remote_id').notNull(),
 	tokenEnc: text('token_enc').notNull(),
 	closedAt: text('closed_at'),
-	/** When the database's server last answered, to the hour. */
-	heardAt: text('heard_at'),
+	heardAt: text('heard_at'), // when the database's server last answered, to the hour
 	createdAt: text('created_at').notNull()
 });
 
