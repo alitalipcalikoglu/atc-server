@@ -133,7 +133,10 @@ const realTimeout = globalThis.setTimeout;
 async function pass(ms: number): Promise<void> {
 	for (let at = 0; at < ms; at += 10_000) {
 		await vi.advanceTimersByTimeAsync(10_000);
-		await new Promise((r) => realTimeout(r, 15));
+		// regression: after a fixed 15 ms a busy machine still read, and the next step found no look to
+		// start; a look that has ended has set the timer of the next one
+		for (let tries = 0; tries === 0 || (vi.getTimerCount() === 0 && tries < 1000); tries++)
+			await new Promise((r) => realTimeout(r, 15));
 	}
 }
 const delegated = () => Promise.resolve(true);
