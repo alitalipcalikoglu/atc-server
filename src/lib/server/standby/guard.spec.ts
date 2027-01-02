@@ -251,7 +251,13 @@ describe('handing over', () => {
 		g.s.stuck = 1;
 		await expect(hand(g, 'server-b', false)).rejects.toThrow('docker is slow');
 		expect(g.s.acts.at(-1)).toBe('start');
-		expect(g.row().movedTo).toBeNull();
+		expect(g.row()).toMatchObject({ movedTo: null, movedBy: null });
+		// regression: the panel ended between the stop and the record, and it stayed stopped
+		g.db.update(database).set({ movedBy: 'id-server-b' }).run();
+		g.s.state = 'exited';
+		await tendGuards(g.deps);
+		expect(g.s.state).toBe('running');
+		expect(g.row().movedBy).toBeNull();
 	});
 
 	it('asks for the log before it guards', async () => {

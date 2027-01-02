@@ -3,6 +3,7 @@ import * as m from '#lib/paraglide/messages.js';
 import { takeDatabase } from '#lib/server/backup/backup-parts-run.js';
 import { elsewhere, stillBecause } from './elsewhere.js';
 import { createDatabase, databaseInput } from './rows.js';
+import { database } from '#lib/server/db/schema.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 const agentWith = (state: string) => {
@@ -31,13 +32,15 @@ it('says when another server runs a database, or may', async () => {
 it.each([{ guard: GUARD }, { movedTo: 'b' }])('is no reason to end a backup: %o', async (more) => {
 	const db = testDb();
 	const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
+	// since the backup read its list
+	db.update(database).set(more).run();
 	const a = agentWith('exited');
 	const mark = vi.fn();
 	const run = { a, db, emit: () => undefined, signal: new AbortController().signal };
 	await takeDatabase(
 		run as never,
 		{ mark, attempt: () => Promise.reject(new Error('not asked for')) } as never,
-		{ ...row, ...more }
+		row
 	);
 	expect(mark.mock.calls).toEqual([['db Shop: not started, another server may run it', 'failed']]);
 	expect(a.call.mock.calls.map(([op]) => op)).toEqual(['docker.container.inspect']);

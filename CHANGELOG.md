@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Yayımlanmadı]
 
+## [1.96.0] - 2027-01-02
+
 ### Eklenenler
 
 - **Birden çok DNS hesabı.** **Ayarlar › DNS** sekmesine aynı ya da farklı sağlayıcılardan 20 hesaba kadar eklenir. Her alan adının kaydı ve joker sertifikası, alan adının bulunduğu hesapta açılır. Hesaplardan biri yanıt vermezse öbürlerinin alan adları etkilenmez. Bugünkü bağlantınız ilk hesap olarak durur.

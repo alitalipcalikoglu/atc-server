@@ -1,6 +1,7 @@
 // What a backup reads, and how it is read whole: SQLite files copied beside, a stopped database
 // started for its dump, the databases and volumes of a Docker source, the first pass before a stop.
 import { stillBecause } from '#lib/server/databases/elsewhere.js';
+import { getDatabase } from '#lib/server/databases/rows.js';
 import { partLabel } from '#lib/server/backup/part-labels.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { OpParams } from '#lib/shared/agent/ops.js';
@@ -105,7 +106,8 @@ export async function whileRunning<T>(
 		() => null
 	);
 	if (state !== 'exited' && state !== 'created') return work();
-	const why = stillBecause(row);
+	// read again: another server may have taken it since this backup began
+	const why = stillBecause(getDatabase(row.id, db) ?? row);
 	if (why) throw new StaysStill(why);
 	const act = (action: 'start' | 'stop') =>
 		a.call('docker.container.action', { id, action, timeoutSec: 60 }, { timeoutMs: 120_000 });

@@ -120,6 +120,8 @@ async function lastChanges(
 	} else if (s.tokenEnc && !(await nobodyLets(k, s, way.how, deps)))
 		throw new Error(m.standby_error_lease());
 	await readAll(k, s);
+	// a change of its name may have been the very last one
+	await standingOf(k, s);
 }
 
 async function take(

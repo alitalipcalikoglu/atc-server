@@ -110,7 +110,7 @@ export async function feedOf(
 		dbUser: row.dbUser,
 		memoryMb: row.memoryMb,
 		movedTo: row.movedTo,
-		movedBy: row.movedBy,
+		movedBy: row.movedTo === null ? null : row.movedBy,
 		busy: runningJob(updateJobKind(row.id)) !== undefined,
 		logged,
 		running,

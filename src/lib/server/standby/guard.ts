@@ -195,6 +195,16 @@ async function tend(row: DatabaseRow, deps: GuardDeps): Promise<void> {
 		return withDatabase(row.id, async () => {
 			if (rowOf(db, row.id)?.movedTo) await halt(a, row.containerName, 120);
 		});
+	if (row.movedBy) {
+		// its handing over was cut: it is still this server's
+		await withDatabase(row.id, async () => {
+			const left = rowOf(db, row.id);
+			if (!left?.movedBy || left.movedTo) return;
+			if (!left.guard) await act(a, row.containerName, 'start');
+			write(db, row.id, { movedBy: null });
+		});
+		return;
+	}
 	const c = await containerNamed(a, row.containerName);
 	if (!c) return;
 	if (!guardOf(row)?.armed) {
@@ -237,7 +247,7 @@ export async function tendGuards(deps: GuardDeps = {}): Promise<void> {
 	const rows = (deps.db ?? getDb())
 		.select()
 		.from(database)
-		.where(or(isNotNull(database.guard), isNotNull(database.movedTo)))
+		.where(or(isNotNull(database.guard), isNotNull(database.movedTo), isNotNull(database.movedBy)))
 		.all();
 	for (const row of rows)
 		await tend(row, deps).catch((err: unknown) => {
@@ -265,6 +275,7 @@ async function leftInside(a: AgentLike, row: DatabaseRow): Promise<string[]> {
 
 /** Ends it with everything that was written in its log; whatever fails, it runs here again. */
 async function endWhole(
+	db: Db,
 	a: AgentLike,
 	row: DatabaseRow,
 	emit: (line: string) => void
@@ -282,6 +293,7 @@ async function endWhole(
 		await act(a, name, 'start').catch((again: unknown) => {
 			throw new Error(m.standby_error_stays({ reason: errMessage(again) }), { cause: e });
 		});
+		write(db, row.id, { movedBy: null });
 		throw e;
 	}
 }
@@ -339,7 +351,9 @@ export function handOver(
 			} else if (!had) {
 				if ((await containerNamed(a, name))?.state !== 'running')
 					throw new Error(m.standby_error_stopped());
-				await endWhole(a, row, emit);
+				// a panel that ends before this is done starts it again (`tendGuards`)
+				write(db, row.id, { movedBy: by });
+				await endWhole(db, a, row, emit);
 				write(db, row.id, moved);
 			}
 			until.delete(row.id);

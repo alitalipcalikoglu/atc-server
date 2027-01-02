@@ -279,5 +279,5 @@
 | 267 | Kiracı ayrımı | bitti (2027-01-02) |
 | 268 | Veritabanını istenen ana döndürme | bitti (2027-01-02) |
 | 269 | Merkezi çoklu sunucu yönetimi | bitti (2027-01-02) |
-| 270 | Veritabanı kümesi ve otomatik devralma | bitti (2027-01-02), yalnız PostgreSQL |
+| 270 | Veritabanı kümesi ve otomatik devralma | bitti (2027-01-02, 1.96.0), yalnız PostgreSQL |
 | 271 | Bağımsız tarama ve canlı deneme | sürüyor |

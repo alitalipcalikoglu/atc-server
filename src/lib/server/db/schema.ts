@@ -709,7 +709,7 @@ export const database = sqliteTable('database', {
 	guard: text('guard'),
 	/** The server that runs it now; its data here is of before and it stays stopped. */
 	movedTo: text('moved_to'),
-	movedBy: text('moved_by'), // the identity of that server: two may have the same name
+	movedBy: text('moved_by'), // the identity of that server; without `moved_to`: it is being handed over
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });
