@@ -5,7 +5,7 @@ import { DEPOT_KEEP_DAYS, DEPOT_QUIET_DAYS, type DepotView } from '#lib/depot.js
 import * as m from '#lib/paraglide/messages.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { getDb } from '#lib/server/db/index.js';
-import { dnsSettings } from '#lib/server/dns/provider.js';
+import { dnsConnected } from '#lib/server/dns/accounts.js';
 import { statusFor } from '#lib/server/docker/docker-actions.js';
 import { shownContainers } from '#lib/server/docker/docker.js';
 import { needsDocker } from '#lib/server/docker/needs-docker.js';
@@ -51,7 +51,7 @@ export async function depotView(event: Pick<RequestEvent, 'cookies'>): Promise<D
 			: null;
 	return {
 		dockerReady: docker ? docker.installed && docker.running : null,
-		dns: dnsSettings() !== null,
+		dns: dnsConnected(),
 		service: s
 			? {
 					state: depotState(

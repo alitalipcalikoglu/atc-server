@@ -48,6 +48,7 @@ vi.mock('#lib/server/vpn/apply.js', async (importActual) => ({
 	removeVpn: () => Promise.resolve()
 }));
 
+import { dnsAccount } from '#lib/server/db/schema.js';
 import { dnsRemoveAction } from '#lib/server/dns/actions.js';
 import { suggestedMailHost } from '#lib/server/mail/actions.js';
 import { closeToNewWork, openToNewWork } from '#lib/server/platform/new-work.js';
@@ -134,10 +135,16 @@ it('loads what was put back when a save did not reach Caddy for sure', async () 
 });
 
 it('loads Caddy after the DNS provider goes, and goes on trying when Caddy is away', async () => {
-	expect(await dnsRemoveAction(post({}))).toMatchObject({ ok: true });
+	for (const id of ['one', 'two'])
+		state
+			.db!.insert(dnsAccount)
+			.values({ id, name: id, kind: 'hetzner', tokenEnc: '', checkedAt: '', createdAt: '' })
+			.run();
+	expect(await dnsRemoveAction(post({ id: 'one' }))).toMatchObject({ ok: true });
 	expect([state.applied, state.later]).toEqual([1, 0]);
 	state.refuse = true;
-	expect(await dnsRemoveAction(post({}))).toMatchObject({ ok: true });
+	expect(await dnsRemoveAction(post({ id: 'two' }))).toMatchObject({ ok: true });
+	expect(await dnsRemoveAction(post({ id: 'two' }))).toMatchObject({ ok: false });
 	expect([state.applied, state.later]).toEqual([2, 1]);
 });
 

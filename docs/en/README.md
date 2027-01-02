@@ -28,7 +28,7 @@ On every page of the panel, **Ctrl+K** (**⌘K** on a Mac) opens the search: pag
 - [Security](security.md): the firewall, SSH, Linux users and fail2ban.
 - [Backups](backups.md): the parts and results of a backup, the plan, repositories, restore and the command line.
 - [Notifications](notifications.md): channels, rules, events, browser notifications and delivery rules.
-- [Settings](settings.md): account, sign-in security, maintenance, dependencies, panel updates, the DNS provider and the audit log.
+- [Settings](settings.md): account, sign-in security, maintenance, dependencies, panel updates, DNS accounts and the audit log.
   - [REST API](api.md): keys, permissions, limits and examples.
 
 ## Reference

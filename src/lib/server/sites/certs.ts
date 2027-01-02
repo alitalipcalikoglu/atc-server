@@ -1,6 +1,6 @@
 // The certificates page: Caddy's certificates joined with the domains that need them, the job that
 // replaces one, and the removal of those that nothing uses.
-import { currentProvider } from '#lib/server/dns/provider.js';
+import { currentProvider } from '#lib/server/dns/accounts.js';
 import { getRules } from '#lib/server/notify/events.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getCaddyInfo } from '#lib/server/caddy/status.js';

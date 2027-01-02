@@ -34,7 +34,7 @@ import { containerTargets } from '#lib/server/sites/container-sites.js';
 import { listSites, parseDomains } from '#lib/server/sites/site-rows.js';
 import { siteView } from '#lib/server/sites/sites.js';
 import { certStatus } from '#lib/sites.js';
-import { dnsSettings } from '#lib/server/dns/provider.js';
+import { dnsConnected } from '#lib/server/dns/accounts.js';
 import { listChecks } from '#lib/server/uptime/checks.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
@@ -78,7 +78,7 @@ export const load: PageServerLoad = async (event) => {
 		apps,
 		sites,
 		targets: tab === 'sites' && mayChange(event) ? await containerTargets() : [],
-		dnsReady: dnsSettings() !== null,
+		dnsReady: dnsConnected(),
 		caddy,
 		certs: tab === 'certificates' ? await listCertRows() : null,
 		proxies: tab === 'proxy' ? proxyView() : null,

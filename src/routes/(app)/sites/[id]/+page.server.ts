@@ -26,7 +26,7 @@ import { DEFAULT_BUILD, type SiteBuildView } from '#lib/site-build.js';
 import { envToText } from '#lib/env-text.js';
 import { dnsPointAction } from '#lib/server/dns/site-actions.js';
 import { cachePurgeAction } from '#lib/server/dns/purge.js';
-import { dnsSettings } from '#lib/server/dns/provider.js';
+import { dnsConnected, dnsKeepsCopies } from '#lib/server/dns/accounts.js';
 import { deployHookActions, hookView } from '#lib/server/apps/deploy-hook-actions.js';
 import { rulesView } from '#lib/server/sites/site-rules.js';
 import { filterActions, filterView } from '#lib/server/sites/filter-actions.js';
@@ -91,9 +91,9 @@ export const load: PageServerLoad = async (event) => {
 		doors,
 		targets: tab === 'settings' ? await containerTargets() : [],
 		dnsReady:
-			(tab === 'settings' && dnsSettings() !== null) ||
+			(tab === 'settings' && dnsConnected()) ||
 			// only Cloudflare keeps copies of a site
-			(tab === 'cache' && dnsSettings()?.kind === 'cloudflare'),
+			(tab === 'cache' && dnsKeepsCopies()),
 		source: sourceView(source) ?? (source ? { kind: 'archive' as const } : null),
 		accounts: tab === 'deploy' ? accountOptions() : [],
 		current: currentSiteRelease(row.id),

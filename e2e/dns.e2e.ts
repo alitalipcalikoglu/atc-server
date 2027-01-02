@@ -1,3 +1,4 @@
+import { connectDns, dnsRow, forgetDns } from './dns-account';
 import { auditActions, noHorizontalOverflow, withDb } from './auth';
 import { expect, ownTest, isPhone } from './fixtures';
 
@@ -7,55 +8,70 @@ import { expect, ownTest, isPhone } from './fixtures';
 const SECRET = 'cf_e2e_dns_token_value';
 
 ownTest(
-	'settings DNS stores a checked provider token, tests it and removes it',
+	'settings DNS connects several accounts, each checked, and changes and removes them',
 	{ tag: '@phone' },
 	async ({ own }, t) => {
 		const { page } = own;
 		await page.goto('/settings?tab=dns');
 		await expect(page).toHaveTitle(/DNS/);
-		const card = page.getByTestId('dns-provider');
-		await expect(card).toContainText('Zone › DNS › Edit');
+		const card = page.getByTestId('dns-accounts');
+		const dialog = page.getByRole('dialog');
+		await page.getByRole('button', { name: 'Hesap ekle…' }).first().click();
+		await expect(dialog).toContainText('Zone › DNS › Edit');
 		const o = await noHorizontalOverflow(page);
 		expect(o.scroll).toBeLessThanOrEqual(o.client);
 		if (isPhone(t)) return;
 
-		const token = page.getByLabel('Cloudflare API token');
+		const token = dialog.getByLabel('Cloudflare API token');
 		await expect(token).toHaveAttribute('type', 'password');
 		await token.fill('bad');
-		await page.getByRole('button', { name: "Token'ı kaydet" }).click();
-		await expect(card).toContainText('Invalid API Token');
+		await dialog.getByRole('button', { name: 'Hesabı bağla' }).click();
+		await expect(dialog).toContainText('Invalid API Token');
 		await expect(token).toHaveAttribute('aria-invalid', 'true');
-		await expect(page.getByTestId('dns-zones')).toHaveCount(0);
+		await dialog.getByRole('button', { name: 'Vazgeç' }).click();
+		await expect(page.getByTestId('dns-account')).toHaveCount(0);
 
-		await token.fill(SECRET);
-		await page.getByRole('button', { name: "Token'ı kaydet" }).click();
-		await expect(card).toContainText('Token kaydedildi; bölgeler aşağıda.');
-		await expect(page.getByTestId('dns-zones')).toContainText('Bağlı · 1 bölge');
-		await expect(page.getByTestId('dns-zones')).toContainText('example.test');
+		await connectDns(page, SECRET);
+		await expect(dnsRow(page, 'Cloudflare')).toContainText('Bağlı · 1 bölge');
+		await expect(dnsRow(page, 'Cloudflare')).toContainText('example.test');
 		await page.reload();
-		await expect(page.getByTestId('dns-zones')).toContainText('example.test');
-		await expect(token).toHaveValue('');
+		await expect(dnsRow(page, 'Cloudflare')).toContainText('example.test');
 		expect(await page.content()).not.toContain(SECRET);
 
-		await page.getByRole('button', { name: 'Bağlantıyı dene' }).click();
-		await expect(page.getByText('Bağlantı çalışıyor: 1 bölge görünüyor')).toBeVisible();
+		// a second one, of another provider, stands beside it; a third has a zone that is there already
+		await connectDns(page, `second_${SECRET}`, { provider: 'Hetzner' });
+		await expect(dnsRow(page, 'Hetzner')).toContainText('second.test');
+		await connectDns(page, SECRET, { name: 'Müşteri' });
+		await expect(dnsRow(page, 'Müşteri')).toContainText('Başka hesapta da var: example.test');
+		await expect(page.getByTestId('dns-account')).toHaveCount(3);
 
-		// another provider: its own steps and token, and it takes the place of this one
-		await card.getByRole('combobox', { name: 'Sağlayıcı' }).click();
-		await page.getByRole('option', { name: 'Hetzner' }).click();
-		await expect(card).toContainText('Read & Write');
-		await expect(card).toContainText('Cloudflare bağlantısının yerine geçer');
-		await page.getByLabel('Hetzner API token').fill(SECRET);
-		await page.getByRole('button', { name: "Token'ı kaydet" }).click();
-		await expect(page.getByTestId('dns-zones')).toContainText('Hetzner');
-		await expect(card).not.toContainText('bağlantısının yerine geçer');
+		const menu = async (account: string, item: string) => {
+			await dnsRow(page, account)
+				.getByRole('button', { name: `${account} için işlemler` })
+				.click();
+			await page.getByRole('menuitem', { name: item }).click();
+		};
+		await menu('Cloudflare', 'Bağlantıyı dene');
+		await expect(page.getByText('Cloudflare çalışıyor: 1 bölge görünüyor')).toBeVisible();
 
-		await page.getByRole('button', { name: "Token'ı kaldır…" }).click();
+		// another name, and a name that is taken
+		await menu('Müşteri', 'Düzenle…');
+		await dialog.getByLabel('Ad', { exact: true }).fill('Hetzner');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toContainText('Bu adda bir hesap var.');
+		await dialog.getByLabel('Ad', { exact: true }).fill('Ajans');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(dnsRow(page, 'Ajans')).toBeVisible();
+
+		await menu('Hetzner', 'Kaldır…');
 		const confirm = page.getByRole('alertdialog');
-		await expect(confirm).toContainText('mevcut kayıtlar ve sertifikalar olduğu gibi kalır');
-		await confirm.getByRole('button', { name: "Token'ı kaldır", exact: true }).click();
-		await expect(page.getByText("DNS sağlayıcı token'ı kaldırıldı")).toBeVisible();
-		await expect(page.getByTestId('dns-zones')).toHaveCount(0);
+		await expect(confirm).toContainText('second.test');
+		await expect(confirm).toContainText('Mevcut kayıtlar ve sertifikalar olduğu gibi kalır');
+		await confirm.getByRole('button', { name: 'Hesabı kaldır', exact: true }).click();
+		await expect(dnsRow(page, 'Hetzner')).toHaveCount(0);
+		await expect(card).toContainText('example.test');
+		forgetDns();
 
 		expect(auditActions()).toEqual(
 			expect.arrayContaining([
@@ -82,11 +98,7 @@ ownTest(
 		const p = t.project.name;
 		// the provider is shared state: connected here, removed at the end
 		await page.goto('/settings?tab=dns');
-		if (!(await page.getByTestId('dns-zones').count())) {
-			await page.getByLabel('Cloudflare API token').fill(SECRET);
-			await page.getByRole('button', { name: "Token'ı kaydet" }).click();
-			await expect(page.getByTestId('dns-zones')).toContainText('example.test');
-		}
+		if (!(await dnsRow(page, 'Cloudflare').count())) await connectDns(page, SECRET);
 
 		// regression: the store install window opened a site without this choice
 		await page.goto('/store');
@@ -212,13 +224,7 @@ ownTest(
 		await del.getByRole('button', { name: 'Siteyi sil', exact: true }).click();
 		await expect(page).toHaveURL(/\/sites$/);
 		await expect(page.getByText(`DNS'ten silinen kayıtlar: dns-${p}.example.test`)).toBeVisible();
-		await page.goto('/settings?tab=dns');
-		await page.getByRole('button', { name: "Token'ı kaldır…" }).click();
-		await page
-			.getByRole('alertdialog')
-			.getByRole('button', { name: "Token'ı kaldır", exact: true })
-			.click();
-		await expect(page.getByTestId('dns-zones')).toHaveCount(0);
+		forgetDns();
 		// the DNS card learned this server's public address; the identity card test starts without it
 		withDb((db) => db.prepare("delete from setting where key = 'public_ip'").run());
 	}

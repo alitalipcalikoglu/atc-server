@@ -29,7 +29,8 @@ import {
 	uptimeCheck,
 	uptimeSample,
 	vpnDevice,
-	vpnRule
+	vpnRule,
+	dnsAccount
 } from '#lib/server/db/schema.js';
 import { scheduledTasks, stopScheduler } from '#lib/server/platform/scheduler.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
@@ -347,11 +348,18 @@ describe('panel data', () => {
 		db.insert(site)
 			.values(siteRow({ domains: '["*.shop.test"]', tls: 'auto', enabled: true }))
 			.run();
-		setSetting(
-			'dns_provider',
-			{ kind: 'cloudflare', tokenEnc: encryptSecret('cf', OTHER_KEY), zones: [], checkedAt: NOW },
-			saved
-		);
+		saved
+			.insert(dnsAccount)
+			.values({
+				id: 'cf',
+				name: 'Cloudflare',
+				kind: 'cloudflare',
+				tokenEnc: encryptSecret('cf', OTHER_KEY),
+				zones: '[]',
+				checkedAt: '',
+				createdAt: ''
+			})
+			.run();
 		saved
 			.insert(dnsCert)
 			.values([
@@ -360,7 +368,7 @@ describe('panel data', () => {
 			])
 			.run();
 		await place('panel', 'dns');
-		expect(decryptSecret(getSetting('dns_provider', db)!.tokenEnc)).toBe('cf');
+		expect(decryptSecret(db.select().from(dnsAccount).get()!.tokenEnc)).toBe('cf');
 		const certs = db.select().from(dnsCert).all();
 		expect(certs.map((c) => c.name)).toEqual(['*.shop.test']);
 		expect(decryptSecret(certs[0].keyEnc!)).toBe('key');

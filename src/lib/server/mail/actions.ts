@@ -19,7 +19,8 @@ import {
 } from '#lib/mail.js';
 import { typedDomain } from '#lib/server/caddy/site-schema.js';
 import { isDomain } from '#lib/store.js';
-import { dnsSettings, zoneOf } from '#lib/server/dns/provider.js';
+import { dnsZoneNames } from '#lib/server/dns/accounts.js';
+import { zoneOf } from '#lib/server/dns/provider.js';
 import * as m from '#lib/paraglide/messages.js';
 import { localMail, stopLocalMail } from './local-mail.js';
 import { busyMailPorts, installMail, mailState, removeMail, switchMail } from './service.js';
@@ -84,7 +85,7 @@ export async function mailView(event: Pick<RequestEvent, 'cookies'>): Promise<Ma
 		busyPorts,
 		// without an answer the ports are named all the same
 		localMail: busyPorts.length ? await localMail().catch(() => []) : [],
-		suggestedHost: suggestedMailHost(panel, dnsSettings()?.zones ?? [])
+		suggestedHost: suggestedMailHost(panel, dnsZoneNames())
 	};
 }
 

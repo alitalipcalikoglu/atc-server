@@ -20,7 +20,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/src"
 git archive HEAD | tar -xf - -C "$work/src"
 # the same steps as build_release in install.sh (release-publish.test.mjs holds the two together)
-steps='npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm_config_nodedir="$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")" npm rebuild argon2 node-pty --loglevel=error && npm run build --silent && npm prune --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error && for f in node_modules/{node-pty,better-sqlite3}/{deps,third_party,prebuilds/*}; do case "${f##*/}" in linux-*) ;; *) rm -rf "$f" ;; esac; done'
+steps='npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm_config_nodedir="$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")" npm rebuild argon2 node-pty --loglevel=error && npm run build --silent && npm prune --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error && for f in node_modules/{node-pty,better-sqlite3}/{deps,third_party,prebuilds/*}; do case "$f" in */linux-*) ;; *) rm -rf "$f" ;; esac; done'
 docker run --rm -v "$work/src:/src" -v "$(dirname "$(dirname "$(readlink -f "$(command -v node)")")"):/node:ro" \
 	-e STEPS="$steps" -e OWNER="$(id -u):$(id -g)" -w /src ubuntu:22.04 bash -euc '
 	export PATH="/node/bin:$PATH" HOME=/tmp DEBIAN_FRONTEND=noninteractive

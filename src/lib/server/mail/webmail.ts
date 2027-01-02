@@ -1,7 +1,7 @@
 // The webmail of the mail server: an app of the store, offered on the mail page with the answers the
 // page knows already.
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { dnsSettings } from '#lib/server/dns/provider.js';
+import { dnsConnected } from '#lib/server/dns/accounts.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
 import { installViews } from '#lib/server/store/install-views.js';
 import { storeItem, templateRef } from '#lib/server/store/templates.js';
@@ -29,7 +29,7 @@ export async function webmailView(locale: string, db: Db = getDb()): Promise<Web
 			fields: item.fields.map((f) => (f.key === 'MAIL_HOST' ? { ...f, default: mail.hostname } : f))
 		},
 		stacks: listStacks(db).map((s) => s.name),
-		dnsReady: dnsSettings() !== null,
+		dnsReady: dnsConnected(),
 		suggested: domain ? `webmail.${domain}` : ''
 	};
 }

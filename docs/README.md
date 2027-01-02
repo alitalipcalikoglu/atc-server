@@ -28,7 +28,7 @@ Panelin her sayfasında **Ctrl+K** (Mac'te **⌘K**) aramayı açar: sayfalar, s
 - [Güvenlik](guvenlik.md): güvenlik duvarı, SSH, Linux kullanıcıları ve fail2ban.
 - [Yedekler](yedekleme.md): yedeğin parçaları ve sonuçları, plan, depolar, geri yükleme ve komut satırı.
 - [Bildirimler](bildirimler.md): kanallar, kurallar, olaylar, tarayıcı bildirimleri ve teslim kuralları.
-- [Ayarlar](ayarlar.md): hesap, giriş güvenliği, bakım, bağımlılıklar, panelin güncellenmesi, DNS sağlayıcısı ve denetim günlüğü.
+- [Ayarlar](ayarlar.md): hesap, giriş güvenliği, bakım, bağımlılıklar, panelin güncellenmesi, DNS hesapları ve denetim günlüğü.
   - [REST API](api.md): anahtarlar, izinler, sınırlar ve örnekler.
 
 ## Başvuru

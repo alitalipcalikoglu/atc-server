@@ -15,7 +15,8 @@ import { log } from '#lib/server/log.js';
 import { readSiteRules } from '#lib/server/sites/site-rules.js';
 import { getSite } from '#lib/server/sites/sites.js';
 import { parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
-import { currentProvider, DnsError, zoneOf, type DnsZone } from './provider.js';
+import { currentProvider } from './accounts.js';
+import { DnsError, zoneOf, type DnsZone } from './provider.js';
 import * as m from '#lib/paraglide/messages.js';
 
 /** Clears the names that are in a zone of the token; says which. Throws when there is none. */
@@ -27,7 +28,7 @@ export async function purgeSite(row: SiteRow, db: Db = getDb()): Promise<string[
 	// a wildcard is no name the provider can clear, and clearing the whole zone would hit other sites
 	for (const host of parseDomains(row).filter((d) => !d.startsWith('*.'))) {
 		const zone = zoneOf(host, zones);
-		if (!zone) continue;
+		if (!zone || provider.keepsCopies?.(zone) === false) continue;
 		const known = byZone.get(zone.id) ?? { zone, hosts: [] };
 		known.hosts.push(host);
 		byZone.set(zone.id, known);

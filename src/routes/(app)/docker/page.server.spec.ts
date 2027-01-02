@@ -7,7 +7,7 @@ const docker = vi.hoisted(() => ({
 	containers: vi.fn()
 }));
 vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: vi.fn() }));
-vi.mock('#lib/server/dns/provider.js', () => ({ dnsSettings: () => null }));
+vi.mock('#lib/server/dns/accounts.js', () => ({ dnsConnected: () => false }));
 // the page's actions are not what is tested: any name asked of these modules is a stub
 const stubs = (own: Record<string, unknown> = {}) =>
 	new Proxy(own, {

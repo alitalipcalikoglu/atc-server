@@ -46,7 +46,7 @@ import { endInterruptedPause, endInterruptedStarts } from '#lib/server/backup/ba
 import { endInterruptedRestoreOnBoot } from '#lib/server/backup/restore-journal.js';
 import { tendSwaps } from '#lib/server/docker/container-swap.js';
 import { sweepChallenges } from '#lib/server/dns/acme.js';
-import { currentProvider } from '#lib/server/dns/provider.js';
+import { currentProvider } from '#lib/server/dns/accounts.js';
 import { finishUpgrade } from '#lib/server/databases/database-upgrade.js';
 import { answers, rebuildDatabase, syncDataVolumes } from '#lib/server/databases/containers.js';
 import { onAloneDone } from '#lib/server/databases/holds.js';

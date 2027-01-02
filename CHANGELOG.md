@@ -2,6 +2,16 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [Yayımlanmadı]
+
+### Eklenenler
+
+- **Birden çok DNS hesabı.** **Ayarlar › DNS** sekmesine aynı ya da farklı sağlayıcılardan 20 hesaba kadar eklenir. Her alan adının kaydı ve joker sertifikası, alan adının bulunduğu hesapta açılır. Hesaplardan biri yanıt vermezse öbürlerinin alan adları etkilenmez. Bugünkü bağlantınız ilk hesap olarak durur.
+
+### Düzeltmeler
+
+- **Ubuntu 26.04'te kaynaktan kurulum.** Sürüm sunucuda derlendiğinde (hazır derlenmiş paket kullanılamadığında ya da `--from` ile) panel açılmıyor, kurulum geri dönüyordu. Ubuntu 26.04'ün `systemd-run` aracı derleme betiğinin bir parçasını değiştiriyor, panelin veritabanı modülü de bu yüzden siliniyordu.
+
 ## [1.95.4] - 2027-01-02
 
 ### Düzeltmeler

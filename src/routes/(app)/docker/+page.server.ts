@@ -1,5 +1,5 @@
 import { forReader } from '#lib/server/auth/reader.js';
-import { dnsSettings } from '#lib/server/dns/provider.js';
+import { dnsConnected } from '#lib/server/dns/accounts.js';
 import { z } from 'zod';
 import { mayChange } from '#lib/server/auth/access.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -86,7 +86,7 @@ export const load: PageServerLoad = async (event) => {
 		...lists,
 		networkNames: networkNamesList,
 		registries: tab === 'settings' ? registryViews() : [],
-		dnsReady: dnsSettings() !== null,
+		dnsReady: dnsConnected(),
 		accounts: tab === 'stacks' && mayChange(event) ? accountOptions() : []
 	});
 };

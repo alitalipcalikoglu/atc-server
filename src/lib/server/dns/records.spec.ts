@@ -23,9 +23,9 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	getDb: () => state.db
 }));
 
-import { setSetting } from '../settings.js';
 import { fakeDns, fakeRecords } from './fake.js';
-import { saveToken } from './provider.js';
+import { dnsAccount } from '../db/schema.js';
+import { addDnsAccount } from './accounts.js';
 import { judgeRecords, pointAtServer, removeServerRecords, siteDns } from './records.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
@@ -75,15 +75,15 @@ describe('pointing a domain here', () => {
 	it('needs a provider and a zone it manages', async () => {
 		expect(await siteDns(['a.example.test'])).toEqual({ kind: 'none' });
 		// regression: the reasons reached the Turkish panel in English
-		await expect(pointAtServer('a.example.test')).rejects.toThrow('Bağlı bir DNS sağlayıcı yok');
-		await saveToken('cloudflare', 't');
+		await expect(pointAtServer('a.example.test')).rejects.toThrow('Bağlı bir DNS hesabı yok');
+		await addDnsAccount({ kind: 'cloudflare', token: 't' });
 		await expect(pointAtServer('shop.example.org')).rejects.toThrow(
-			'shop.example.org alan adı bağlı DNS hesabında değil'
+			'shop.example.org alan adı bağlı DNS hesaplarında değil'
 		);
 	});
 
 	it('opens a missing record, replaces other addresses and leaves an alias alone', async () => {
-		await saveToken('cloudflare', 't');
+		await addDnsAccount({ kind: 'cloudflare', token: 't' });
 		const fake = fakeDns('t');
 		await fake.create(ZONE, { type: 'A', name: 'old.example.test', content: '198.51.100.1' });
 		await fake.create(ZONE, { type: 'AAAA', name: 'old.example.test', content: '2001:db8::1' });
@@ -139,13 +139,13 @@ describe('pointing a domain here', () => {
 		expect(await removeServerRecords('alias.example.test')).toBe(0);
 		expect(by('alias.example.test')).toEqual(['CNAME x.example.net']);
 		await expect(removeServerRecords('shop.example.org')).rejects.toThrow(
-			'bağlı DNS hesabında değil'
+			'bağlı DNS hesaplarında değil'
 		);
 	});
 
 	// regression: the IPv6 record of the server itself was deleted, and an old address was written
 	it('asks for the address again and keeps one right record per family', async () => {
-		await saveToken('cloudflare', 't');
+		await addDnsAccount({ kind: 'cloudflare', token: 't' });
 		const fake = fakeDns('t');
 		const name = 'two.example.test';
 		const now = () =>
@@ -171,12 +171,19 @@ describe('pointing a domain here', () => {
 	});
 
 	it('reports an unreachable provider as a state, not an exception', async () => {
-		setSetting('dns_provider', {
-			kind: 'cloudflare',
-			tokenEnc: (await import('../crypto.js')).encryptSecret('bad'),
-			zones: [],
-			checkedAt: new Date().toISOString()
-		});
+		(await import('../db/index.js'))
+			.getDb()
+			.insert(dnsAccount)
+			.values({
+				id: 'cf',
+				name: 'Cloudflare',
+				kind: 'cloudflare',
+				tokenEnc: (await import('../crypto.js')).encryptSecret('bad'),
+				zones: '[]',
+				checkedAt: '',
+				createdAt: ''
+			})
+			.run();
 		expect(await siteDns(['a.example.test'])).toEqual({
 			kind: 'error',
 			error: 'Invalid API Token'

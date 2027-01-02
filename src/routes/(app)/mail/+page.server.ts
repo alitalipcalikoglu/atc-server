@@ -23,7 +23,7 @@ import {
 	mailUnbanAction
 } from '#lib/server/mail/edit-actions.js';
 import { MAIL_TABS, type MailTab } from '#lib/mail.js';
-import { dnsSettings } from '#lib/server/dns/provider.js';
+import { dnsConnected } from '#lib/server/dns/accounts.js';
 import { mailScore } from '#lib/server/mail/measure.js';
 import { mailReports } from '#lib/server/mail/reports.js';
 import { mailQueue } from '#lib/server/mail/sending.js';
@@ -54,7 +54,7 @@ export const load: PageServerLoad = async (event) => {
 	return {
 		tab,
 		mail,
-		dnsReady: dnsSettings() !== null,
+		dnsReady: dnsConnected(),
 		// its records are asked for by the tab itself (/api/mail/dns)
 		dnsOf: domain?.domain ?? null,
 		queue:

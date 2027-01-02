@@ -1,5 +1,5 @@
 <script lang="ts">
-	import DnsProviderCard from '#lib/components/dns/DnsProviderCard.svelte';
+	import DnsAccountsCard from '#lib/components/dns/DnsAccountsCard.svelte';
 	import AuditTab from './AuditTab.svelte';
 	import ApiTab from './ApiTab.svelte';
 	import UsersTab from './UsersTab.svelte';
@@ -88,7 +88,7 @@
 			{/if}
 		{:else if t === 'dns'}
 			{#if data.dns}
-				<DnsProviderCard dns={data.dns.provider} />
+				<DnsAccountsCard accounts={data.dns.accounts} />
 			{/if}
 		{:else if t === 'api'}
 			{#if data.api}

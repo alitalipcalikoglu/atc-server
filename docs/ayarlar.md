@@ -88,9 +88,9 @@ Komut satırından güncelleme: [Kurulum](KURULUM.md#9-güncelleme-ve-yeniden-ku
 
 ## DNS
 
-**Ayarlar › DNS** sekmesine DNS sağlayıcınızın API token'ı eklenince panel, sitelerin DNS kayıtlarını kendisi açar ve `*.ornek.com` gibi joker sertifikaları alır.
+**Ayarlar › DNS** sekmesine DNS hesabınız eklenince panel, sitelerin DNS kayıtlarını kendisi açar ve `*.ornek.com` gibi joker sertifikaları alır. Aynı ya da farklı sağlayıcılardan 20 hesaba kadar ekleyebilirsiniz; her alan adı, bulunduğu hesapta yönetilir.
 
-1. Sağlayıcıyı seçin ve orada bir token oluşturun:
+1. **Hesap ekle…** düğmesine basın, sağlayıcıyı seçin ve orada bir token oluşturun:
 
 | Sağlayıcı | Token nerede oluşturulur, hangi izinler verilir |
 |---|---|
@@ -100,9 +100,12 @@ Komut satırından güncelleme: [Kurulum](KURULUM.md#9-güncelleme-ve-yeniden-ku
 
 2. Token'ı panele yapıştırın. Panel her bölgenin kayıtlarına erişimi dener ve yalnız erişebildiklerini kullanır.
 
-Aynı anda tek sağlayıcı bağlıdır; başka birini kaydetmek öncekinin yerine geçer. Önbellek temizleme yalnız Cloudflare'dedir.
+- Ad isteğe bağlıdır; müşterilerinizin hesaplarını ayırt etmenize yarar.
+- Aynı alan adı iki hesapta varsa kayıtlar, kaydına erişebilen ilk hesapta açılır; liste bunu yazar. Öbür hesabı kullanmak için ilkinin token'ında o bölgeyi kapatın ve **Bağlantıyı dene** deyin.
+- Bir hesap yanıt vermezse yalnız onun alan adları etkilenir.
+- Önbellek temizleme yalnız Cloudflare'dedir.
 
-Token kaldırılırsa var olan kayıtlar ve sertifikalar durur, ama joker sertifikalar yenilenemez. Sertifikaların ayrıntıları: [Siteler ve sertifikalar](siteler.md#sertifikalar).
+Hesap kaldırılırsa var olan kayıtlar ve sertifikalar durur, ama o hesaptaki alan adlarının joker sertifikaları yenilenemez. Sertifikaların ayrıntıları: [Siteler ve sertifikalar](siteler.md#sertifikalar).
 
 ## API
 

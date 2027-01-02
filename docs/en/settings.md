@@ -88,9 +88,9 @@ Updating from the command line: [Installation](installation.md#9-updating-and-re
 
 ## DNS
 
-When an API token of your DNS provider is added to the **Settings › DNS** tab, the panel opens the sites' DNS records itself and gets wildcard certificates such as `*.example.com`.
+When your DNS account is added to the **Settings › DNS** tab, the panel opens the sites' DNS records itself and gets wildcard certificates such as `*.example.com`. You can add up to 20 accounts of one provider or of different ones. Each domain is managed in the account it is in.
 
-1. Choose the provider and make a token there:
+1. Press **Add account…**, choose the provider and make a token there:
 
 | Provider | Where the token is made and what it may do |
 |---|---|
@@ -100,9 +100,12 @@ When an API token of your DNS provider is added to the **Settings › DNS** tab,
 
 2. Paste the token into the panel. The panel tests access to every zone's records and uses only those it can reach.
 
-Only one provider is connected at a time: saving another takes the place of the one before. Only Cloudflare has a cache to clear.
+- The name is optional. It helps you tell the accounts of your customers apart.
+- If two accounts have the same domain, records are opened in the first account that can reach them, and the list says so. To use the other account, take that zone out of the first one's token and press **Test connection**.
+- If an account does not answer, only its own domains are affected.
+- Only Cloudflare has a cache to clear.
 
-If the token is removed, existing records and certificates stay, but wildcard certificates cannot be renewed. Details of certificates: [Sites and certificates](sites.md#certificates).
+If an account is removed, existing records and certificates stay, but the wildcard certificates of its domains cannot be renewed. Details of certificates: [Sites and certificates](sites.md#certificates).
 
 ## API
 

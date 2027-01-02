@@ -14,7 +14,7 @@ import { listSites, parseDomains } from '#lib/server/sites/site-rows.js';
 import type { CertFile } from '#lib/certs.js';
 import { offNames } from '#lib/server/caddy/held-certs.js';
 import { issueWildcard } from './acme.js';
-import { currentProvider } from './provider.js';
+import { currentProvider } from './accounts.js';
 import { uploadedFor } from '#lib/server/sites/uploaded-certs.js';
 
 export const WILDCARD_JOB = 'dns.cert';

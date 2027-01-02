@@ -4,7 +4,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { deployHookActions, hookView } from '#lib/server/apps/deploy-hook-actions.js';
 import { deployView, listDeploySummaries } from '#lib/server/apps/deploy-records.js';
 import { accountOptions, sourceView } from '#lib/server/apps/source-input.js';
-import { dnsSettings } from '#lib/server/dns/provider.js';
+import { dnsConnected } from '#lib/server/dns/accounts.js';
 import { networkNames } from '#lib/server/docker/docker.js';
 import { builtSummary } from '#lib/server/docker/docker-view.js';
 import {
@@ -54,7 +54,7 @@ export const load: PageServerLoad = async (event) => {
 		networks: [...new Set([...networks, ...settings.networks, PANEL_NETWORK])]
 			.filter((n) => !OWN_NETWORKS.includes(n) && (networks.length === 0 || networks.includes(n)))
 			.sort(),
-		dnsReady: dnsSettings() !== null,
+		dnsReady: dnsConnected(),
 		current,
 		releases:
 			tab === 'releases'

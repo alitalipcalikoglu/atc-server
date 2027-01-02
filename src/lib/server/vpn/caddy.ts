@@ -2,7 +2,7 @@
 // whether the panel certifies its names itself, and the same for the panel.
 import type { Db, DbOrTx } from '#lib/server/db/index.js';
 import { getDb } from '#lib/server/db/index.js';
-import { dnsSettings } from '#lib/server/dns/provider.js';
+import { dnsConnected } from '#lib/server/dns/accounts.js';
 import { allowedAddresses, siteRule } from './access.js';
 import { getVpn, listDevices, listRules } from './store.js';
 
@@ -19,7 +19,7 @@ export function siteAccess(
 	if (!rules.length) return () => ({ vpn: null, ownCert: false });
 	const vpn = getVpn(db);
 	const devices = listDevices(db);
-	const dns = dnsSettings(db) !== null;
+	const dns = dnsConnected(db);
 	return (site) => {
 		const rule = siteRule(site, rules);
 		return rule

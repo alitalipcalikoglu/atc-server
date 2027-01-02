@@ -27,7 +27,7 @@ import { buildCaddyConfig, sendCaddy } from '#lib/server/caddy/load.js';
 import { lookForHeldCerts } from '#lib/server/caddy/held-certs.js';
 import { createSite, deleteSite, setSiteEnabled, siteInput } from '#lib/server/sites/sites.js';
 import { fakeDns, fakeRecords } from './fake.js';
-import { currentProvider, saveToken } from './provider.js';
+import { currentProvider, addDnsAccount } from './accounts.js';
 import { issueWildcard, sweepChallenges } from './acme.js';
 import { getSetting } from '../settings.js';
 import type { DnsProvider } from './types.js';
@@ -81,7 +81,7 @@ const named = () => (made().apps.tls?.certificates.load_files ?? []).map((f) => 
 
 describe('wildcard certificates', () => {
 	it('gives a certificate of a site that is off on, so that its 503 goes over HTTPS', async () => {
-		await saveToken('cloudflare', 't');
+		await addDnsAccount({ kind: 'cloudflare', token: 't' });
 		await finish(startWildcardJob(NAME, () => Promise.resolve()).id);
 		expect(written()).toHaveLength(1);
 		expect(named()).toEqual(written());
@@ -122,7 +122,7 @@ describe('wildcard certificates', () => {
 	});
 
 	it('gets one through the DNS provider: the TXT record comes and goes, the key is stored encrypted', async () => {
-		await saveToken('cloudflare', 't');
+		await addDnsAccount({ kind: 'cloudflare', token: 't' });
 		let applied = 0;
 		const job = startWildcardJob(NAME, () => Promise.resolve(applied++));
 		await finish(job.id);
@@ -142,7 +142,7 @@ describe('wildcard certificates', () => {
 	});
 
 	it('records a failure, tells about it, and does not try again for a while', async () => {
-		await saveToken('cloudflare', 't');
+		await addDnsAccount({ kind: 'cloudflare', token: 't' });
 		const job = startWildcardJob(NAME, () => Promise.reject(new Error('caddy refused')));
 		await settled(job.id, 10_000);
 		expect(getJob(job.id)!.status).toBe('failed');
@@ -166,7 +166,7 @@ describe('wildcard certificates', () => {
 
 	it('starts nothing without a DNS provider and forgets the certificate of a removed name', async () => {
 		expect(ensureWildcards(() => Promise.resolve())).toEqual([]);
-		await saveToken('cloudflare', 't');
+		await addDnsAccount({ kind: 'cloudflare', token: 't' });
 		const [started] = ensureWildcards(() => Promise.resolve());
 		expect(started).toBe(NAME);
 		await finish(runningJob(`dns.cert:${NAME}`)!.id);
@@ -219,7 +219,7 @@ describe('a validation record that outlives its order', () => {
 	const txt = () => fakeRecords().filter((r) => r.type === 'TXT' && r.name === RECORD);
 	/** An order whose record is not removed: the provider refuses, as when the panel ends first. */
 	async function orderThatLeavesItsRecord(): Promise<string> {
-		await saveToken('cloudflare', 't');
+		await addDnsAccount({ kind: 'cloudflare', token: 't' });
 		const real = currentProvider()!;
 		const refusing: DnsProvider = {
 			...real,
@@ -238,7 +238,7 @@ describe('a validation record that outlives its order', () => {
 		const own = await orderThatLeavesItsRecord();
 		const other = await foreign();
 		expect(getSetting('acme_challenges')).toEqual([
-			{ name: NAME, record: RECORD, zone: ZONE, id: own }
+			{ name: NAME, record: RECORD, zone: { ...ZONE, account: 'cloudflare' }, id: own }
 		]);
 		expect(await sweepChallenges(currentProvider())).toBe(1);
 		expect(txt().map((r) => r.id)).toEqual([other.id]);

@@ -6,7 +6,7 @@ import { youngerThan } from '#lib/shared/age.js';
 import { agent } from '#lib/server/agent/client.js';
 import { scheduledRepos } from '#lib/server/backup/backup-schedule.js';
 import { getDb } from '#lib/server/db/index.js';
-import { dnsSettings } from '#lib/server/dns/provider.js';
+import { dnsConnected } from '#lib/server/dns/accounts.js';
 import { isWildcard } from '#lib/server/dns/wildcard.js';
 import { agentReady } from '#lib/server/host/monitor.js';
 import { updatesNow } from '#lib/server/host/system.js';
@@ -37,7 +37,7 @@ export const slowLooks = {
 		);
 		// a wildcard is ordered by the panel, which tells its own failures; without the key of
 		// a DNS provider nobody tries
-		const tried = dnsSettings() !== null;
+		const tried = dnsConnected();
 		evaluateMissingCerts(certs.filter((c) => !tried || !isWildcard(c.domain)));
 	},
 	updates: async (): Promise<void> => {

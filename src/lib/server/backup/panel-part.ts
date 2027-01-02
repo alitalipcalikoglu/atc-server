@@ -12,6 +12,7 @@ import type {
 	task,
 	vpnDevice,
 	vpnRule,
+	dnsAccount,
 	dnsCert,
 	mailDomain,
 	mailAccount,
@@ -32,6 +33,7 @@ export type PartTable = {
 		| typeof task
 		| typeof vpnDevice
 		| typeof vpnRule
+		| typeof dnsAccount
 		| typeof dnsCert
 		| typeof mailDomain
 		| typeof mailAccount

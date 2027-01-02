@@ -1,3 +1,4 @@
+import { connectDns, forgetDns } from './dns-account';
 import { auditActions, noHorizontalOverflow, withDb } from './auth';
 import { closeToasts, expect, ownTest, isPhone } from './fixtures';
 
@@ -168,10 +169,7 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 			page.locator(`[data-testid="mail-dns-records"] [data-record="${id}"]`);
 		await expect(page.getByTestId('mail-dns-manual')).toBeVisible();
 		await expect(record('mx')).toContainText('10 mail.example.test');
-		await page.goto('/settings?tab=dns');
-		await page.getByLabel('Cloudflare API token').fill('e2e-mail-token');
-		await page.getByRole('button', { name: "Token'ı kaydet" }).click();
-		await expect(page.getByTestId('dns-zones')).toContainText('example.test');
+		await connectDns(page, 'e2e-mail-token');
 		// regression: name servers that do not answer held the whole tab back for seconds
 		let answer = (): void => undefined;
 		const held = new Promise<void>((go) => (answer = go));
@@ -224,9 +222,8 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 		await expect(score.locator('[data-score]')).toHaveText(/^100 üzerinden \d+$/);
 
 		// the address the records were made with is the panel's own setting too: other tests start without it
-		withDb((db) =>
-			db.prepare(`delete from setting where key in ('dns_provider', 'public_ip')`).run()
-		);
+		withDb((db) => db.prepare(`delete from setting where key = 'public_ip'`).run());
+		forgetDns();
 	});
 
 	await ownTest.step('sending, and what waits', async () => {
@@ -338,10 +335,7 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 
 		// removed with its mailboxes kept: the next set-up asks for none
 		// and with the records that lead to it, which are shown first
-		await page.goto('/settings?tab=dns');
-		await page.getByLabel('Cloudflare API token').fill('e2e-mail-token');
-		await page.getByRole('button', { name: "Token'ı kaydet" }).click();
-		await expect(page.getByTestId('dns-zones')).toContainText('example.test');
+		await connectDns(page, 'e2e-mail-token');
 		await page.goto('/mail?tab=server');
 		await page.getByRole('button', { name: 'Kaldır…' }).click();
 		const going = page.getByTestId('mail-remove-records');
@@ -356,8 +350,8 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 		expect(auditActions()).toEqual(
 			expect.arrayContaining(['mail.install', 'mail.stop', 'mail.start', 'mail.remove'])
 		);
+		forgetDns();
 		withDb((db) => {
-			db.prepare(`delete from setting where key = 'dns_provider'`).run();
 			for (const table of ['mail_account', 'mail_domain']) db.prepare(`delete from ${table}`).run();
 		});
 	});

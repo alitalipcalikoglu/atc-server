@@ -271,6 +271,25 @@ describe('migrations over a database that holds rows', () => {
 	});
 });
 
+it('0094: the DNS provider becomes the first DNS account, and no setting is left', () => {
+	const db = before('0094_dns_accounts');
+	const value = { kind: 'hetzner', tokenEnc: 'secret', zones: ['a.test'], checkedAt: '2027-01-01' };
+	seed(db, 'setting', { key: 'dns_provider', value: JSON.stringify(value), updated_at: '2026' });
+	finish(db);
+	expect(all(db, 'select * from dns_account')).toEqual([
+		{
+			id: 'hetzner',
+			name: 'Hetzner',
+			kind: 'hetzner',
+			token_enc: 'secret',
+			zones: '["a.test"]',
+			checked_at: '2027-01-01',
+			created_at: '2026'
+		}
+	]);
+	expect(all(db, "select key from setting where key = 'dns_provider'")).toEqual([]);
+});
+
 // regression: 0024 deleted checks with foreign keys off; servers that had passed it kept the rows
 it('0087: what was measured for a check that is gone goes', () => {
 	const db = before('0087_uptime_without_check');

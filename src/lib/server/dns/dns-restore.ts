@@ -1,22 +1,30 @@
-// How the DNS provider and the certificates come back from a backup of the panel's records.
+// How the DNS accounts and the certificates come back from a backup of the panel's records.
+import { eq } from 'drizzle-orm';
 import type { PanelPartOf } from '#lib/server/backup/panel-part.js';
 import { wantedWildcards } from '#lib/server/dns/wildcard.js';
 import { applyCaddy } from '#lib/server/caddy/load.js';
-import { dnsCert, uploadedCert } from '#lib/server/db/schema.js';
+import { dnsAccount, dnsCert, uploadedCert } from '#lib/server/db/schema.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 
 export const dnsPart: PanelPartOf = {
 	tables: [
+		{ table: dnsAccount, key: dnsAccount.id },
 		{ table: dnsCert, key: dnsCert.name },
 		{ table: uploadedCert, key: uploadedCert.fingerprint }
 	],
-	settings: ['dns_provider', 'trusted_proxies', 'caddy_options'],
-	counted: 2,
-	countedSettings: ['dns_provider', 'trusted_proxies', 'caddy_options'],
+	settings: ['trusted_proxies', 'caddy_options'],
+	counted: 3,
+	countedSettings: ['trusted_proxies', 'caddy_options'],
 	copy: (archive, t) => {
-		const provider = getSetting('dns_provider', archive.db);
-		if (provider)
-			setSetting('dns_provider', { ...provider, tokenEnc: archive.secret(provider.tokenEnc) }, t);
+		for (const row of archive.db.select().from(dnsAccount).all()) {
+			const value = { ...row, tokenEnc: archive.secret(row.tokenEnc) };
+			// one added here since under the same name is the same account to its owner
+			t.delete(dnsAccount).where(eq(dnsAccount.name, row.name)).run();
+			t.insert(dnsAccount)
+				.values(value)
+				.onConflictDoUpdate({ target: dnsAccount.id, set: value })
+				.run();
+		}
 		const proxies = getSetting('trusted_proxies', archive.db);
 		if (proxies) setSetting('trusted_proxies', proxies, t);
 		const options = getSetting('caddy_options', archive.db);

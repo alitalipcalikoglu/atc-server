@@ -47,6 +47,7 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	backup_repo: whole('disks'),
 	// their backups lie on a disk of this server and are in no backup of it
 	depot_client: whole('depot'),
+	dns_account: part('dns'),
 	dns_cert: part('dns'),
 	uploaded_cert: part('dns'),
 	vpn_device: part('vpn'),
@@ -124,7 +125,6 @@ export const SETTING_COVERAGE: Record<SettingKey, 'part' | 'after' | 'here' | 'u
 	wordpress_installs: 'unfinished',
 	site_leftovers: 'unfinished',
 	panel_routing: 'here',
-	dns_provider: 'part',
 	backup_plan: 'part',
 	maintenance: 'part',
 	nightly: 'part',

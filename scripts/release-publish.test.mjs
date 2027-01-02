@@ -152,7 +152,10 @@ test('a release keeps of its modules with a part in C only what Linux loads', ()
 		mkdirSync(dirname(join(dir, 'node_modules', f)), { recursive: true });
 		writeFileSync(join(dir, 'node_modules', f), '');
 	}
-	assert.equal(spawnSync('bash', ['-euc', steps], { cwd: dir }).status, 0);
+	// regression: systemd-run of Ubuntu 26.04 replaces every ${…} it is handed with nothing, and a
+	// release built there had no SQLite
+	const handed = steps.replace(/\$\{[^}]*\}/g, '');
+	assert.equal(spawnSync('bash', ['-euc', handed], { cwd: dir }).status, 0);
 	const left = readdirSync(join(dir, 'node_modules'), { recursive: true, withFileTypes: true })
 		.filter((e) => e.isFile())
 		.map((e) => join(e.parentPath, e.name).slice(dir.length + '/node_modules/'.length))

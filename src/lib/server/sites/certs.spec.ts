@@ -1,3 +1,4 @@
+import { dnsAccount } from '#lib/server/db/schema.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDb } from '#lib/server/db/index.js';
 
@@ -100,11 +101,18 @@ describe('the certificates of a site whose HTTPS was switched on', () => {
 	});
 
 	it('leaves to the panel the names the panel gets itself, and asks Caddy for none of them', async () => {
-		setSetting(
-			'dns_provider',
-			{ kind: 'cloudflare', tokenEnc: encryptSecret('t'), zones: ['wild.test'], checkedAt: '' },
-			state.db!
-		);
+		state
+			.db!.insert(dnsAccount)
+			.values({
+				id: 'cf',
+				name: 'Cloudflare',
+				kind: 'cloudflare',
+				tokenEnc: encryptSecret('t'),
+				zones: '["wild.test"]',
+				checkedAt: '',
+				createdAt: ''
+			})
+			.run();
 		const wild = site('Wild', '*.wild.test, wild.test');
 		expect(panelGets('*.wild.test')).toBe(true);
 		expect(panelGets('wild.test')).toBe(false);

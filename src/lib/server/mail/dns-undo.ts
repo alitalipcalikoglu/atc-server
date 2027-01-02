@@ -4,7 +4,8 @@
 // could not be removed, and after a panel that stopped in between (the hourly look finds the note). What somebody else changed since is never written over.
 import { plainTxt } from '#lib/server/dns/txt.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { currentProvider, zoneOf } from '#lib/server/dns/provider.js';
+import { currentProvider } from '#lib/server/dns/accounts.js';
+import { zoneOf } from '#lib/server/dns/provider.js';
 import type { DnsProvider, DnsRecord, DnsZone, NewRecord } from '#lib/server/dns/types.js';
 import { log } from '#lib/server/log.js';
 import { runningJob } from '#lib/server/platform/jobs.js';

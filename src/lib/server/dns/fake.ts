@@ -1,9 +1,13 @@
 // E2E stand-in for the DNS provider: one zone, `example.test`, kept in memory for the process. A
-// token `bad` is refused like an invalid Cloudflare token; any other works.
+// token `bad` is refused like an invalid Cloudflare token; any other works. One that starts with
+// `second` is of another account, with the zone `second.test`.
 import { randomUUID } from 'node:crypto';
 import { DnsError, type DnsProvider, type DnsRecord } from './types.js';
 
-const ZONE = { id: 'zone-example-test', name: 'example.test' };
+const zoneOfToken = (token: string) => {
+	const name = token.startsWith('second') ? 'second.test' : 'example.test';
+	return { id: `zone-${name.replace('.', '-')}`, name };
+};
 const store: DnsRecord[] = [];
 
 /** Every fake record (tests and the ACME stand-in read it). */
@@ -13,6 +17,7 @@ export const fakeRecords = (): readonly DnsRecord[] => store;
 export const purged: string[][] = [];
 
 export function fakeDns(token: string): DnsProvider {
+	const ZONE = zoneOfToken(token);
 	const check = () => {
 		if (token === 'bad') throw new DnsError('Invalid API Token');
 	};

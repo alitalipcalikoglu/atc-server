@@ -41,8 +41,14 @@ import {
 	switchAction
 } from '#lib/server/panel/update-actions.js';
 import { loadUpdates } from '#lib/server/panel/update-view.js';
-import { dnsCheckAction, dnsRemoveAction, dnsSaveAction } from '#lib/server/dns/actions.js';
-import { dnsSettings } from '#lib/server/dns/provider.js';
+import { dnsAccounts } from '#lib/server/dns/accounts.js';
+import {
+	dnsAddAction,
+	dnsChangeAction,
+	dnsCheckAction,
+	dnsRemoveAction
+} from '#lib/server/dns/actions.js';
+
 import * as m from '#lib/paraglide/messages.js';
 import { exportView } from '#lib/server/platform/audit-export.js';
 import {
@@ -90,7 +96,7 @@ export const load: PageServerLoad = async (event) => {
 						hours: INVITE_HOURS
 					}
 				: null,
-		dns: tab === 'dns' ? { provider: dnsSettings() } : null,
+		dns: tab === 'dns' ? { accounts: dnsAccounts() } : null,
 		api:
 			tab === 'api'
 				? {
@@ -180,7 +186,8 @@ export const actions = {
 		auditExportSave,
 		auditExportStop,
 		auditExportDropToken,
-		dnsSave: dnsSaveAction,
+		dnsAdd: dnsAddAction,
+		dnsChange: dnsChangeAction,
 		dnsCheck: dnsCheckAction,
 		dnsRemove: dnsRemoveAction,
 		apiKeyCreate: apiKeyCreateAction,

@@ -3,7 +3,7 @@ import { REFRESH } from '#lib/refresh.js';
 import { listRepos } from '#lib/server/backup/backup-repos.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
 import { statusFor } from '#lib/server/docker/docker-actions.js';
-import { dnsSettings } from '#lib/server/dns/provider.js';
+import { dnsConnected } from '#lib/server/dns/accounts.js';
 import {
 	storeAddressAction,
 	storeInstallAction,
@@ -47,7 +47,7 @@ export const load: PageServerLoad = async (event) => {
 		dockerReady: docker?.installed === true && docker.running,
 		catalog: tab === 'catalog' ? searchStore(getLocale(), query) : null,
 		stacks: tab === 'catalog' ? listStacks().map((s) => s.name) : [],
-		dnsReady: tab !== 'templates' && dnsSettings() !== null,
+		dnsReady: tab !== 'templates' && dnsConnected(),
 		installs: tab === 'installed' ? await installViews() : null,
 		backupRepos: tab === 'installed' ? listRepos().length : 0,
 		templates:

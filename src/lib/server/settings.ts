@@ -1,6 +1,5 @@
 import { eq } from 'drizzle-orm';
 import { AUDIT_EXPORT_KINDS } from '#lib/audit-export.js';
-import { DNS_KINDS } from '#lib/dns-providers.js';
 import { journalStep } from '#lib/server/platform/undo-steps.js';
 import { z } from 'zod';
 import { log } from '#lib/server/log.js';
@@ -65,7 +64,11 @@ export const settingSchemas = {
 			z.object({
 				name: z.string().max(260),
 				record: z.string().max(260),
-				zone: z.object({ id: z.string().max(200), name: z.string().max(260) }),
+				zone: z.object({
+					id: z.string().max(200),
+					name: z.string().max(260),
+					account: z.string().max(80).optional()
+				}),
 				id: z.string().max(200)
 			})
 		)
@@ -178,14 +181,6 @@ export const settingSchemas = {
 	panel_routing: z.object({
 		https: z.boolean(),
 		canonical: z.enum(['none', 'www', 'apex'])
-	}),
-	/** The DNS provider the panel opens records with (Settings › DNS): the token encrypted. */
-	dns_provider: z.object({
-		kind: z.enum(DNS_KINDS),
-		tokenEnc: z.string(),
-		/** The zones the token could see at the last check. */
-		zones: z.array(z.string()).default([]),
-		checkedAt: z.string()
 	}),
 	/** Encrypted JSON of the restic repository spec (see `backups.ts`). */
 	backup_plan: z.object({

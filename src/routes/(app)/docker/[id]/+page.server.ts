@@ -1,7 +1,7 @@
 import * as m from '#lib/paraglide/messages.js';
 import { forReader } from '#lib/server/auth/reader.js';
 import { goneTo } from '#lib/server/platform/gone.js';
-import { dnsSettings } from '#lib/server/dns/provider.js';
+import { dnsConnected } from '#lib/server/dns/accounts.js';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { mayChange } from '#lib/server/auth/access.js';
@@ -84,7 +84,7 @@ export const load: PageServerLoad = async (event) => {
 			ports: formatPorts(detail.ports)
 		},
 		logs: lines?.map((l) => ({ stream: l.stream, line: l.line })) ?? null,
-		dnsReady: dnsSettings() !== null
+		dnsReady: dnsConnected()
 	});
 };
 

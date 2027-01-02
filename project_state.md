@@ -273,3 +273,11 @@
 | 261 | Kullanılmayan kod ve sürüm boyutu | bitti (2027-01-01, 1.95.1) |
 | 262 | Uzun yük testinin ve canlı yedeğin bulguları | bitti (2027-01-02, 1.95.2) |
 | 263 | Biten işten sonuca, güncellemede kesintisiz panel | bitti (2027-01-02, 1.95.3; kapanış beklemesi 1.95.4) |
+| 264 | Uzun sistem testi, bölünmüş betiklerle | sürüyor |
+| 265 | Birden çok DNS hesabı | bitti (2027-01-02) |
+| 266 | Uygulama başına çıkış trafiği | bekliyor |
+| 267 | Kiracı ayrımı | bekliyor |
+| 268 | Veritabanını istenen ana döndürme | bekliyor |
+| 269 | Merkezi çoklu sunucu yönetimi | bekliyor |
+| 270 | Veritabanı kümesi ve otomatik devralma | bekliyor |
+| 271 | Bağımsız tarama ve canlı deneme | bekliyor |

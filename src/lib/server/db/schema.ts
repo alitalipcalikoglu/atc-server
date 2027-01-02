@@ -1,4 +1,5 @@
 import { ROLES } from '../../access.js';
+import { DNS_KINDS } from '../../dns-providers.js';
 import { CHANNEL_KINDS } from '../../shared/notify.js';
 import { sql } from 'drizzle-orm';
 import {
@@ -574,6 +575,18 @@ export const registryAccount = sqliteTable('registry_account', {
 	checkedAt: text('checked_at').notNull(),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
+});
+
+/** An account at a DNS provider; the token is encrypted with APP_KEY (dns/accounts.ts). */
+export const dnsAccount = sqliteTable('dns_account', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull().unique(),
+	kind: text('kind', { enum: DNS_KINDS }).notNull(),
+	tokenEnc: text('token_enc').notNull(),
+	/** JSON: the zones whose records the token could read at the last check. */
+	zones: text('zones').notNull().default('[]'),
+	checkedAt: text('checked_at').notNull(),
+	createdAt: text('created_at').notNull()
 });
 
 /** A GitHub account the panel may browse repositories with; the token is encrypted with APP_KEY. */

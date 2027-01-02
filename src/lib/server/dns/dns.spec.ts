@@ -37,13 +37,22 @@ vi.mock('#lib/server/platform/safe-fetch.js', async (importActual) => ({
 	}
 }));
 
-import { getSetting } from '../settings.js';
 import { again } from './ask.js';
 import { cloudflare } from './cloudflare.js';
-import { auditLog, site } from '../db/schema.js';
+import { auditLog, dnsAccount, site } from '../db/schema.js';
+import { eq } from 'drizzle-orm';
 import { getSite } from '#lib/server/sites/sites.js';
 import { purgeAfterDeploy, purgeSite } from './purge.js';
-import { DnsError, dnsSettings, recheck, removeToken, saveToken, zoneOf } from './provider.js';
+import {
+	addDnsAccount,
+	changeDnsAccount,
+	currentProvider,
+	dnsAccounts,
+	dnsConnected,
+	recheckDnsAccount,
+	removeDnsAccount
+} from './accounts.js';
+import { DnsError, zoneOf } from './provider.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 const ok = (result: unknown, info?: unknown) => ({
@@ -77,7 +86,7 @@ describe('clearing the cache of a site', () => {
 	const zones = () => ok([{ id: 'z1', name: 'example.com' }], { page: 1, total_pages: 1 });
 	const connect = async () => {
 		state.answers.push(zones(), ok([]));
-		await saveToken('cloudflare', 't');
+		await addDnsAccount({ kind: 'cloudflare', token: 't' });
 		state.calls.length = 0;
 	};
 
@@ -206,31 +215,38 @@ describe('cloudflare', () => {
 describe('provider settings', () => {
 	it('stores a working token encrypted with its zones, never one that sees nothing', async () => {
 		state.answers.push(ok([]));
-		await expect(saveToken('cloudflare', 'empty')).rejects.toThrow(DnsError);
-		expect(dnsSettings()).toBeNull();
+		await expect(addDnsAccount({ kind: 'cloudflare', token: 'empty' })).rejects.toThrow(DnsError);
+		expect(dnsConnected()).toBe(false);
 
 		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]), ok([]));
-		expect(await saveToken('cloudflare', 'secret-token')).toMatchObject({ zones: ['example.com'] });
-		const stored = getSetting('dns_provider')!;
-		expect(JSON.stringify(stored)).not.toContain('secret-token');
-		expect(dnsSettings()).toEqual({
-			kind: 'cloudflare',
-			zones: ['example.com'],
-			checkedAt: stored.checkedAt
+		expect(await addDnsAccount({ kind: 'cloudflare', token: 'secret-token' })).toMatchObject({
+			zones: ['example.com']
 		});
-		removeToken();
-		expect(dnsSettings()).toBeNull();
+		const stored = state.db!.select().from(dnsAccount).get()!;
+		expect(JSON.stringify(stored)).not.toContain('secret-token');
+		expect(dnsAccounts()).toEqual([
+			{
+				id: 'cloudflare',
+				name: 'Cloudflare',
+				kind: 'cloudflare',
+				zones: ['example.com'],
+				elsewhere: [],
+				checkedAt: stored.checkedAt
+			}
+		]);
+		removeDnsAccount('cloudflare');
+		expect(dnsConnected()).toBe(false);
 	});
 
 	// a token removed while the zones were being listed again came back when the listing ended
 	it('does not bring back a token removed while its zones were listed again', async () => {
 		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]), ok([]));
-		await saveToken('cloudflare', 'secret-token');
+		await addDnsAccount({ kind: 'cloudflare', token: 'secret-token' });
 		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]), ok([]));
-		const listing = recheck();
-		removeToken();
+		const listing = recheckDnsAccount('cloudflare');
+		removeDnsAccount('cloudflare');
 		expect(await listing).toBeNull();
-		expect(dnsSettings()).toBeNull();
+		expect(dnsConnected()).toBe(false);
 	});
 
 	// regression: a token with Zone › Read only was stored (zones listed fine) and the wildcard
@@ -241,10 +257,10 @@ describe('provider settings', () => {
 			body: { success: false, errors: [{ code: 10000, message: 'Authentication error' }] }
 		};
 		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]), denied);
-		await expect(saveToken('cloudflare', 'zone-read-only')).rejects.toThrow(
+		await expect(addDnsAccount({ kind: 'cloudflare', token: 'zone-read-only' })).rejects.toThrow(
 			'The token lists the zones but cannot read their DNS records (Authentication error): give it Zone › DNS › Edit on the zones.'
 		);
-		expect(dnsSettings()).toBeNull();
+		expect(dnsConnected()).toBe(false);
 
 		state.answers.push(
 			ok([
@@ -254,10 +270,87 @@ describe('provider settings', () => {
 			denied,
 			ok([])
 		);
-		expect(await saveToken('cloudflare', 'one-zone')).toMatchObject({ zones: ['shop.io'] });
+		expect(await addDnsAccount({ kind: 'cloudflare', token: 'one-zone' })).toMatchObject({
+			zones: ['shop.io']
+		});
 		expect(state.calls.at(-1)!.url).toBe(
 			'https://api.cloudflare.com/client/v4/zones/z2/dns_records?name=shop.io&per_page=100&page=1'
 		);
+	});
+
+	const zone = (name: string) => ok([{ id: `z-${name}`, name }], { page: 1, total_pages: 1 });
+	const refused = {
+		status: 401,
+		body: { success: false, errors: [{ code: 1000, message: 'Invalid API Token' }] }
+	};
+	const two = async () => {
+		state.answers.push(zone('one.test'), ok([]), zone('two.test'), ok([]));
+		await addDnsAccount({ kind: 'cloudflare', token: 'first' });
+		await addDnsAccount({ kind: 'cloudflare', token: 'second' });
+		state.calls.length = 0;
+	};
+
+	it('works with each zone through the account it is in', async () => {
+		await two();
+		expect(dnsAccounts().map((a) => a.name)).toEqual(['Cloudflare', 'Cloudflare 2']);
+		const all = currentProvider()!;
+		state.answers.push(zone('one.test'), zone('two.test'), ok([]));
+		const zones = await all.zones();
+		expect(zones.map((z) => z.name)).toEqual(['one.test', 'two.test']);
+		await all.records(zoneOf('www.two.test', zones)!, 'www.two.test');
+		expect(state.calls.at(-1)).toMatchObject({ auth: 'Bearer second' });
+		// a zone written down by a panel that had one account: known by its name
+		state.answers.push(ok([]));
+		await all.records({ id: 'z-two.test', name: 'two.test' }, 'two.test');
+		expect(state.calls.at(-1)).toMatchObject({ auth: 'Bearer second' });
+	});
+
+	it('goes on with the other accounts when one does not answer, and says why for its zones', async () => {
+		await two();
+		const all = currentProvider()!;
+		state.answers.push(refused, zone('two.test'), ok([]));
+		const zones = await all.zones();
+		expect(zones.map((z) => z.name)).toEqual(['one.test', 'two.test']);
+		await expect(all.records(zoneOf('one.test', zones)!, 'one.test')).rejects.toThrow(
+			'Invalid API Token'
+		);
+		expect(await all.records(zoneOf('two.test', zones)!, 'two.test')).toEqual([]);
+		state.answers.push(refused, refused);
+		await expect(all.zones()).rejects.toThrow('Invalid API Token');
+	});
+
+	it('gives a zone two accounts have to the first whose token can read it, and says so', async () => {
+		state.answers.push(zone('both.test'), ok([]), zone('both.test'), ok([]));
+		await addDnsAccount({ name: 'Ev', kind: 'cloudflare', token: 'first' });
+		await addDnsAccount({ name: 'İş', kind: 'cloudflare', token: 'second' });
+		expect(dnsAccounts().map((a) => a.elsewhere)).toEqual([[], ['both.test']]);
+		const owner = async () => {
+			state.answers.push(zone('both.test'), zone('both.test'));
+			return (await currentProvider()!.zones()).map((z) => z.account);
+		};
+		expect(await owner()).toEqual(['ev']);
+		state.db!.update(dnsAccount).set({ zones: '[]' }).where(eq(dnsAccount.id, 'ev')).run();
+		expect(await owner()).toEqual(['is']);
+	});
+
+	it('renames an account, takes a new token only after a check, and keeps names apart', async () => {
+		await two();
+		await expect(
+			addDnsAccount({ name: 'cloudflare', kind: 'hetzner', token: 't' })
+		).rejects.toThrow();
+		expect(state.calls).toEqual([]);
+		expect(await changeDnsAccount({ id: 'cloudflare', name: 'Müşteri' })).toMatchObject({
+			name: 'Müşteri',
+			zones: ['one.test']
+		});
+		state.answers.push(refused);
+		await expect(
+			changeDnsAccount({ id: 'cloudflare', name: 'Müşteri', token: 'bad' })
+		).rejects.toThrow('Invalid API Token');
+		state.answers.push(zone('new.test'), ok([]));
+		await changeDnsAccount({ id: 'cloudflare', name: 'Müşteri', token: 'third' });
+		expect(dnsAccounts()[0]).toMatchObject({ name: 'Müşteri', zones: ['new.test'] });
+		expect(await changeDnsAccount({ id: 'gone', name: 'x' })).toBeNull();
 	});
 
 	it('finds the zone of a name: the longest one it ends with', () => {
