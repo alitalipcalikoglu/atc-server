@@ -8,6 +8,7 @@ import {
 	baseFor,
 	baseJob,
 	basesToDrop,
+	closeLog,
 	listBases,
 	rewindView,
 	setRewind,
@@ -516,4 +517,23 @@ describe('going back', { timeout: 30_000 }, () => {
 		await follow(rewindToNew(s.row(), at(), 'Shop eski', { ...s.deps, agent }).job, quiet);
 		expect(s.calls.map((c) => c.op)).toContain('docker.image.pull');
 	});
+});
+
+// regression: gone back right after a change of its settings, the log was closed before the new
+// container took questions, and the work failed
+it('waits for a database that was started a moment ago before it closes the log', async () => {
+	const health = ['starting', 'starting', 'healthy'];
+	const said: string[] = [];
+	const call = (op: string) => {
+		said.push(op);
+		return Promise.resolve(
+			op === 'docker.container.inspect'
+				? { state: 'running', health: health.shift() }
+				: { exitCode: 0, bytes: 0 }
+		);
+	};
+	const db = testDb();
+	const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'mariadb' }), db);
+	await closeLog({ call } as never, row, 0);
+	expect(said).toEqual([...Array<string>(3).fill('docker.container.inspect'), 'docker.exec']);
 });

@@ -15,7 +15,7 @@ import {
 	updateJobKind,
 	withDatabase
 } from '#lib/server/databases/holds.js';
-import { rewindOf, runIn } from '#lib/server/databases/rewind.js';
+import { closeLog } from '#lib/server/databases/rewind.js';
 import { secretsOf } from '#lib/server/databases/rows.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
@@ -278,12 +278,12 @@ async function endWhole(
 	db: Db,
 	a: AgentLike,
 	row: DatabaseRow,
-	emit: (line: string) => void
+	{ emit, waitMs }: { emit: (line: string) => void; waitMs?: number }
 ): Promise<void> {
 	const name = row.containerName;
 	try {
 		emit('== everything until now is written to the log');
-		await runIn(a, name, 'close the log', rewindOf(row).mark(row, secretsOf(row)));
+		await closeLog(a, row, waitMs);
 		emit('== stopping');
 		await act(a, name, 'stop', 300);
 		// killed or crashed, it has not written its last changes to the log, and nothing says so there
@@ -353,7 +353,7 @@ export function handOver(
 					throw new Error(m.standby_error_stopped());
 				// a panel that ends before this is done starts it again (`tendGuards`)
 				write(db, row.id, { movedBy: by });
-				await endWhole(db, a, row, emit);
+				await endWhole(db, a, row, { emit, waitMs: deps.waitMs });
 				write(db, row.id, moved);
 			}
 			until.delete(row.id);

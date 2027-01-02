@@ -211,6 +211,15 @@ async function prune(w: Work, tight = false): Promise<void> {
 const hasLog = (mounts: readonly { source: string; destination: string }[], row: DatabaseRow) =>
 	mounts.some((x) => x.destination === LOG_DIR && x.source === logFolder(row));
 
+/**
+ * Everything until now is in closed files of the log. One that was started a moment ago (its
+ * settings were changed) takes no questions yet: it is waited for.
+ */
+export async function closeLog(a: AgentLike, row: DatabaseRow, waitMs?: number): Promise<void> {
+	await answers(row, a, waitMs);
+	await runIn(a, row.containerName, 'close the log', rewindOf(row).mark(row, secretsOf(row)));
+}
+
 /** Takes a copy of the whole, written down from its start; the file of one that fails is removed. */
 export async function takeBase(w: Omit<Work, 'now'>, deps: RewindDeps = {}): Promise<void> {
 	const { db, a, row, emit } = w;
@@ -261,7 +270,7 @@ export async function takeBase(w: Omit<Work, 'now'>, deps: RewindDeps = {}): Pro
 			.run();
 	try {
 		emit('== a copy of the whole database');
-		await runIn(a, row.containerName, 'close the log', rewind.mark(row, secrets));
+		await closeLog(a, row, deps.waitMs);
 		const r = await runIn(a, row.containerName, 'copy', base, { stdoutFile: path });
 		end({ status: 'ok', size: r.bytes });
 		emit(`== done (${r.bytes} bytes)`);

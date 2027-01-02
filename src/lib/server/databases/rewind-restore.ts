@@ -30,6 +30,7 @@ import {
 	baseFor,
 	listBases,
 	type RewindDeps,
+	closeLog,
 	rewindOf,
 	runIn,
 	takeBase,
@@ -88,12 +89,12 @@ async function imageOf({ a, base, emit }: Work): Promise<string> {
  * down may have kept its newest changes to itself. The log of a volume that is not in use any more
  * ended with it.
  */
-async function closeLog({ a, row, base, emit }: Work): Promise<boolean> {
+async function endLog({ a, row, base, emit, waitMs }: Work): Promise<boolean> {
 	// the log of this copy ended before: what is written now is not read
 	if (base.closedAt !== null) return true;
 	if ((await containerNamed(a, row.containerName))?.state !== 'running') return false;
 	emit('== everything until now is written to the log');
-	await runIn(a, row.containerName, 'close the log', rewindOf(row).mark(row, secretsOf(row)));
+	await closeLog(a, row, waitMs);
 	return true;
 }
 
@@ -243,7 +244,7 @@ export function rewindToNew(
 					const w = { ...work, emit };
 					await whileRead(row.id, () =>
 						shareDatabase(row.id, signal, async () => {
-							const closed = await closeLog(w);
+							const closed = await endLog(w);
 							await fill(w, target, await imageOf(w), closed);
 						})
 					);
@@ -310,7 +311,7 @@ export function rewindInPlace(row: DatabaseRow, until: Date, deps: RewindDeps = 
 			const upgrade = { database: row.id, image: next.image, volume: next.volume, oldVolume };
 			try {
 				const image = await whileRead(row.id, async () => {
-					const closed = await closeLog(w);
+					const closed = await endLog(w);
 					const from = await imageOf(w);
 					await fill(w, next, from, closed);
 					return from;
