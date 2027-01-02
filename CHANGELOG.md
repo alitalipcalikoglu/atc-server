@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Yayımlanmadı]
 
+## [1.96.1] - 2027-01-02
+
 ### Düzeltmeler
 
 - **Verisi duran bir sunucuya yeniden kurulum.** Kurulum yarıda kalmışsa ya da panel verisi saklanarak kaldırılmışsa, yeni kurulum olmayan bir önceki sürümü arıyor ve "ön denemede açılmadı" diyerek duruyordu. Artık eldeki veriyle kurulur.
