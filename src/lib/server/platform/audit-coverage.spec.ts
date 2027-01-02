@@ -152,6 +152,7 @@ const SILENT: Record<string, string> = {
 		'gives up a sign-in at GitHub that was never finished; nothing was saved',
 	'src/routes/api/refresh/+server.ts#POST': 'drops caches',
 	'src/routes/api/v1/[...path]/+server.ts#POST': 'runs the actions of the pages, which write it',
+	'src/routes/hooks/guard/[id]/+server.ts#POST': 'the word of another server, every minute',
 	'src/routes/theme/+page.server.ts#default': 'a cookie of the browser'
 };
 

@@ -320,7 +320,7 @@ const HOLD_NOTHING: Record<string, string> = {
 	deps: 'status',
 	disk: 'parts',
 	docker:
-		'buildCache compose.review container.inspect container.stopAsked containers dataKinds events.follow image.config image.saved image.search image.tags image.updates images install logs logs.follow networks registries.set registry.check stats status volumeData volumes',
+		'buildCache compose.review container.inspect container.stopAsked containers dataKinds events.follow fence image.config image.saved image.search image.tags image.updates images install logs logs.follow networks registries.set registry.check stats status volumeData volumes',
 	events: 'follow',
 	fail2ban: 'ban config.set install set status',
 	firewall: 'rule.add rule.delete set status',
@@ -342,7 +342,7 @@ const HOLD_NOTHING: Record<string, string> = {
 	remotedisk: 'apply reconnect remove status',
 	restic:
 		'backup cache check dump forget-snapshots init install open repair restore snapshot snapshot-list stats status unlock wipe',
-	rewind: 'binlogEnd',
+	rewind: 'binlogEnd pieces',
 	runtime: 'install list remove resolve',
 	service: 'get list',
 	sqlite: 'copies putBack',

@@ -24,6 +24,7 @@ Read and write are given separately for every section. Write also covers read fo
 | `sites` | Sites | Deploying a static site from its Git source |
 | `apps` | Apps and their processes | Deploy, start, stop, restart, reload without a gap |
 | `docker` | Containers | Starting, stopping and restarting a container |
+| `databases` | The list of databases; for a panel that keeps a standby, their logs and full copies. **Reads all of the data** | Handing over to a standby server, taking over by itself, being a witness |
 | `services` | System services | Starting, stopping and restarting a service |
 | `backups` | Backup repositories and the last runs | Taking a backup now |
 | `jobs` | The state and log of a job | none (read only) |
@@ -52,7 +53,7 @@ The `/sites`, `/apps` and `/containers` lists are paged:
 
 ## Limits
 
-- 120 requests a minute for each key. If it is exceeded, 429 and `retryAfter` (seconds) are returned.
+- 120 requests a minute for each key. If it is exceeded, 429 and `retryAfter` (seconds) are returned. The pieces of a database log (`GET /databases/{id}/log/{piece}`) are not counted.
 - If one address makes 20 attempts with a wrong or missing key, that address is blocked for 15 minutes (429).
 - The key's last use (time and address) is written at most once a minute.
 

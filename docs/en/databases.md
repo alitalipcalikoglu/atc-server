@@ -83,6 +83,37 @@ What you should know:
 - When the log cannot be written (a full disk, for example), the panel sends the **Scheduled task failed** notification. PostgreSQL gathers its log in its own volume meanwhile.
 - **Turn off…** deletes the copies and logs that are kept.
 
+## Standby server and taking over
+
+A copy of a PostgreSQL database can be kept on another server and brought up to date all the time. When the other server is gone, the copy takes its place: when you ask for it, or by itself. This does not exist for MySQL, MariaDB, MongoDB, Redis and Valkey. Use a [backup repository](backups.md) for those.
+
+**To set it up** (A is the server of the database today, B is the server that keeps the standby):
+
+1. On A, turn on **Going back to any moment** in the **Backups** tab of the database. The standby reads the log that it writes.
+2. On A, create a key with the write permission for the **Databases** section in the **Settings › API** tab. This key can read all of the data in the databases. Write the address of B in the **Allowed addresses** field.
+3. On B, [add A to the **Servers** window](servers.md). Then press **Add standby…** on the **Standby databases** card of the **Databases** page. The card is shown while another server is in the list.
+
+B first fetches the full copy, and then the new changes every minute. It follows a minute or two behind. Both servers need the same type of processor. B needs as much disk space as the database, and about as much memory.
+
+| Taking over | What happens |
+| --- | --- |
+| **Take over…** while A answers | The database on A stops, its last changes are fetched, and it starts on B. No change is lost. |
+| **Take over…** with “is down; take over without asking it” ticked | B starts with the copy it has. The last minute or two may be lost. When A is back, the panel stops the database there. |
+| **Taking over by itself** | When A can be reached neither from B nor from the witness server for more than four minutes, B does the same on its own and sends a notification. |
+
+Every time B takes over, the database gets a new address and a new password there. **You change the connection details of your apps yourself.** Apps and domains are not moved. The old data on A is not deleted: the database stays there, stopped, and **Run it here…** on its page starts it again. **Going back to any moment** is off for the new database. Turn it on again.
+
+**Turn on taking over by itself…** needs a third server, the witness. The witness has to be in the server list of B as well, its key needs the write permission for the **Databases** section, and it has to reach A. It does not see the data. So that two servers never run the database at once, the database on A runs only while B or the witness can reach it:
+
+- When neither B nor the witness can reach A for three minutes, the database on A **stops**, even if A is healthy. It starts by itself once one of them gets through again and B has not taken over.
+- After A was restarted, the database waits until B or the witness allows it (a minute or two at most).
+- Only a panel of A that cannot be reached starts the taking over. When the database breaks while the panel of A answers, nothing is taken over by itself. You do it.
+- A panel that is down for long (a stopped service, an update that did not end) counts as out of reach as well.
+- When A is a virtual machine that is suspended and later resumed, the time until the stop does not run while it is suspended: A can go on for a short while. After a takeover, cut the network of a suspended machine before you resume it.
+- Turning it on and off interrupts the database on A for a moment.
+
+When the standby stops following (the database on A went back to a moment, changed its version, or a part of the log was deleted), you get a notification. **Copy anew…** makes it again. **Remove standby…** deletes only the copy on B.
+
 ## Changing the version
 
 - **The current image of the same version**: a backup is taken first, then the database restarts with the same data.

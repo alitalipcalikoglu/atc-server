@@ -24,6 +24,7 @@ Her bölüm için okuma ve yazma ayrı verilir. Yazma, aynı bölümün okuması
 | `sites` | Siteler | Statik siteyi Git kaynağından dağıtma |
 | `apps` | Uygulamalar ve süreçleri | Dağıtma, başlatma, durdurma, yeniden başlatma, kesintisiz yenileme |
 | `docker` | Kapsayıcılar | Kapsayıcıyı başlatma, durdurma, yeniden başlatma |
+| `databases` | Veritabanlarının listesi; yedek tutan bir panel için günlükleri ve tam kopyaları. **Verinin tamamını okur** | Yedek sunucuya devretme, kendiliğinden devralma, tanıklık |
 | `services` | Sistem servisleri | Servisi başlatma, durdurma, yeniden başlatma |
 | `backups` | Yedek depoları ve son çalışmalar | Şimdi yedek alma |
 | `jobs` | Bir işin durumu ve günlüğü | yok (yalnız okuma) |
@@ -52,7 +53,7 @@ Gereken izin yoksa istek 403 ve `{"error":"scope","needed":"…"}` döner. İzin
 
 ## Sınırlar
 
-- Anahtar başına dakikada 120 istek. Aşılırsa 429 ve `retryAfter` (saniye) döner.
+- Anahtar başına dakikada 120 istek. Aşılırsa 429 ve `retryAfter` (saniye) döner. Veritabanı günlüğünün parçaları (`GET /databases/{id}/log/{piece}`) bu sayıma girmez.
 - Hatalı ya da eksik anahtarla bir adresten 20 deneme olursa o adres 15 dakika engellenir (429).
 - Anahtarın son kullanımı (zaman ve adres) en çok dakikada bir yazılır.
 

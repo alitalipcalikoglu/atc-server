@@ -251,6 +251,7 @@ const LASTING: EventKind[] = [
 	'backup.restart',
 	'deploy.recovery',
 	'db.integrity',
+	'db.standby',
 	'schedule.failed',
 	'audit.export',
 	'agent.workers',

@@ -434,8 +434,8 @@ const CHUNK = 256 * 1024;
 /** What may wait on the way to the panel before the file is read on: a few chunks. */
 const DOWNLOAD_BACKLOG = 4 * 1024 * 1024;
 
-defineOp('fs.download', async ({ path, offset, length }, ctx: OpContext) => {
-	const fh = await openFile(path);
+defineOp('fs.download', async ({ path, offset, length, plain }, ctx: OpContext) => {
+	const fh = await openFile(path, plain ? fsConstants.O_NOFOLLOW : 0);
 	try {
 		const st = await fh.stat();
 		const hash = createHash('sha256');

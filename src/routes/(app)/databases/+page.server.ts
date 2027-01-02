@@ -1,5 +1,14 @@
 import { forReader } from '#lib/server/auth/reader.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
+import {
+	serverOptions,
+	standbyAddAction,
+	standbyAutoAction,
+	standbyCopyAction,
+	standbyRemoveAction,
+	standbyTakeAction,
+	standbyViews
+} from '#lib/server/standby/standby-actions.js';
 import { createDatabaseAction } from '#lib/server/databases/database-actions.js';
 import { listDatabases } from '#lib/server/databases/rows.js';
 import { shownContainers } from '#lib/server/docker/docker.js';
@@ -32,6 +41,8 @@ export const load: PageServerLoad = async (event) => {
 	}));
 	return forReader(event, {
 		databases,
+		standbys: standbyViews(),
+		servers: serverOptions(),
 		unread: reads.error,
 		// null: Docker was not heard from, which is neither "installed" nor "not installed"
 		dockerInstalled: status ? status.installed : null,
@@ -39,4 +50,11 @@ export const load: PageServerLoad = async (event) => {
 	});
 };
 
-export const actions: Actions = { create: createDatabaseAction };
+export const actions: Actions = {
+	create: createDatabaseAction,
+	standbyAdd: standbyAddAction,
+	standbyCopy: standbyCopyAction,
+	standbyTake: standbyTakeAction,
+	standbyAuto: standbyAutoAction,
+	standbyRemove: standbyRemoveAction
+};

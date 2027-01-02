@@ -6,7 +6,7 @@ import { wallInstant } from '#lib/datetime.js';
 import { dateTimePrefs } from '#lib/datetime-prefs.svelte.js';
 import * as m from '#lib/paraglide/messages.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { AREA, idSchema, ownDatabase } from '#lib/server/databases/database-actions.js';
+import { AREA, idSchema, movedAway, ownDatabase } from '#lib/server/databases/database-actions.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { setRewind } from '#lib/server/databases/rewind.js';
 import { momentProblem, rewindInPlace, rewindToNew } from '#lib/server/databases/rewind-restore.js';
@@ -30,6 +30,7 @@ export async function rewindSetAction(event: RequestEvent): Promise<Outcome> {
 	const row = ownDatabase(parsed.data.id);
 	const days = parsed.data.days === 'off' ? null : parsed.data.days;
 	if (!engineOf(row).rewind) return invalid('rewindSet', m.rewind_error_engine());
+	if (days === null && row.guard) return invalid('rewindSet', m.db_guard_no_log());
 	return startAudited(
 		event,
 		AREA,
@@ -63,6 +64,8 @@ export async function rewindAction(event: RequestEvent): Promise<Outcome> {
 		});
 	const row = ownDatabase(parsed.data.id);
 	const { target, name = '' } = parsed.data;
+	const away = target === 'place' ? movedAway('rewind', row) : null;
+	if (away) return away;
 	const text = parsed.data.at;
 	const at = wallInstant(text.length === 16 ? `${text}:00` : text, dateTimePrefs().zone);
 	const problem = Number.isNaN(at.getTime()) ? m.rewind_error_at() : momentProblem(row, at);

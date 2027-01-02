@@ -69,7 +69,8 @@ export async function createContainerOf(
 			name: row.containerName,
 			image: opts.image ?? row.image,
 			env: spec.env,
-			restartPolicy: 'unless-stopped',
+			// guarded, it must not come up with the server: another one may run it by then
+			restartPolicy: row.guard ? 'no' : 'unless-stopped',
 			cmd: opts.cmd ?? spec.cmd,
 			labels: {
 				...(opts.labels ?? { 'atc.database': row.id, 'atc.engine': row.engine }),
@@ -526,6 +527,11 @@ export async function destroyDatabase(
 		if (opts.forget || notThere(e)) return;
 		throw new Error(m.db_error_delete({ why: errMessage(e) }), { cause: e });
 	};
+	// its timer would go on without a container to stop
+	if (row.guard)
+		await a
+			.call('docker.fence', { name: row.containerName, seconds: null }, { timeoutMs: 60_000 })
+			.catch(failed);
 	if (opts.removeVolume)
 		row = await withDataVolume(row, a, db).catch((e: unknown) => (failed(e), row));
 	await a

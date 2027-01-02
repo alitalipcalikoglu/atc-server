@@ -95,7 +95,11 @@ export const DOWNLOAD_PIECE = 1024 * 1024;
  */
 export function downloadStream(
 	path: string,
-	{ size, from = agent }: { size?: number; from?: Pick<typeof agent, 'call'> } = {}
+	{
+		size,
+		from = agent,
+		plain
+	}: { size?: number; from?: Pick<typeof agent, 'call'>; plain?: boolean } = {}
 ): ReadableStream<Uint8Array> {
 	const controller = new AbortController();
 	let cancelled = false;
@@ -108,7 +112,7 @@ export function downloadStream(
 			try {
 				const piece = await from.call(
 					'fs.download',
-					{ path, offset, length: want },
+					{ path, offset, length: want, ...(plain ? { plain } : {}) },
 					{
 						timeoutMs: UNLIMITED_MS,
 						signal: controller.signal,
@@ -165,9 +169,10 @@ export const touching = <T>(
 /** Streams a request body to the agent as an upload; returns the final size. */
 export async function uploadFromBody(
 	body: ReadableStream<Uint8Array>,
-	opts: { path: string; size: number; overwrite: boolean }
+	opts: { path: string; size: number; overwrite: boolean },
+	to: Pick<typeof agent, 'call'> = agent
 ): Promise<number> {
-	const { uploadId } = await agent.call('fs.uploadBegin', {
+	const { uploadId } = await to.call('fs.uploadBegin', {
 		path: opts.path,
 		size: opts.size,
 		overwrite: opts.overwrite
@@ -180,7 +185,7 @@ export async function uploadFromBody(
 		const data = Buffer.concat(pending).toString('base64');
 		pending = [];
 		pendingBytes = 0;
-		await agent.call('fs.uploadChunk', { uploadId, data }, { timeoutMs: 120_000 });
+		await to.call('fs.uploadChunk', { uploadId, data }, { timeoutMs: 120_000 });
 	};
 	try {
 		for (;;) {
@@ -196,10 +201,9 @@ export async function uploadFromBody(
 			}
 		}
 		await flush();
-		return (await agent.call('fs.uploadEnd', { uploadId, abort: false }, { timeoutMs: 120_000 }))
-			.size;
+		return (await to.call('fs.uploadEnd', { uploadId, abort: false }, { timeoutMs: 120_000 })).size;
 	} catch (e) {
-		await agent.call('fs.uploadEnd', { uploadId, abort: true }).catch(() => undefined);
+		await to.call('fs.uploadEnd', { uploadId, abort: true }).catch(() => undefined);
 		throw e;
 	}
 }

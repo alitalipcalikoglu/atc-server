@@ -260,3 +260,31 @@ export type ConnectionInfo = {
 	urlDocker: string;
 	urlHost: string | null;
 };
+
+/** A database of another server that a copy can be kept of. */
+export type OfferedDatabase = {
+	id: string;
+	name: string;
+	engine: string;
+	image: string;
+	/** It writes the log a copy reads, and runs there. */
+	ready: boolean;
+};
+
+/** A copy of a database of another server, as the list shows it. */
+export type StandbyView = {
+	id: string;
+	name: string;
+	server: string;
+	image: string;
+	state: 'copying' | 'following' | 'broken' | 'taking' | 'telling';
+	/** Work on it is under way. */
+	jobId: string | null;
+	syncedAt: string | null;
+	error: string | null;
+	/** The third server; null: it takes no place by itself. */
+	witness: string | null;
+	guarded: boolean;
+};
+export const standbyTone = (s: Pick<StandbyView, 'state' | 'error'>): Tone =>
+	s.state === 'broken' ? 'err' : s.state === 'following' ? (s.error ? 'warn' : 'ok') : 'info';

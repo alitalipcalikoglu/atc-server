@@ -251,7 +251,9 @@ export const filesOps = {
 			.object({
 				path: absPath,
 				offset: nonNeg.default(0),
-				length: z.number().int().min(1).max(DOWNLOAD_WINDOW_MAX).optional()
+				length: z.number().int().min(1).max(DOWNLOAD_WINDOW_MAX).optional(),
+				/** The file lies where somebody else writes: a link in its place is refused. */
+				plain: z.boolean().optional()
 			})
 			.strict(),
 		/** `size` and `sha256` are of what was sent; `total` is the size of the file. */

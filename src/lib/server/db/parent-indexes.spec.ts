@@ -7,6 +7,8 @@ import { createDb, runMigrations } from './index.js';
  * is right. Anything else that points at a parent needs an index that starts with it.
  */
 const WITHOUT: Record<string, string> = {
+	'db_standby.server_id': 'a handful of copies, and a server is removed once in years',
+	'db_standby.witness_id': 'a handful of copies, and a server is removed once in years',
 	'task.app_id': 'a handful of tasks per server: read whole faster than through an index',
 	'user_invite.created_by': 'at most fifty invitations, and each ends after three days',
 	'api_key.created_by': 'a handful of keys, and an administrator is removed once in years',

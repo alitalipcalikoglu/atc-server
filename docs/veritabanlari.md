@@ -83,6 +83,37 @@ Bilmeniz gerekenler:
 - Günlük yazılamazsa (örneğin disk dolarsa) panel **Zamanlanmış görev başarısız** bildirimi gönderir. PostgreSQL o sırada günlüğünü kendi biriminde biriktirir.
 - **Kapat…** saklanan kopyaları ve günlükleri siler.
 
+## Yedek sunucu ve devralma
+
+Bir PostgreSQL veritabanının sürekli güncellenen kopyası başka bir sunucuda tutulabilir. Öteki sunucu giderse kopya onun yerine geçer: siz isteyince ya da kendiliğinden. MySQL, MariaDB, MongoDB, Redis ve Valkey için bu yoktur; onlarda [yedek deposu](yedekleme.md) kullanılır.
+
+**Kurmak için** (A veritabanının bugünkü sunucusu, B yedeğin duracağı sunucu):
+
+1. A'da veritabanının **Yedekler** sekmesinden **İstenen ana dönme**yi açın. Yedek, onun yazdığı günlüğü okur.
+2. A'da **Ayarlar › API** sekmesinden **Veritabanları** bölümüne yazma izni olan bir anahtar oluşturun. Bu anahtar veritabanlarındaki verinin tamamını okuyabilir; **İzinli adresler** alanına B'nin adresini yazın.
+3. B'de [A'yı **Sunucular** penceresine ekleyin](sunucular.md), sonra **Veritabanları** sayfasındaki **Yedek veritabanları** kartında **Yedek ekle…** düğmesine basın. Kart, listede başka bir sunucu varken görünür.
+
+B önce tam kopyayı alır, sonra her dakika yeni değişiklikleri getirir; bir iki dakika geriden izler. İki sunucunun işlemci türü aynı olmalıdır. B'de veritabanı kadar disk ve ona yakın bellek gerekir.
+
+| Devralma | Ne olur |
+| --- | --- |
+| **Devral…**, A yanıt veriyorken | A'daki veritabanı durur, son değişiklikleri alınır, B'de çalışmaya başlar. Hiçbir değişiklik kaybolmaz. |
+| **Devral…**, “kapalı; ona sormadan devral” işaretliyken | B elindeki kopyayla başlar. Son bir iki dakika kaybolabilir. A geri gelince panel oradaki veritabanını durdurur. |
+| **Kendiliğinden devralma** | A ne B'den ne de tanık sunucudan dört dakikadan uzun süre ulaşılabilir olursa B aynı şeyi kendisi yapar ve bildirim gönderir. |
+
+Her devralmada B'de yeni bir adres ve yeni bir parola oluşur. **Uygulamaların bağlantı bilgilerini siz değiştirirsiniz**; uygulamalar ve alan adları taşınmaz. A'daki eski veri silinmez: veritabanı orada durdurulmuş olarak kalır, sayfasındaki **Burada çalıştır…** ile geri açılabilir. Yeni veritabanında **İstenen ana dönme** kapalıdır; yeniden açın.
+
+**Kendiliğinden devralmayı aç…** üçüncü bir sunucu ister: tanık. Tanık da B'nin sunucu listesinde olmalı, anahtarı **Veritabanları** bölümüne yazma izni taşımalı ve A'ya ulaşabilmelidir; veriyi görmez. İki sunucunun aynı anda asıl olmaması için A'daki veritabanı yalnız B ya da tanık ona ulaşabildiği sürece çalışır:
+
+- B ile tanığın ikisi birden A'ya üç dakika ulaşamazsa A'daki veritabanı **durur**, A sağlam olsa bile. Biri yeniden ulaşınca ve B devralmamışsa kendiliğinden başlar.
+- A yeniden başladığında veritabanı, B'den ya da tanıktan izin gelene kadar (en çok bir iki dakika) bekler.
+- Yalnız A'nın paneline ulaşılamaması devralmayı başlatır. A'nın paneli yanıt verirken veritabanı bozulursa devralma başlamaz; siz devralırsınız.
+- Panel uzun süre kapalı kalırsa (durdurulmuş servis, yarım kalmış güncelleme) bu da ulaşılamama sayılır.
+- A bir sanal makineyse ve askıya alınıp sonradan sürdürülürse, durdurma süresi askıdayken işlemez: A kısa süre çalışmaya devam edebilir. Devralmadan sonra askıdaki makineyi açmadan önce ağını kesin.
+- Açmak ve kapatmak A'daki veritabanını kısa süre keser.
+
+Yedek izlemeyi bırakırsa (A'da eski bir ana dönüldü, sürüm değişti ya da günlüğün bir bölümü silindi) bildirim gelir; **Baştan kopyala…** yeniden kurar. **Yedeği kaldır…** yalnız B'deki kopyayı siler.
+
 ## Sürüm değiştirmek
 
 - **Aynı sürümün güncel imajı**: önce yedek alınır, sonra veritabanı aynı verilerle yeniden başlar.

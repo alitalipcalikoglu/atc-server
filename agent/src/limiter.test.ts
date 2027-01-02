@@ -166,7 +166,9 @@ describe('changes while old workers run', () => {
 					'image.config',
 					'dataKinds',
 					'volumeData',
-					'container.stopAsked'
+					'container.stopAsked',
+					// a timer of systemd; the old workers run no work on a database they would cut
+					'fence'
 				],
 				...['image.updates', 'image.search', 'volumes', 'volume.create', 'networks'],
 				// resolves a file in a folder of its own: nothing of Docker's is touched
@@ -202,7 +204,7 @@ describe('changes while old workers run', () => {
 			remote: 'check hostKeys install pair unpair',
 			remotedisk: 'apply reconnect status',
 			restic: 'install open snapshot snapshot-list stats status',
-			rewind: 'binlogEnd',
+			rewind: 'binlogEnd pieces',
 			runtime: 'list resolve',
 			service: 'action get list',
 			ssh: 'config config.set keys.add keys.list keys.remove',

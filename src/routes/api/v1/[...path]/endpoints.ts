@@ -33,6 +33,7 @@ import { getSite, sitesPage } from '#lib/server/sites/sites.js';
 import { parseDomains, type listSites } from '#lib/server/sites/site-rows.js';
 import { deploySiteAction } from '#lib/server/sites/site-actions.js';
 import { actionResult, ApiFailure, runFormAction, type Endpoint } from './endpoint.js';
+import { DATABASE_ENDPOINTS } from './database-endpoints.js';
 
 /** A name in the address: of an app, a site, a container (id or name) or a job. */
 const id = z
@@ -357,6 +358,7 @@ export const ENDPOINTS: Endpoint[] = [
 	serviceVerb('start'),
 	serviceVerb('stop'),
 	serviceVerb('restart'),
+	...DATABASE_ENDPOINTS,
 	{
 		method: 'GET',
 		path: '/backups',

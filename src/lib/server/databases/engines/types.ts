@@ -66,6 +66,19 @@ export type DatabaseRewind = {
 	recover(work: RewindWork): Promise<void>;
 };
 
+/** A copy on another server that follows every change, read from the same log. */
+export type DatabaseStandby = {
+	/** Puts the copy from its standard input on the new volume, in a container that runs `helper`. */
+	unpack: Command;
+	helper: string[];
+	/** What the container of the copy runs. */
+	server: string[];
+	/** One line: `still following | how far it is | the oldest piece of the log it may ask for`. */
+	status(row: Names): Command;
+	/** Ends the following: from then on it takes changes of its own. */
+	promote(row: Names): Command;
+};
+
 export type DatabaseEngine = {
 	/** The scheme of its connection address. */
 	scheme: string;
@@ -110,6 +123,8 @@ export type DatabaseEngine = {
 	signIn(row: Names, secrets: Pick<Secrets, 'password'>): Command;
 	/** Not there: it goes back to its dumps only. */
 	rewind?: DatabaseRewind;
+	/** Not there: no other server can keep a copy that follows. */
+	standby?: DatabaseStandby;
 	/** What every data directory of it has, below the volume; null when it can be empty. */
 	dataMark(path: string, major: string | null): string | null;
 };

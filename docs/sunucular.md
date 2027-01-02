@@ -59,6 +59,7 @@ Son deneme başarısız olduysa ya da son yanıt beş dakikadan eskiyse durum **
 | Uygulamaları görme; başlatma, durdurma, yeniden başlatma | **Uygulamalar**: Okuma; Yazma |
 | Kapsayıcıları görme; başlatma, durdurma, yeniden başlatma | **Docker**: Okuma; Yazma |
 | Sistem servislerini görme; başlatma, durdurma, yeniden başlatma | **Servisler**: Okuma; Yazma |
+| [Veritabanının yedeğini burada tutma ve devralma](veritabanlari.md#yedek-sunucu-ve-devralma) | **Veritabanları**: Yazma |
 
 Bir anahtarın izinleri sonradan değişmez. Daha önce eklediğiniz bir sunucu için öteki panelde yeni bir anahtar oluşturun ve satır menüsündeki **Düzenle…** penceresine yazın.
 
@@ -76,4 +77,4 @@ Bütün sunucular ilkinin geçtiği sürüme geçer; arada daha yeni bir sürüm
 
 ## Listeden çıkarmak
 
-**Listeden çıkar…** izlemeyi bitirir ve kayıtlı anahtarı siler. Öteki sunucuda hiçbir şey değişmez; anahtarı oradaki **Ayarlar › API** sekmesinden ayrıca iptal edin.
+**Listeden çıkar…** izlemeyi bitirir ve kayıtlı anahtarı siler. Burada bir veritabanının yedeği o sunucuya bağlıysa önce yedeği kaldırmanız istenir. Öteki sunucuda hiçbir şey değişmez; anahtarı oradaki **Ayarlar › API** sekmesinden ayrıca iptal edin.

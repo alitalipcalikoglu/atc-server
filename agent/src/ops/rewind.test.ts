@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { tempDir } from '#lib/shared/temp-dir-testing.js';
@@ -92,5 +92,34 @@ describe('where a replay of a binary log ends', () => {
 		await expect(end('binlog.000007', 99)).rejects.toThrow('not among the logs');
 		put('000012', 30);
 		await expect(end('binlog.000009', 99)).rejects.toThrow('is missing');
+	});
+});
+
+describe('the log as another server asks for it', () => {
+	const folder = join(base, 'shop/log/pg');
+	const name = (n: number) => `00000001000000000000000${n}.gz`;
+	const ask = (after: string | null, since = 0) =>
+		getOp('rewind.pieces')!.handler({ folder, after, since }, {} as never);
+
+	it('lists what was packed since, in order, and says when a piece is gone', async () => {
+		mkdirSync(folder, { recursive: true });
+		for (const n of [3, 1, 2]) writeFileSync(join(folder, name(n)), 'x'.repeat(n));
+		writeFileSync(join(folder, '00000002.history.gz'), 'h');
+		writeFileSync(join(folder, `${name(4)}.part`), 'half');
+		// the container writes here: a link would hand out any file of the server
+		symlinkSync('/etc/passwd', join(folder, name(5)));
+		utimesSync(join(folder, name(1)), 1000, 1000);
+		expect(await ask(null, 2000)).toEqual({
+			pieces: [
+				{ name: name(2), size: 2 },
+				{ name: name(3), size: 3 }
+			],
+			histories: [{ name: '00000002.history.gz', size: 1 }],
+			more: false,
+			gap: false
+		});
+		expect(await ask(name(2))).toMatchObject({ pieces: [{ name: name(3), size: 3 }], gap: false });
+		expect(await ask(name(3))).toMatchObject({ pieces: [], gap: false });
+		expect(await ask(name(7))).toMatchObject({ gap: true });
 	});
 });

@@ -93,6 +93,7 @@ async function handle(event: RequestEvent): Promise<Response> {
 			query: q.data,
 			body
 		});
+		if (out instanceof Response) return out;
 		if (e.paged && (Array.isArray(out) || out instanceof Paged)) {
 			const page = pageOf(out, q.data as unknown as { limit: number; offset: number }, event.url);
 			return json(page.items, { headers: { 'cache-control': 'no-store', ...page.headers } });

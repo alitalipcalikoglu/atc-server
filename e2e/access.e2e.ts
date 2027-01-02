@@ -22,7 +22,7 @@ const PUBLIC = new Set([
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 // push-service webhooks: no session by design, the signature is the key. Unsigned they refuse
 // with 401 (POST) or 405 (any other method); deploy-hooks.spec.ts covers the signature itself.
-const SIGNED = new Set(['/hooks/deploy/1']);
+const SIGNED = new Set(['/hooks/deploy/1', '/hooks/guard/1']);
 
 const routes = readdirSync('src/routes', { recursive: true, encoding: 'utf8' })
 	.filter((f) => /\+(page\.svelte|page\.server\.ts|server\.ts)$/.test(f))

@@ -569,6 +569,7 @@ const handlers: Handlers = {
 	},
 	'docker.container.inspect': ({ id }) => inspect(id),
 	'docker.container.action': (p) => (act(p), OK),
+	'docker.fence': () => OK,
 	'docker.container.rename': ({ id, name }) => {
 		if (fakeFind(name)) throw taken(`container ${name}`);
 		const c = found(id);

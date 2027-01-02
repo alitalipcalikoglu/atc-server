@@ -3,7 +3,13 @@
 import { alertsOut, figuresOut } from './figures.js';
 import { say, type EventText } from '#lib/server/notify/text.js';
 import { NameError, resolverWorks } from '#lib/server/platform/names.js';
-import { jsonBody, safeFetch, type SafeResponse } from '#lib/server/platform/safe-fetch.js';
+import {
+	jsonBody,
+	safeFetch,
+	type SafeResponse,
+	safeStream,
+	type SafeStream
+} from '#lib/server/platform/safe-fetch.js';
 import type { ServerAlert, ServerFigures } from '#lib/servers.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { z } from 'zod';
@@ -91,6 +97,27 @@ export async function callServer<T>(
 	const read = answer.safeParse(said);
 	if (!read.success) throw new ServerProblem('down', say('server_too_old'));
 	return read.data;
+}
+
+/** A file of the other panel, as it comes; to be closed by who reads it. */
+export async function streamServer(
+	url: string,
+	key: string,
+	path: string,
+	signal?: AbortSignal
+): Promise<SafeStream & { size: number; body: ReadableStream<Uint8Array> }> {
+	const res = await safeStream(
+		`${url}/api/v1${path}`,
+		{ headers: { authorization: `Bearer ${key}` }, stallMs: 120_000, signal },
+		{ allowHttp: true, allowPrivate: true }
+	).catch((e: unknown) => {
+		signal?.throwIfAborted();
+		throw new ServerProblem('down', errMessage(e).slice(0, 300));
+	});
+	const { size, body } = res;
+	if (res.status === 200 && size !== null && body) return { ...res, size, body };
+	await res.close();
+	throw new Declined(res.status, `HTTP ${res.status}`);
 }
 
 async function read(url: string, key: string, path: string): Promise<unknown> {

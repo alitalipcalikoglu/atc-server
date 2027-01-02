@@ -13,6 +13,7 @@
 	import { dbStateLabel } from '#lib/databases-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import DatabaseDialogs from './DatabaseDialogs.svelte';
+	import StandbyCard from './StandbyCard.svelte';
 	import type { PageProps } from './$types';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -111,5 +112,9 @@
 		]}
 	/>
 </SectionCard>
+
+{#if data.servers.length || data.standbys.length}
+	<StandbyCard standbys={data.standbys} servers={data.servers} ready={data.dockerReady} />
+{/if}
 
 <DatabaseDialogs bind:active />

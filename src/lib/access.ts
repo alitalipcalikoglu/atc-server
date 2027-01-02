@@ -72,6 +72,7 @@ export const ACCESS: Readonly<Record<string, Rule>> = {
 	'/offline': 'open',
 	'/manifest.webmanifest': 'open',
 	'/hooks/deploy/[id]': 'open',
+	'/hooks/guard/[id]': 'open',
 	'/api/health': 'open',
 	'/api/v1/[...path]': 'open',
 
@@ -103,6 +104,7 @@ export const ACCESS: Readonly<Record<string, Rule>> = {
 	'/api/databases/[id]/export': 'admin',
 	'/api/databases/[id]/row': 'admin',
 	'/api/databases/versions': 'admin',
+	'/api/databases/offered': 'admin',
 	'/api/deploys/[id]/log': 'admin',
 	'/api/docker/[id]/logs/stream': 'admin',
 	'/api/docker/image-config': 'admin',

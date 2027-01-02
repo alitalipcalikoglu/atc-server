@@ -702,6 +702,13 @@ export const database = sqliteTable('database', {
 	made: integer('made', { mode: 'boolean' }).notNull().default(true),
 	/** It can be put back to any moment of this many days (databases/rewind.ts); null: to its dumps only. */
 	rewindDays: integer('rewind_days'),
+	/**
+	 * It runs only while it is allowed to (standby/guard.ts): `{ tokenHash, armed }` as JSON; null:
+	 * nobody else may take its place by itself.
+	 */
+	guard: text('guard'),
+	/** The server that runs it now; its data here is of before and it stays stopped. */
+	movedTo: text('moved_to'),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });
@@ -1288,6 +1295,53 @@ export const mailReport = sqliteTable(
 	},
 	(t) => [index('mail_report_domain_idx').on(t.domain)]
 );
+
+/** Copies kept here of databases of other servers, which follow every change (standby/standby.ts). */
+export const dbStandby = sqliteTable('db_standby', {
+	id: text('id').primaryKey(),
+	serverId: text('server_id')
+		.notNull()
+		.references(() => remoteServer.id),
+	/** Its id and its name there. */
+	remoteId: text('remote_id').notNull(),
+	name: text('name').notNull(),
+	image: text('image').notNull().default(''),
+	dbName: text('db_name'),
+	dbUser: text('db_user'),
+	memoryMb: integer('memory_mb'),
+	/** The volume its data is in there: its log goes with that one and no other. */
+	remoteVolume: text('remote_volume'),
+	/** `taking`: it takes the place; `telling`: it did, and the other server does not know yet. */
+	state: text('state', {
+		enum: ['copying', 'following', 'broken', 'taking', 'telling']
+	}).notNull(),
+	/** The last piece of the log that is here. */
+	lastPiece: text('last_piece'),
+	/** Everything the other server had written until then is in the copy. */
+	syncedAt: text('synced_at'),
+	error: text('error'),
+	/** Takes the place by itself, when this other server agrees (`db_witness` there). */
+	witnessId: text('witness_id').references(() => remoteServer.id),
+	/** Opens the guard of the database there, encrypted; set with `witnessId`. */
+	tokenEnc: text('token_enc'),
+	/** The database it became here. */
+	databaseId: text('database_id'),
+	createdAt: text('created_at').notNull()
+});
+
+/**
+ * Databases this server watches for two others: while it reaches the one that runs it, that one may
+ * go on. Closed: it never says so again, and the copy may take its place.
+ */
+export const dbWitness = sqliteTable('db_witness', {
+	/** The id of the copy, as the server that has it says. */
+	id: text('id').primaryKey(),
+	url: text('url').notNull(),
+	remoteId: text('remote_id').notNull(),
+	tokenEnc: text('token_enc').notNull(),
+	closedAt: text('closed_at'),
+	createdAt: text('created_at').notNull()
+});
 
 /** Another server whose panel this one asks, once a minute, how it is doing. */
 export const remoteServer = sqliteTable('remote_server', {

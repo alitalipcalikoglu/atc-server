@@ -255,3 +255,43 @@ export async function safeFetch(
 		await dispatcher.destroy().catch(() => undefined);
 	}
 }
+
+export type SafeStream = {
+	status: number;
+	/** What the answer said of its length; null: nothing. */
+	size: number | null;
+	body: ReadableStream<Uint8Array> | null;
+	/** Ends the connection; to be called however the reading went. */
+	close: () => Promise<void>;
+};
+
+/** A large answer, handed on as it comes; the same checks as `safeFetch`. `stallMs`: without a byte. */
+export async function safeStream(
+	url: string,
+	init: { headers?: Record<string, string>; stallMs: number; signal?: AbortSignal },
+	policy: TargetPolicy = {}
+): Promise<SafeStream> {
+	const { url: u, addresses } = await checkTarget(url, policy, DNS_TIMEOUT_MS, {
+		signal: init.signal
+	});
+	const dispatcher = pinnedDispatcher(addresses, init.stallMs);
+	const close = () => dispatcher.destroy().catch(() => undefined);
+	try {
+		const res = await undiciFetch(u, {
+			headers: { 'user-agent': 'ATC-Server', ...init.headers },
+			redirect: 'manual',
+			signal: init.signal,
+			dispatcher
+		});
+		const length = Number(res.headers.get('content-length') ?? NaN);
+		return {
+			status: res.status,
+			size: Number.isSafeInteger(length) ? length : null,
+			body: res.body as ReadableStream<Uint8Array> | null,
+			close
+		};
+	} catch (e) {
+		await close();
+		throw e;
+	}
+}

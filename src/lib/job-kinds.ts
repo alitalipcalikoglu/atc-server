@@ -152,6 +152,11 @@ export const JOB_KINDS = {
 		next: toDatabase
 	},
 	'db.copy': { label: () => m.jobkind_db_restore(), area: 'databases', next: toDatabase },
+	'db.standby': {
+		label: () => m.jobkind_db_standby(),
+		area: 'databases',
+		next: (_, r) => toDatabase(textOf(r.id))
+	},
 	'db.update': {
 		label: () => m.jobkind_db_update(),
 		area: 'databases',

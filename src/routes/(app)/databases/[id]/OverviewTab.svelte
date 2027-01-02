@@ -23,9 +23,14 @@
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import type { ConnectionInfo } from '#lib/databases.js';
 	import ConnectionCard from './ConnectionCard.svelte';
+	import PlaceNotice from './PlaceNotice.svelte';
 
 	type Overview = {
 		volume: string;
+		/** The server that runs it now instead of this one. */
+		movedTo: string | null;
+		/** It stops when no other server says it may go on. */
+		guarded: boolean;
 		/** `making`: its first setup runs; `failed`: that never got as far as a container. */
 		setup: 'done' | 'making' | 'failed';
 		createdAt: string;
@@ -58,6 +63,7 @@
 	]);
 </script>
 
+<PlaceNotice id={database.id} name={database.name} {...overview} />
 <CardGrid>
 	<SectionCard title={m.db_overview_title()} description={m.db_overview_desc()}>
 		{#snippet tools()}

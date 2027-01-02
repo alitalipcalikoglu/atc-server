@@ -5,7 +5,13 @@ import { recordedPorts } from '#lib/server/databases/rows.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
+import {
+	guarded,
+	invalid,
+	type Outcome,
+	type Refused,
+	startAudited
+} from '#lib/server/platform/action-kit.js';
 import {
 	applyPatch,
 	rotatePassword,
@@ -52,6 +58,10 @@ import * as m from '#lib/paraglide/messages.js';
 
 export const AREA = 'databases';
 export const idSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+
+/** Another server runs it now: nothing that would start the one here. */
+export const movedAway = (kind: string, row: DatabaseRow): Refused | null =>
+	row.movedTo ? invalid(kind, m.db_moved_desc({ server: row.movedTo })) : null;
 
 /** The database a form names; an unknown id sends the user back to the list. */
 export function ownDatabase(id: string | undefined): DatabaseRow {
@@ -152,6 +162,9 @@ export async function controlAction(event: RequestEvent): Promise<Outcome> {
 	if (!parsed.data) return invalid('control', m.db_error_invalid());
 	const row = ownDatabase(parsed.data.id);
 	const { action } = parsed.data;
+	const away = action === 'stop' ? null : movedAway('control', row);
+	if (away) return away;
+	if (row.guard && action === 'stop') return invalid('control', m.db_guard_no_stop());
 	// not under a restore, an update or a new password: they stop and start the container themselves
 	return guarded(event, AREA, action, row.id, () =>
 		withDatabase(row.id, async () => {
@@ -170,6 +183,8 @@ export async function upgradeAction(event: RequestEvent): Promise<Outcome> {
 	const parsed = await parseForm(event.request, z.object({ id: idSchema }).strict());
 	if (!parsed.data) return invalid('upgrade', m.db_error_invalid());
 	const row = ownDatabase(parsed.data.id);
+	const away = movedAway('upgrade', row);
+	if (away) return away;
 	if (runningJob(dumpJobKind(row.id))) return invalid('upgrade', m.db_error_dump_running());
 	return startAudited(
 		event,
@@ -188,6 +203,8 @@ export async function rebuildAction(event: RequestEvent): Promise<Outcome> {
 	const parsed = await parseForm(event.request, z.object({ id: idSchema }).strict());
 	if (!parsed.data) return invalid('rebuild', m.db_error_invalid());
 	const row = ownDatabase(parsed.data.id);
+	const away = movedAway('rebuild', row);
+	if (away) return away;
 	return startAudited(
 		event,
 		AREA,
@@ -210,6 +227,8 @@ export async function versionAction(event: RequestEvent): Promise<Outcome> {
 	if (!parsed.data)
 		return invalid('version', m.db_error_invalid(), { version: m.db_error_version() });
 	const row = ownDatabase(parsed.data.id);
+	const away = movedAway('version', row);
+	if (away) return away;
 	const { version } = parsed.data;
 	const from = imageVersion(row.image);
 	if (version === from)
@@ -254,6 +273,8 @@ export async function restoreAction(event: RequestEvent): Promise<Outcome> {
 	if (!parsed.data) return invalid('restore', m.db_error_invalid());
 	const safety = parsed.data.unsaved !== 'yes';
 	const row = ownDatabase(parsed.data.id);
+	const away = movedAway('restore', row);
+	if (away) return away;
 	const dump = getDump(row.id, parsed.data.dumpId);
 	if (!dump || dump.status !== 'ok') return invalid('restore', m.db_error_dump_missing());
 	return startAudited(
@@ -362,6 +383,8 @@ export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome
 	}
 	const f = parsed.data;
 	const row = await settledDatabase(f.id);
+	const away = movedAway('update', row);
+	if (away) return away;
 	const { hasUsers, renamesDatabase, minMemoryMb, label } = ENGINES[row.engine];
 	if (f.memoryMb && f.memoryMb < minMemoryMb && f.memoryMb !== row.memoryMb)
 		return invalid('update', m.db_error_invalid(), {

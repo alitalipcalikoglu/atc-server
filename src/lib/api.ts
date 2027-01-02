@@ -5,6 +5,7 @@ export const API_SECTIONS = [
 	'sites',
 	'apps',
 	'docker',
+	'databases',
 	'services',
 	'backups',
 	'jobs'

@@ -1,7 +1,7 @@
 // PostgreSQL goes back to a moment: a copy of its files (pg_basebackup) and every piece of its
 // write-ahead log since, which it reads by itself (`recovery_target_time`).
 import * as m from '#lib/paraglide/messages.js';
-import type { Command, DatabaseRewind, Names, RewindWork } from './types.js';
+import type { Command, DatabaseRewind, DatabaseStandby, Names, RewindWork } from './types.js';
 import { LOG_DIR, utcSecond, WAITING } from './rewind-parts.js';
 
 const userOf = (row: Names): string => row.dbUser ?? 'postgres';
@@ -34,13 +34,14 @@ const WATCH =
 	'bad=$(psql -U "$1" -d postgres -tAc "select last_failed_wal from pg_stat_archiver where last_failed_time > coalesce(last_archived_time, \'-infinity\')") || exit 1; [ -z "$bad" ] || { echo "the log $bad cannot be written" >&2; exit 1; }';
 
 /** PostgreSQL 18 has its files one folder deeper; those above have to be open to its account. */
-const UNPACK = [
-	'set -e',
-	'umask 022; mkdir -p "$PGDATA"; tar -xf - -C "$PGDATA"',
-	'touch "$PGDATA/recovery.signal"',
-	'chown -R postgres:postgres "$PGDATA"; chmod 700 "$PGDATA"',
-	'mkdir -p /var/run/postgresql; chown postgres:postgres /var/run/postgresql'
-].join('\n');
+const unpackWith = (signal: 'recovery' | 'standby'): string =>
+	[
+		'set -e',
+		'umask 022; mkdir -p "$PGDATA"; tar -xf - -C "$PGDATA"',
+		`touch "$PGDATA/${signal}.signal"`,
+		'chown -R postgres:postgres "$PGDATA"; chmod 700 "$PGDATA"',
+		'mkdir -p /var/run/postgresql; chown postgres:postgres /var/run/postgresql'
+	].join('\n');
 
 /**
  * Nobody signs in until it is done; `$1`: the moment, empty for the end of the log. A piece that is
@@ -65,7 +66,7 @@ const PLAY = [
 const plain = (cmd: string[]): Command => ({ cmd, env: [] });
 
 async function recover({ run, until, emit, complete }: RewindWork): Promise<void> {
-	await run('unpack the copy', plain(shell(UNPACK)), 'base');
+	await run('unpack the copy', plain(shell(unpackWith('recovery'))), 'base');
 	const play = (moment: string) => run('play the log', plain(shell(PLAY, moment)));
 	try {
 		await play(`${utcSecond(until)}.999999+00`);
@@ -104,4 +105,31 @@ export const postgresRewind: DatabaseRewind = {
 		),
 	helper: WAITING,
 	recover
+};
+
+/** A server that only follows: it asks for the next piece of the log again and again. */
+export const postgresStandby: DatabaseStandby = {
+	unpack: plain(shell(unpackWith('standby'))),
+	helper: WAITING,
+	server: [
+		...['postgres', '-c', 'hot_standby=on', '-c', 'archive_mode=off'],
+		...[
+			'-c',
+			`restore_command=test -f ${LOG_DIR}/%f.gz || exit 1; gzip -dc ${LOG_DIR}/%f.gz > %p || exit 1`
+		]
+	],
+	status: (row) =>
+		plain(
+			shell(
+				'exec psql -U "$1" -d postgres -v ON_ERROR_STOP=1 -tAc "select pg_is_in_recovery(), pg_last_wal_replay_lsn(), redo_wal_file from pg_control_checkpoint()"',
+				userOf(row)
+			)
+		),
+	promote: (row) =>
+		plain(
+			shell(
+				'[ "$(psql -U "$1" -d postgres -v ON_ERROR_STOP=1 -tAc "select pg_promote(true, 3600)")" = t ]',
+				userOf(row)
+			)
+		)
 };

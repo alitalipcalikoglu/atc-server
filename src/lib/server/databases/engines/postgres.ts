@@ -2,7 +2,7 @@
 import { pgMark } from '#lib/shared/db-data-marks.js';
 import { pgLoadCommand } from '#lib/server/databases/db-load.js';
 import type { DbStep } from '#lib/server/databases/types.js';
-import { postgresRewind } from './rewind-postgres.js';
+import { postgresRewind, postgresStandby } from './rewind-postgres.js';
 import type { Command, DatabaseEngine, Names } from './types.js';
 
 /**
@@ -150,5 +150,6 @@ export const postgres: DatabaseEngine = {
 		env: [`PGPASSWORD=${secrets.password}`]
 	}),
 	rewind: postgresRewind,
+	standby: postgresStandby,
 	dataMark: pgMark
 };

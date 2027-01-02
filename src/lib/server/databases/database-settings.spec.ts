@@ -37,6 +37,8 @@ describe('database settings patch', () => {
 		passwordEnc: 'x',
 		rootPasswordEnc: null,
 		pending: null,
+		guard: null,
+		movedTo: null,
 		rewindDays: null,
 		memoryMb: null,
 		replicaSet: false,

@@ -1,3 +1,4 @@
+import { runHereAction } from '#lib/server/standby/standby-actions.js';
 import { forReader } from '#lib/server/auth/reader.js';
 import { totalmem } from 'node:os';
 import { z } from 'zod';
@@ -90,6 +91,8 @@ export const load: PageServerLoad = async (event) => {
 		memorySuggestMb: suggestedDbMemoryMb(totalmem()),
 		overview: {
 			volume: row.volume,
+			movedTo: row.movedTo,
+			guarded: row.guard !== null,
 			setup: setupOf(row),
 			createdAt: row.createdAt
 		},
@@ -129,6 +132,7 @@ export const actions: Actions = {
 	rebuild: rebuildAction,
 	version: versionAction,
 	password: passwordAction,
+	runHere: runHereAction,
 	test: testConnectionAction,
 	delete: deleteDatabaseAction,
 	dataSave: saveRowAction,

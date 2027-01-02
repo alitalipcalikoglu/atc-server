@@ -59,7 +59,11 @@ export function chooseSources(run: Run) {
 				keep: [...live]
 			}
 		: sqliteRoots({ ...plan, exclude: [...plan.exclude, ...depotExcludes(db)] }, live);
-	const listed = only ? only.databases : plan.includeDatabases ? listDatabases(db) : [];
+	const listed = only
+		? only.databases
+		: plan.includeDatabases
+			? listDatabases(db).filter((d) => d.movedTo === null)
+			: [];
 	// one whose image never came has no container and no data: it made every backup incomplete
 	for (const d of listed) if (!d.made) run.emit(`db ${d.name}: not set up yet, nothing to back up`);
 	return {

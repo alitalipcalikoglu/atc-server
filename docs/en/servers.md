@@ -59,6 +59,7 @@ The permissions of the key that you create in the other panel decide what can be
 | Seeing the apps; starting, stopping and restarting them | **Apps**: Read; Write |
 | Seeing the containers; starting, stopping and restarting them | **Docker**: Read; Write |
 | Seeing the system services; starting, stopping and restarting them | **Services**: Read; Write |
+| [Keeping a standby of a database here and taking over](databases.md#standby-server-and-taking-over) | **Databases**: Write |
 
 The permissions of a key do not change later. For a server that you added before, create a new key in the other panel and write it in the **Edit…** window of the row menu.
 
@@ -76,4 +77,4 @@ All servers move to the release that the first one moved to. If a newer release 
 
 ## Removing from the list
 
-**Remove from the list…** ends the monitoring and deletes the saved key. Nothing changes on the other server. Revoke the key separately in the **Settings › API** tab there.
+**Remove from the list…** ends the monitoring and deletes the saved key. If a standby of a database here depends on that server, you are asked to remove the standby first. Nothing changes on the other server. Revoke the key separately in the **Settings › API** tab there.

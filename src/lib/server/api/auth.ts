@@ -9,6 +9,8 @@ import { authenticate } from './keys.js';
 /** Paths anyone may read: the description of the API. */
 export const API_PUBLIC = new Set([`${API_V1}/openapi.json`]);
 
+const PIECE_OF_LOG = new RegExp(`^${API_V1}/databases/[^/]+/log/[^/]+$`);
+
 export const apiError = (
 	status: number,
 	error: string,
@@ -37,9 +39,12 @@ export function apiAuth(event: RequestEvent): Response | null {
 		apiFailByIp.fail(from);
 		return apiError(auth.status, auth.error);
 	}
-	const busy = apiByKey.blockedFor(auth.key.id);
-	if (busy > 0) return apiError(429, 'too_many_requests', { retryAfter: busy });
-	apiByKey.fail(auth.key.id);
+	// a copy of a database catches up by thousands of small files, one after the other
+	if (!PIECE_OF_LOG.test(normalizePath(event.url.pathname)) || event.request.method !== 'GET') {
+		const busy = apiByKey.blockedFor(auth.key.id);
+		if (busy > 0) return apiError(429, 'too_many_requests', { retryAfter: busy });
+		apiByKey.fail(auth.key.id);
+	}
 	event.locals.user = {
 		// a key of `atc pair` belongs to nobody; it only reads
 		id: auth.key.createdBy ?? 0,

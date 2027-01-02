@@ -42,6 +42,7 @@ const { AgentError } = await import('#lib/shared/agent/protocol.js');
 const { appInput } = await import('#lib/server/apps/app-input.js');
 const { createApp } = await import('#lib/server/apps/apps.js');
 const { createSite, siteInput } = await import('#lib/server/sites/sites.js');
+const { createDatabase, databaseInput } = await import('#lib/server/databases/rows.js');
 const { GET, POST } = await import('./+server.js');
 const { ENDPOINTS } = await import('./endpoints.js');
 const { setSource } = await import('#lib/server/panel/updates.js');
@@ -56,7 +57,9 @@ const ALL = [
 	'server:write',
 	'services:write',
 	'backups:write',
-	'alerts:read'
+	'alerts:read',
+	'databases:read',
+	'databases:write'
 ];
 
 /** The request as the hook hands it over: the key is checked, the path decoded once by SvelteKit. */
@@ -113,11 +116,20 @@ describe('REST API v1: what it answers', () => {
 		});
 		await vi.waitFor(() => expect(job.status).toBe('ok'));
 		state.answers['docker.containers'] = { containers: [] };
+		state.answers['docker.container.inspect'] = { state: 'running' };
 		state.answers['service.list'] = {
 			services: [{ name: 'a@b.service', description: 'A', active: 'active', enabled: 'enabled' }]
 		};
 		const ids: Record<string, string> = { apps: app.id, sites: site.id, jobs: job.id };
-		for (const e of ENDPOINTS.filter((x) => x.method === 'GET')) {
+		const database = createDatabase(
+			databaseInput.parse({ name: 'Shop', engine: 'postgres' }),
+			state.db!
+		);
+		ids.databases = database.id;
+		// what answers with a file has a test of its own
+		for (const e of ENDPOINTS.filter(
+			(x) => x.method === 'GET' && !/\{(piece|base)\}/.test(x.path)
+		)) {
 			const path = e.path.slice(1);
 			const [status, body] = await ask('GET', path.replace('{id}', ids[path.split('/')[0]] ?? ''));
 			expect(status, `${path} ${JSON.stringify(body)}`).toBe(200);

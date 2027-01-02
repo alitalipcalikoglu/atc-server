@@ -3,6 +3,7 @@
 // alone was an empty list on the screen, and nothing said so.
 import type { PausePage } from '#lib/backups.js';
 import type { DataField } from '#lib/db-data.js';
+import type { OfferedDatabase } from '#lib/databases.js';
 import type { DiskUse } from '#lib/disk-use.js';
 import type { ImageInfo } from '#lib/docker-image.js';
 import type { HubTag, PruneImpact, PruneVolumes, VolumeOption } from '#lib/docker.js';
@@ -31,6 +32,7 @@ export type Replies = {
 	'apps/runtime-env': { processes: RuntimeEnv[] };
 	'backups/pausable': PausePage;
 	'backups/schedule': { valid: boolean; runs: string[] };
+	'databases/offered': { databases: OfferedDatabase[] } | { error: string };
 	'databases/row': { fields: DataField[] };
 	'databases/versions': { versions: string[]; default: string };
 	'disk-use': DiskUse;

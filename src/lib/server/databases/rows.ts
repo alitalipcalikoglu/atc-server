@@ -180,6 +180,8 @@ export function createDatabase(
 		replicaSet: input.engine === 'mongodb',
 		made: false,
 		rewindDays: null,
+		guard: null,
+		movedTo: null,
 		createdAt: now,
 		updatedAt: now
 	};

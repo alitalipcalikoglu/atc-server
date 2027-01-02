@@ -28,6 +28,11 @@ vi.mock('#lib/server/databases/rows.js', () => ({
 		}
 	]
 }));
+vi.mock('#lib/server/standby/standby-actions.js', async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	standbyViews: () => [],
+	serverOptions: () => []
+}));
 vi.mock('#lib/server/docker/docker.js', () => ({ shownContainers: docker.list }));
 vi.mock('#lib/server/docker/docker-actions.js', () => ({ statusFor: docker.status }));
 

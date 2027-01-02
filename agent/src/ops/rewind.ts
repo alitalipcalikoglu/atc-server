@@ -2,10 +2,13 @@
 // (mysqlbinlog), so the heads of the events are read here: each says when it was written and how
 // long it is.
 import { constants } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { WAL_HISTORY, WAL_LIST_MAX, WAL_PIECE } from '../../../src/lib/shared/agent/ops/rewind.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { exec } from '../exec.ts';
 import { openFile } from '../open-file.ts';
+import { isActive } from '../os/units.ts';
 import { defineOp } from './registry.ts';
 
 const MAGIC = Buffer.from([0xfe, 0x62, 0x69, 0x6e]);
@@ -76,4 +79,88 @@ defineOp('rewind.binlogEnd', async ({ folder, from, until }) => {
 		if (over) break;
 	}
 	return last;
+});
+
+type Piece = { name: string; size: number };
+/** Regular files only: the folder is the container's own, and a link there leads anywhere. */
+async function plainFile(folder: string, name: string): Promise<(Piece & { at: number }) | null> {
+	const st = await lstat(join(folder, name)).catch(() => null);
+	return st?.isFile() ? { name, size: st.size, at: st.mtimeMs / 1000 } : null;
+}
+const sized = ({ name, size }: Piece): Piece => ({ name, size });
+
+defineOp('rewind.pieces', async ({ folder, after, since }) => {
+	const names = (await readdir(folder)).sort();
+	const all = names.filter((n) => WAL_PIECE.test(n));
+	const pieces: Piece[] = [];
+	let more = false;
+	for (const name of after === null ? all : all.filter((n) => n > after)) {
+		const piece = await plainFile(folder, name);
+		if (!piece || (after === null && pieces.length === 0 && piece.at < since)) continue;
+		if (pieces.length === WAL_LIST_MAX) {
+			more = true;
+			break;
+		}
+		pieces.push(sized(piece));
+	}
+	const histories: Piece[] = [];
+	for (const name of names.filter((n) => WAL_HISTORY.test(n))) {
+		const piece = await plainFile(folder, name);
+		if (piece) histories.push(sized(piece));
+	}
+	return { pieces, histories, more, gap: after !== null && !all.includes(after) };
+});
+
+/** What systemd runs for a fence, and the timers it may be under: one guards while the other is set. */
+const fenceUnits = (name: string): [string, string] => [
+	`atc-fence-${name}-a`,
+	`atc-fence-${name}-b`
+];
+const timerOn = (unit: string): Promise<boolean> => isActive(`${unit}.timer`);
+const timerOff = async (unit: string): Promise<void> => {
+	await exec('systemctl', ['stop', `${unit}.timer`], { timeoutMs: 30_000, okCodes: [0, 5] });
+	await exec('systemctl', ['reset-failed', `${unit}.timer`, `${unit}.service`], {
+		timeoutMs: 30_000,
+		okCodes: [0, 1, 5]
+	});
+};
+
+async function setFence(name: string, seconds: number | null): Promise<void> {
+	const [a, b] = fenceUnits(name);
+	if (seconds === null) {
+		await timerOff(a);
+		await timerOff(b);
+		return;
+	}
+	const next = (await timerOn(a)) ? b : a;
+	// the other one goes on guarding until this one is set
+	await timerOff(next);
+	await exec(
+		'systemd-run',
+		[
+			`--unit=${next}`,
+			`--on-active=${Math.max(1, Math.floor(seconds))}`,
+			'--timer-property=AccuracySec=1s',
+			'--collect',
+			'--quiet',
+			`--description=ATC Server: stops ${name}, whose lease has ended`,
+			...['--', 'docker', 'stop', '-t', '15', name]
+		],
+		{ timeoutMs: 30_000 }
+	);
+	await timerOff(next === a ? b : a);
+}
+
+/** Two servers may say at the same moment that it goes on: one timer is set after the other. */
+const turns = new Map<string, Promise<void>>();
+defineOp('docker.fence', async ({ name, seconds }) => {
+	const before = turns.get(name) ?? Promise.resolve();
+	const mine = before.catch(() => undefined).then(() => setFence(name, seconds));
+	turns.set(name, mine);
+	try {
+		await mine;
+	} finally {
+		if (turns.get(name) === mine) turns.delete(name);
+	}
+	return { ok: true as const };
 });

@@ -3,11 +3,11 @@
 // and rollout.ts, and only as far as the key that server gave allows.
 import { youngerThan } from '#lib/shared/age.js';
 import { randomUUID } from 'node:crypto';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { remoteServer } from '#lib/server/db/schema.js';
+import { dbStandby, remoteServer } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
 import { readReason, say, storeReason } from '#lib/server/notify/text.js';
@@ -193,6 +193,12 @@ export function renewKey(row: ServerRow, key: string, db: Db = getDb()): void {
 }
 
 export function removeServer(row: ServerRow, db: Db = getDb()): void {
+	const used = db
+		.select({ name: dbStandby.name })
+		.from(dbStandby)
+		.where(or(eq(dbStandby.serverId, row.id), eq(dbStandby.witnessId, row.id)))
+		.get();
+	if (used) throw new Error(m.servers_error_standby({ name: used.name }));
 	db.delete(remoteServer).where(eq(remoteServer.id, row.id)).run();
 	resolve('server.down', row.id, { title: say('server_removed', { name: row.name }) }, { db });
 }
