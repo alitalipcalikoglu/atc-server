@@ -264,7 +264,8 @@ async function setRules(): Promise<void> {
 	freeGroup = group;
 	// the addresses of containers are another app's after a start of the server: nobody on those
 	// bridges passes until the agent has looked. Between containers it is the other way round: an
-	// app that does not find its database at the start of the server may not try it again
+	// app that does not find its database at the start of the server may not try it again. What began
+	// until then with somebody it was not given ends at the first look (`apart`)
 	const atBoot = {
 		...made.walls,
 		bridges: made.walls.bridges.map((b) => ({ ...b, members: [] })),

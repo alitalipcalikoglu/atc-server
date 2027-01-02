@@ -43,7 +43,8 @@ export async function readPorts(
 			if (!pid || !(await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => null))) continue;
 			ports = portsIn(await ipJson<Inside>(['addr'], `/proc/${pid}/ns/net`), outside);
 		}
-		next.set(key, ports);
+		// one that is not connected yet is asked for again
+		if (ports.length) next.set(key, ports);
 		found.set(c.Id, ports);
 	}
 	known = next;

@@ -85,7 +85,7 @@ ${Object.entries(tmp)
 	.map(([name, value]) => `Environment="${name}=${unitValue(value)}"\n`)
 	.join(
 		''
-	)}${t.user === 'root' ? '' : 'ProtectProc=invisible\n'}ExecStartPre=-+${RECORDER} start ${t.id}
+	)}${Object.keys(tmp).length ? 'ProtectProc=invisible\n' : ''}ExecStartPre=-+${RECORDER} start ${t.id}
 ExecStart=/bin/bash ${SCRIPT_DIR}/${t.id}.sh
 ExecStopPost=-+${RECORDER} stop ${t.id}
 TimeoutStartSec=${t.timeoutSec}
@@ -95,7 +95,8 @@ Nice=10
 IOSchedulingClass=idle
 OOMScoreAdjust=900
 `;
-// ProtectProc: an account sees its own processes only, not the arguments of the others.
+// ProtectProc: the task of an app sees the app's processes only. One somebody runs under an account
+// of the server may be there to look after the processes of others.
 // `-` before the recorder: a note that cannot be written (a full disk) must not keep the task from
 // running, least of all the task that makes room. The memory of one task has a
 // ceiling of its own and the task is the first to go when memory runs out: before, a task that

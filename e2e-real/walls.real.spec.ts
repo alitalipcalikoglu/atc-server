@@ -307,11 +307,24 @@ describe.skipIf(!ready)('apps under rules', () => {
 		try {
 			start('atc-real-near', '--network', 'atc', '--cap-add', 'NET_ADMIN', ...label);
 			serving('atc-real-db', '--network', 'atc');
-			serving('atc-real-else', '--network', 'atc');
+			serving('atc-real-else', '--network', 'atc', '--label', 'atc.database=else');
 			await vi.waitFor(() => {
 				for (const n of names.slice(1)) if (inside('atc-real-near', n) !== 'ok') throw new Error(n);
 			}, 20_000);
+			// a conversation from before the limit, which goes on under it: a question after five seconds
+			const late = (host: string) =>
+				docker(
+					...['exec', '-d', 'atc-real-near', 'sh', '-c'],
+					`(sleep 5; printf 'GET / HTTP/1.0\\r\\n\\r\\n'; sleep 3) | nc ${host} 8080 > /tmp/${host}`
+				);
+			late('atc-real-db');
+			late('atc-real-else');
 			await hold(['atc-real-db']);
+			const heard = (host: string) =>
+				docker('exec', 'atc-real-near', 'cat', `/tmp/${host}`).includes('hello');
+			await vi.waitFor(() => expect(heard('atc-real-db')).toBe(true), 20_000);
+			// regression: a database it was not given went on answering what had begun before
+			expect(heard('atc-real-else')).toBe(false);
 			expect(inside('atc-real-near', 'atc-real-db')).toBe('ok');
 			expect(inside('atc-real-near', 'atc-real-else')).toBe('no');
 			expect(inside('atc-real-near', ONE)).toBe('ok');

@@ -4,9 +4,9 @@
 // (agent/src/ops/walls.ts).
 import { eq, isNotNull, or } from 'drizzle-orm';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
-import { mentionedDatabases } from '#lib/server/databases/rows.js';
+import { containerNameFor, mentionedDatabases } from '#lib/server/databases/rows.js';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
-import { app, database, stack } from '#lib/server/db/schema.js';
+import { app, stack } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
 import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
 import { storedEnv } from '#lib/server/platform/stored-env.js';
@@ -29,21 +29,20 @@ const inTurn = oneAtATime();
 export const destinations = (stored: string | null): Destination[] =>
 	storedList(stored ?? '[]', () => []).flatMap((line) => parseDestination(line) ?? []);
 
-const ITEM = /^(db|app|stack|port):(.+)$/;
+const ITEM = /^(db|app|stack|port|container):(.+)$/;
 export const reachItems = (stored: string | null): ReachItem[] =>
 	storedList(stored ?? '[]', () => []).filter((x): x is ReachItem => ITEM.test(x));
 
-/** The services behind the items, as the agent knows them; one that is gone is left out. */
+/** The services behind the items, as the agent knows them; an app that is gone is left out. */
 function nearOf(items: readonly ReachItem[], db: Db): NonNullable<Target['near']> {
 	const near = { ports: [] as number[], containers: [] as string[], stacks: [] as string[] };
 	for (const item of new Set(items)) {
 		const [, kind, id = ''] = ITEM.exec(item) ?? [];
 		if (kind === 'stack') near.stacks.push(id);
 		if (kind === 'port') near.ports.push(Number(id));
-		if (kind === 'db') {
-			const row = db.select().from(database).where(eq(database.id, id)).get();
-			if (row) near.containers.push(row.containerName);
-		}
+		if (kind === 'container') near.containers.push(id);
+		// by its name, there or not: one that is brought back is open at once
+		if (kind === 'db') near.containers.push(containerNameFor(id));
 		if (kind === 'app') {
 			const row = db.select({ port: app.port }).from(app).where(eq(app.id, id)).get();
 			if (row) near.ports.push(row.port);

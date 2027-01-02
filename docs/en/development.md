@@ -10,7 +10,7 @@ For people who change ATC Server's code. What the product does is in the other d
 | `src/routes/api/v1` | The REST API. It calls the same functions as the pages. |
 | `src/lib/components/ui` | shadcn-svelte components. They are not changed by hand. |
 | `src/lib/components/app` | The panel's own components (header, card, table, confirmation window…). |
-| `src/lib/components/<topic>` | Topic components that more than one page uses: `account`, `apps`, `backup`, `disk`, `dns`, `docker`, `files`, `journal`, `notify`, `pwa`, `search`, `service`, `store`, `system`, `terminal`, `update`, `usage`, `vpn`. |
+| `src/lib/components/<topic>` | Topic components that more than one page uses: `account`, `apps`, `backup`, `disk`, `dns`, `docker`, `files`, `journal`, `notify`, `pwa`, `search`, `service`, `store`, `system`, `terminal`, `update`, `usage`, `vpn`, `walls`. |
 | `server` | The Node entry that starts the panel (`server/index.mjs`): address check, body limit, the visitor's address, the terminal's WebSocket connection. It is not built. Security starts here. |
 | `src/lib/server` | The panel's business rules, one folder for each topic. In the root there are only the settings, the log and the encryption that everyone uses. |
 | `src/lib/server/agent` | The client that connects to the agent, and those that answer in its place in tests. |
@@ -18,7 +18,7 @@ For people who change ATC Server's code. What the product does is in the other d
 | `src/lib/server/platform` | Shared parts that have no topic: jobs, the scheduler, queues, form and error answers, the audit log. |
 | `src/lib/server/panel` | The panel itself: update, maintenance, address, search, home page. |
 | `src/lib/server/host` | The server: files, disks, services, tasks, terminal, measurements. |
-| `src/lib/server/<topic>` | `apps`, `sites`, `docker`, `images` (an app from a Dockerfile in a repository), `databases`, `backup`, `git`, `mail`, `depot` (the backup service), `servers`, `vpn`, `dns`, `notify`, `store`, `uptime`, `security`, `auth`, `caddy`. |
+| `src/lib/server/<topic>` | `apps`, `sites`, `docker`, `images` (an app from a Dockerfile in a repository), `databases`, `backup`, `git`, `mail`, `depot` (the backup service), `servers`, `vpn`, `dns`, `notify`, `store`, `uptime`, `security`, `auth`, `caddy`, `walls` (where the apps may connect to). |
 | `src/lib/server/db` | The database schema (`schema.ts`). The migrations are in `drizzle/`. |
 | `src/lib/shared` | Pure code that the panel and the agent use together. |
 | `src/lib/*.ts` | Pure code that the panel server and the pages use together: types, constants, rules. The requests that a page makes to the panel are in a separate file. |

@@ -4645,6 +4645,7 @@
 	"reach_option_db": "{name} (veritabanı)",
 	"reach_option_app": "{name} (uygulama)",
 	"reach_option_stack": "{name} (Docker yığını)",
+	"reach_option_container": "{name} (kapsayıcı)",
 	"reach_option_port": "Port {port}",
 	"reach_saved_limited": "Uygulama yalnız seçtiğiniz servislere bağlanır",
 	"reach_saved_open": "Uygulama sunucudaki bütün servislere bağlanabilir",

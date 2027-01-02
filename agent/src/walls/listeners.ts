@@ -16,7 +16,7 @@ export type Listener = {
 export type Closed = Omit<Listener, 'uid'>;
 
 /** UDP knows no listening: a port from here on is the near end of somebody's question. */
-const EPHEMERAL = 32_768;
+export const EPHEMERAL = 32_768;
 
 /** The bytes of an address as /proc tells them: words of four, each the other way round. */
 function addressOf(hex: string): string {
@@ -25,6 +25,9 @@ function addressOf(hex: string): string {
 	const groups = Array.from({ length: 8 }, (_, i) => `${bytes[i * 2]}${bytes[i * 2 + 1]}`);
 	return groups.map((g) => parseInt(g, 16).toString(16)).join(':');
 }
+
+/** `::ffff:` in front of an IPv4 address: what is sent there is an IPv4 packet. */
+const MAPPED = `${'0'.repeat(16)}FFFF0000`;
 
 /** The listening sockets in the text of /proc/net/tcp, tcp6, udp or udp6. */
 export function listenersIn(text: string, proto: Proto): Listener[] {
@@ -37,8 +40,9 @@ export function listenersIn(text: string, proto: Proto): Listener[] {
 			const [hex = '', portHex = ''] = local.split(':');
 			const port = parseInt(portHex, 16);
 			if (st !== state || !port || (proto === 'udp' && port >= EPHEMERAL)) return [];
-			const address = /^0+$/.test(hex) ? null : addressOf(hex);
-			return [{ v6: hex.length === 32, address, port, proto, uid: Number(uid) }];
+			const own = hex.startsWith(MAPPED) ? hex.slice(MAPPED.length) : hex;
+			const address = /^0+$/.test(own) ? null : addressOf(own);
+			return [{ v6: own.length === 32, address, port, proto, uid: Number(uid) }];
 		});
 }
 
@@ -68,12 +72,21 @@ export function closedTo(
 	published: readonly Published[],
 	given: { ports: readonly number[]; isGiven: (p: Published) => boolean }
 ): Closed[] {
-	const open = new Set(given.ports);
-	for (const p of published) if (p.address === null || given.isGiven(p)) open.add(p.port);
+	const picked = new Set(given.ports);
+	// the very place that is public or given: another program may have the same number elsewhere
+	const open = (c: Closed): boolean =>
+		picked.has(c.port) ||
+		published.some(
+			(p) =>
+				p.port === c.port &&
+				p.proto === c.proto &&
+				p.address === c.address &&
+				(p.address === null || given.isGiven(p))
+		);
 	const own = listeners.filter((l) => l.uid === uid);
 	const closed = new Map<string, Closed>();
 	const close = (c: Closed): void => {
-		if (!open.has(c.port)) closed.set(key(c), c);
+		if (!open(c)) closed.set(key(c), c);
 	};
 	for (const { uid: owner, ...l } of listeners) {
 		if (owner === uid) continue;

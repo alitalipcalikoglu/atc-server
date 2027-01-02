@@ -30,6 +30,8 @@ export type Published = {
 };
 /** The network the panel puts its databases on, and every app that wants one of them. */
 const PANEL_NETWORK = 'atc';
+/** On every container of a database of the panel. */
+const DATABASE_LABEL = 'atc.database';
 
 /** Stopped containers too: the networks they come back to are theirs. */
 export const readDocker = async (): Promise<DockerView> => ({
@@ -170,7 +172,7 @@ export const behindPorts = (view: DockerView, targets: readonly Target[]): Conta
 ];
 
 function sharedBridge(
-	{ network, device, members }: Bridge,
+	{ network, device, members, named }: Bridge,
 	targets: readonly Target[],
 	ports: ReadonlyMap<string, readonly Port[]>
 ): SharedBridge {
@@ -191,16 +193,41 @@ function sharedBridge(
 			...config.flatMap((c) => c.Gateway ?? [])
 		].sort();
 	};
+	const limit = (number: number | null) =>
+		number !== null && network.Name === PANEL_NETWORK ? targets[number]?.near : undefined;
+	const may = (from: Member, to: Member): boolean => {
+		const near = limit(from.number);
+		return (
+			!near ||
+			to.number === from.number ||
+			isGiven(near)({ container: nameOf(to.container), project: projectOf(to.container) })
+		);
+	};
+	/** A database answers and never begins; an app under rules begins only where it may. */
+	const apartOf = (m: Member): string[] =>
+		members
+			.filter((o) => !may(m, o) && (o.container.Labels?.[DATABASE_LABEL] || !may(o, m)))
+			.flatMap((o) => o.addresses)
+			.sort();
 	return {
 		device,
 		subnets: config.flatMap((c) => c.Subnet ?? []),
+		limited: [...named].some((n) => Boolean(limit(n))),
 		members: members
 			.flatMap((m) => {
 				const port = ports
 					.get(m.container.Id)
 					?.find((p) => p.addresses.some((a) => m.addresses.includes(a)))?.port;
 				return port
-					? [{ port, number: m.number, addresses: [...m.addresses].sort(), near: nearOf(m.number) }]
+					? [
+							{
+								port,
+								number: m.number,
+								addresses: [...m.addresses].sort(),
+								near: nearOf(m.number),
+								apart: apartOf(m)
+							}
+						]
 					: [];
 			})
 			.sort((a, b) => a.port.localeCompare(b.port))

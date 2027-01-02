@@ -1,5 +1,6 @@
 // An app put back with its process, port and tasks.
 import {
+	world,
 	KEY,
 	OTHER_KEY,
 	real,
@@ -148,6 +149,22 @@ describe('an app', () => {
 		expect(getApp('shop', db)?.name).toBe('Current');
 		// its site never lost the link
 		expect(getSite('home', db)?.appId).toBe('shop');
+	});
+	// regression: the limit of the copy stayed in force on an app that has none
+	it('has the limits of before again when the restore is taken back', async () => {
+		createApp(input('shop'), db);
+		db.update(app)
+			.set({ egress: null, reach: null, currentRelease: '/srv/apps/shop/releases/9' })
+			.run();
+		saved.update(app).set({ egress: '[]' }).run();
+		const given: number[] = [];
+		world.seen = (op, params) => {
+			if (op === 'walls.apply') given.push((params as { targets: unknown[] }).targets.length);
+		};
+		const fails = { ...ok, app: () => Promise.reject(new Error('does not start')) };
+		await expect(place('app', 'shop', { runners: fails })).rejects.toThrow('does not start');
+		expect(given[0]).toBe(1);
+		expect(given.at(-1)).toBe(0);
 	});
 	// regression: an app that was broken before the restore could not be started again on its
 	// old release either; that step failed for ever, and the journal it kept refused every restore

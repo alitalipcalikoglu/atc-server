@@ -1,5 +1,5 @@
 // Sites and apps out of an opened backup: folder, record and what is linked to them.
-import { keepLimits, wallsFirst } from '#lib/server/walls/limits.js';
+import { followWalls, keepLimits, wallsFirst } from '#lib/server/walls/limits.js';
 import { ownsProcess } from '#lib/server/apps/app-names.js';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
 import type { Undo } from '#lib/server/backup/undo.js';
@@ -374,6 +374,8 @@ async function putApp(
 	await provisionApp(row, a);
 	// before it starts: what it may reach came back with its record
 	await wallsFirst(keepLimits(row, current), emit, db, a);
+	// it may have another port now, which apps that were given it have to find
+	followWalls(db, a);
 	if (release !== null) {
 		const commit = live[0]?.commit ?? liveCommit(id, 'app', archive.db);
 		if (!hasRelease) emit(`-- ${m.restore_note_fetch()}`);

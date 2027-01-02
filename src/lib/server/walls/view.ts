@@ -89,9 +89,9 @@ function serviceAt(
 		const project = stacks
 			.filter((s) => container.startsWith(`${s}-`))
 			.sort((a, b) => b.length - a.length)[0];
-		if (project) return `stack:${project}`;
+		return project ? `stack:${project}` : `container:${container}`;
 	}
-	const other = container === null ? apps.find((x) => x.port === port) : undefined;
+	const other = apps.find((x) => x.port === port);
 	return other ? `app:${other.id}` : `port:${port}`;
 }
 
@@ -115,6 +115,11 @@ export function reachView(
 	const otherPorts = namedPorts.filter(
 		(n) => ![...named, ...services.apps].some((x) => x.port === n)
 	);
+	const refused = new Set(
+		view.limited
+			? status.refused.filter((r) => own(r) && r.near).map((r) => serviceAt(r, services))
+			: []
+	);
 	const options = [
 		...services.databases.map((d) => ({
 			value: `db:${d.id}` as const,
@@ -126,16 +131,18 @@ export function reachView(
 			.map((x) => ({ value: `app:${x.id}` as const, label: m.reach_option_app({ name: x.name }) })),
 		...services.stacks
 			.filter((s) => kind === 'app' || s !== row.id)
-			.map((s) => ({ value: `stack:${s}` as const, label: m.reach_option_stack({ name: s }) }))
+			.map((s) => ({ value: `stack:${s}` as const, label: m.reach_option_stack({ name: s }) })),
+		// the panel keeps no list of these: the ones that were picked or knocked at
+		...[...new Set([...items, ...refused])]
+			.filter((v) => v.startsWith('container:'))
+			.map((value) => ({
+				value,
+				label: m.reach_option_container({ name: value.slice('container:'.length) })
+			}))
 	].filter((o) => !open.has(o.value));
 	const labelOf = (value: ReachItem): string =>
 		options.find((o) => o.value === value)?.label ??
 		m.reach_option_port({ port: value.slice(value.indexOf(':') + 1) });
-	const refused = new Set(
-		view.limited
-			? status.refused.filter((r) => own(r) && r.near).map((r) => serviceAt(r, services))
-			: []
-	);
 	return {
 		...view,
 		kind,
@@ -148,8 +155,6 @@ export function reachView(
 		],
 		refused: [...refused]
 			.filter((v) => !items.includes(v) && !open.has(v))
-			// a stack is given databases and stacks only: a port would have no place in its form
-			.filter((v) => kind === 'app' || options.some((o) => o.value === v))
 			.map((value) => ({ value, label: labelOf(value) }))
 	};
 }

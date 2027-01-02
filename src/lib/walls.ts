@@ -20,8 +20,11 @@ export type EgressView = {
 	refused: string[];
 };
 
-/** A service of this server: `db:<id>`, `app:<id>`, `stack:<name>` or `port:<number>`. */
-export type ReachItem = `${'db' | 'app' | 'stack' | 'port'}:${string}`;
+/**
+ * A service of this server: `db:<id>`, `app:<id>`, `stack:<name>`, `port:<number>`, or a container
+ * that is none of these: `container:<name>`.
+ */
+export type ReachItem = `${'db' | 'app' | 'stack' | 'port' | 'container'}:${string}`;
 export type ReachView = Pick<EgressView, 'id' | 'limited' | 'error' | 'open'> & {
 	kind: 'app' | 'stack';
 	options: { value: ReachItem; label: string }[];

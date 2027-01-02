@@ -241,3 +241,36 @@ test('a copy that is missing, damaged or too new changes nothing', () => {
 	s.run(SWITCH(s));
 	assert.match(s.state('hand').error, /pre-update-x\.db$/);
 });
+
+// regression: the rules of the newer release stayed with nobody to keep them, and the older one found
+// no DNS account
+test('an older release is left no rules it cannot keep, and its DNS account where it looks for it', () => {
+	const s = server();
+	const copy = s.at('var/backups/atc-server/pre-update-x.db');
+	assert.equal(s.run(`${SWITCH(s)} --database ${copy}`).status, 0, s.log('hand'));
+	const db = new Database(s.at('var/lib/atc-server/panel.db'));
+	db.exec(`CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
+		CREATE TABLE dns_account (id TEXT, kind TEXT, token_enc TEXT, zones TEXT, checked_at TEXT, created_at TEXT);
+		INSERT INTO dns_account VALUES ('b', 'hetzner', 'two', '[]', 'x', '2027-02'), ('a', 'cloudflare', 'one', '["a.test"]', 'y', '2027-01');`);
+	db.close();
+	const walls = s.at('var/lib/atc-walls');
+	mkdirSync(walls);
+	const uninstall = s.at('opt/atc-server/releases/1.0.0/install/uninstall.sh');
+	writeFileSync(uninstall, 'nft delete table inet atc_walls\n');
+	// one that knows the rules keeps them
+	assert.equal(s.run(SWITCH(s, 'same')).status, 0, s.log('same'));
+	assert.ok(existsSync(walls));
+	writeFileSync(uninstall, '');
+	assert.equal(s.run(SWITCH(s, 'older')).status, 0, s.log('older'));
+	assert.ok(!existsSync(walls));
+	assert.match(s.log('older'), /cannot limit where the apps connect/);
+	const after = s.db();
+	const value = after.prepare("SELECT value FROM setting WHERE key = 'dns_provider'").pluck().get();
+	after.close();
+	assert.deepEqual(JSON.parse(value), {
+		kind: 'cloudflare',
+		tokenEnc: 'one',
+		zones: ['a.test'],
+		checkedAt: 'y'
+	});
+});

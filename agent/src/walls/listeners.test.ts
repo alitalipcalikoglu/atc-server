@@ -22,6 +22,15 @@ it('reads who listens from what the kernel tells', () => {
 		[true, '0:0:0:0:0:0:0:1', 22],
 		[true, null, 80]
 	]);
+	// regression: an IPv4 address in the clothes of IPv6 was closed for IPv6, where nobody knocks
+	const mapped =
+		HEAD +
+		line('0000000000000000FFFF00000100007F:0FA3', '0A', 7) +
+		line('0000000000000000FFFF000000000000:0FA4', '0A', 7);
+	expect(listenersIn(mapped, 'tcp').map((l) => [l.v6, l.address, l.port])).toEqual([
+		[false, '127.0.0.1', 4003],
+		[false, null, 4004]
+	]);
 	// the near end of a question is no service
 	const udp = HEAD + line('0100007F:0035', '07', 0) + line('00000000:D431', '07', 5);
 	expect(listenersIn(udp, 'udp').map((l) => l.port)).toEqual([53]);
@@ -82,6 +91,16 @@ it('closes the port of a container unless it was given, and none that is open to
 		expect(ports(501, l, docker)).toEqual(['4 127.0.0.1 5433']);
 		expect(ports(501, l, docker, { container: 'atc-db-shop' })).toEqual([]);
 	}
+});
+
+// regression: a given or public port of a container opened the same number everywhere
+it('opens the very place that was given, not its number', () => {
+	const given = { container: 'atc-db-shop' };
+	const docker = [container(5433, 'atc-db-shop', '10.0.0.1'), container(587, 'mail', null)];
+	const others = [on(502, 5433), on(502, 587)];
+	expect(ports(501, others, docker, given)).toEqual(['4 127.0.0.1 587', '4 127.0.0.1 5433']);
+	const udp = { ...on(502, 587, null), proto: 'udp' as const };
+	expect(ports(501, [udp], docker, given)).toEqual(['4 * 587']);
 });
 
 it('finds the port of the bridge a container sits behind', () => {

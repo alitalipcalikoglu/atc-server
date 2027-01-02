@@ -2,7 +2,7 @@
 // the panel's own: neither ufw nor Docker writes there, and neither's reload takes it away. What the
 // table drops is dropped, whatever the other tables say. Pure: what is known comes in, text goes out.
 import { disjoint, parseRange, rangeText } from '../../../src/lib/shared/walls.ts';
-import type { Closed } from './listeners.ts';
+import { EPHEMERAL, type Closed } from './listeners.ts';
 
 export const TABLE = 'atc_walls';
 /** The blocked destinations of an app are kept this long, so many of them. */
@@ -31,11 +31,15 @@ export type WalledBridge = {
 export type SharedBridge = {
 	device: string;
 	subnets: readonly string[];
+	/** An app there is limited, whether or not one of its containers runs yet. */
+	limited: boolean;
 	members: readonly {
 		port: string;
 		number: number | null;
 		addresses: readonly string[];
 		near: readonly string[] | null;
+		/** Those that never begin a conversation with it either: also what goes on with them ends. */
+		apart: readonly string[];
 	}[];
 };
 export type Walls = {
@@ -172,6 +176,21 @@ function heldToAddress(port: string, addresses: readonly string[]): string[] {
 
 /** TCP that begins a conversation: what answers one is free. */
 const BEGINS = 'tcp flags & (syn | ack) == syn';
+/** UDP to a service; what goes from a service to a port from there on answers a question. */
+const UDP_ASKS = `udp dport < ${EPHEMERAL}`;
+const UDP_ANSWERS = `udp sport < ${EPHEMERAL} udp dport >= ${EPHEMERAL} accept`;
+
+/** Nobody begins from a port nobody knows: a container that starts waits for the next look. */
+function unknownWaits({ device, subnets, members }: SharedBridge): string[] {
+	const known = members.length
+		? ` iifname != ${list(members.map((m) => JSON.stringify(m.port)))}`
+		: '';
+	return [BEGINS, UDP_ASKS].flatMap((what) =>
+		matchAddresses('daddr', subnets, `${what} drop`).map(
+			(l) => `meta ibrname ${JSON.stringify(device)}${known} ${l}`
+		)
+	);
+}
 
 /**
  * The table of the bridges: what goes from one container to another on the same network never
@@ -190,7 +209,11 @@ function bridgeTable(shared: readonly SharedBridge[]): string[] {
 				'meta l4proto tcp reject with tcp reset',
 				'drop'
 			]),
-			...chain(`near_${n}`, [`${BEGINS} goto closed_${n}`, `meta l4proto udp goto closed_${n}`])
+			...chain(`near_${n}`, [
+				`${BEGINS} goto closed_${n}`,
+				UDP_ANSWERS,
+				`meta l4proto udp goto closed_${n}`
+			])
 		]),
 		...chain('between', [
 			'type filter hook prerouting priority -300; policy accept;',
@@ -200,16 +223,12 @@ function bridgeTable(shared: readonly SharedBridge[]): string[] {
 					...(m.near
 						? [
 								...matchAddresses('daddr', m.near, 'accept'),
+								...matchAddresses('daddr', m.apart, `goto closed_${m.number}`),
 								...matchAddresses('daddr', b.subnets, `goto near_${m.number}`)
 							].map((l) => `iifname ${JSON.stringify(m.port)} ${l}`)
 						: [])
 				]),
-				...(b.members.some((m) => m.near)
-					? matchAddresses('daddr', b.subnets, `${BEGINS} drop`).map(
-							(l) =>
-								`meta ibrname ${JSON.stringify(b.device)} iifname != ${list(b.members.map((m) => JSON.stringify(m.port)))} ${l}`
-						)
-					: [])
+				...(b.limited ? unknownWaits(b) : [])
 			])
 		]),
 		'}'

@@ -5756,6 +5756,7 @@
 	"reach_option_db": "{name} (database)",
 	"reach_option_app": "{name} (app)",
 	"reach_option_stack": "{name} (Docker stack)",
+	"reach_option_container": "{name} (container)",
 	"reach_option_port": "Port {port}",
 	"reach_saved_limited": "The app connects only to the services you picked",
 	"reach_saved_open": "The app can connect to every service on this server",

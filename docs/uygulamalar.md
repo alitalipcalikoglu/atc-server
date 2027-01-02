@@ -151,7 +151,7 @@ Her uygulamanın kendi sunucu hesabı vardır; klasörünü, süreçlerini ve ge
 - **Dağıtım adımları** da (`npm install` gibi) aynı sınırın içindedir.
 - **Geçici dosyalar**: uygulama `TMPDIR` değişkeniyle kendi klasöründeki `tmp` klasörünü alır. On gün kullanılmayan dosya silinir. Bu değişkene bakmadan doğrudan `/tmp` klasörüne yazan bir programın dosyalarını öbür hesaplar okuyabilir.
 - **Süreçler**: eski bir sürümden güncellediyseniz süreçler, **Sunucu › Güncellemeler** sayfasında pm2 yenilenince gizlenir. Sunucu bir LXC kapsayıcısıysa systemd bu ayarı kapatmış olabilir; o zaman yalnız dağıtım adımları için geçerlidir.
-- **Kapsanmayanlar**: yığın olmadan açılan kapsayıcılar ve sunucuya elle kurulan programlar sınırlanmaz. Bunlar başkalarına ulaşabilir; sınırlı uygulamalar onlara yalnız izinle ulaşır.
+- **Kapsanmayanlar**: yığın olmadan açılan kapsayıcılar ve sunucuya elle kurulan programlar sınırlanmaz. Bunlar başkalarına ulaşabilir; sınırlı uygulamalar onlara yalnız izinle ulaşır. Yığınsız bir kapsayıcı listede ilk reddedilen denemeden sonra adıyla görünür.
 
 ### Zamanlanmış komutlar
 

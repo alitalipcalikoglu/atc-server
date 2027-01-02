@@ -166,6 +166,8 @@ export async function call(op: string, params: unknown, opts?: unknown): Promise
 	world.seen?.(op, params);
 	world.calls.push(op);
 	switch (op) {
+		case 'walls.status':
+			return { state: 'on' };
 		case 'fs.realpath':
 			return {
 				paths: (params as { paths: string[] }).paths.map((p) => world.leads[p] ?? p),

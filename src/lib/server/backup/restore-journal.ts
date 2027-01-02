@@ -3,7 +3,7 @@
 // reverse: the folders that were set aside come back, the half-copied ones go, the records are the
 // old ones again and the web server follows. Steps that are not data (containers, a database to
 // provision again) are named in a notification for the admin to look at.
-import { followWalls, wallsFirst } from '#lib/server/walls/limits.js';
+import { applyWalls, followWalls } from '#lib/server/walls/limits.js';
 import { stopAndRemove } from '#lib/server/docker/container-ops.js';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
 import { MAIL_STACK } from '#lib/shared/mail-stack.js';
@@ -165,8 +165,11 @@ export async function takeBack(
 				return kept;
 			});
 			kept(`${step.table} ${step.id}`, columns ?? []);
-			// before the steps that start it again: the limits it has now
-			if (step.table === 'app') await wallsFirst(getApp(step.id, db) ?? {}, emit, db, a);
+			// before the steps that start it again: the limits it has now, or none any more
+			if (step.table === 'app')
+				await applyWalls(db, a).catch((err: unknown) =>
+					emit(`!! the limits of the apps are not as they were yet: ${errMessage(err)}`)
+				);
 			return;
 		}
 		case 'panel':

@@ -202,7 +202,11 @@ describe('which services of the server an app may use', () => {
 				kind: 'app',
 				target: 'app-api',
 				allow: null,
-				near: { ports: [4002, 6379, 5433, 6390], containers: ['atc-db-main'], stacks: ['shop'] }
+				near: {
+					ports: [4002, 6379, 5433, 6390],
+					containers: ['atc-db-gone', 'atc-db-main'],
+					stacks: ['shop']
+				}
 			}
 		]);
 	});
@@ -216,6 +220,12 @@ describe('which services of the server an app may use', () => {
 		noteReach('blog', [yaml, ''], db);
 		noteReach('blog', [yaml], db);
 		expect(stackOf('blog').reach).toBe('["db:main","db:other"]');
+	});
+
+	// regression: a database that was deleted and brought back stayed closed to who had picked it
+	it('keeps a picked database by its name while it is gone, and takes a container as it is', async () => {
+		await saveLimit('stack', 'blog', 'reach', ['db:gone', 'container:alone'], db, agent);
+		expect(given.at(-1)?.[0]?.near?.containers).toEqual(['atc-db-gone', 'alone']);
 	});
 
 	it('are shown with what it knocked at in vain, by name', async () => {
@@ -265,7 +275,11 @@ describe('which services of the server an app may use', () => {
 			{ ...own, address: '172.18.0.8', port: 80, container: 'shop-web-1' }
 		];
 		const view = reachView('stack', row, status, services, []);
-		expect(view.refused.map((r) => r.value)).toEqual(['stack:shop']);
-		expect(view.options.map((o) => o.value)).toEqual(['stack:shop']);
+		// regression: a container of no stack was refused without a word, and could not be picked
+		expect(view.refused.map((r) => r.value)).toEqual(['container:alone', 'stack:shop']);
+		expect(view.options.map((o) => o.value)).toEqual(['stack:shop', 'container:alone']);
+		const picked = { ...row, reach: '["container:alone"]' };
+		const after = reachView('stack', picked, { ...status, refused: [] }, services, []);
+		expect(after.given).toEqual(['container:alone']);
 	});
 });
