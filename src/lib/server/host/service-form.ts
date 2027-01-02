@@ -20,7 +20,9 @@ export async function serviceActionHandler(event: RequestEvent) {
 	requireSudo(event);
 	const parsed = await parseForm(event.request, schema);
 	if (!parsed.data) return refused('service', m.services_error_invalid());
-	const { unit: name, verb: action } = parsed.data;
+	const { verb: action } = parsed.data;
+	// named as systemd does before anything asks what may be done with it
+	const name = parsed.data.unit.includes('.') ? parsed.data.unit : `${parsed.data.unit}.service`;
 	let after: Awaited<ReturnType<typeof serviceAction>> | undefined;
 	return guarded(
 		event,

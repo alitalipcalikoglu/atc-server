@@ -161,6 +161,12 @@ describe('REST API v1: a server that is run from another one', () => {
 		expect((await ask('POST', 'services/a@b.service/stop'))[0]).toBe(200);
 		state.asked = [];
 		expect((await ask('POST', 'services/atc-panel.service/stop'))[0]).toBe(400);
+		// regression: without its suffix the panel's own name passed, and so did the end of the server
+		for (const unit of ['atc-panel', 'nginx', 'poweroff.target', 'a.timer'])
+			expect(await ask('POST', `services/${unit}/stop`), unit).toEqual([
+				400,
+				{ error: 'invalid_path' }
+			]);
 		expect(state.asked).toEqual([]);
 		expect(await ask('POST', 'services/a b/stop')).toEqual([400, { error: 'invalid_path' }]);
 	});

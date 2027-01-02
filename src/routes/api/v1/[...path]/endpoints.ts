@@ -173,12 +173,14 @@ const containerAction = (action: 'start' | 'stop' | 'restart'): Endpoint => ({
 		runFormAction(event, containerActionAction, '/docker', {}, { id: params.id, action })
 });
 
+/** As the list names them: a target or a timer is no service, and could turn the server off. */
+const serviceName = z.object({ name: unitName.regex(/^[^/]+\.service$/) }).strict();
 const serviceVerb = (verb: 'start' | 'stop' | 'restart'): Endpoint => ({
 	method: 'POST',
 	path: `/services/{name}/${verb}`,
 	scope: 'services:write',
 	summary: `${verb[0].toUpperCase()}${verb.slice(1)} a service of the system`,
-	params: z.object({ name: unitName }).strict(),
+	params: serviceName,
 	response: actionResult,
 	handle: ({ event, params }) =>
 		runFormAction(event, serviceActionHandler, '/server', {}, { unit: params.name, verb })

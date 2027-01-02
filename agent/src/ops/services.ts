@@ -149,10 +149,12 @@ async function getService(name: string) {
 
 defineOp('service.get', ({ name }) => getService(name));
 
-const PROTECTED_UNITS = new Set(['atc-agent.service']);
+const PROTECTED_UNITS = new Set(['atc-agent.service', 'atc-panel.service']);
 
 defineOp('service.action', async ({ name, action }) => {
 	const unit = unitSuffix(name);
+	// a target could turn the server off, and it is no service
+	if (!unit.endsWith('.service')) throw new AgentError('bad_request', `${unit} is no service`);
 	if (PROTECTED_UNITS.has(unit) && action !== 'restart')
 		throw new AgentError('forbidden', `${unit} cannot be ${action}ed from the panel`);
 	if (action === 'enable' || action === 'disable') {
