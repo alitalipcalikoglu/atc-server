@@ -65,6 +65,25 @@ async function pids(n: number): Promise<number[]> {
 
 describe.skipIf(!ready)('a hosted app on the real agent', () => {
 	let uid = 0;
+	/** What `cmd` prints as a step of a deploy of the app. */
+	const step = async (cmd: string): Promise<string> => {
+		const lines: string[] = [];
+		await agent.call(
+			'job.runSteps',
+			{
+				...{ lockKey: 'atc-real-test', user, cwd: dir, env: {}, path: ['/usr/bin', '/bin'] },
+				steps: [{ name: 'look', cmd: 'sh', args: ['-c', cmd], timeoutMs: 20_000, okCodes: [0] }],
+				...{ stopOnError: true, output: 'all' as const }
+			},
+			{
+				onEvent: (event: string, data: unknown) => {
+					const l = data as { stream?: string; line?: string };
+					if (event === 'log' && l.stream === 'out') lines.push(l.line ?? '');
+				}
+			}
+		);
+		return lines.join('\n');
+	};
 	beforeAll(async () => {
 		const made = await agent.call('users.create', {
 			name: user,
@@ -205,6 +224,30 @@ describe.skipIf(!ready)('a hosted app on the real agent', () => {
 			rmSync(home, { recursive: true, force: true });
 		}
 	}, 180_000);
+
+	it('shows an app no process and no temporary file of the others', async () => {
+		// what the running app itself sees, and a step of its deploy
+		writeFileSync(
+			join(dir, 'releases/1/server.cjs'),
+			`const { readdirSync, statSync } = require('node:fs');
+			const owners = new Set(readdirSync('/proc').filter((n) => /^[0-9]+$/.test(n))
+				.flatMap((n) => { try { return [statSync('/proc/' + n).uid]; } catch { return []; } }));
+			require('node:http').createServer((q, r) => { r.setHeader('connection', 'close');
+				r.end(JSON.stringify({ uid: process.getuid(), pid: process.pid, owners: [...owners],
+					tmp: process.env.TMPDIR })); }).listen(process.env.PORT, '127.0.0.1');`
+		);
+		await start({ instances: 1, execMode: 'fork' });
+		await expect
+			.poll(async () => ((await ask()) as { owners?: number[] } | null)?.owners, {
+				timeout: 20_000
+			})
+			.toEqual([uid]);
+		expect(await ask()).toMatchObject({ tmp: `${dir}/tmp` });
+		const seen = await step('stat -c %u /proc/[0-9]* 2>/dev/null | sort -u; echo "$TMPDIR"');
+		expect(seen.split('\n')).toEqual([String(uid), `${dir}/tmp`]);
+		expect(lstatSync(`${dir}/tmp`).mode & 0o7777).toBe(0o700);
+		expect(lstatSync(`${dir}/tmp`).uid).toBe(uid);
+	});
 
 	it('stops every instance', async () => {
 		await agent.call('pm2.action', { name: user, action: 'stop' }, { timeoutMs: 60_000 });

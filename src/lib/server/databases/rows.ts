@@ -114,6 +114,17 @@ export const recordedPorts = (db: Db = getDb()): number[] =>
 export function listDatabases(db: DbOrTx = getDb()): DatabaseRow[] {
 	return db.select().from(database).orderBy(database.name).all();
 }
+/** The databases these texts name: by the container, or by the port given out. */
+export const mentionedDatabases = (texts: readonly string[], db: DbOrTx = getDb()): DatabaseRow[] =>
+	listDatabases(db).filter((d) =>
+		texts.some(
+			(v) =>
+				new RegExp(`(^|[^\\w-])${d.containerName}($|[^\\w-])`).test(v) ||
+				(d.port !== null &&
+					(v === String(d.port) ||
+						new RegExp(`(127\\.0\\.0\\.1|localhost):${d.port}($|\\D)`).test(v)))
+		)
+	);
 /** `{id, name}` of every managed database, for pickers and labels. */
 export function listDatabaseNames(db: Db = getDb()): { id: string; name: string }[] {
 	return db

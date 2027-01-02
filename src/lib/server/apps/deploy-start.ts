@@ -17,6 +17,7 @@ import { deleteProcess, ownProcessNames } from '#lib/server/apps/app-account.js'
 import { standbyName, standbyPort } from '#lib/server/apps/standby.js';
 import type { Db } from '#lib/server/db/index.js';
 import { INSTALL_DIR } from '#lib/shared/paths.js';
+import { wallsFirst } from '#lib/server/walls/limits.js';
 import { withoutPm2Names } from '#lib/shared/pm2-env.js';
 
 /**
@@ -91,6 +92,8 @@ export function makeStarter({
 				emit(`-- removing ${stale}`);
 				await deleteProcess(stale, agent);
 			}
+		// its variables may name another database than when the deploy began
+		await wallsFirst(row, emit, db, agent);
 		const userEnv = appEnv(row);
 		const taken = new Set(
 			[userEnv, ...plan.entries.map((e) => e.env)].flatMap((e) => withoutPm2Names(e).dropped)

@@ -353,7 +353,10 @@ test('the limit on where the apps connect goes with the panel, which followed it
 	assert.equal(r.status, 0, r.out);
 	assert.ok(!existsSync(join(r.root, unit)));
 	assert.ok(!existsSync(join(r.root, 'var/lib/atc-walls')));
-	assert.match(r.out, /çıkış trafiği sınırı kalktı|outgoing traffic of the apps is gone/);
+	assert.match(
+		r.out,
+		/bağlanabileceğini sınırlayan kurallar kalktı|limited where the apps connect to are gone/
+	);
 	// a server without one hears nothing of it
-	assert.doesNotMatch(run(['--yes']).out, /çıkış trafiği sınırı|outgoing traffic of the apps/);
+	assert.doesNotMatch(run(['--yes']).out, /bağlanabileceğini sınırlayan|limited where the apps/);
 });

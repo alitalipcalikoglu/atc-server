@@ -82,7 +82,7 @@
 			{:else if t === 'networks'}
 				<NetworksTab networks={data.networks} bind:active />
 			{:else if t === 'stacks'}
-				<StacksTab stacks={data.stacks} egress={data.egress} bind:active />
+				<StacksTab stacks={data.stacks} walls={data.walls} bind:active />
 			{:else if data.status}
 				<SettingsTab status={data.status} registries={data.registries} bind:active />
 			{/if}

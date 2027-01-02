@@ -270,6 +270,8 @@ export const app = sqliteTable('app', {
 	zeroDowntime: integer('zero_downtime', { mode: 'boolean' }).notNull().default(false),
 	/** JSON array of the destinations it may connect to (lib/shared/walls.ts); null = anywhere. */
 	egress: text('egress'),
+	/** JSON array of the other services of this server it may reach (lib/walls.ts); null = all. */
+	reach: text('reach'),
 	/** Release directory currently linked as `current`. */
 	currentRelease: text('current_release'),
 	/**
@@ -628,6 +630,8 @@ export const stack = sqliteTable('stack', {
 	copiesAt: text('copies_at'),
 	/** JSON array of the destinations its containers may connect to; null = anywhere. */
 	egress: text('egress'),
+	/** JSON array of the other services of this server it may reach (lib/walls.ts); null = all. */
+	reach: text('reach'),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });

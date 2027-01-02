@@ -275,8 +275,8 @@
 | 263 | Biten işten sonuca, güncellemede kesintisiz panel | bitti (2027-01-02, 1.95.3; kapanış beklemesi 1.95.4) |
 | 264 | Uzun sistem testi, bölünmüş betiklerle | sürüyor |
 | 265 | Birden çok DNS hesabı | bitti (2027-01-02) |
-| 266 | Uygulama başına çıkış trafiği | bekliyor |
-| 267 | Kiracı ayrımı | bekliyor |
+| 266 | Uygulama başına çıkış trafiği | bitti (2027-01-02) |
+| 267 | Kiracı ayrımı | bitti (2027-01-02) |
 | 268 | Veritabanını istenen ana döndürme | bekliyor |
 | 269 | Merkezi çoklu sunucu yönetimi | bekliyor |
 | 270 | Veritabanı kümesi ve otomatik devralma | bekliyor |

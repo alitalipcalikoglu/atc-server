@@ -8,11 +8,12 @@ import * as m from '#lib/paraglide/messages.js';
 import {
 	destinationText,
 	MAX_DESTINATIONS,
+	MAX_NEAR,
 	parseDestination,
 	type Destination,
 	type WallKind
 } from '#lib/shared/walls.js';
-import { hasRecord, saveEgress } from './egress.js';
+import { destinationLines, hasRecord, reachItems, saveLimit } from './limits.js';
 
 const form = z
 	.object({
@@ -52,7 +53,43 @@ export const egressAction =
 			kind === 'app' ? 'apps' : 'docker',
 			{ log: 'egress.save', as: 'egress' },
 			id,
-			() => saveEgress(kind, id, allow),
-			{ allow: allow?.map(destinationText) ?? 'all' }
+			() => saveLimit(kind, id, 'egress', allow && destinationLines(allow)),
+			{ allow: allow ? destinationLines(allow) : 'all' }
+		);
+	};
+
+const reachForm = z
+	.object({
+		id: z.string().min(1).max(100),
+		limited: bool,
+		given: z.string().max(40_000).default(''),
+		ports: z.string().max(1000).default('')
+	})
+	.strict();
+
+export const reachAction =
+	(kind: WallKind) =>
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const p = await parseForm(event.request, reachForm);
+		if (!p.data) return invalid('reach', m.error_form_invalid(), p.fieldErrors);
+		const { id, limited } = p.data;
+		if (!hasRecord(kind, id)) return invalid('reach', m.egress_error_gone());
+		const ports = p.data.ports.split(/[\s,]+/).filter(Boolean);
+		const wrong = ports.find((x) => !/^\d{1,5}$/.test(x) || Number(x) < 1 || Number(x) > 65_535);
+		if (limited && wrong !== undefined) {
+			const said = m.reach_error_port({ port: wrong.slice(0, 20) });
+			return invalid('reach', said, { ports: said });
+		}
+		const picked = reachItems(JSON.stringify(p.data.given.split(',')));
+		const items = [...new Set([...picked, ...ports.map((x) => `port:${Number(x)}`)])];
+		if (items.length > MAX_NEAR) return invalid('reach', m.egress_error_many({ max: MAX_NEAR }));
+		return guarded(
+			event,
+			kind === 'app' ? 'apps' : 'docker',
+			{ log: 'reach.save', as: 'reach' },
+			id,
+			() => saveLimit(kind, id, 'reach', limited ? items : null),
+			{ given: limited ? items : 'all' }
 		);
 	};

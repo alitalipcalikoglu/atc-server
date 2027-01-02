@@ -352,7 +352,8 @@ const HOLD_NOTHING: Record<string, string> = {
 	terminal: 'attach close input list open resize',
 	undo: 'ack keep now',
 	users: 'create delete groups list setPassword setSudo',
-	vpn: 'apply install peers remove status'
+	vpn: 'apply install peers remove status',
+	walls: 'apply status'
 };
 
 // regression: an op nobody had thought about held nothing, and nothing said so

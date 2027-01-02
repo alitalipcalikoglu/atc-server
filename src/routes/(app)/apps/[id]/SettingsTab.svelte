@@ -15,8 +15,8 @@
 	import AppFields from '../AppFields.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import VpnAccessCard from '#lib/components/vpn/VpnAccessCard.svelte';
-	import EgressCard from '#lib/components/walls/EgressCard.svelte';
-	import type { EgressView } from '#lib/egress.js';
+	import WallsCards from '#lib/components/walls/WallsCards.svelte';
+	import type { WallsView } from '#lib/walls.js';
 	import type { VpnAccessView } from '#lib/vpn.js';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
@@ -29,9 +29,9 @@
 		diskUsedBytes = null,
 		quota = null,
 		vpn = null,
-		egress = null
+		walls = null
 	}: {
-		egress?: EgressView | null;
+		walls?: WallsView | null;
 		vpn?: VpnAccessView | null;
 		quota?: QuotaStatus | null;
 		app: { id: string; name: string; user: string; dir: string };
@@ -106,8 +106,8 @@
 {#if vpn}
 	<VpnAccessCard access={vpn} />
 {/if}
-{#if egress}
-	<EgressCard view={egress} action={act('egress')} />
+{#if walls}
+	<WallsCards {walls} />
 {/if}
 
 <SectionCard title={m.apps_danger_title()} description={m.apps_danger_desc()}>

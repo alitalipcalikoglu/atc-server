@@ -765,11 +765,25 @@ ownTest('creates, edits, stops and deletes a compose stack through jobs', async 
 	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(row(page, 'stack-row', 'e2e-stack')).toContainText('3/3 çalışıyor');
 	// where its containers may connect to
-	await rowMenu(row(page, 'stack-row', 'e2e-stack'), 'Çıkış trafiği…');
-	const limits = page.getByRole('dialog', { name: 'e2e-stack yığınının çıkış trafiği' });
-	await limits.getByRole('switch', { name: 'Yalnız yazdığım adreslere bağlansın' }).click();
-	await limits.getByLabel('İzin verilen adresler').fill('registry.example.test:443');
-	await limits.getByRole('button', { name: 'Uygula', exact: true }).click();
+	await rowMenu(row(page, 'stack-row', 'e2e-stack'), 'Ağ erişimi…');
+	const limits = page.getByRole('dialog', { name: 'e2e-stack yığınının ağ erişimi' });
+	// a new stack reaches only what it is given
+	await expect(
+		limits.getByRole('switch', { name: 'Yalnız seçtiğim servislere bağlansın' })
+	).toBeChecked();
+	// regression: in a low window the cards were cut and their buttons with them
+	await page.setViewportSize({ width: 390, height: 700 });
+	const applies = limits.getByRole('button', { name: 'Uygula', exact: true });
+	// the window takes its new size in an animation: scrolled again until the end is there
+	await expect(async () => {
+		await applies.last().evaluate((el) => el.scrollIntoView({ block: 'end' }));
+		await expect(applies.last()).toBeInViewport({ ratio: 1, timeout: 200 });
+	}).toPass({ timeout: 5000 });
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const egress = limits.getByTestId('egress');
+	await egress.getByRole('switch', { name: 'Yalnız yazdığım adreslere bağlansın' }).click();
+	await egress.getByLabel('İzin verilen adresler').fill('registry.example.test:443');
+	await egress.getByRole('button', { name: 'Uygula', exact: true }).click();
 	await expect(page.getByText('Çıkış trafiği sınırlandı')).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(limits).toBeHidden();

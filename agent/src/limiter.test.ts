@@ -211,7 +211,8 @@ describe('changes while old workers run', () => {
 			terminal: 'attach close input list open resize',
 			undo: 'ack keep now',
 			users: 'create groups list setPassword setSudo',
-			vpn: 'apply install peers remove status'
+			vpn: 'apply install peers remove status',
+			walls: 'apply status'
 		};
 		const known = Object.entries(GOES_ON).flatMap(([area, names]) =>
 			names.split(' ').map((n) => `${area}.${n}`)

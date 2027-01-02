@@ -9,6 +9,8 @@ export const WALL_KINDS = ['app', 'stack'] as const;
 export type WallKind = (typeof WALL_KINDS)[number];
 
 export const MAX_DESTINATIONS = 200;
+/** What one app is given of the services of this server, of each kind. */
+export const MAX_NEAR = 200;
 
 const V4 = /^(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 const NAME =
@@ -50,6 +52,17 @@ export function parseRange(text: string): Range | null {
 	return { v6: !v4, base: (value >> free) << free, bits };
 }
 
+/** The longest run of zeros of an IPv6 address as `::`, the way the kernel tells it. */
+function shortened(address: string): string {
+	const [longest = ''] = (address.match(/(?<![^:])0(?::0)+(?![^:])/g) ?? []).sort(
+		(a, b) => b.length - a.length
+	);
+	if (!longest) return address;
+	const at = `:${address}:`.indexOf(`:${longest}:`);
+	const [before, after] = [address.slice(0, at), address.slice(at + longest.length)];
+	return `${before.replace(/:$/, '')}::${after.replace(/^:/, '')}`;
+}
+
 /** The range as the rules and the panel write it. */
 export function rangeText({ v6, base, bits }: Range): string {
 	const count = v6 ? 8 : 4;
@@ -57,7 +70,7 @@ export function rangeText({ v6, base, bits }: Range): string {
 	const parts = Array.from({ length: count }, (_, i) =>
 		((base >> (width * BigInt(count - 1 - i))) & ((1n << width) - 1n)).toString(v6 ? 16 : 10)
 	);
-	const address = parts.join(v6 ? ':' : '.');
+	const address = v6 ? shortened(parts.join(':')) : parts.join('.');
 	return bits === (v6 ? 128 : 32) ? address : `${address}/${bits}`;
 }
 

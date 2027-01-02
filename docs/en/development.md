@@ -166,7 +166,7 @@ Most of the bugs in the last releases came from two jobs done at the same time o
 | Caddy's files and configuration | `caddyTurn` (`caddy/load.ts`) | waits | **not called** |
 | Requesting a certificate | `certTurn` (`sites/certs.ts`) | waits | **not called** |
 | Firewall and VPN | `firewallTurn` (`security/security.ts`) | waits | **not called** |
-| Outgoing traffic of the apps | `inTurn` (`walls/egress.ts`) | waits | **not called** |
+| What the apps may reach | `inTurn` (`walls/limits.ts`) | waits | **not called** |
 | Container registry accounts | `accountsTurn` (`docker/registry-accounts.ts`) | waits | **not called** |
 | Changing a scheduled task | `turns` (`host/task-actions.ts`) | waits | **not called** |
 | Writing the timers of the tasks | `turns` (`host/tasks.ts`, inside `syncTasks`) | waits | **not called** |

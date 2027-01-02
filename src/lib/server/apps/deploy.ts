@@ -2,6 +2,7 @@
 // run the recipe, switch the `current` symlink, (re)start pm2, check health and roll back when it
 // fails. Every server action goes through the agent; `deps` can be swapped in tests. Its parts are in
 // the `deploy-*.ts` files beside it.
+import { wallsFirst } from '#lib/server/walls/limits.js';
 import { standbyDefaults, endStandby, standIn } from '#lib/server/apps/deploy-standby.js';
 import { basename } from 'node:path';
 import { agent as realAgent } from '#lib/server/agent/client.js';
@@ -266,6 +267,7 @@ async function begin(
 async function prepare(r: Run): Promise<void> {
 	const { row, opts, d, emit, nodeBin, previous, releaseDir, root, work } = r;
 	emit(`== deploy ${opts.kind} -> ${releaseDir}`);
+	await wallsFirst(saved(r), emit, d.db, d.agent);
 	// a version picked from the repository may not be on this server yet
 	await haveNode(row.nodeVersion, d, emit, opts.signal);
 	await havePhp(row, d, emit, opts.signal);

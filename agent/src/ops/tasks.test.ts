@@ -63,6 +63,12 @@ describe('scheduled task units', () => {
 		expect(unit).toContain('Slice=system-atctask.slice');
 		expect(unit).toContain('TimeoutStartSec=3600');
 		expect(serviceUnit({ ...task, cwd: '/srv/100%' })).toContain('WorkingDirectory=/srv/100%%');
+		// the processes of the others are not its business; root's own tasks see everything
+		expect(unit).toContain('\nProtectProc=invisible\n');
+		expect(serviceUnit({ ...task, user: 'root' })).not.toContain('ProtectProc');
+		expect(serviceUnit(task, { TMPDIR: '/srv/apps/a%b/tmp' })).toContain(
+			'\nEnvironment="TMPDIR=/srv/apps/a%%b/tmp"\nProtectProc'
+		);
 		expect(timerUnit({ ...task, calendars: ['Mon *-*-* 01:00:00', '*-*-01 01:00:00'] })).toContain(
 			'OnCalendar=Mon *-*-* 01:00:00\nOnCalendar=*-*-01 01:00:00\nPersistent=true'
 		);

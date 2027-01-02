@@ -329,7 +329,7 @@ If you will give the server to someone else or install from zero, delete everyth
 sudo atc uninstall --stop-hosting
 sudo docker ps -aq | xargs -r sudo docker rm -f
 sudo docker volume ls -q | xargs -r sudo docker volume rm
-sudo rm -rf /opt/atc-server /etc/atc-server /etc/atc-vpn-guards /var/lib/atc-server \
+sudo rm -rf /opt/atc-server /etc/atc-server /etc/atc-vpn-guards /var/lib/atc-server /var/lib/atc-walls \
   /var/log/atc-server /var/cache/atc-server /var/backups/atc-server /var/backups/atc-restic \
   /root/.pm2 /etc/caddy/atc-certs /var/lib/caddy \
   /srv/apps /srv/sites /srv/site-builds /srv/stacks /srv/atc-git /etc/caddy/atc.json \

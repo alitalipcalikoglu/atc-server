@@ -131,7 +131,7 @@ Ecosystem dosyasındaki her süreç kendi günlük dosyasına yazar (`logs/<sür
 
 ### Çıkış trafiği
 
-Bir uygulama normalde internette ve ağınızda her yere bağlanabilir. Uygulamanın **Ayarlar** sekmesindeki **Çıkış trafiği** kartında **Yalnız yazdığım adreslere bağlansın** anahtarı bunu sınırlar; ele geçirilmiş bir uygulama verinizi başka bir sunucuya gönderemez. Aynı ayar Docker yığınlarında satırın menüsündeki **Çıkış trafiği…** penceresinde, depodan kurulan uygulamalarda **Ayarlar** sekmesindedir.
+Bir uygulama normalde internette ve ağınızda her yere bağlanabilir. Uygulamanın **Ayarlar** sekmesindeki **Çıkış trafiği** kartında **Yalnız yazdığım adreslere bağlansın** anahtarı bunu sınırlar; ele geçirilmiş bir uygulama verinizi başka bir sunucuya gönderemez. Aynı ayar Docker yığınlarında satırın menüsündeki **Ağ erişimi…** penceresinde, depodan kurulan uygulamalarda **Ayarlar** sekmesindedir.
 
 - **Adresler**: her satıra bir ad (`api.example.com`), bir IP adresi ya da bir aralık (`10.0.0.0/8`). Sonuna `:443` eklenirse yalnız o port açılır. Joker ad (`*.example.com`) yazılamaz. IPv4 ve IPv6 birlikte sınırlanır.
 - **Etkilenmeyenler**: ziyaretçilere verilen yanıtlar, ad çözümleme (DNS), bu sunucudaki veritabanları ve servisler, aynı yığının kapsayıcıları ve dağıtım adımları (`npm install` gibi). Uygulamanın kendi başlattığı komutlar ve zamanlanmış görevleri sınırın içindedir.
@@ -141,6 +141,17 @@ Bir uygulama normalde internette ve ağınızda her yere bağlanabilir. Uygulama
 - **Kapsanmayanlar**: sunucunun kendi ağını ya da başka bir yığının ağını kullanan kapsayıcılar sınırlanamaz; kart bunların adını yazar. Yığın olmadan tek başına açılan kapsayıcıda bu ayar yoktur; onu yığın olarak açın.
 
 Kurallar sunucu yeniden başlayınca uygulamalardan önce kurulur. Panel kaldırılırsa sınırlar da kalkar. İlk sınırda `nftables` paketi kurulur.
+
+### Sunucudaki servisler
+
+Her uygulamanın kendi sunucu hesabı vardır; klasörünü, süreçlerini ve geçici dosyalarını öbür uygulamalar göremez. **Ayarlar** sekmesindeki **Sunucudaki servisler** kartı da öbür uygulamaların ve veritabanlarının portlarını kapatır. Yeni eklenen uygulamada ve yığında **Yalnız seçtiğim servislere bağlansın** açık gelir; daha önce eklenmiş olanlar eskisi gibi her şeye ulaşır, sınırı siz açarsınız.
+
+- **Kendiliğinden açık olanlar**: uygulamanın kendi portları, bu sunucudaki siteler (80 ve 443), ad çözümleme ve ortam değişkenlerinde adı geçen veritabanları ile `localhost:6379` gibi yazılmış portlar. Yığında, compose dosyası ya da `.env` bir veritabanının adını taşıyorsa kaydedince o veritabanı listeye eklenir.
+- **Öbür servisler**: listeden seçin. Panelin tanımadığı bir programın portunu **Öbür portlar** alanına yazın. Son bir günde reddedilenler kartta yazar; tıklayınca eklenir.
+- **Dağıtım adımları** da (`npm install` gibi) aynı sınırın içindedir.
+- **Geçici dosyalar**: uygulama `TMPDIR` değişkeniyle kendi klasöründeki `tmp` klasörünü alır. On gün kullanılmayan dosya silinir. Bu değişkene bakmadan doğrudan `/tmp` klasörüne yazan bir programın dosyalarını öbür hesaplar okuyabilir.
+- **Süreçler**: eski bir sürümden güncellediyseniz süreçler, **Sunucu › Güncellemeler** sayfasında pm2 yenilenince gizlenir. Sunucu bir LXC kapsayıcısıysa systemd bu ayarı kapatmış olabilir; o zaman yalnız dağıtım adımları için geçerlidir.
+- **Kapsanmayanlar**: yığın olmadan açılan kapsayıcılar ve sunucuya elle kurulan programlar sınırlanmaz. Bunlar başkalarına ulaşabilir; sınırlı uygulamalar onlara yalnız izinle ulaşır.
 
 ### Zamanlanmış komutlar
 

@@ -1,6 +1,7 @@
 // Apps built from the Dockerfile of a repository: each is a stack of one service whose image is made
 // on this server. The stack is what runs (docker/stacks.ts); this keeps where its image comes from
 // and how the container is started, and writes the compose file from it.
+import { noteReach } from '#lib/server/walls/limits.js';
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -105,6 +106,7 @@ export function saveSettings(name: string, s: ImageSettings, db: Db = getDb()): 
 		.set({ ...columns(s), updatedAt: new Date().toISOString() })
 		.where(eq(imageApp.stack, name))
 		.run();
+	noteReach(name, Object.values(s.env), db);
 }
 export function saveSource(name: string, source: GitSource, db: Db = getDb()): void {
 	db.update(imageApp)
@@ -126,8 +128,9 @@ export function insertImageApp(
 	const at = { createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
 	return db.transaction((tx) => {
 		tx.insert(stack)
-			.values({ name, dir: `${STACKS_DIR()}/${name}`, ...at })
+			.values({ name, dir: `${STACKS_DIR()}/${name}`, reach: '[]', ...at })
 			.run();
+		noteReach(name, Object.values(settings.env), tx);
 		return tx
 			.insert(imageApp)
 			.values({ stack: name, source: JSON.stringify(source), ...columns(settings), ...at })

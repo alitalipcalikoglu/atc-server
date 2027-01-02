@@ -33,19 +33,18 @@
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import EgressForm from '#lib/components/walls/EgressForm.svelte';
-	import { act } from '#lib/action-url.js';
-	import type { EgressView } from '#lib/egress.js';
+	import WallsCards from '#lib/components/walls/WallsCards.svelte';
+	import type { WallsView } from '#lib/walls.js';
 	import { href } from '#lib/href.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		stacks,
-		egress,
+		walls,
 		active = $bindable(null)
 	}: {
 		stacks: readonly StackSummary[];
-		egress: Record<string, EgressView>;
+		walls: Record<string, WallsView>;
 		active: ActiveDocker;
 	} = $props();
 
@@ -61,7 +60,7 @@
 
 	/** The stack whose outgoing traffic is open in a window. */
 	let limits = $state<string | null>(null);
-	const limitsView = $derived(limits === null ? undefined : egress[limits]);
+	const limitsView = $derived(limits === null ? undefined : walls[limits]);
 	let query = $state(addressQuery());
 </script>
 
@@ -71,7 +70,7 @@
 		{#if s.containers.some((c) => c.imageUpdate)}
 			<StatusBadge tone="info" text={m.docker_image_update()} />
 		{/if}
-		{#if egress[s.name]?.limited}
+		{#if walls[s.name]?.egress.limited}
 			<StatusBadge tone="info" text={m.egress_badge()} />
 		{/if}
 	</RowTitle>
@@ -152,7 +151,7 @@
 					disabled={stackTargets(s).length === 0}
 					onselect={() => (active = { kind: 'addSite', targets: stackTargets(s) })}
 				/>
-				{#if egress[s.name]}
+				{#if walls[s.name]}
 					<RowMenuItem
 						icon={ShieldIcon}
 						label={m.egress_menu()}
@@ -199,10 +198,11 @@
 	<Dialog.Content size="md">
 		{#if limitsView}
 			<Dialog.Header>
-				<Dialog.Title>{m.egress_window_title({ name: limitsView.id })}</Dialog.Title>
-				<Dialog.Description>{m.egress_desc()}</Dialog.Description>
+				<Dialog.Title>{m.egress_window_title({ name: limitsView.egress.id })}</Dialog.Title>
+				<Dialog.Description>{m.reach_window_desc()}</Dialog.Description>
 			</Dialog.Header>
-			<EgressForm view={limitsView} action={act('egress')} />
+			<!-- a block of its own: the cards shrank to the height of the window and lost their buttons -->
+			<div class="grid min-w-0 gap-4"><WallsCards walls={limitsView} /></div>
 		{/if}
 	</Dialog.Content>
 </Dialog.Root>

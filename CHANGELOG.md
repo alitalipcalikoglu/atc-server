@@ -7,7 +7,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Eklenenler
 
 - **Birden çok DNS hesabı.** **Ayarlar › DNS** sekmesine aynı ya da farklı sağlayıcılardan 20 hesaba kadar eklenir. Her alan adının kaydı ve joker sertifikası, alan adının bulunduğu hesapta açılır. Hesaplardan biri yanıt vermezse öbürlerinin alan adları etkilenmez. Bugünkü bağlantınız ilk hesap olarak durur.
-- **Uygulama başına çıkış trafiği.** Bir uygulamanın ya da Docker yığınının nereye bağlanabileceği artık sınırlanabilir: yalnız yazdığınız adlar, IP adresleri ve aralıklar. Listede olmayan bütün bağlantılar reddedilir ve son bir günde reddedilenler kartta görünür; tıklayınca listeye eklenir. Ziyaretçilere verilen yanıtlar, bu sunucudaki veritabanları ve dağıtım adımları etkilenmez. Node ve PHP uygulamalarında **Ayarlar** sekmesinde, yığınlarda satırın menüsündedir.
+- **Uygulama başına çıkış trafiği.** Bir uygulamanın ya da Docker yığınının nereye bağlanabileceği artık sınırlanabilir: yalnız yazdığınız adlar, IP adresleri ve aralıklar. Listede olmayan bütün bağlantılar reddedilir ve son bir günde reddedilenler kartta görünür; tıklayınca listeye eklenir. Ziyaretçilere verilen yanıtlar, bu sunucudaki veritabanları ve dağıtım adımları etkilenmez. Node ve PHP uygulamalarında **Ayarlar** sekmesinde, yığınlarda satırın menüsündeki **Ağ erişimi…** penceresindedir.
+- **Uygulamalar birbirinden ayrıldı.** Yeni eklenen bir uygulama ya da yığın, bu sunucudaki veritabanlarından ve öbür uygulamalardan yalnız seçtiklerinize bağlanır. Ortam değişkenlerinde adı geçen veritabanları ve `localhost:6379` gibi yazılmış portlar kendiliğinden açıktır. Uygulamalar birbirinin süreçlerini görmez ve geçici dosyaları kendi klasörlerinde durur. Daha önce eklediğiniz uygulamaların erişimi değişmez; sınırı **Ayarlar** sekmesindeki **Sunucudaki servisler** kartından açarsınız. Süreçlerin gizlenmesi için güncellemeden sonra pm2'yi bir kez yenileyin.
 
 ### Düzeltmeler
 

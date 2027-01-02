@@ -40,8 +40,8 @@ import { accountOptions } from '#lib/server/apps/source-input.js';
 import { createSiteAction } from '#lib/server/sites/site-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
-import { egressAction } from '#lib/server/walls/actions.js';
-import { stackEgress } from '#lib/server/walls/egress.js';
+import { egressAction, reachAction } from '#lib/server/walls/actions.js';
+import { stackWalls } from '#lib/server/walls/view.js';
 import { pageReads } from '#lib/server/platform/reads.js';
 
 const TABS = ['containers', 'images', 'volumes', 'networks', 'stacks', 'settings'] as const;
@@ -80,7 +80,7 @@ export const load: PageServerLoad = async (event) => {
 	};
 	return forReader(event, {
 		tab,
-		egress: tab === 'stacks' ? await stackEgress() : {},
+		walls: tab === 'stacks' ? await stackWalls() : {},
 		status,
 		unread: reads.error,
 		// the list of the tab did not come: the tab draws no "nothing here"
@@ -96,6 +96,7 @@ export const load: PageServerLoad = async (event) => {
 
 export const actions: Actions = {
 	egress: egressAction('stack'),
+	reach: reachAction('stack'),
 	install: installAction,
 	addRegistry: addRegistryAction,
 	removeRegistry: removeRegistryAction,

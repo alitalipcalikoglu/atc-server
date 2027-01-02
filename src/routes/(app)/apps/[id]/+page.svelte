@@ -165,7 +165,7 @@
 					diskUsedBytes={data.disk?.usedBytes ?? null}
 					quota={data.quota}
 					vpn={data.vpn}
-					egress={data.egress}
+					walls={data.walls}
 				/>
 			{/if}
 		{/snippet}

@@ -7,8 +7,8 @@ describe('a written destination', () => {
 		['  API.Example.com.:443 ', 'api.example.com', 443],
 		['203.0.113.7:5432', '203.0.113.7', 5432],
 		['10.1.2.3/8', '10.0.0.0/8', null],
-		['2001:db8::1', '2001:db8:0:0:0:0:0:1', null],
-		['[2001:db8::/32]:443', '2001:db8:0:0:0:0:0:0/32', 443],
+		['2001:db8::1', '2001:db8::1', null],
+		['[2001:db8::/32]:443', '2001:db8::/32', 443],
 		['xn--rnek-5qa.com.tr', 'xn--rnek-5qa.com.tr', null]
 	])('%s', (line, host, port) => {
 		const d = parseDestination(line);
@@ -45,5 +45,5 @@ it('keeps of several ranges the widest, for IPv4 and IPv6 apart', () => {
 			parseRange(t)!
 		)
 	);
-	expect(kept.map(rangeText)).toEqual(['0:0:0:0:0:0:0:0/0', '10.0.0.0/8', '11.0.0.1']);
+	expect(kept.map(rangeText)).toEqual(['::/0', '10.0.0.0/8', '11.0.0.1']);
 });

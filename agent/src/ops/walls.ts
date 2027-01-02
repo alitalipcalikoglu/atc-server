@@ -3,7 +3,7 @@
 // containers (walls/places.ts). The rules are set again whenever one of these changes, and looked
 // at every minute: something else on the server may have emptied the tables of the kernel.
 import { errMessage } from '../../../src/lib/shared/error-message.js';
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { parseRange } from '../../../src/lib/shared/walls.ts';
 import type { OpParams, OpResult } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -16,7 +16,19 @@ import { writeDurable } from '../os/system-file.ts';
 import { forgetStarts, putUnitFiles } from '../os/units.ts';
 import { accountNamed } from '../passwd.ts';
 import { watchNames, type NameWatch } from '../walls/names.ts';
-import { placesOf, readDocker, type DockerView, type WallProblem } from '../walls/places.ts';
+import { closedTo, readListeners } from '../walls/listeners.ts';
+import {
+	behindPorts,
+	givenAddresses,
+	isGiven,
+	namesOf,
+	placesOf,
+	publishedBy,
+	readDocker,
+	type DockerView,
+	type WallProblem
+} from '../walls/places.ts';
+import { readPorts } from '../walls/ports.ts';
 import { TABLE, wallScript, type Allowed, type Walls } from '../walls/ruleset.ts';
 import { scopesWorkers, WORKER_SLICE } from '../worker.ts';
 import { installed as dockerInstalled } from './docker.ts';
@@ -34,6 +46,8 @@ const RULES = `${DIR}/rules.nft`;
 const UNIT = 'atc-walls.service';
 const UNIT_FILE = `/etc/systemd/system/${UNIT}`;
 const LOOK_MS = 60_000;
+/** Who listens on the server is looked at more often: a service somebody starts is closed at once. */
+const LISTENERS_MS = 10_000;
 
 /** The apps start with the server, maybe before the agent does: this stands before both. */
 const UNIT_TEXT = `[Unit]
@@ -58,6 +72,8 @@ let problems: WallProblem[] = [];
 let failure: string | null = null;
 /** The rules in force, as they were given. */
 let current = '';
+/** Whose the addresses of containers were at the last look. */
+let containerNames = new Map<string, string>();
 let freeGroup: string | null = null;
 let timer: NodeJS.Timeout | null = null;
 let docker: { stop: () => void } | null = null;
@@ -108,14 +124,24 @@ const readResolvers = async (): Promise<string[]> => {
 };
 
 const allowedOf = (t: Target): Allowed[] =>
-	t.allow.flatMap(({ host, port }) =>
+	(t.allow ?? []).flatMap(({ host, port }) =>
 		(isName(host) ? (names?.addresses(host) ?? []) : [host]).map((address) => ({ address, port }))
 	);
 
 const NO_DOCKER: DockerView = { containers: [], networks: [] };
 
+/** Bridges named like Docker's that are not: a container's traffic is not mistaken for theirs. */
+const otherBridges = async (): Promise<string[]> =>
+	(await readdir('/sys/class/net').catch(() => []))
+		.filter((n) => n.startsWith('br-') && !/^br-[0-9a-f]{12}$/.test(n))
+		.sort();
+
+/** Who listens on the server as it was last seen; only apps of the server itself need it. */
+let listening = '';
+const wantsListeners = (): boolean => targets.some((t) => t.kind === 'app' && t.near);
+
 async function makeWalls(): Promise<{ walls: Walls; problems: WallProblem[] }> {
-	const needsDocker = targets.some((t) => t.kind !== 'app');
+	const needsDocker = targets.some((t) => t.kind !== 'app' || t.near);
 	// a list Docker did not give fails the rules of the containers: an empty one would free them
 	const view = (await dockerInstalled())
 		? await readDocker().catch((err: unknown) => {
@@ -123,22 +149,36 @@ async function makeWalls(): Promise<{ walls: Walls; problems: WallProblem[] }> {
 				return NO_DOCKER;
 			})
 		: NO_DOCKER;
-	const places = placesOf(view, targets);
+	containerNames = namesOf(view);
+	const places = placesOf(view, targets, await readPorts(behindPorts(view, targets)));
+	const listeners = wantsListeners() ? await readListeners() : [];
+	listening = JSON.stringify(listeners);
+	const published = publishedBy(view);
 	const accounts: Walls['accounts'][number][] = [];
-	for (const [number, t] of targets.entries()) {
-		const uid = t.kind === 'app' ? (await accountNamed(t.target))?.uid : undefined;
-		if (uid) accounts.push({ uid, number });
+	for (const [number, { kind, target, near }] of targets.entries()) {
+		const uid = kind === 'app' ? (await accountNamed(target))?.uid : undefined;
+		if (!uid) continue;
+		const closed = (n: NonNullable<Target['near']>) =>
+			closedTo(uid, listeners, published, { ports: n.ports, isGiven: isGiven(n) });
+		accounts.push({
+			uid,
+			number,
+			near: near && { closed: closed(near), containers: givenAddresses(view, near) }
+		});
 	}
 	return {
 		walls: {
 			apps: targets.map((t, number) => ({
 				number,
 				label: `${t.kind} ${t.target}`,
-				allowed: allowedOf(t)
+				allowed: t.allow && allowedOf(t)
 			})),
 			accounts,
 			bridges: places.bridges,
 			allBridges: places.allBridges,
+			otherBridges: await otherBridges(),
+			shared: places.shared,
+			hadShared: await tableStands('bridge'),
 			resolvers: await readResolvers(),
 			free: scopesWorkers() ? `system.slice/${WORKER_SLICE}` : null
 		},
@@ -155,10 +195,14 @@ const groupNow = (): Promise<string | null> =>
 type Set = { set?: { name?: string; elem?: { elem?: { val?: { concat?: unknown[] } } }[] } };
 
 /** The blocked destinations in an answer of `nft -j list table`, newest rules only. */
-export function refusedIn(text: string, of: readonly Pick<Target, 'kind' | 'target'>[]): Refused[] {
+export function refusedIn(
+	text: string,
+	of: readonly Pick<Target, 'kind' | 'target'>[],
+	containers: ReadonlyMap<string, string> = new Map()
+): Refused[] {
 	const all = (JSON.parse(text) as { nftables?: Set[] }).nftables ?? [];
 	return all.flatMap(({ set }) => {
-		const number = /^seen[46]_(\d+)$/.exec(set?.name ?? '')?.[1];
+		const [, name, number] = /^(seen|near)[46]_(\d+)$/.exec(set?.name ?? '') ?? [];
 		const t = number === undefined ? undefined : of[Number(number)];
 		if (!t) return [];
 		return (set?.elem ?? []).flatMap(({ elem }) => {
@@ -166,7 +210,17 @@ export function refusedIn(text: string, of: readonly Pick<Target, 'kind' | 'targ
 			return typeof address === 'string' &&
 				typeof port === 'number' &&
 				(proto === 'tcp' || proto === 'udp')
-				? [{ kind: t.kind, target: t.target, address, port, proto }]
+				? [
+						{
+							kind: t.kind,
+							target: t.target,
+							address,
+							port,
+							proto,
+							near: name === 'near',
+							container: containers.get(address) ?? null
+						}
+					]
 				: [];
 		});
 	});
@@ -175,19 +229,20 @@ export function refusedIn(text: string, of: readonly Pick<Target, 'kind' | 'targ
 /** Takes what the kernel has listed over, before a new table begins with an empty list. */
 async function takeRefused(): Promise<Refused[]> {
 	const now = Date.now();
-	if (current) {
-		const r = await nft(['-j', 'list', 'table', 'inet', TABLE], [0, 1]).catch(() => null);
-		if (r?.code === 0)
-			for (const seen of refusedIn(r.stdout, targets))
-				refusedBefore.set(JSON.stringify(seen), { at: now, seen });
+	for (const family of current ? FAMILIES : []) {
+		const r = await nft(['-j', 'list', 'table', family, TABLE], [0, 1]).catch(() => null);
+		if (r?.code !== 0) continue;
+		for (const seen of refusedIn(r.stdout, targets, containerNames))
+			refusedBefore.set(JSON.stringify(seen), { at: now, seen });
 	}
 	for (const [key, { at }] of refusedBefore) if (now - at > DAY_MS) refusedBefore.delete(key);
 	return [...refusedBefore.values()].map((r) => r.seen);
 }
 
+const FAMILIES = ['inet', 'bridge'] as const;
 /** Whether the table stands; a tool that emptied the kernel's tables took it along. */
-const stands = async (): Promise<boolean> =>
-	(await nft(['-t', 'list', 'table', 'inet', TABLE], [0, 1])).code === 0;
+const tableStands = async (family: (typeof FAMILIES)[number]): Promise<boolean> =>
+	(await nft(['-t', 'list', 'table', family, TABLE], [0, 1])).code === 0;
 
 /** Makes the rules anew and sets them when they differ from those in force. */
 async function setRules(): Promise<void> {
@@ -199,14 +254,23 @@ async function setRules(): Promise<void> {
 	problems = made.problems;
 	const script = wallScript(made.walls);
 	const group = made.walls.free ? await groupNow() : null;
-	if (script === current && group === freeGroup && (await stands())) return;
+	if (script === current && group === freeGroup && (await tableStands('inet'))) {
+		// with a table of the bridges in the rules, that one stands as well
+		if (made.walls.hadShared || !made.walls.shared.length) return;
+	}
 	await takeRefused();
 	await load(script);
 	current = script;
 	freeGroup = group;
 	// the addresses of containers are another app's after a start of the server: nobody on those
-	// bridges passes until the agent has looked
-	const atBoot = { ...made.walls, bridges: made.walls.bridges.map((b) => ({ ...b, members: [] })) };
+	// bridges passes until the agent has looked. Between containers it is the other way round: an
+	// app that does not find its database at the start of the server may not try it again
+	const atBoot = {
+		...made.walls,
+		bridges: made.walls.bridges.map((b) => ({ ...b, members: [] })),
+		shared: [],
+		hadShared: false
+	};
 	await writeDurable(RULES, wallScript(atBoot), { mode: 0o600 });
 	await keepState();
 }
@@ -233,9 +297,17 @@ function refresh(): Promise<GuardsNow> {
 	return queued;
 }
 
+let looks = 0;
+/** Every minute, and in between when somebody began or ceased to listen. */
+async function look(): Promise<void> {
+	looks = (looks + 1) % (LOOK_MS / LISTENERS_MS);
+	if (looks === 0 || (wantsListeners() && JSON.stringify(await readListeners()) !== listening))
+		await refresh();
+}
+
 function watch(): void {
-	timer ??= setInterval(() => void refresh(), LOOK_MS).unref();
-	if (docker || !targets.some((t) => t.kind !== 'app')) return;
+	timer ??= setInterval(() => void look(), LISTENERS_MS).unref();
+	if (docker || !targets.some((t) => t.kind !== 'app' || t.near)) return;
 	docker = keepDockerGuards({
 		apply: refresh,
 		watch: {
@@ -254,14 +326,15 @@ function rest(): void {
 
 async function follow(seen?: Record<string, Record<string, number>>): Promise<void> {
 	names ??= watchNames({ changed: () => void refresh(), before: seen });
-	await names.follow(targets.flatMap((t) => t.allow.map((a) => a.host).filter(isName)));
+	await names.follow(targets.flatMap((t) => (t.allow ?? []).map((a) => a.host).filter(isName)));
 }
 
 /** Nobody is under rules any more: nothing of them stays on the server. */
 async function takeAway(): Promise<void> {
 	rest();
 	await names?.follow([]);
-	if (await hasProgram('nft')) await load(wallScript(NO_WALLS));
+	if (await hasProgram('nft'))
+		await load(wallScript({ ...NO_WALLS, hadShared: await tableStands('bridge') }));
 	await systemctl(['disable', UNIT], [0, 1, 5]).catch(() => undefined);
 	await rm(UNIT_FILE, { force: true });
 	await rm(DIR, { recursive: true, force: true });
@@ -275,6 +348,9 @@ const NO_WALLS: Walls = {
 	accounts: [],
 	bridges: [],
 	allBridges: [],
+	otherBridges: [],
+	shared: [],
+	hadShared: false,
 	resolvers: [],
 	free: null
 };
@@ -321,12 +397,20 @@ defineOp('walls.apply', async (p, ctx) => {
 
 defineOp('walls.status', async () => {
 	if (!targets.length)
-		return { state: 'off' as const, error: null, unknown: [], problems: [], refused: [] };
+		return {
+			state: 'off' as const,
+			error: null,
+			held: [],
+			unknown: [],
+			problems: [],
+			refused: []
+		};
 	const refused = await oneAtATime('walls', takeRefused);
 	const held = (r: Refused) => targets.some((t) => t.kind === r.kind && t.target === r.target);
 	return {
 		state: failure === null ? ('on' as const) : ('failed' as const),
 		error: failure,
+		held: targets.map(({ kind, target }) => ({ kind, target })),
 		unknown: names?.unknown() ?? [],
 		problems,
 		refused: refused.filter(held)

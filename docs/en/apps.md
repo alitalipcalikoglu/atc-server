@@ -131,7 +131,7 @@ The `/srv/apps/<app>` folder itself belongs to root. The app can write inside it
 
 ### Outgoing traffic
 
-By default, an app can connect anywhere on the internet and in your network. The switch **Connect only to the addresses I write** in the **Outgoing traffic** card of the app's **Settings** tab limits this. An app that was taken over then cannot send your data to another server. Docker stacks have the same setting in the **Outgoing traffic…** window of the row's menu. Apps made from a repository have it in their **Settings** tab.
+By default, an app can connect anywhere on the internet and in your network. The switch **Connect only to the addresses I write** in the **Outgoing traffic** card of the app's **Settings** tab limits this. An app that was taken over then cannot send your data to another server. Docker stacks have the same setting in the **Network access…** window of the row's menu. Apps made from a repository have it in their **Settings** tab.
 
 - **Addresses**: on each line a name (`api.example.com`), an IP address or a range (`10.0.0.0/8`). With `:443` at the end, only that port is opened. Wildcard names (`*.example.com`) cannot be written. IPv4 and IPv6 are limited together.
 - **What is not affected**: answers to visitors, name lookups (DNS), the databases and services on this server, the containers of the same stack and the steps of a deploy (such as `npm install`). The commands the app starts itself and its scheduled tasks are inside the limit.
@@ -141,6 +141,17 @@ By default, an app can connect anywhere on the internet and in your network. The
 - **What is not covered**: containers that use the network of the server itself or of another stack cannot be limited. The card names them. A container opened on its own, without a stack, does not have this setting. Open it as a stack.
 
 When the server restarts, the rules are set before the apps start. If the panel is removed, the limits go too. The first limit installs the `nftables` package.
+
+### Services on this server
+
+Every app has an account of its own on the server; the other apps cannot see its folder, its processes or its temporary files. The card **Services on this server** on the **Settings** tab also closes the ports of the other apps and databases. For a newly added app or stack **Connect only to the services I pick** is on; those added earlier reach everything as before, and you turn the limit on.
+
+- **Open by itself**: the app's own ports, the sites on this server (80 and 443), name lookups, the databases its environment variables name, and ports written like `localhost:6379`. For a stack, a database that the compose file or `.env` names is added to the list when you save.
+- **Other services**: pick them in the list. Write the port of a program the panel does not know into **Other ports**. What was refused in the last day is on the card; a click adds it.
+- **The steps of a deploy** (such as `npm install`) are inside the same limit.
+- **Temporary files**: the app gets the folder `tmp` in its own folder through the variable `TMPDIR`. A file not used for ten days is deleted. What a program writes straight into `/tmp`, without looking at this variable, other accounts can read.
+- **Processes**: if you updated from an older version, they are hidden once pm2 is renewed on the **Server › Updates** page. If the server is an LXC container, systemd may have switched this off; then it holds for the steps of a deploy only.
+- **Not covered**: containers opened without a stack and programs installed on the server by hand are not limited. They can reach others; limited apps reach them only when allowed.
 
 ### Scheduled commands
 

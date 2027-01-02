@@ -1,7 +1,7 @@
 // Compose stacks: a named directory under DATA_DIR/stacks with a compose.yaml the admin edits in the
 // panel; `docker compose` runs through the agent as a job (up/down/pull/restart), the containers
 // show up in the container list under the project label.
-import { followWalls } from '#lib/server/walls/egress.js';
+import { followWalls, noteReach, wallsFirst } from '#lib/server/walls/limits.js';
 import { youngerThan } from '#lib/shared/age.js';
 import { parseCompose } from '#lib/shared/compose-raw.js';
 import { errMessage } from '#lib/shared/error-message.js';
@@ -31,8 +31,12 @@ export const STACKS_DIR = () => `${config.DATA_DIR}/stacks`;
 export const STACK_ENV = '.env';
 export const MAX_COMPOSE_BYTES = 256 * 1024;
 export type StackVerb = 'up' | 'down' | 'update' | 'restart';
-export type StackRow = Omit<typeof stack.$inferSelect, 'copies' | 'copiesAt' | 'egress'> & {
+export type StackRow = Omit<
+	typeof stack.$inferSelect,
+	'copies' | 'copiesAt' | 'egress' | 'reach'
+> & {
 	egress?: string | null;
+	reach?: string | null;
 };
 
 export class StackError extends Error {
@@ -213,9 +217,11 @@ export async function createStack(
 		throw new StackError('exists', `stack ${name} exists`);
 	const dir = `${STACKS_DIR()}/${name}`;
 	const now = new Date().toISOString();
-	const row: StackRow = { name, dir, createdAt: now, updatedAt: now };
+	// a new stack reaches the databases it is given: those its files name, for a start
+	const row: StackRow = { name, dir, reach: '[]', createdAt: now, updatedAt: now };
 	// in the same turn as the look above: no other request comes between the two
 	db.insert(stack).values(row).run();
+	noteReach(name, [yaml, env ?? ''], db);
 	// a folder that was there before this call is somebody's: it is not removed with a refused file
 	let made = false;
 	const wrote: string[] = [];
@@ -324,6 +330,7 @@ export async function updateStack(
 	await withNewFiles(row, yaml, env, via, () => Promise.resolve());
 	free();
 	await writeCompose(row.dir, yaml, env, via);
+	noteReach(row.name, [yaml, env ?? '']);
 	getDb()
 		.update(stack)
 		.set({ updatedAt: new Date().toISOString() })
@@ -477,6 +484,7 @@ export async function startServices(
 	emit: (line: string) => void,
 	via: AgentLike = agent
 ): Promise<void> {
+	await wallsFirst(getStack(row.name), emit, undefined, via);
 	emit(`docker compose -p ${row.name} up`);
 	await composeRun(via, { project: row.name, dir: row.dir, verb: 'up' }, { emit });
 	await watchStack(row, emit, via);
@@ -510,6 +518,8 @@ async function runStack(
 		);
 	};
 	const starts = verb === 'update' || verb === 'up';
+	// the record as it is now: what was saved since this row was read counts
+	if (verb !== 'down') await wallsFirst(getStack(row.name), emit, undefined, via);
 	if (!starts) noStop();
 	if (!starts) {
 		await compose(verb);
@@ -604,7 +614,7 @@ export function deleteStack(
 			await opts.removed?.();
 			await stackHooks.removed(row.name, emit, via);
 			getDb().delete(stack).where(eq(stack.name, row.name)).run();
-			if (row.egress) followWalls(undefined, via);
+			if (row.egress || row.reach) followWalls(undefined, via);
 			emit(`Removed ${row.name}`);
 			await followContainers();
 			return { ok: true };

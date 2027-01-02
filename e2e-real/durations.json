@@ -1,6 +1,6 @@
 {
 	"accounts-contract.real.spec.ts": 2,
-	"app-isolation.real.spec.ts": 2,
+	"app-isolation.real.spec.ts": 14,
 	"backup-restore.real.spec.ts": 46,
 	"backup-stacks.real.spec.ts": 75,
 	"caddy-front.real.spec.ts": 4,
@@ -31,6 +31,7 @@
 	"terminal-groups.real.spec.ts": 1,
 	"undeletable.real.spec.ts": 30,
 	"volume-hold.real.spec.ts": 1,
+	"walls.real.spec.ts": 14,
 	"watchdog.real.spec.ts": 6,
 	"worker-leftovers.real.spec.ts": 11
 }

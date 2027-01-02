@@ -125,8 +125,9 @@ drop_walls() {
 	[ -e "$UNITS/atc-walls.service" ] || [ -d "$ROOT/var/lib/atc-walls" ] || return 0
 	drop_unit atc-walls.service
 	nft delete table inet atc_walls >/dev/null 2>&1 || true
+	nft delete table bridge atc_walls >/dev/null 2>&1 || true
 	rm -rf -- "$ROOT/var/lib/atc-walls"
-	tell "Uygulamaların çıkış trafiği sınırı kalktı: izin verilen adları panel izliyordu. Uygulamalar artık her yere bağlanabilir." "The limit on the outgoing traffic of the apps is gone: the panel followed the allowed names. The apps can connect anywhere now."
+	tell "Uygulamaların nereye bağlanabileceğini sınırlayan kurallar kalktı: izin verilen adları panel izliyordu. Uygulamalar artık her yere bağlanabilir." "The rules that limited where the apps connect to are gone: the panel followed the allowed names. The apps can connect anywhere now."
 }
 
 hosting="" yes=""
@@ -194,6 +195,8 @@ rm -f -- "$ROOT/usr/local/sbin/atc"
 
 log "ATC Server kaldırıldı. Kurulum komutunu yeniden çalıştırınca aynı yerden devam eder." "ATC Server was removed. Run the install command again to go on where you left off."
 show_vpn_rules
+# what clears the temporary folders of the apps goes with them
+[ -z "$hosting" ] || rm -f -- "$ROOT/etc/tmpfiles.d/atc-apps.conf"
 if [ -z "$hosting" ]; then
 	tell "Uygulamaları çalıştıran pm2 ve Node /opt/atc-server içinde; o klasörü silmeyin. Panel olmadan yedek alınmaz ve izleme yapılmaz." "pm2 and Node, which run your apps, are in /opt/atc-server; do not delete that folder. Without the panel there are no backups and no monitoring."
 else

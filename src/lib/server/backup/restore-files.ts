@@ -1,5 +1,5 @@
 // Sites and apps out of an opened backup: folder, record and what is linked to them.
-import { wallsFirst } from '#lib/server/walls/egress.js';
+import { keepLimits, wallsFirst } from '#lib/server/walls/limits.js';
 import { ownsProcess } from '#lib/server/apps/app-names.js';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
 import type { Undo } from '#lib/server/backup/undo.js';
@@ -367,13 +367,13 @@ async function putApp(
 	await undo.add('processes', { op: 'pm2-remove', app: id }, () =>
 		current ? inAppTurn(id, () => removeProcesses(id, a)) : destroyApp(row, db, a)
 	);
-	await putRow(undo, 'record', appRecord(db), current, row);
+	await putRow(undo, 'record', appRecord(db), current, keepLimits(row, current));
 	if (!current) await putHook(ctx, 'app', id);
 	const live = hasRelease ? liveDeploy('app', id, release, archive.db) : [];
 	await replaceDeploys(ctx, 'app', id, live);
 	await provisionApp(row, a);
 	// before it starts: what it may reach came back with its record
-	await wallsFirst(row.egress ?? current?.egress ?? null, emit, db, a);
+	await wallsFirst(keepLimits(row, current), emit, db, a);
 	if (release !== null) {
 		const commit = live[0]?.commit ?? liveCommit(id, 'app', archive.db);
 		if (!hasRelease) emit(`-- ${m.restore_note_fetch()}`);

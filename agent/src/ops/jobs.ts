@@ -1,5 +1,6 @@
 // Ordered command steps run as a unix user with a clean environment; one lock per working directory so
 // two deploys of the same checkout never overlap. Output streams line by line to the caller.
+import { tmpEnv } from '../app-tmp.ts';
 import { endable } from '../endable.ts';
 import { spawn } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
@@ -235,7 +236,7 @@ defineOp('job.runSteps', async (p, ctx: OpContext) => {
 	try {
 		const uid = await resolveUser(p.user);
 		const gid = await resolveGroup(p.user);
-		const env = { ...baseEnv(p.user, p.cwd, p.path), ...p.env };
+		const env = { ...baseEnv(p.user, p.cwd, p.path), ...(await tmpEnv(p.cwd, uid)), ...p.env };
 		if (wrapsWorkers()) envFile = await writeAccountEnv(uid, { ...env, ...markEnv() });
 		for (const step of p.steps) {
 			// cancelled while it prepared, or between two steps: no further step starts

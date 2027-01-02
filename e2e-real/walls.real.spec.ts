@@ -61,8 +61,9 @@ const inside = (container: string, host: string, port = 8080) =>
 	]);
 const start = (name: string, ...more: string[]) =>
 	docker('run', '-d', '--name', name, ...more, IMAGE, 'sleep', '600');
-type Targets = Parameters<typeof runOp<'walls.apply'>>[1]['targets'];
-const apply = (targets: Targets) => runOp('walls.apply', { targets });
+type Target = Parameters<typeof runOp<'walls.apply'>>[1]['targets'][number];
+const apply = (targets: (Omit<Target, 'near'> & { near?: Target['near'] })[]) =>
+	runOp('walls.apply', { targets: targets.map((t) => ({ near: null, ...t })) });
 const status = () => runOp('walls.status', {});
 
 describe.skipIf(!ready)('apps under rules', () => {
@@ -154,7 +155,9 @@ describe.skipIf(!ready)('apps under rules', () => {
 				target: user,
 				address: TWO,
 				port: 8080,
-				proto: 'tcp'
+				proto: 'tcp',
+				near: false,
+				container: null
 			});
 		} finally {
 			local.kill();
@@ -229,6 +232,118 @@ describe.skipIf(!ready)('apps under rules', () => {
 			{ kind: 'stack', target: 'atc-real-alone', container: 'atc-real-alone', reason: 'host' }
 		]);
 	}, 60_000);
+
+	const NOTHING = { ports: [], containers: [], stacks: [] };
+	const serve = 'echo hello > /tmp/index.html; exec httpd -f -p 8080 -h /tmp';
+	/** A container with a page on port 8080. */
+	const serving = (name: string, ...more: string[]) =>
+		docker('run', '-d', '--name', name, ...more, IMAGE, 'sh', '-c', serve);
+
+	it('an app reaches its own port and what it was given, not what others have', async () => {
+		const page = `require('http').createServer((q, r) => r.end('hello')).listen(process.argv[1], '127.0.0.1')`;
+		const listen = (port: number, as: string[] = []) => {
+			const [cmd = '', ...args] = [...as, process.execPath, '-e', page, String(port)];
+			return spawn(cmd, args, { stdio: 'ignore' });
+		};
+		serving('atc-real-db', '-p', '127.0.0.1:39583:8080');
+		const own = listen(39581, ['setpriv', `--reuid=${uid}`, `--regid=${uid}`, '--clear-groups']);
+		const other = listen(39582);
+		try {
+			await vi.waitFor(() => {
+				for (const p of [39581, 39582, 39583])
+					if (asApp('127.0.0.1', p) !== 'ok') throw new Error(`${p}`);
+			}, 20_000);
+			const address = docker(
+				'inspect',
+				'-f',
+				'{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',
+				'atc-real-db'
+			).trim();
+			const all = () => [
+				asApp('127.0.0.1', 39581),
+				asApp('127.0.0.1', 39582),
+				asApp('127.0.0.1', 39583),
+				asApp(address)
+			];
+			await apply([{ kind: 'app', target: user, allow: null, near: NOTHING }]);
+			expect(all()).toEqual(['ok', 'no', 'no', 'no']);
+			// the world outside is not part of it
+			expect(asApp(ONE)).toBe('ok');
+			// a step of a deploy is the app's own code: it is held as well
+			const [cmd = '', ...args] = curl('127.0.0.1', 39583);
+			const worker = asWorker(cmd, args, { uid, gid: uid });
+			expect(attempt(worker.cmd, [...worker.args])).toBe('no');
+			expect((await status()).refused).toContainEqual({
+				kind: 'app',
+				target: user,
+				address,
+				port: 8080,
+				proto: 'tcp',
+				near: true,
+				container: 'atc-real-db'
+			});
+			const given = { ...NOTHING, containers: ['atc-real-db'] };
+			await apply([{ kind: 'app', target: user, allow: null, near: given }]);
+			expect(all()).toEqual(['ok', 'no', 'ok', 'ok']);
+			await apply([{ kind: 'app', target: user, allow: [], near: { ...NOTHING, ports: [39582] } }]);
+			expect(all()).toEqual(['ok', 'ok', 'no', 'no']);
+			expect(asApp(ONE)).toBe('no');
+		} finally {
+			own.kill();
+			other.kill();
+			quietly(() => docker('rm', '-f', 'atc-real-db'));
+		}
+	}, 120_000);
+
+	it('a stack reaches on the shared network only what it was given', async () => {
+		let made = false;
+		quietly(() => (made = docker('network', 'create', 'atc') !== ''));
+		const names = ['atc-real-near', 'atc-real-db', 'atc-real-else'];
+		const hold = (containers: string[]) =>
+			apply([
+				{ kind: 'stack', target: 'atc-real-near', allow: null, near: { ...NOTHING, containers } }
+			]);
+		const label = ['--label', 'com.docker.compose.project=atc-real-near'];
+		try {
+			start('atc-real-near', '--network', 'atc', '--cap-add', 'NET_ADMIN', ...label);
+			serving('atc-real-db', '--network', 'atc');
+			serving('atc-real-else', '--network', 'atc');
+			await vi.waitFor(() => {
+				for (const n of names.slice(1)) if (inside('atc-real-near', n) !== 'ok') throw new Error(n);
+			}, 20_000);
+			await hold(['atc-real-db']);
+			expect(inside('atc-real-near', 'atc-real-db')).toBe('ok');
+			expect(inside('atc-real-near', 'atc-real-else')).toBe('no');
+			expect(inside('atc-real-near', ONE)).toBe('ok');
+			// whoever is not held goes on as before, and reaches it
+			expect(inside('atc-real-db', 'atc-real-else')).toBe('ok');
+			expect((await status()).refused.map((r) => [r.near, r.container])).toContainEqual([
+				true,
+				'atc-real-else'
+			]);
+			// with the address of a neighbour it is nobody
+			docker('rm', '-f', 'atc-real-db');
+			const at = docker(
+				'exec',
+				'atc-real-near',
+				'sh',
+				'-c',
+				`ip -4 -o addr show eth0 | awk '{print $4}'`
+			).trim();
+			const taken = at.replace(/\d+\/(\d+)$/, '250/$1');
+			docker(
+				'exec',
+				'atc-real-near',
+				'sh',
+				'-c',
+				`ip addr del ${at} dev eth0; ip addr add ${taken} dev eth0`
+			);
+			expect(inside('atc-real-near', 'atc-real-else')).toBe('no');
+		} finally {
+			for (const n of names) quietly(() => docker('rm', '-f', n));
+			if (made) quietly(() => docker('network', 'rm', 'atc'));
+		}
+	}, 120_000);
 
 	it('leaves nothing behind when nobody is held', async () => {
 		await apply([]);

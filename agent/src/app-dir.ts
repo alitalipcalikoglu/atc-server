@@ -115,6 +115,10 @@ async function secure(dir: string, { uid, gid }: Ids, owner: number): Promise<vo
 		);
 		if (made) await lchown(path, uid, gid);
 	}
+	// its temporary files (app-tmp.ts); what the app itself put there under that name stays
+	const tmp = join(dir, 'tmp');
+	await mkdir(tmp, { mode: 0o700 }).catch(() => undefined);
+	await holdDir(tmp, uid, gid, 0o700);
 	// a deploy replaces this link as the app's account: in a sticky folder it must be its own
 	const current = await lstat(join(dir, 'current')).catch(() => null);
 	if (current?.isSymbolicLink() && current.uid !== uid)

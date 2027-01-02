@@ -69,6 +69,18 @@ export type WorkerOptions = {
  */
 let expandOption: readonly string[] = [];
 
+/**
+ * A /proc of its own, where an account sees its own processes only: in the arguments of the others
+ * may stand a password. A scope takes no such option of systemd, so the step does it itself.
+ */
+export const OWN_PROCESSES = [
+	...['unshare', '--mount', '--propagation', 'slave', '--'],
+	...['sh', '-c', 'mount -t proc -o hidepid=2 proc /proc && exec "$@"', 'sh']
+];
+let hidden = false;
+/** Whether this system lets root do that (not in every container); worker-process.ts tries it. */
+export const hideProcesses = (on: boolean): void => void (hidden = on);
+
 /** Last in the queues for the processor and the disk, first to go when memory runs out. */
 const lastInLine = (
 	cmd: string,
@@ -84,7 +96,14 @@ const lastInLine = (
 	// after the steps that need root; the environment stays as the caller made it
 	...(uid === undefined
 		? []
-		: ['setpriv', `--reuid=${uid}`, `--regid=${gid ?? uid}`, '--clear-groups', '--']),
+		: [
+				...(hidden ? OWN_PROCESSES : []),
+				'setpriv',
+				`--reuid=${uid}`,
+				`--regid=${gid ?? uid}`,
+				'--clear-groups',
+				'--'
+			]),
 	...(envFile === undefined ? [cmd, ...args] : setAndRun(envFile, cmd, args))
 ];
 

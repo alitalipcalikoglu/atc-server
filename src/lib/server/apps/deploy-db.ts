@@ -7,7 +7,7 @@ import type { AgentLike } from '#lib/server/agent/client.js';
 import { appEnv, type AppRow } from '#lib/server/apps/apps.js';
 import { type RecipeStep } from '#lib/server/apps/app-input.js';
 import { dumpDatabase } from '#lib/server/databases/dumps.js';
-import { listDatabases } from '#lib/server/databases/rows.js';
+import { mentionedDatabases } from '#lib/server/databases/rows.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import type { Db } from '#lib/server/db/index.js';
 import { follow } from '#lib/server/platform/jobs.js';
@@ -96,17 +96,7 @@ export function databaseSteps(
 // ---- saving ------------------------------------------------------------------------------------
 /** The panel's databases the app's variables point at: by container name or by the port given out. */
 export function appDatabases(row: Pick<AppRow, 'envEnc'>, db: Db): DatabaseRow[] {
-	const env = appEnv(row);
-	const values = Object.values(env);
-	return listDatabases(db).filter((d) =>
-		values.some(
-			(v) =>
-				new RegExp(`(^|[^\\w-])${d.containerName}($|[^\\w-])`).test(v) ||
-				(d.port !== null &&
-					(v === String(d.port) ||
-						new RegExp(`(127\\.0\\.0\\.1|localhost):${d.port}($|\\D)`).test(v)))
-		)
-	);
+	return mentionedDatabases(Object.values(appEnv(row)), db);
 }
 
 const KEPT = 'shared/.before-deploy';

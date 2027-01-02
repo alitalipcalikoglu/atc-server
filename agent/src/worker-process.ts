@@ -11,6 +11,8 @@ import { endLeftovers, knownMarks, leftoverSteps, workerMark } from './worker-le
 import {
 	enableWorkers,
 	holdWorkers,
+	hideProcesses,
+	OWN_PROCESSES,
 	keepArguments,
 	markWorkers,
 	sliceFile,
@@ -100,6 +102,16 @@ export async function prepareWorkers(): Promise<void> {
 		log.error({ err }, 'the slice of the background workers could not be written');
 	}
 	markWorkers(await workerMark());
+	const [own = '', ...rest] = [...OWN_PROCESSES, 'true'];
+	hideProcesses(
+		await exec(own, rest, { timeoutMs: 10_000 }).then(
+			() => true,
+			(err: unknown) => {
+				log.warn({ err }, 'the steps of a deploy see the processes of other accounts');
+				return false;
+			}
+		)
+	);
 	await clearAccountEnvs();
 	const free = endLeftovers(leftoverSteps(await knownMarks()))
 		// nobody reads a password from them any more (run-sweep.ts)

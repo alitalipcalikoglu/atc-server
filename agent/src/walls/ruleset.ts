@@ -2,6 +2,7 @@
 // the panel's own: neither ufw nor Docker writes there, and neither's reload takes it away. What the
 // table drops is dropped, whatever the other tables say. Pure: what is known comes in, text goes out.
 import { disjoint, parseRange, rangeText } from '../../../src/lib/shared/walls.ts';
+import type { Closed } from './listeners.ts';
 
 export const TABLE = 'atc_walls';
 /** The blocked destinations of an app are kept this long, so many of them. */
@@ -9,21 +10,46 @@ const SEEN = 'size 256; flags dynamic,timeout; timeout 1d;';
 
 /** An allowed address or range, on one port or on all. */
 export type Allowed = { address: string; port: number | null };
-/** One app under rules. `number` names its chain and its sets. */
-export type Walled = { number: number; label: string; allowed: readonly Allowed[] };
+/** One app under rules. `number` names its chain and its sets; `allowed` null: it goes anywhere. */
+export type Walled = { number: number; label: string; allowed: readonly Allowed[] | null };
+/** What an app on the server itself may reach there; null: everything. */
+export type Near = {
+	closed: readonly Closed[];
+	/** The addresses of containers it was given; the others are closed. */
+	containers: readonly string[];
+};
 /** A bridge of Docker with at least one container under rules. */
 export type WalledBridge = {
 	device: string;
 	/** The addresses of its running containers: under which app's rules, or none (`null`). */
 	members: readonly { address: string; number: number | null }[];
 };
+/**
+ * A bridge that an app under rules shares with others. Each container is held to its own address by
+ * the port it sits behind, and one with `near` begins a conversation only with those.
+ */
+export type SharedBridge = {
+	device: string;
+	subnets: readonly string[];
+	members: readonly {
+		port: string;
+		number: number | null;
+		addresses: readonly string[];
+		near: readonly string[] | null;
+	}[];
+};
 export type Walls = {
 	apps: readonly Walled[];
 	/** The accounts of apps that run on the server itself. */
-	accounts: readonly { uid: number; number: number }[];
+	accounts: readonly { uid: number; number: number; near: Near | null }[];
 	bridges: readonly WalledBridge[];
 	/** Every bridge of Docker: what goes from one to another stays on the server. */
 	allBridges: readonly string[];
+	/** Bridges of somebody else that Docker's are not mistaken for (`br-lan`). */
+	otherBridges: readonly string[];
+	shared: readonly SharedBridge[];
+	/** A table of the bridges was set before, and goes when none is needed. */
+	hadShared: boolean;
 	/** The name servers an app may ask. */
 	resolvers: readonly string[];
 	/** The control group of background work (path below the root), whose processes are free. */
@@ -43,7 +69,23 @@ function matchAddresses(side: 'saddr' | 'daddr', texts: readonly string[], then:
 
 const portMatch = (port: number): string => `meta l4proto { tcp, udp } th dport ${port}`;
 
-function appChain(app: Walled, resolvers: readonly string[]): string[] {
+/** Keeps what is refused in the sets `<name>4_<n>` and `<name>6_<n>`. */
+const note = (name: string, number: number): string[] =>
+	['ip', 'ip6'].map(
+		(family, i) =>
+			`meta l4proto { tcp, udp } update @${name}${i ? 6 : 4}_${number} { ${family} daddr . meta l4proto . th dport }`
+	);
+const noteSets = (name: string, number: number): string[] =>
+	['ipv4_addr', 'ipv6_addr'].map(
+		(type, i) =>
+			`	set ${name}${i ? 6 : 4}_${number} { type ${type} . inet_proto . inet_service; ${SEEN} }`
+	);
+const REFUSE = [
+	'meta l4proto tcp reject with tcp reset',
+	'reject with icmpx type admin-prohibited'
+];
+
+function appChain(app: Walled & { allowed: readonly Allowed[] }, resolvers: readonly string[]) {
 	const everywhere = app.allowed.filter((a) => a.port === null).map((a) => a.address);
 	const ports = [...new Set(app.allowed.flatMap((a) => a.port ?? []))].sort((a, b) => a - b);
 	return [
@@ -58,10 +100,36 @@ function appChain(app: Walled, resolvers: readonly string[]): string[] {
 		),
 		// what IPv6 itself needs to find a neighbour and its router
 		'icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert } accept',
-		`meta l4proto { tcp, udp } update @seen4_${app.number} { ip daddr . meta l4proto . th dport }`,
-		`meta l4proto { tcp, udp } update @seen6_${app.number} { ip6 daddr . meta l4proto . th dport }`,
-		'meta l4proto tcp reject with tcp reset',
-		'reject with icmpx type admin-prohibited'
+		...note('seen', app.number),
+		...REFUSE
+	];
+}
+
+/** What an app reaches on the addresses of the server itself: all but what is closed to it. */
+function nearChain(number: number, closed: readonly Closed[]): string[] {
+	const on = (v6: boolean, proto: Closed['proto']): string[] => {
+		const own = closed.filter((c) => c.v6 === v6 && c.proto === proto);
+		const everywhere = own.filter((c) => c.address === null).map((c) => c.port);
+		const one = own.flatMap((c) => (c.address === null ? [] : [`${c.address} . ${c.port}`]));
+		return [
+			...(everywhere.length
+				? [
+						`meta nfproto ${v6 ? 'ipv6' : 'ipv4'} ${proto} dport ${list(everywhere.map(String))} goto closed_${number}`
+					]
+				: []),
+			...(one.length
+				? [`${v6 ? 'ip6' : 'ip'} daddr . ${proto} dport ${list(one)} goto closed_${number}`]
+				: [])
+		];
+	};
+	return [
+		// names, and the sites of this server, which are open to the whole world
+		'meta l4proto { tcp, udp } th dport 53 accept',
+		'tcp dport { 80, 443 } accept',
+		...on(false, 'tcp'),
+		...on(true, 'tcp'),
+		...on(false, 'udp'),
+		...on(true, 'udp')
 	];
 }
 
@@ -89,36 +157,140 @@ function bridgeChain(b: WalledBridge, index: number, own: string): string[] {
 	]);
 }
 
+/** IPv4, IPv6 and ARP of a port with other addresses than its container's own. */
+function heldToAddress(port: string, addresses: readonly string[]): string[] {
+	const at = `iifname ${JSON.stringify(port)}`;
+	const v4 = addresses.filter((a) => !a.includes(':'));
+	const v6 = addresses.filter((a) => a.includes(':'));
+	return [
+		`${at} ip saddr != ${list(['0.0.0.0', ...v4])} drop`,
+		`${at} arp saddr ip != ${list(['0.0.0.0', ...v4])} drop`,
+		// its own address of the link, which every IPv6 device has, and none while it looks for one
+		`${at} ip6 saddr != ${list(['::', 'fe80::/10', ...v6])} drop`
+	];
+}
+
+/** TCP that begins a conversation: what answers one is free. */
+const BEGINS = 'tcp flags & (syn | ack) == syn';
+
+/**
+ * The table of the bridges: what goes from one container to another on the same network never
+ * passes the rules of the server. A container not known yet waits there as well.
+ */
+function bridgeTable(shared: readonly SharedBridge[]): string[] {
+	const near = [
+		...new Set(shared.flatMap((b) => b.members.flatMap((m) => (m.near ? [m.number!] : []))))
+	].sort((a, b) => a - b);
+	return [
+		`table bridge ${TABLE} {`,
+		...near.flatMap((n) => [
+			...noteSets('near', n),
+			...chain(`closed_${n}`, [
+				...note('near', n),
+				'meta l4proto tcp reject with tcp reset',
+				'drop'
+			]),
+			...chain(`near_${n}`, [`${BEGINS} goto closed_${n}`, `meta l4proto udp goto closed_${n}`])
+		]),
+		...chain('between', [
+			'type filter hook prerouting priority -300; policy accept;',
+			...shared.flatMap((b) => [
+				...b.members.flatMap((m) => [
+					...(m.number === null ? [] : heldToAddress(m.port, m.addresses)),
+					...(m.near
+						? [
+								...matchAddresses('daddr', m.near, 'accept'),
+								...matchAddresses('daddr', b.subnets, `goto near_${m.number}`)
+							].map((l) => `iifname ${JSON.stringify(m.port)} ${l}`)
+						: [])
+				]),
+				...(b.members.some((m) => m.near)
+					? matchAddresses('daddr', b.subnets, `${BEGINS} drop`).map(
+							(l) =>
+								`meta ibrname ${JSON.stringify(b.device)} iifname != ${list(b.members.map((m) => JSON.stringify(m.port)))} ${l}`
+						)
+					: [])
+			])
+		]),
+		'}'
+	];
+}
+
 /** Input for `nft -f`: the table as a whole, in one step. Without apps under rules, its end. */
 export function wallScript(w: Walls): string {
+	const between = [
+		...(w.hadShared || w.shared.length
+			? [`table bridge ${TABLE} {}`, `delete table bridge ${TABLE}`]
+			: []),
+		...(w.shared.length ? bridgeTable(w.shared) : [])
+	];
 	const head = [`table inet ${TABLE} {}`, `delete table inet ${TABLE}`];
-	if (!w.apps.length) return [...head, ''].join('\n');
+	if (!w.apps.length) return [...between, ...head, ''].join('\n');
 	const bridges = list(w.allBridges.map((b) => JSON.stringify(b)));
 	const own = w.allBridges.length ? bridges : '';
+	const held = new Set(w.bridges.map((b) => b.device));
+	const passes = [...w.allBridges, ...w.otherBridges].filter((b) => !held.has(b));
 	return [
+		...between,
 		...head,
 		`table inet ${TABLE} {`,
-		...w.apps.flatMap((a) => [
-			`	# ${a.label}`,
-			`	set seen4_${a.number} { type ipv4_addr . inet_proto . inet_service; ${SEEN} }`,
-			`	set seen6_${a.number} { type ipv6_addr . inet_proto . inet_service; ${SEEN} }`,
-			...chain(`app_${a.number}`, appChain(a, w.resolvers))
-		]),
+		...w.apps.flatMap(({ allowed, ...a }) =>
+			allowed === null
+				? []
+				: [
+						`	# ${a.label}`,
+						...noteSets('seen', a.number),
+						...chain(`app_${a.number}`, appChain({ ...a, allowed }, w.resolvers))
+					]
+		),
+		...w.accounts.flatMap(({ number, near }) =>
+			near === null
+				? []
+				: [
+						...noteSets('near', number),
+						...chain(`closed_${number}`, [...note('near', number), ...REFUSE]),
+						...chain(`near_${number}`, nearChain(number, near.closed)),
+						...chain(`inside_${number}`, [
+							...matchAddresses('daddr', near.containers, 'accept'),
+							`goto closed_${number}`
+						])
+					]
+		),
 		// before the addresses are rewritten for a published port: 127.0.0.1 is still 127.0.0.1 here
 		...chain('leaving', [
 			'type filter hook output priority -160; policy accept;',
+			'ct direction reply accept',
+			// the steps of a deploy too: they are the app's own code
+			...w.accounts.flatMap(({ uid, number, near }) =>
+				near === null
+					? []
+					: [
+							`oifname "lo" meta skuid ${uid} goto near_${number}`,
+							...(own ? [`oifname ${own} meta skuid ${uid} goto inside_${number}`] : [])
+						]
+			),
 			'oifname "lo" accept',
 			...(own ? [`oifname ${own} accept`] : []),
-			'ct direction reply accept',
 			...(w.free
 				? [`socket cgroupv2 level ${w.free.split('/').length} ${JSON.stringify(w.free)} accept`]
 				: []),
-			...w.accounts.map((a) => `meta skuid ${a.uid} goto app_${a.number}`)
+			...w.accounts
+				.filter((a) => w.apps.some((x) => x.number === a.number && x.allowed !== null))
+				.map((a) => `meta skuid ${a.uid} goto app_${a.number}`)
 		]),
 		...w.bridges.flatMap((b, i) => bridgeChain(b, i, own)),
 		...chain('passing', [
 			'type filter hook forward priority -10; policy accept;',
-			...w.bridges.map((b, i) => `iifname ${JSON.stringify(b.device)} goto bridge_${i}`)
+			...w.bridges.map((b, i) => `iifname ${JSON.stringify(b.device)} goto bridge_${i}`),
+			// a network Docker made a moment ago may be that of an app under rules: it waits as well
+			...(w.bridges.length
+				? [
+						...(passes.length
+							? [`iifname ${list(passes.map((b) => JSON.stringify(b)))} accept`]
+							: []),
+						'iifname "br-*" drop'
+					]
+				: [])
 		]),
 		'}',
 		''

@@ -11,11 +11,12 @@ import {
 } from '#lib/server/apps/app-input.js';
 import { dropDeploys } from '#lib/server/apps/deploy-records.js';
 import { type AppSource, sourceSchema } from '#lib/server/apps/source.js';
-import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
+import { encryptSecret } from '#lib/server/crypto.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { app, deploy, site } from '#lib/server/db/schema.js';
 import { removeUsage } from '#lib/server/host/usage.js';
 import { freeSlug, slugify } from '#lib/server/platform/slug.js';
+import { storedEnv } from '#lib/server/platform/stored-env.js';
 import { storedJson } from '#lib/server/platform/stored-list.js';
 import { removeRule } from '#lib/server/vpn/store.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
@@ -85,7 +86,7 @@ export function getApp(id: string, db: Db = getDb()): AppRow | undefined {
 }
 
 export function appEnv(row: Pick<AppRow, 'envEnc'>): Record<string, string> {
-	return envSchema.parse(JSON.parse(decryptSecret(row.envEnc)));
+	return envSchema.parse(storedEnv(row.envEnc));
 }
 
 export function appSource(row: Pick<AppRow, 'source'>): AppSource {
@@ -226,6 +227,8 @@ export function createApp(
 			user: appUser(id),
 			dir: appDir(id),
 			source: JSON.stringify(input.source),
+			// a new app reaches the services it is given; one from before goes on as it was
+			reach: '[]',
 			port: allocatePort([...rows.map((r) => r.port), ...busy]),
 			createdAt: now,
 			updatedAt: now

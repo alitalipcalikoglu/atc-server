@@ -1,3 +1,5 @@
+import { writeDurable } from './os/system-file.ts';
+import { TMP_CONF, tmpConf } from './app-tmp.ts';
 import { sweepHalf } from './half-work.ts';
 import { endHalfRestarts } from './half-restart.ts';
 import { sweepRuntimeLeftovers } from './ops/runtime.ts';
@@ -109,6 +111,9 @@ await within(
 			'not all app folders were looked at in 15 s; the rest goes on while requests are answered'
 		)
 ).catch((err: unknown) => log.error({ err }, 'app folders could not be secured'));
+await writeDurable(TMP_CONF, tmpConf(), { mode: 0o644, uid: 0, gid: 0 }).catch((err: unknown) =>
+	log.warn({ err }, 'old temporary files of the apps are not cleared')
+);
 void syncJailPorts().catch(jailNotSynced);
 void watchRemoteDisks().catch((err: unknown) => log.error({ err }, 'remote disks not watched'));
 void releaseHeldVolumes().then(

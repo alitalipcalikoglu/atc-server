@@ -1,5 +1,6 @@
 // What the panel asks of the apps under pm2: the list, start, stop, the memory they may take, and a
 // new daemon after an update. The connection is in pm2-client.ts, its rest in pm2-rest.ts.
+import { tmpEnv } from '../app-tmp.ts';
 import type { OpParams, OpResult } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { withoutPm2Names } from '../../../src/lib/shared/pm2-env.ts';
@@ -133,6 +134,7 @@ async function startApp(p: OpParams<'pm2.start'>): Promise<OpResult<'pm2.start'>
 			USER: p.user,
 			LOGNAME: p.user,
 			PATH: '/usr/local/bin:/usr/bin:/bin',
+			...(await tmpEnv(dir, uid)),
 			...withoutPm2Names(p.env).env,
 			...launchEnv
 		},

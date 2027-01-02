@@ -77,10 +77,10 @@ export const SHOTS = [
 	['docker-aglar', 'Docker › Ağlar', '/docker?tab=networks'],
 	['docker-yiginlar', 'Docker › Yığınlar', '/docker?tab=stacks'],
 	[
-		'docker-yigin-cikis-trafigi',
-		'Docker › Yığının çıkış trafiği',
+		'docker-yigin-ag-erisimi',
+		'Docker › Yığının ağ erişimi',
 		'/docker?tab=stacks',
-		['için işlemler', 'menuitem:Çıkış trafiği…']
+		['için işlemler', 'menuitem:Ağ erişimi…']
 	],
 	['docker-yigin-olustur', 'Docker › Yığın oluştur', '/docker?tab=stacks', 'Yığın oluştur…'],
 	['docker-depodan-olustur', 'Docker › Depodan oluştur', '/docker?tab=stacks', 'Depodan oluştur…'],

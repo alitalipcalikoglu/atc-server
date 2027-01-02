@@ -1,6 +1,8 @@
 // Scheduled tasks: each is a systemd service (the command, as its user, in the background-work
 // slice) started by a timer. A small recorder notes each run's start and end with systemd's
 // invocation id, so the panel can list the runs and read each one's output from the journal.
+import { resolveUser } from '../account-ids.ts';
+import { tmpEnv } from '../app-tmp.ts';
 import { shellQuote } from '../../../src/lib/shared/shell-quote.ts';
 import { writeDurable } from '../os/system-file.ts';
 import { chmod, chown, mkdir, open, readdir, readFile, rm, stat } from 'node:fs/promises';
@@ -68,7 +70,9 @@ export const taskScript = (t: Pick<TaskSpec, 'env' | 'script'>): string =>
 const unitValue = (v: string): string => v.replace(/%/g, '%%').replace(/[\r\n]/g, ' ');
 
 export const serviceUnit = (
-	t: TaskSpec
+	t: TaskSpec,
+	/** TMPDIR of the app it belongs to (app-tmp.ts). */
+	tmp: Record<string, string> = {}
 ): string => `# Written by ATC Server (Server > Scheduled tasks); changes are overwritten.
 [Unit]
 Description=ATC Server scheduled task ${t.id}
@@ -77,7 +81,11 @@ Description=ATC Server scheduled task ${t.id}
 Type=oneshot
 User=${t.user}
 WorkingDirectory=${unitValue(t.cwd)}
-ExecStartPre=-+${RECORDER} start ${t.id}
+${Object.entries(tmp)
+	.map(([name, value]) => `Environment="${name}=${unitValue(value)}"\n`)
+	.join(
+		''
+	)}${t.user === 'root' ? '' : 'ProtectProc=invisible\n'}ExecStartPre=-+${RECORDER} start ${t.id}
 ExecStart=/bin/bash ${SCRIPT_DIR}/${t.id}.sh
 ExecStopPost=-+${RECORDER} stop ${t.id}
 TimeoutStartSec=${t.timeoutSec}
@@ -87,6 +95,7 @@ Nice=10
 IOSchedulingClass=idle
 OOMScoreAdjust=900
 `;
+// ProtectProc: an account sees its own processes only, not the arguments of the others.
 // `-` before the recorder: a note that cannot be written (a full disk) must not keep the task from
 // running, least of all the task that makes room. The memory of one task has a
 // ceiling of its own and the task is the first to go when memory runs out: before, a task that
@@ -268,11 +277,12 @@ async function syncUnits(p: OpParams<'tasks.sync'>): Promise<OpResult<'tasks.syn
 			problems.push({ id: t.id, error: `user ${t.user} not found` });
 			continue;
 		}
+		const tmp = await tmpEnv(t.cwd, await resolveUser(t.user));
 		const script = `${SCRIPT_DIR}/${t.id}.sh`;
 		await writeIfChanged(script, taskScript(t), 0o640, gid);
 		// the user reads its own script (it may hold the app's secrets); nobody else does
 		await chown(script, 0, gid);
-		await writeIfChanged(unitPath(t.id, 'service'), serviceUnit(t), 0o644);
+		await writeIfChanged(unitPath(t.id, 'service'), serviceUnit(t, tmp), 0o644);
 		await writeIfChanged(unitPath(t.id, 'timer'), timerUnit(t), 0o644);
 		(t.enabled ? on : off).push(`${PREFIX}${t.id}.timer`);
 	}

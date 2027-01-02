@@ -9,10 +9,13 @@ import {
 	dockerName,
 	tcpPort
 } from './schemas.ts';
-import { MAX_DESTINATIONS, WALL_KINDS } from '../../walls.ts';
+import { MAX_DESTINATIONS, MAX_NEAR, WALL_KINDS } from '../../walls.ts';
 import { ipv4, peerStatus, VPN_MAX_DEVICES, vpnSubnet, wgKey } from '../../vpn.ts';
 
-/** An app under rules: where it may go. `target` is an account or a compose project. */
+/**
+ * An app under rules: where it may go (`allow`; null: anywhere) and what it may reach of the other
+ * services of this server (`near`; null: everything). `target` is an account or a compose project.
+ */
 const walled = z
 	.object({
 		kind: z.enum(WALL_KINDS),
@@ -20,13 +23,23 @@ const walled = z
 		allow: z
 			.array(z.object({ host: z.string().min(1).max(253), port: tcpPort.nullable() }).strict())
 			.max(MAX_DESTINATIONS)
+			.nullable(),
+		near: z
+			.object({
+				/** Ports of programs on the server itself. */
+				ports: z.array(tcpPort).max(MAX_NEAR),
+				containers: z.array(dockerName).max(MAX_NEAR),
+				stacks: z.array(dockerName).max(MAX_NEAR)
+			})
+			.strict()
+			.nullable()
 	})
 	.strict();
 
 export const networkOps = {
 	// ---- what an app may reach ---------------------------------------------------------------
 	/**
-	 * Every app that is held to written destinations, all of them at once. An app that is not named
+	 * Every app that is under rules, all of them at once. An app that is not named
 	 * goes where it likes. The agent keeps the list and sets the rules again after a start of the
 	 * server, of Docker or of a container.
 	 */
@@ -40,6 +53,8 @@ export const networkOps = {
 			/** `off`: nobody is held; `failed`: the rules are wanted and are not in force. */
 			state: z.enum(['off', 'on', 'failed']),
 			error: z.string().nullable(),
+			/** Whom the agent holds: one the panel wants held and that is not here is free. */
+			held: z.array(z.object({ kind: z.enum(WALL_KINDS), target: z.string() })),
 			/** Written names that have no address now. */
 			unknown: z.array(z.string()),
 			/** Containers the rules cannot hold, and why: on the network of the server, in that of a container of another app, on a network that is no bridge. */
@@ -58,7 +73,11 @@ export const networkOps = {
 					target: z.string(),
 					address: z.string(),
 					port: z.number().int(),
-					proto: z.enum(['tcp', 'udp'])
+					proto: z.enum(['tcp', 'udp']),
+					/** It was another service of this server, or another container on the panel's network. */
+					near: z.boolean(),
+					/** Whose address that was, for a container. */
+					container: z.string().nullable()
 				})
 			)
 		})

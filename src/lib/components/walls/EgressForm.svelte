@@ -3,15 +3,14 @@
 	// of an app, of a built image and in the window of a stack.
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
-	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
-	import { openReasons, type EgressView } from '#lib/egress.js';
+	import RefusedList from '#lib/components/walls/RefusedList.svelte';
+	import WallsNotices from '#lib/components/walls/WallsNotices.svelte';
+	import type { EgressView } from '#lib/walls.js';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.js';
@@ -24,7 +23,7 @@
 		onok: () => toast.success(limited ? m.egress_saved_limited() : m.egress_saved_open())
 	});
 	const written = $derived(allow.split('\n').map((l) => l.trim()));
-	const refused = $derived(view.refused.filter((r) => !written.includes(r)).slice(0, 20));
+	const refused = $derived(view.refused.filter((r) => !written.includes(r)));
 	const add = (line: string): void => {
 		allow = [...written.filter(Boolean), line].join('\n');
 	};
@@ -39,18 +38,7 @@
 >
 	<input type="hidden" name="id" value={view.id} />
 	<FormError message={send.error ?? undefined} />
-	{#if view.failed !== null}
-		<Notice tone="warn" title={m.egress_failed_title()}>
-			{m.egress_failed({ why: view.failed })}
-		</Notice>
-	{/if}
-	{#if view.open.length}
-		<Notice tone="warn" title={m.egress_open_title()}>
-			{#each view.open as o (o.container)}
-				<p><strong>{o.container}</strong>: {openReasons[o.reason]()}</p>
-			{/each}
-		</Notice>
-	{/if}
+	<WallsNotices {view} />
 	<SwitchField
 		id="egress-limited"
 		name="limited"
@@ -75,25 +63,7 @@
 				{m.egress_unknown({ names: view.unknown.join(', ') })}
 			</Notice>
 		{/if}
-		{#if refused.length}
-			<div class="flex min-w-0 flex-col gap-2" data-testid="egress-refused">
-				<Muted>{m.egress_refused()}</Muted>
-				<div class="flex flex-wrap gap-2">
-					{#each refused as r (r)}
-						<Button
-							variant="outline"
-							size="sm"
-							class="tap font-mono"
-							title={m.egress_refused_add({ address: r })}
-							aria-label={m.egress_refused_add({ address: r })}
-							onclick={() => add(r)}
-						>
-							<PlusIcon aria-hidden="true" />{r}
-						</Button>
-					{/each}
-				</div>
-			</div>
-		{/if}
+		<RefusedList items={refused.map((value) => ({ value, label: value }))} onadd={add} />
 	{/if}
 	<div>
 		<LoadingButton type="submit" class="tap" loading={send.busy}>

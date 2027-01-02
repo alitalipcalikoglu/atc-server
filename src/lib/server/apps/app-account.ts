@@ -14,7 +14,7 @@ import {
 import { generateDeployKey } from '#lib/server/apps/deploy-key.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { removeGone } from '#lib/server/platform/remove-files.js';
-import { followWalls } from '#lib/server/walls/egress.js';
+import { followWalls } from '#lib/server/walls/limits.js';
 import { because, retried } from '#lib/server/platform/retry.js';
 import { notThere, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
@@ -43,6 +43,8 @@ export async function provisionApp(
 	await a.call('fs.chmod', { path: `${row.dir}/shared/.ssh`, mode: 0o700, recursive: false });
 	// last: the steps above hand everything in it to the app's account
 	await a.call('apps.secure', { dir: row.dir, user: row.user });
+	// the account is known from here on: what it may reach holds before anything of the app runs
+	if (row.reach !== null || row.egress !== null) followWalls(undefined, a);
 }
 
 /** Generates the app's deploy key once and stores the public half in the source. */
@@ -134,6 +136,6 @@ async function removeNow(
 	signal?.throwIfAborted();
 	deleteAppRow(row.id, db);
 	// another app of this name later is not held to the list of this one
-	if (row.egress !== null) followWalls(db);
+	if (row.egress !== null || row.reach !== null) followWalls(db);
 	emit('removed the record');
 }

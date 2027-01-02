@@ -20,6 +20,9 @@ TasksMax=infinity
 # and none has more processes than this or takes the memory of the others
 # (agent/src/app-groups.ts)
 Delegate=cpu memory pids
+# an app sees its own processes only: in /proc stand the arguments of every program, and some take
+# passwords there. Root, and so the agent and pm2, sees all of them as before
+ProtectProc=invisible
 # no core dumps from hosted apps: a Node process that runs out of memory aborts, and where the
 # system writes dumps to files each crash left hundreds of megabytes with the app's secrets in
 # them. To debug with dumps: a drop-in (systemctl edit pm2-root) with LimitCORE=infinity, then

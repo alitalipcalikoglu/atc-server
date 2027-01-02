@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { placesOf, type DockerView } from './places.ts';
-import { wallScript } from './ruleset.ts';
+import { behindPorts, placesOf, type DockerView } from './places.ts';
+import { wallScript, type Walls } from './ruleset.ts';
 
 const id = (c: string) => c.repeat(64);
 type Container = DockerView['containers'][number];
@@ -31,7 +31,7 @@ const networks: DockerView['networks'] = [
 	{ Id: id('d'), Name: 'lan', Driver: 'macvlan' },
 	{ Id: id('e'), Name: 'host', Driver: 'host' }
 ];
-const shop = { kind: 'stack' as const, target: 'shop', allow: [] };
+const shop = { kind: 'stack' as const, target: 'shop', allow: [], near: null };
 
 it('finds the bridges of a stack with everybody on them', () => {
 	const p = placesOf(
@@ -111,9 +111,12 @@ it('writes one table in one step; the free group stands before the accounts', ()
 				]
 			}
 		],
-		accounts: [{ uid: 990, number: 0 }],
+		accounts: [{ uid: 990, number: 0, near: null }],
 		bridges: [{ device: 'shop0', members: [{ address: '172.20.0.2', number: 0 }] }],
 		allBridges: ['docker0', 'shop0'],
+		otherBridges: ['br-lan'],
+		shared: [],
+		hadShared: false,
 		resolvers: ['192.0.2.53'],
 		free: 'system.slice/system-atcworker.slice'
 	});
@@ -122,7 +125,7 @@ it('writes one table in one step; the free group stands before the accounts', ()
 	expect(lines).toContain('ip daddr { 10.0.0.0/8 } accept');
 	expect(lines).toContain('ip daddr { 203.0.113.7 } meta l4proto { tcp, udp } th dport 443 accept');
 	expect(lines).toContain(
-		'ip6 daddr { 2001:db8:0:0:0:0:0:1 } meta l4proto { tcp, udp } th dport 443 accept'
+		'ip6 daddr { 2001:db8::1 } meta l4proto { tcp, udp } th dport 443 accept'
 	);
 	expect(lines).toContain('iifname "shop0" goto bridge_0');
 	const at = (l: string) => lines.indexOf(l);
@@ -133,7 +136,98 @@ it('writes one table in one step; the free group stands before the accounts', ()
 	expect(lines[at('ip saddr { 172.20.0.2 } goto app_0') + 1]).toBe('drop');
 });
 
-it('takes the table away when nobody is held', () => {
-	const none = { apps: [], accounts: [], bridges: [], allBridges: [], resolvers: [], free: null };
-	expect(wallScript(none)).toBe('table inet atc_walls {}\ndelete table inet atc_walls\n');
+const NONE: Walls = {
+	apps: [],
+	accounts: [],
+	bridges: [],
+	allBridges: [],
+	otherBridges: [],
+	shared: [],
+	hadShared: false,
+	resolvers: [],
+	free: null
+};
+
+it('takes the tables away when nobody is held', () => {
+	const inet = 'table inet atc_walls {}\ndelete table inet atc_walls\n';
+	expect(wallScript(NONE)).toBe(inet);
+	expect(wallScript({ ...NONE, hadShared: true })).toBe(
+		`table bridge atc_walls {}\ndelete table bridge atc_walls\n${inet}`
+	);
+});
+
+// regression: a stack that came back with a network of its own was free until the agent had seen it
+it('a network Docker has just made waits while a stack is held; that of others passes', () => {
+	const p = placesOf(
+		{
+			networks: [
+				{ ...networks[2]!, Labels: { 'com.docker.compose.project': 'shop' } },
+				networks[1]!
+			],
+			containers: [
+				{
+					...container('web', { shop_default: null as never }, { project: 'shop' }),
+					State: 'exited'
+				}
+			]
+		},
+		[shop]
+	);
+	// its containers are down: the bridge is held all the same
+	expect(p.bridges).toEqual([{ device: 'shop0', members: [] }]);
+	const lines = wallScript({
+		...NONE,
+		...p,
+		apps: [{ number: 0, label: 'x', allowed: [] }],
+		otherBridges: ['br-lan']
+	})
+		.split('\n')
+		.map((l) => l.trim());
+	const at = lines.indexOf('iifname { "docker0", "br-lan" } accept');
+	expect(lines.slice(at - 1, at + 2)).toEqual([
+		'iifname "shop0" goto bridge_0',
+		'iifname { "docker0", "br-lan" } accept',
+		'iifname "br-*" drop'
+	]);
+});
+
+// regression: with a neighbour's address in its packets a held container passed as the neighbour
+it('holds each container of a shared network to its address, and to what it was given there', () => {
+	const near = { ports: [], containers: ['db'], stacks: [] };
+	const atc = {
+		...networks[0]!,
+		IPAM: { Config: [{ Subnet: '172.18.0.0/16', Gateway: '172.18.0.1' }] }
+	};
+	const on = (n: number) => ({ atc: { NetworkID: id('a'), IPAddress: `172.18.0.${n}` } });
+	const view = {
+		networks: [atc],
+		containers: [
+			container('web', on(2), { project: 'shop' }),
+			container('db', on(3)),
+			container('other', on(4))
+		]
+	};
+	const ports = new Map(
+		[2, 3, 4].map((n, i) => [
+			view.containers[i]!.Id,
+			[{ port: `veth${n}`, addresses: [`172.18.0.${n}`] }]
+		])
+	);
+	const targets = [{ ...shop, allow: null, near }];
+	expect(behindPorts(view, targets)).toHaveLength(3);
+	const p = placesOf(view, targets, ports);
+	expect(p.bridges).toEqual([]);
+	const text = wallScript({ ...NONE, ...p, apps: [{ number: 0, label: 'x', allowed: null }] });
+	const lines = text.split('\n').map((l) => l.trim());
+	for (const line of [
+		'iifname "veth2" ip saddr != { 0.0.0.0, 172.18.0.2 } drop',
+		'iifname "veth2" arp saddr ip != { 0.0.0.0, 172.18.0.2 } drop',
+		'iifname "veth2" ip daddr { 172.18.0.1, 172.18.0.2, 172.18.0.3 } accept',
+		'iifname "veth2" ip daddr { 172.18.0.0/16 } goto near_0',
+		`meta ibrname "br-${'a'.repeat(12)}" iifname != { "veth2", "veth3", "veth4" } ip daddr { 172.18.0.0/16 } tcp flags & (syn | ack) == syn drop`
+	])
+		expect(lines).toContain(line);
+	// nobody else is held, and where the app may go outside is not touched
+	expect(text).not.toContain('iifname "veth3"');
+	expect(text).not.toContain('chain app_0');
 });

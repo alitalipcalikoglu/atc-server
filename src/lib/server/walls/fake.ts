@@ -15,17 +15,21 @@ export const fakeAgent: AgentLike = {
 		return {
 			state: targets.length ? 'on' : 'off',
 			error: null,
+			held: targets.map(({ kind, target }) => ({ kind, target })),
 			unknown: targets.flatMap((t) =>
-				t.allow.map((a) => a.host).filter((h) => h.startsWith('unknown'))
+				(t.allow ?? []).map((a) => a.host).filter((h) => h.startsWith('unknown'))
 			),
 			problems: [],
-			refused: targets.map(({ kind, target }) => ({
-				kind,
-				target,
-				address: '198.51.100.20',
-				port: 443,
-				proto: 'tcp'
-			}))
+			refused: targets.flatMap(({ kind, target }) => [
+				{
+					...{ kind, target, near: false, container: null },
+					...{ address: '198.51.100.20', port: 443, proto: 'tcp' }
+				},
+				{
+					...{ kind, target, near: true, container: null },
+					...{ address: '127.0.0.1', port: 6400, proto: 'tcp' }
+				}
+			])
 		} as never;
 	}
 };

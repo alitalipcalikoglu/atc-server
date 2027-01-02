@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "2fafe0a7-ff99-4dd4-9ac4-f29d46f74a0f",
+  "id": "2c257763-b309-4f8d-ae00-fd15f4deeb65",
   "prevId": "d33914e7-adba-4fb2-a38c-7e51b017636a",
   "tables": {
     "api_key": {
@@ -334,6 +334,13 @@
         },
         "egress": {
           "name": "egress",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reach": {
+          "name": "reach",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -3680,6 +3687,13 @@
         },
         "egress": {
           "name": "egress",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reach": {
+          "name": "reach",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
