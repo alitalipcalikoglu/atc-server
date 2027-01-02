@@ -1,7 +1,8 @@
 // The addresses behind the names an app may reach. The rules know addresses only, and a large
 // service answers with other ones every minute: each name is asked again the moment its answer runs
 // out, over the same name server the apps ask, and every address seen stays allowed for a week.
-import { lookup, Resolver } from 'node:dns/promises';
+import { Resolver } from 'node:dns/promises';
+import { readFile } from 'node:fs/promises';
 import { log } from '../log.ts';
 
 const KEEP_MS = 7 * 24 * 3600_000;
@@ -17,14 +18,26 @@ export type Ask = (name: string) => Promise<Answer[]>;
 
 const resolver = new Resolver({ timeout: 3_000, tries: 2 });
 
-/** What DNS says, and the address of a name that only /etc/hosts knows. */
+/** The addresses a name has in the text of /etc/hosts. */
+export const inHosts = (text: string, name: string): string[] =>
+	text.split('\n').flatMap((line) => {
+		const [address = '', ...known] = line.replace(/#.*/, '').trim().split(/\s+/);
+		return known.some((k) => k.toLowerCase() === name.toLowerCase()) ? [address] : [];
+	});
+
+/**
+ * What DNS says, and the address of a name that only /etc/hosts knows. Not `lookup`: while DNS is
+ * down each of its questions holds one of the four threads the files of the agent are read with.
+ */
 const askServer: Ask = async (name) => {
 	const [v4, v6] = await Promise.all([
 		resolver.resolve4(name, { ttl: true }).catch(() => [] as Answer[]),
 		resolver.resolve6(name, { ttl: true }).catch(() => [] as Answer[])
 	]);
 	if (v4.length + v6.length) return [...v4, ...v6];
-	return (await lookup(name, { all: true })).map(({ address }) => ({ address, ttl: 60 }));
+	const own = inHosts(await readFile('/etc/hosts', 'utf8').catch(() => ''), name);
+	if (!own.length) throw new Error(`${name} has no address`);
+	return own.map((address) => ({ address, ttl: 60 }));
 };
 
 type Name = { seen: Map<string, number>; timer: NodeJS.Timeout | null; found: boolean };

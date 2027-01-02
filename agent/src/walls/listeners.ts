@@ -43,6 +43,8 @@ export function listenersIn(text: string, proto: Proto): Listener[] {
 		.split('\n')
 		.slice(1)
 		.flatMap((line) => {
+			// a busy server has tens of thousands of connections here, and this is read every ten seconds
+			if (!line.includes(` ${state} `)) return [];
 			const [, local = '', , st, , , , uid] = line.trim().split(/\s+/);
 			const [hex = '', portHex = ''] = local.split(':');
 			const port = parseInt(portHex, 16);

@@ -69,9 +69,14 @@ export function egressView(kind: WallKind, row: Row, status: Status): EgressView
 		allow: destinationLines(allow).join('\n'),
 		unknown: allow.map((d) => d.host).filter((h) => status.unknown.includes(h)),
 		refused: view.limited
-			? status.refused
-					.filter((r) => own(r) && !r.near)
-					.map((r) => destinationText({ host: r.address, port: r.port }))
+			? // one place refused to two containers, or over TCP and UDP, is one line
+				[
+					...new Set(
+						status.refused
+							.filter((r) => own(r) && !r.near)
+							.map((r) => destinationText({ host: r.address, port: r.port }))
+					)
+				]
 			: []
 	};
 }

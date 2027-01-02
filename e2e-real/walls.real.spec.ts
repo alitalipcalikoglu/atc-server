@@ -159,6 +159,10 @@ describe.skipIf(!ready)('apps under rules', () => {
 				near: false,
 				container: null
 			});
+			// regression: one that came in front of it in the list got what it had been refused
+			const other = { kind: 'app' as const, target: 'app-atc-real-first', allow: [] };
+			await apply([other, { kind: 'app', target: user, allow: [] }]);
+			expect((await status()).refused.map((r) => r.target)).not.toContain(other.target);
 		} finally {
 			local.kill();
 		}

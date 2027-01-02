@@ -6440,7 +6440,7 @@
 	"servers_update_alert": "güncellemeden sonra yeni bir kritik uyarı açıldı: {alert}",
 	"servers_update_silent": "panel on dakikadır yanıt vermiyor",
 	"servers_update_idle": "güncelleme kabul edildi ama başlamadı",
-	"servers_update_endless": "güncelleme üç saatte bitmedi",
+	"servers_update_endless": "güncelleme üç saatte bitmedi; oradaki işleri bekliyorsa onlar bitince kendiliğinden yapılabilir",
 	"servers_update_other_version": "en yeni sürüm ilk güncellenen sunucudakinden farklı; güncellemeyi yeniden başlatın",
 	"servers_update_left": "bırakıldı; orada başlamış olan güncelleme kendi kendine sürer",
 	"servers_update_sum_done": "Güncellenen: {names}",

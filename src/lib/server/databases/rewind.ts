@@ -13,10 +13,12 @@ import {
 	baseJobKind,
 	databaseJob,
 	DatabaseBusyError,
-	updateJobKind
+	updateJobKind,
+	claimDatabase,
+	type DatabaseHold
 } from '#lib/server/databases/holds.js';
 import { baseFolder, logFolder, rewindFolder } from '#lib/server/databases/rewind-files.js';
-import { listDatabases, secretsOf } from '#lib/server/databases/rows.js';
+import { getDatabase, listDatabases, secretsOf } from '#lib/server/databases/rows.js';
 import { DUMP_STALL_MS } from '#lib/server/databases/standstill.js';
 import type { BaseRow, DatabaseRow } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
@@ -208,6 +210,12 @@ async function prune(w: Work, tight = false): Promise<void> {
 		);
 }
 
+/** Since when nothing was logged: the last write it told of, or the look before this one. */
+const gapSince = (said: string, now: Date): string => {
+	const last = Number(/\blast written: (\d+)$/m.exec(said)?.[1] ?? NaN) * 1000;
+	return new Date(last <= now.getTime() ? last : now.getTime() - LOOK_MS).toISOString();
+};
+
 const hasLog = (mounts: readonly { source: string; destination: string }[], row: DatabaseRow) =>
 	mounts.some((x) => x.destination === LOG_DIR && x.source === logFolder(row));
 
@@ -297,6 +305,12 @@ export function baseJob(row: DatabaseRow, deps: RewindDeps = {}): Job {
 	);
 }
 
+/** One that is turned off keeps nothing. The records go last: they name what is still to remove. */
+async function clearOff(db: Db, a: AgentLike, id: string): Promise<void> {
+	await removeGone(a, rewindFolder(id), { recursive: true });
+	db.delete(dbBase).where(eq(dbBase.databaseId, id)).run();
+}
+
 const setDays = (db: Db, id: string, rewindDays: number | null): void =>
 	void db
 		.update(database)
@@ -318,6 +332,9 @@ export function setRewind(row: DatabaseRow, days: number | null, deps: RewindDep
 		async (emit) => {
 			const next = { ...row, rewindDays: days };
 			const work = { db, a, row: next, emit };
+			// asked for twice: nothing is to be made again, and no app is cut off
+			if (days === null && (getDatabase(row.id, db) ?? row).rewindDays === null)
+				return { ok: true };
 			if (days !== null && row.rewindDays !== null) {
 				setDays(db, row.id, days);
 				await prune({ ...work, now: (deps.now ?? (() => new Date()))() });
@@ -342,8 +359,7 @@ export function setRewind(row: DatabaseRow, days: number | null, deps: RewindDep
 			// from here on the container is the new one: the record says so, whatever comes next
 			if (days === null) {
 				setDays(db, row.id, null);
-				db.delete(dbBase).where(eq(dbBase.databaseId, row.id)).run();
-				await removeGone(a, rewindFolder(row.id), { recursive: true });
+				await clearOff(db, a, row.id);
 			}
 			emit('== waiting until it answers');
 			if (!(await answers(row, a, deps.waitMs)))
@@ -354,6 +370,16 @@ export function setRewind(row: DatabaseRow, days: number | null, deps: RewindDep
 		},
 		{ exclusive: true }
 	);
+}
+
+/** Runs `work` while the database is held; throws `DatabaseBusyError` when somebody else has it. */
+async function holding(id: string, how: DatabaseHold, work: () => Promise<void>): Promise<void> {
+	const release = claimDatabase(id, how);
+	try {
+		await work();
+	} finally {
+		release();
+	}
 }
 
 /** One look at a database: its log is being written, and a copy is taken when one is due. */
@@ -378,13 +404,16 @@ async function tend(row: DatabaseRow, deps: RewindDeps): Promise<void> {
 				// what was changed since is in no log: a later moment needs a copy from after that
 				if (logGap && errMessage(e).endsWith(`exited with ${logGap}`))
 					db.update(dbBase)
-						.set({ closedAt: new Date(now.getTime() - LOOK_MS).toISOString() })
+						.set({ closedAt: gapSince(errMessage(e), now) })
 						.where(and(eq(dbBase.databaseId, row.id), isNull(dbBase.closedAt)))
 						.run();
 				throw e;
 			}
 		);
 	await filesOf({ db, a, row });
+	// the log grows between two copies as well: older days make room before the disk is full
+	if (await (deps.room ?? lacking)([REWIND_DIR]))
+		await holding(row.id, 'shared', () => prune({ db, a, row, now, emit: () => undefined }, true));
 	const bases = listBases(row.id, db);
 	if (baseDue(row, bases, c.imageId, now)) await follow(baseJob(row, deps), () => undefined);
 	// every look until the next try says it again: a look without trouble would end the count that
@@ -395,10 +424,17 @@ async function tend(row: DatabaseRow, deps: RewindDeps): Promise<void> {
 /** Every database that keeps its changes, one after the other; names those with a problem. */
 export async function tendRewinds(deps: RewindDeps = {}): Promise<void> {
 	const failed: string[] = [];
-	for (const row of listDatabases(deps.db ?? getDb())) {
-		if (row.rewindDays === null) continue;
-		await tend(row, deps).catch((e: unknown) => {
-			if (!(e instanceof DatabaseBusyError)) failed.push(`${row.name}: ${errMessage(e)}`);
+	const db = deps.db ?? getDb();
+	for (const { id, name } of listDatabases(db)) {
+		// read again: a copy of the one before may have taken hours
+		const row = getDatabase(id, db);
+		if (!row) continue;
+		const off = row.rewindDays === null;
+		// turned off by a panel that ended in the middle of it
+		if (off && (readers.has(id) || !listBases(id, db).length)) continue;
+		const clear = () => holding(id, 'alone', () => clearOff(db, deps.agent ?? agent, id));
+		await (off ? clear() : tend(row, deps)).catch((e: unknown) => {
+			if (!(e instanceof DatabaseBusyError)) failed.push(`${name}: ${errMessage(e)}`);
 		});
 	}
 	if (failed.length) throw new Error(failed.join('; '));

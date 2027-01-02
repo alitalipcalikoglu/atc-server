@@ -123,7 +123,11 @@ describe('what the engines are started with', () => {
 });
 
 /** A server of one database: its container, what is in its folders, and every command it was given. */
-function setup(engine: Engine = 'postgres', answer: (cmd: string) => number | string[] = () => 0) {
+function setup(
+	engine: Engine = 'postgres',
+	answer: (cmd: string) => number | string[] = () => 0,
+	more: { err?: string[] } = {}
+) {
 	const db = testDb();
 	const made = createDatabase(databaseInput.parse({ name: 'Shop', engine }), db);
 	db.update(database).set({ made: true }).run();
@@ -170,6 +174,8 @@ function setup(engine: Engine = 'postgres', answer: (cmd: string) => number | st
 		if (op === 'fs.du') return Promise.resolve({ bytes: 4096, files: 0 });
 		if (op === 'docker.exec') {
 			const said = answer(cmd!);
+			if (said === 9)
+				for (const line of more.err ?? []) opts?.onEvent?.('log', { stream: 'err', line });
 			if (Array.isArray(said))
 				for (const line of said) opts?.onEvent?.('log', { stream: 'out', line });
 			const out = p.stdoutFile as string | undefined;
@@ -279,6 +285,56 @@ describe('turning it on and off', { timeout: 30_000 }, () => {
 		off = false;
 		await tendRewinds(s.deps);
 		expect(listBases(s.id, s.db).at(-1)).toMatchObject({ status: 'ok', closedAt: null });
+	});
+
+	// regression: the hole was taken to begin ten minutes before the look, however late that came
+	it('takes the hole in the log of a MariaDB to begin at its last write', async () => {
+		let off = false;
+		const since = Math.floor(Date.now() / 1000) - 5 * 3600;
+		const s = setup('mariadb', (cmd) => (off && cmd.includes('SHOW MASTER STATUS') ? 9 : 0), {
+			err: [`last written: ${since}`]
+		});
+		await follow(setRewind(s.row(), 3, s.deps), quiet);
+		off = true;
+		await expect(tendRewinds(s.deps)).rejects.toThrow('exited with 9');
+		expect(listBases(s.id, s.db)[0].closedAt).toBe(new Date(since * 1000).toISOString());
+	});
+
+	// regression: a second "off" from another tab made the container again
+	it('leaves one that is off alone when it is turned off again', async () => {
+		const s = setup();
+		const made = () => s.calls.filter((c) => c.op === 'docker.container.create').length;
+		const before = made();
+		await follow(setRewind(s.row(), null, s.deps), quiet);
+		expect(made()).toBe(before);
+	});
+
+	// regression: cut while it was turned off, its copies and its log stayed for ever
+	it('removes what one that was turned off in the middle left', async () => {
+		const s = setup();
+		await follow(setRewind(s.row(), 3, s.deps), quiet);
+		s.db.update(database).set({ rewindDays: null }).run();
+		await tendRewinds(s.deps);
+		expect(listBases(s.id, s.db)).toEqual([]);
+		expect(s.calls.filter((c) => c.op === 'fs.delete').at(-1)?.params.paths).toEqual([
+			rewindFolder(s.id)
+		]);
+	});
+
+	// regression: the log filled the disk between two copies
+	it('gives the older days up when the disk gets full between two copies', async () => {
+		const s = setup();
+		await follow(setRewind(s.row(), 3, s.deps), quiet);
+		const old = listBases(s.id, s.db)[0];
+		s.db
+			.insert(dbBase)
+			.values({ ...old, id: old.id + 1, path: `${old.path}x` })
+			.run();
+		s.files.get(baseFolder(s.id))!.add(`${old.path.split('/').at(-1)}x`);
+		await tendRewinds(s.deps);
+		expect(listBases(s.id, s.db)).toHaveLength(2);
+		await tendRewinds({ ...s.deps, room: () => Promise.resolve({} as never) });
+		expect(listBases(s.id, s.db).map((b) => b.path)).toEqual([`${old.path}x`]);
 	});
 
 	// regression: a start that took long turned it off in the record while the log went on for ever

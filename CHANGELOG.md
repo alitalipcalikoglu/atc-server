@@ -12,6 +12,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Yedek sunucu belgesi, öteki sunucuda oluşturulacak anahtarın **Uyarılar** bölümünü okuma iznini saymıyordu.
 - DNS hesabı eklerken reddedilen anahtarda yalnız sağlayıcının İngilizce sözü ("Invalid access token") çıkıyordu; artık hangi sağlayıcının kabul etmediği yazılır. Anahtarın izni eksikken çıkan iki uyarı da Türkçe oldu.
 - **Kendiliğinden devralmayı aç…** penceresi, listede tanık olabilecek bir sunucu yokken boş bir seçim kutusu gösteriyordu; artık ne yapılacağını yazar.
+- **İstenen ana dönme, MariaDB.** Disk dolunca MariaDB günlüğünü kapatır. Panel bu boşluğu geç görürse içindeki anlar dönülebilir sanılıyordu ve eksik veri gelebilirdi; artık boşluğun başı son günlük kaydından okunur.
+- **İstenen ana dönme.** Günlük iki kopya arasında diski doldurmaya yaklaşırsa eski günler hemen silinir. Zaten kapalıyken yeniden kapatmak veritabanını boşuna yeniden başlatmaz. Kapatma yarıda kesilirse kalan dosyalar sonra silinir. Uzun süren bir kopyadan sonra sıradaki veritabanı için yanlış uyarı çıkmaz.
+- **Çıkış trafiği.** Reddedilen bağlantılar listesi, sınırlı bir uygulama eklenip silindiğinde başka uygulamanın kartında görünebiliyordu; ayrıca her güncellemede boşalıyordu. Aynı adres artık bir kez yazılır.
+- Ad çözümleme çalışmazken izin verilen adların sorulması ajanı yavaşlatmaz. Kurallar diske yazılamazsa bir dakika sonra yeniden denenir.
+- Sunucuları sırayla güncelleme süresi dolunca, öteki sunucunun sıraya aldığı güncellemeyi sonra kendiliğinden yapabileceği yazılır.
 
 ## [1.96.0] - 2027-01-02
 

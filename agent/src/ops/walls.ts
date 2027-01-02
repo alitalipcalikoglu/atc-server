@@ -72,6 +72,8 @@ let problems: WallProblem[] = [];
 let failure: string | null = null;
 /** The rules in force, as they were given. */
 let current = '';
+/** Whose the numbers in the table of the kernel are: the list may be another one by now. */
+let listed: readonly Pick<Target, 'kind' | 'target'>[] = [];
 /** Whose the addresses of containers were at the last look. */
 let containerNames = new Map<string, string>();
 let freeGroup: string | null = null;
@@ -81,6 +83,8 @@ let docker: { stop: () => void } | null = null;
 let refusedBefore = new Map<string, { at: number; seen: Refused }>();
 
 const DAY_MS = 24 * 3600_000;
+/** Of what was refused, the newest are kept for the next agent. */
+const MOST_REFUSED = 2_000;
 
 const nft = (args: string[], okCodes: number[] = [0]) =>
 	exec('nft', args, { timeoutMs: 30_000, okCodes });
@@ -233,10 +237,10 @@ export function refusedIn(
 /** Takes what the kernel has listed over, before a new table begins with an empty list. */
 async function takeRefused(): Promise<Refused[]> {
 	const now = Date.now();
-	for (const family of current ? FAMILIES : []) {
+	for (const family of listed.length ? FAMILIES : []) {
 		const r = await nft(['-j', 'list', 'table', family, TABLE], [0, 1]).catch(() => null);
 		if (r?.code !== 0) continue;
-		for (const seen of refusedIn(r.stdout, targets, containerNames))
+		for (const seen of refusedIn(r.stdout, listed, containerNames))
 			refusedBefore.set(JSON.stringify(seen), { at: now, seen });
 	}
 	for (const [key, { at }] of refusedBefore) if (now - at > DAY_MS) refusedBefore.delete(key);
@@ -265,12 +269,13 @@ async function setRules(): Promise<void> {
 			return;
 		}
 	}
-	// under the names they had: a container that was made again has another address by now
+	// under the names they had: a container that was made again has another address by now (an agent
+	// that just started knows only those of now)
+	if (!containerNames.size) containerNames = made.names;
 	await takeRefused();
 	containerNames = made.names;
 	await load(script);
-	current = script;
-	freeGroup = group;
+	listed = targets.map(({ kind, target }) => ({ kind, target }));
 	// the addresses of containers are another app's after a start of the server: nobody on those
 	// bridges passes until the agent has looked. Between containers it is the other way round: an
 	// app that does not find its database at the start of the server may not try it again. What began
@@ -283,10 +288,22 @@ async function setRules(): Promise<void> {
 	};
 	await writeDurable(RULES, wallScript(atBoot), { mode: 0o600 });
 	await keepState();
+	// only now: what could not be written is tried again at the next look
+	current = script;
+	freeGroup = group;
 }
 
 const keepState = (): Promise<void> =>
-	writeDurable(STATE, JSON.stringify({ targets, seen: names?.seen() ?? {} }), { mode: 0o600 });
+	writeDurable(
+		STATE,
+		JSON.stringify({
+			targets,
+			seen: names?.seen() ?? {},
+			listed,
+			refused: [...refusedBefore.values()].slice(-MOST_REFUSED)
+		}),
+		{ mode: 0o600 }
+	);
 
 let queued: Promise<GuardsNow> | null = null;
 /** Sets the rules in turn; calls that wait for the same turn share it. */
@@ -349,6 +366,7 @@ async function takeAway(): Promise<void> {
 	await rm(UNIT_FILE, { force: true });
 	await rm(DIR, { recursive: true, force: true });
 	current = '';
+	listed = [];
 	problems = [];
 	failure = null;
 	refusedBefore = new Map();
@@ -429,7 +447,12 @@ defineOp('walls.status', async () => {
 
 /** At the start of the agent: the rules of before, with the addresses known then. */
 export async function restoreWalls(): Promise<void> {
-	let kept: { targets: Target[]; seen: Record<string, Record<string, number>> };
+	let kept: {
+		targets: Target[];
+		seen: Record<string, Record<string, number>>;
+		listed?: typeof listed;
+		refused?: { at: number; seen: Refused }[];
+	};
 	try {
 		kept = JSON.parse(await readFile(STATE, 'utf8')) as typeof kept;
 	} catch (err) {
@@ -438,6 +461,8 @@ export async function restoreWalls(): Promise<void> {
 	}
 	targets = kept.targets;
 	if (!targets.length) return;
+	listed = kept.listed ?? [];
+	refusedBefore = new Map((kept.refused ?? []).map((r) => [JSON.stringify(r.seen), r]));
 	// the names are asked beside it: their last addresses are enough to begin with
 	const asked = follow(kept.seen);
 	await refresh();

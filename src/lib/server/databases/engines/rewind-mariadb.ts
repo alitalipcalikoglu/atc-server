@@ -10,9 +10,16 @@ const sql = (secrets: Secrets, text: string): Command => ({
 	env: asRoot(secrets)
 });
 
-/** With a full disk it turns its log off and goes on; nothing is named then until it starts again. */
-const LOGS =
-	's=$(mariadb -uroot -N -e "SHOW MASTER STATUS") || exit 1; [ -n "$s" ] || { echo "the log of changes is off since it could not be written" >&2; exit 9; }';
+/**
+ * With a full disk it turns its log off and goes on; nothing is named then until it starts again.
+ * The last thing it wrote there says since when (`gapSince` of rewind.ts).
+ */
+const LOGS = [
+	's=$(mariadb -uroot -N -e "SHOW MASTER STATUS") || exit 1; [ -z "$s" ] || exit 0',
+	'echo "the log of changes is off since it could not be written" >&2',
+	`f=$(ls -t ${LOG_DIR}/binlog.[0-9]* 2>/dev/null | head -n 1); [ -z "$f" ] || echo "last written: $(stat -c %Y "$f")" >&2`,
+	'exit 9'
+].join('\n');
 
 /** It says hundreds of lines; of a copy that failed the last ones are told. */
 const BASE =
@@ -60,7 +67,7 @@ export const mariadbRewind: DatabaseRewind = {
 		'--log-bin-trust-function-creators=1'
 	],
 	mark: (_, secrets) => ({
-		cmd: bash(`mariadb -uroot -e "${MARK}" && ${LOGS}`),
+		cmd: bash(`mariadb -uroot -e "${MARK}" || exit 1\n${LOGS}`),
 		env: asRoot(secrets)
 	}),
 	watch: (_, secrets) => ({ cmd: bash(LOGS), env: asRoot(secrets) }),

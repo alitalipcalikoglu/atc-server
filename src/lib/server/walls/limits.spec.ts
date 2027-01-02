@@ -148,6 +148,8 @@ describe('where an app may connect to', () => {
 			],
 			refused: [
 				{ ...own, ...seen, address: '2001:db8:1::5', port: 443 },
+				// regression: over UDP as well it stood there twice, which the page cannot draw
+				{ ...own, ...seen, address: '2001:db8:1::5', port: 443, proto: 'udp' },
 				{ ...own, ...seen, address: '127.0.0.1', port: 5432, near: true },
 				{ ...other, ...seen, address: '203.0.113.9', port: 25 }
 			]

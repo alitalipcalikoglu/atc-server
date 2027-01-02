@@ -44,7 +44,7 @@ export const networkOps = {
 	 * server, of Docker or of a container.
 	 */
 	'walls.apply': {
-		params: z.object({ targets: z.array(walled).max(500) }).strict(),
+		params: z.object({ targets: z.array(walled).max(5000) }).strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
 	'walls.status': {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { watchNames, type Answer } from './names.ts';
+import { inHosts, watchNames, type Answer } from './names.ts';
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -61,4 +61,12 @@ it('begins with what an earlier agent saw', async () => {
 	expect(w.addresses('a.test')).toEqual(['203.0.113.9']);
 	expect(w.seen()).toEqual({ 'a.test': { '203.0.113.9': at } });
 	await w.follow([]);
+});
+
+// regression: this was asked of the C library, which holds a thread of the agent while DNS is down
+it('finds a name that only /etc/hosts knows', () => {
+	const text =
+		'127.0.0.1 localhost\n# 203.0.113.9 db.test\n203.0.113.7\tDB.test db # ours\n::1 db.test';
+	expect(inHosts(text, 'db.test')).toEqual(['203.0.113.7', '::1']);
+	expect(inHosts(text, 'ours')).toEqual([]);
 });
