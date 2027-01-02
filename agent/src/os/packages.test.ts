@@ -18,7 +18,12 @@ describe.each(PLATFORMS.map((p) => [p.id, p] as const))('%s', (_id, os) => {
 	it('lists every package the panel installs as a dependency', () => {
 		const listed = new Set(Object.values(os.packageNames).flatMap((n) => n ?? []));
 		expect(literalInstalls.length).toBeGreaterThan(0);
-		for (const name of [...os.vpnPackages, ...os.fail2banPackages, ...literalInstalls])
+		for (const name of [
+			...os.vpnPackages,
+			...os.wallPackages,
+			...os.fail2banPackages,
+			...literalInstalls
+		])
 			expect(listed, name).toContain(name);
 	});
 });

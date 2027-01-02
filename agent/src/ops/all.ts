@@ -58,6 +58,7 @@ import './runtime.ts';
 import './services.ts';
 import './sqlite.ts';
 import './ssh.ts';
+import './walls.ts';
 import './stats.ts';
 import './swap.ts';
 import './system.ts';

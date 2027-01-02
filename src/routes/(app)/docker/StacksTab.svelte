@@ -7,6 +7,7 @@
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
+	import ShieldIcon from '@lucide/svelte/icons/shield';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
@@ -31,13 +32,22 @@
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import EgressForm from '#lib/components/walls/EgressForm.svelte';
+	import { act } from '#lib/action-url.js';
+	import type { EgressView } from '#lib/egress.js';
 	import { href } from '#lib/href.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		stacks,
+		egress,
 		active = $bindable(null)
-	}: { stacks: readonly StackSummary[]; active: ActiveDocker } = $props();
+	}: {
+		stacks: readonly StackSummary[];
+		egress: Record<string, EgressView>;
+		active: ActiveDocker;
+	} = $props();
 
 	const running = (s: StackSummary) => s.containers.filter((c) => isRunning(c.state)).length;
 	const tone = (s: StackSummary) =>
@@ -49,6 +59,9 @@
 				? m.docker_stack_down()
 				: m.docker_stack_running({ running: running(s), total: s.containers.length });
 
+	/** The stack whose outgoing traffic is open in a window. */
+	let limits = $state<string | null>(null);
+	const limitsView = $derived(limits === null ? undefined : egress[limits]);
 	let query = $state(addressQuery());
 </script>
 
@@ -57,6 +70,9 @@
 		<StatusBadge tone={tone(s)} text={summary(s)} />
 		{#if s.containers.some((c) => c.imageUpdate)}
 			<StatusBadge tone="info" text={m.docker_image_update()} />
+		{/if}
+		{#if egress[s.name]?.limited}
+			<StatusBadge tone="info" text={m.egress_badge()} />
 		{/if}
 	</RowTitle>
 	<span class="text-sm wrap-anywhere text-muted-foreground">
@@ -136,6 +152,13 @@
 					disabled={stackTargets(s).length === 0}
 					onselect={() => (active = { kind: 'addSite', targets: stackTargets(s) })}
 				/>
+				{#if egress[s.name]}
+					<RowMenuItem
+						icon={ShieldIcon}
+						label={m.egress_menu()}
+						onselect={() => (limits = s.name)}
+					/>
+				{/if}
 				<RowMenuItem
 					icon={PlayIcon}
 					label={m.docker_stack_up()}
@@ -171,3 +194,15 @@
 		{/snippet}
 	</RecordTable>
 </SectionCard>
+
+<Dialog.Root bind:open={() => limits !== null, (o) => !o && (limits = null)}>
+	<Dialog.Content size="md">
+		{#if limitsView}
+			<Dialog.Header>
+				<Dialog.Title>{m.egress_window_title({ name: limitsView.id })}</Dialog.Title>
+				<Dialog.Description>{m.egress_desc()}</Dialog.Description>
+			</Dialog.Header>
+			<EgressForm view={limitsView} action={act('egress')} />
+		{/if}
+	</Dialog.Content>
+</Dialog.Root>

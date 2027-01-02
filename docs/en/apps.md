@@ -129,6 +129,19 @@ If the number of instances is greater than 1, a small runner of the panel manage
 
 The `/srv/apps/<app>` folder itself belongs to root. The app can write inside it, but it cannot change the folder's structure (`logs`, `releases`). Only the panel writes to the `logs` folder. An app that keeps its own log file should use the `shared` folder for it.
 
+### Outgoing traffic
+
+By default, an app can connect anywhere on the internet and in your network. The switch **Connect only to the addresses I write** in the **Outgoing traffic** card of the app's **Settings** tab limits this. An app that was taken over then cannot send your data to another server. Docker stacks have the same setting in the **Outgoing traffic…** window of the row's menu. Apps made from a repository have it in their **Settings** tab.
+
+- **Addresses**: on each line a name (`api.example.com`), an IP address or a range (`10.0.0.0/8`). With `:443` at the end, only that port is opened. Wildcard names (`*.example.com`) cannot be written. IPv4 and IPv6 are limited together.
+- **What is not affected**: answers to visitors, name lookups (DNS), the databases and services on this server, the containers of the same stack and the steps of a deploy (such as `npm install`). The commands the app starts itself and its scheduled tasks are inside the limit.
+- **Names whose address changes**: the server asks for the names again regularly and keeps the addresses it found open for a week. With big services that give another address each time, the first connection can be refused. Write the address range of such a service.
+- **Sites that share an address**: the limit looks at the address, not at the name. Other sites on the same IP address as an allowed name (such as those behind a CDN) are open as well.
+- **Refused connections**: the card shows what was refused in the last day. Click one to add it to the list.
+- **What is not covered**: containers that use the network of the server itself or of another stack cannot be limited. The card names them. A container opened on its own, without a stack, does not have this setting. Open it as a stack.
+
+When the server restarts, the rules are set before the apps start. If the panel is removed, the limits go too. The first limit installs the `nftables` package.
+
 ### Scheduled commands
 
 The commands that run at set times in the app's folder and with its environment variables are created in the **Server › Scheduled tasks** tab: [App tasks](server.md#app-tasks).

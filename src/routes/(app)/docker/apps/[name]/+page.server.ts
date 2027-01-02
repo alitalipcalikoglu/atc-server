@@ -17,6 +17,8 @@ import {
 } from '#lib/server/images/image-actions.js';
 import { imageSource, OWN_NETWORKS } from '#lib/server/images/image-apps.js';
 import { imageOf, keptImages, runningRelease } from '#lib/server/images/image-releases.js';
+import { egressAction } from '#lib/server/walls/actions.js';
+import { stackEgress } from '#lib/server/walls/egress.js';
 import { pageReads } from '#lib/server/platform/reads.js';
 import { createSiteAction } from '#lib/server/sites/site-actions.js';
 import { REFRESH } from '#lib/refresh.js';
@@ -51,6 +53,7 @@ export const load: PageServerLoad = async (event) => {
 		accounts: tab === 'deploy' ? accountOptions() : [],
 		hook: tab === 'deploy' ? hookView('stack', name, event.url.origin) : null,
 		settings: tab === 'settings' ? { ...settings, env: envToText(env) } : null,
+		egress: tab === 'settings' ? ((await stackEgress())[name] ?? null) : null,
 		networks: [...new Set([...networks, ...settings.networks, PANEL_NETWORK])]
 			.filter((n) => !OWN_NETWORKS.includes(n) && (networks.length === 0 || networks.includes(n)))
 			.sort(),
@@ -70,6 +73,7 @@ export const load: PageServerLoad = async (event) => {
 };
 
 export const actions: Actions = {
+	egress: egressAction('stack'),
 	deploy: deployImageAction,
 	rollback: rollbackImageAction,
 	source: sourceImageAction,

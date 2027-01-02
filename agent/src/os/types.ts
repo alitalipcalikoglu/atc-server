@@ -191,6 +191,8 @@ export interface Platform {
 	readonly fail2banPackages: readonly string[];
 	/** WireGuard's tools and dnsmasq's binary (no service of its own) for the private DNS. */
 	readonly vpnPackages: readonly string[];
+	/** The program that sets what the apps may reach. */
+	readonly wallPackages: readonly string[];
 	/** Adds Docker's own repository and installs the engine with buildx and compose. */
 	installDocker(step: Step, log: (line: string) => void): Promise<void>;
 	/** Null: apps cannot run on PHP here. */

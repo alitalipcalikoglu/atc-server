@@ -6,8 +6,8 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 const root = new URL('..', import.meta.url).pathname;
-/** Told apart from the list, with the command that removes it (show_vpn_rules). */
-const TOLD_APART = '/etc/atc-vpn-guards';
+/** Told apart from the list, with the command that removes it (show_vpn_rules); or removed (drop_walls). */
+const TOLD_APART = ['/etc/atc-vpn-guards', '/var/lib/atc-walls'];
 
 function* sources(dir) {
 	for (const e of readdirSync(join(root, dir), { withFileTypes: true })) {
@@ -33,7 +33,7 @@ test('every folder of the panel stands in the list of what a removal leaves', ()
 			))
 				// a folder is named by itself or by the one that holds it
 				if (
-					folder !== TOLD_APART &&
+					!TOLD_APART.includes(folder) &&
 					!list.includes(folder) &&
 					!list.includes(`  ${dirname(folder)} `)
 				)

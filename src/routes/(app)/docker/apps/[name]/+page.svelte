@@ -11,6 +11,8 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import UnreadNotice from '#lib/components/app/UnreadNotice.svelte';
 	import { isRunning } from '#lib/docker.js';
+	import EgressCard from '#lib/components/walls/EgressCard.svelte';
+	import { act } from '#lib/action-url.js';
 	import { href } from '#lib/href.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import DeployTab from './DeployTab.svelte';
@@ -69,6 +71,7 @@
 				/>
 			{:else if data.settings}
 				<SettingsCard settings={data.settings} networks={data.networks} />
+				{#if data.egress}<EgressCard view={data.egress} action={act('egress')} />{/if}
 			{/if}
 		{/snippet}
 	</PageTabs>

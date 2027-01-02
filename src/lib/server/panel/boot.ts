@@ -16,6 +16,7 @@ import { startSampler } from '#lib/server/host/metrics.js';
 import { startContainerSites } from '#lib/server/sites/container-sites.js';
 import { applyCaddyOnBoot, applyVpnOnBoot, keepCaddyLoaded } from '#lib/server/caddy/load.js';
 import { syncRegistries } from '#lib/server/docker/registry-accounts.js';
+import { applyWalls } from '#lib/server/walls/egress.js';
 import { applyVpnSaid } from '#lib/server/vpn/apply.js';
 import { syncTasksOnBoot, tasksAfterDeploy } from '#lib/server/host/tasks.js';
 import { checkSettings, getSetting, setSetting } from '#lib/server/settings.js';
@@ -212,6 +213,7 @@ function takeUp(agentUp: Promise<void>): void {
 		const problem = await applyVpnSaid();
 		if (problem) log.warn({ problem }, 'vpn: applied at the start, and not all of it stands');
 	});
+	void applyVpnOnBoot(() => applyWalls());
 	void endInterruptedRestoreOnBoot().catch((err: unknown) =>
 		log.error({ err }, 'restore: a restore cut short was not taken back')
 	);

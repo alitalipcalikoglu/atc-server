@@ -764,6 +764,16 @@ ownTest('creates, edits, stops and deletes a compose stack through jobs', async 
 	await expect(job).toContainText('Tamamlandı');
 	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(row(page, 'stack-row', 'e2e-stack')).toContainText('3/3 çalışıyor');
+	// where its containers may connect to
+	await rowMenu(row(page, 'stack-row', 'e2e-stack'), 'Çıkış trafiği…');
+	const limits = page.getByRole('dialog', { name: 'e2e-stack yığınının çıkış trafiği' });
+	await limits.getByRole('switch', { name: 'Yalnız yazdığım adreslere bağlansın' }).click();
+	await limits.getByLabel('İzin verilen adresler').fill('registry.example.test:443');
+	await limits.getByRole('button', { name: 'Uygula', exact: true }).click();
+	await expect(page.getByText('Çıkış trafiği sınırlandı')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(limits).toBeHidden();
+	await expect(row(page, 'stack-row', 'e2e-stack')).toContainText('Çıkış sınırlı');
 	// stopping names the count and keeps the stack
 	await rowMenu(row(page, 'stack-row', 'e2e-stack'), 'Durdur…');
 	const down = page.getByRole('alertdialog');

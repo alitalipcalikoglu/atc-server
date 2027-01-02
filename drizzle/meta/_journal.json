@@ -666,6 +666,13 @@
       "when": 1798854640936,
       "tag": "0094_dns_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "6",
+      "when": 1798856812266,
+      "tag": "0095_egress",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 // Compose stacks: a named directory under DATA_DIR/stacks with a compose.yaml the admin edits in the
 // panel; `docker compose` runs through the agent as a job (up/down/pull/restart), the containers
 // show up in the container list under the project label.
+import { followWalls } from '#lib/server/walls/egress.js';
 import { youngerThan } from '#lib/shared/age.js';
 import { parseCompose } from '#lib/shared/compose-raw.js';
 import { errMessage } from '#lib/shared/error-message.js';
@@ -30,7 +31,9 @@ export const STACKS_DIR = () => `${config.DATA_DIR}/stacks`;
 export const STACK_ENV = '.env';
 export const MAX_COMPOSE_BYTES = 256 * 1024;
 export type StackVerb = 'up' | 'down' | 'update' | 'restart';
-export type StackRow = Omit<typeof stack.$inferSelect, 'copies' | 'copiesAt'>;
+export type StackRow = Omit<typeof stack.$inferSelect, 'copies' | 'copiesAt' | 'egress'> & {
+	egress?: string | null;
+};
 
 export class StackError extends Error {
 	constructor(
@@ -601,6 +604,7 @@ export function deleteStack(
 			await opts.removed?.();
 			await stackHooks.removed(row.name, emit, via);
 			getDb().delete(stack).where(eq(stack.name, row.name)).run();
+			if (row.egress) followWalls(undefined, via);
 			emit(`Removed ${row.name}`);
 			await followContainers();
 			return { ok: true };

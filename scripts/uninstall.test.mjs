@@ -345,3 +345,15 @@ test('run again, it takes out the rules that stand in the same step: none stands
 	assert.equal(fed.filter((l) => l.startsWith('-I DOCKER-USER')).length, 3);
 	assert.equal(fed.at(-2), 'COMMIT');
 });
+
+test('the limit on where the apps connect goes with the panel, which followed its names', () => {
+	const unit = 'etc/systemd/system/atc-walls.service';
+	const rules = 'var/lib/atc-walls/rules.nft';
+	const r = run(['--yes'], { [unit]: '[Unit]\n', [rules]: 'table inet atc_walls {}\n' });
+	assert.equal(r.status, 0, r.out);
+	assert.ok(!existsSync(join(r.root, unit)));
+	assert.ok(!existsSync(join(r.root, 'var/lib/atc-walls')));
+	assert.match(r.out, /çıkış trafiği sınırı kalktı|outgoing traffic of the apps is gone/);
+	// a server without one hears nothing of it
+	assert.doesNotMatch(run(['--yes']).out, /çıkış trafiği sınırı|outgoing traffic of the apps/);
+});

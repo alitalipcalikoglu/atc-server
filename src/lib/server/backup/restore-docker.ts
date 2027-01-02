@@ -1,5 +1,6 @@
 // Databases, stacks and single containers out of an opened backup. Data is prepared first, then the
 // old container goes and its volumes are set aside; they are deleted only once the new one answers.
+import { wallsFirst } from '#lib/server/walls/egress.js';
 import { pinsOf } from '#lib/server/docker/image-pins.js';
 import { CONTENT_TAG_PREFIX, IMAGE_TAG, markedWith } from '#lib/backups.js';
 import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
@@ -535,6 +536,8 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 			mailCame = true;
 		}
 		await undo.saved();
+		// before its containers start: what they may reach came back with the record
+		if (!currentRow) await wallsFirst(row.egress ?? null, emit, db);
 	};
 	/**
 	 * The mail server is started anew with files made from the records of this server and with this

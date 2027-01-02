@@ -16,6 +16,7 @@ const restic: Load = () => import('#lib/server/backup/backup-fake.js').then((f) 
 const updates: Load = () => import('#lib/server/panel/updates-fake.js').then((f) => f.fakeAgent);
 const quota: Load = () => import('#lib/server/host/disk-quota-fake.js').then((f) => f.fakeAgent);
 const vpn: Load = () => import('#lib/server/vpn/fake.js').then((f) => f.fakeVpnAgent);
+const walls: Load = () => import('#lib/server/walls/fake.js').then((f) => f.fakeAgent);
 const host: Load = () => import('#lib/server/host/system-fake.js').then((f) => f.fakeAgent);
 const deps: Load = () => import('#lib/server/panel/deps-fake.js').then((f) => f.fakeAgent);
 
@@ -26,6 +27,7 @@ const STAND_INS: readonly (readonly [string, Load])[] = [
 	['sqlite.copies', restic],
 	['quota.*', quota],
 	['vpn.*', vpn],
+	['walls.*', walls],
 	['firewall.*', security],
 	['fail2ban.*', security],
 	['ssh.*', security],

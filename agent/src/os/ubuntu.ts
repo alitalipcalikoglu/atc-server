@@ -15,6 +15,7 @@ export const ubuntu: Platform = {
 	packageNames: DEBIAN_PACKAGE_NAMES,
 	fail2banPackages: ['fail2ban', 'python3-systemd'],
 	vpnPackages: ['wireguard-tools', 'dnsmasq-base'],
+	wallPackages: ['nftables'],
 	installDocker: (step, log) => installDockerFromApt('ubuntu', step, log),
 	php: suryPhp,
 	firewall: ufw,

@@ -5,6 +5,8 @@ import { pageReads } from '#lib/server/platform/reads.js';
 import { cacheUsage } from '#lib/server/apps/app-caches.js';
 import { getRules } from '#lib/server/notify/events.js';
 import { releaseWrites } from '#lib/server/apps/release-writes.js';
+import { appEgress } from '#lib/server/walls/egress.js';
+import { egressAction } from '#lib/server/walls/actions.js';
 import { vpnAccess } from '#lib/server/vpn/view.js';
 import { userDiskUse, quotaStatus } from '#lib/server/host/disk-quota.js';
 import { z } from 'zod';
@@ -89,12 +91,13 @@ const LOG_LINES = 200;
 const RELEASES_SHOWN = 20;
 const RELEASE_NAME_RE = /^[\w.-]{1,100}$/;
 
-const NO_SETTINGS = { vpn: null, settings: null, runtimes: [], php: [], quota: null };
+const NO_SETTINGS = { vpn: null, egress: null, settings: null, runtimes: [], php: [], quota: null };
 
 /** What the settings tab alone shows. */
 async function settingsPart(row: ReturnType<typeof ownApp>) {
 	return {
 		vpn: await vpnAccess('app', { id: row.id, name: row.name }),
+		egress: await appEgress(row),
 		settings: {
 			name: row.name,
 			rootDir: row.rootDir,
@@ -266,6 +269,7 @@ export const load: PageServerLoad = async (event) => {
 };
 
 export const actions: Actions = {
+	egress: egressAction('app'),
 	update: updateAppAction,
 	env: envAction,
 	recipe: recipeAction,

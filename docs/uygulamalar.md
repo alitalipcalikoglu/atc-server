@@ -129,6 +129,19 @@ Ecosystem dosyasındaki her süreç kendi günlük dosyasına yazar (`logs/<sür
 
 `/srv/apps/<uygulama>` klasörünün kendisi root'a aittir; uygulama içine yazabilir ama klasörün yapısını (`logs`, `releases`) değiştiremez. `logs` klasörüne yalnızca panel yazar. Kendi günlük dosyasını tutan bir uygulama bunun için `shared` klasörünü kullanmalıdır.
 
+### Çıkış trafiği
+
+Bir uygulama normalde internette ve ağınızda her yere bağlanabilir. Uygulamanın **Ayarlar** sekmesindeki **Çıkış trafiği** kartında **Yalnız yazdığım adreslere bağlansın** anahtarı bunu sınırlar; ele geçirilmiş bir uygulama verinizi başka bir sunucuya gönderemez. Aynı ayar Docker yığınlarında satırın menüsündeki **Çıkış trafiği…** penceresinde, depodan kurulan uygulamalarda **Ayarlar** sekmesindedir.
+
+- **Adresler**: her satıra bir ad (`api.example.com`), bir IP adresi ya da bir aralık (`10.0.0.0/8`). Sonuna `:443` eklenirse yalnız o port açılır. Joker ad (`*.example.com`) yazılamaz. IPv4 ve IPv6 birlikte sınırlanır.
+- **Etkilenmeyenler**: ziyaretçilere verilen yanıtlar, ad çözümleme (DNS), bu sunucudaki veritabanları ve servisler, aynı yığının kapsayıcıları ve dağıtım adımları (`npm install` gibi). Uygulamanın kendi başlattığı komutlar ve zamanlanmış görevleri sınırın içindedir.
+- **Adresi değişen adlar**: sunucu adları düzenli olarak yeniden sorar ve bulduğu adresleri bir hafta açık tutar. Adresi her soruda değişen büyük servislerde ilk bağlantı reddedilebilir; böyle bir servisin adres aralığını yazın.
+- **Aynı adresi paylaşan siteler**: sınır adrese bakar, ada değil. İzin verdiğiniz bir adla aynı IP adresini kullanan başka siteler de (bir CDN'in arkasındakiler gibi) açılmış olur.
+- **Reddedilen bağlantılar**: son bir günde reddedilenler kartta yazar; tıklayınca listeye eklenir.
+- **Kapsanmayanlar**: sunucunun kendi ağını ya da başka bir yığının ağını kullanan kapsayıcılar sınırlanamaz; kart bunların adını yazar. Yığın olmadan tek başına açılan kapsayıcıda bu ayar yoktur; onu yığın olarak açın.
+
+Kurallar sunucu yeniden başlayınca uygulamalardan önce kurulur. Panel kaldırılırsa sınırlar da kalkar. İlk sınırda `nftables` paketi kurulur.
+
 ### Zamanlanmış komutlar
 
 Uygulamanın klasöründe ve ortam değişkenleriyle belirli saatlerde çalışacak komutlar **Sunucu › Zamanlanmış görevler** sekmesinde açılır: [Uygulama görevleri](sunucu.md#uygulama-görevleri).

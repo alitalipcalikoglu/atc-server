@@ -268,6 +268,8 @@ export const app = sqliteTable('app', {
 	backupBeforeDeploy: integer('backup_before_deploy', { mode: 'boolean' }).notNull().default(false),
 	/** A deploy checks the new release beside the live one and moves the visitors over (standby.ts). */
 	zeroDowntime: integer('zero_downtime', { mode: 'boolean' }).notNull().default(false),
+	/** JSON array of the destinations it may connect to (lib/shared/walls.ts); null = anywhere. */
+	egress: text('egress'),
 	/** Release directory currently linked as `current`. */
 	currentRelease: text('current_release'),
 	/**
@@ -624,6 +626,8 @@ export const stack = sqliteTable('stack', {
 	/** JSON { service: containers } of the last start that went well (docker/stack-plan.ts). */
 	copies: text('copies'),
 	copiesAt: text('copies_at'),
+	/** JSON array of the destinations its containers may connect to; null = anywhere. */
+	egress: text('egress'),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });

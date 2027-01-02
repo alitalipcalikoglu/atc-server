@@ -14,6 +14,7 @@ import {
 import { generateDeployKey } from '#lib/server/apps/deploy-key.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { removeGone } from '#lib/server/platform/remove-files.js';
+import { followWalls } from '#lib/server/walls/egress.js';
 import { because, retried } from '#lib/server/platform/retry.js';
 import { notThere, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
@@ -132,5 +133,7 @@ async function removeNow(
 	await removeGone(a, row.dir, { recursive: true, timeoutMs: UNLIMITED_MS, signal });
 	signal?.throwIfAborted();
 	deleteAppRow(row.id, db);
+	// another app of this name later is not held to the list of this one
+	if (row.egress !== null) followWalls(db);
 	emit('removed the record');
 }

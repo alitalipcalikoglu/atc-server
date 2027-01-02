@@ -30,6 +30,7 @@ import { installedVersion as resticVersion, installRestic } from './ops/restic-i
 import { sweepCheckCaches, sweepOldCaches } from './ops/restic-cache.ts';
 import { watchRemoteDisks } from './ops/remote-disk-watch.ts';
 import { restoreDockerGuards } from './ops/vpn-guards.ts';
+import { restoreWalls } from './ops/walls.ts';
 import { moreNetworks } from './ops/docker.ts';
 import { jailNotSynced, syncJailPorts } from './ops/fail2ban.ts';
 import { maskFindings } from './ops/caddy-access.ts';
@@ -89,6 +90,9 @@ await restoreReplaced().then(
 );
 await ensureGitUser().catch((err) => log.error({ err }, 'the account for Git could not be made'));
 await restoreDockerGuards();
+await within(20_000, restoreWalls(), () => new Error('no answer in 20 s')).catch((err: unknown) =>
+	log.error({ err }, 'what the apps may reach is not limited yet')
+);
 await moreNetworks().then(
 	(done) => done && log.info('Docker has room for more networks from its next start on'),
 	(err: unknown) => log.warn({ err }, 'the settings of Docker could not be written')

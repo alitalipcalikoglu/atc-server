@@ -36,6 +36,7 @@ Yığın, bir Docker Compose dosyasıyla tanımlanan bir ya da daha çok kapsay�
 - **Başka dosyalardan alınan ayarlar** (`include`, `extends`, `env_file`, `label_file`) da aynı denetimden geçer. Panel dosyaları bir kez okur ve Compose'a denetlediği hâllerini verir; dosya başlatma sırasında değişse de denetlenmiş hâli kullanılır.
 - **Başlatma ne zaman bitmiş sayılır**: panel servisleri izler. Dosyadaki bir servisin kapsayıcısı eksikse, başlamadıysa ya da ayakta kalmıyorsa iş hatayla biter. Servisler çalışıyor ama bir sağlık denetimi iki dakikada sonuçlanmadıysa iş **Bitti, hazır değil** olarak görünür ve o servislerin adını yazar; hiçbir şey geri alınmaz.
 - **Kendiliğinden kapanan servis**: bir servis hatasız kapanırsa ve dosya onun hep açık kalacağını söylemiyorsa iş başarılı biter, günlükte servisin adı yazar. Hep açık kalması gereken bir servise `restart: unless-stopped` ya da bir sağlık denetimi ekleyin; o zaman kapanması hata sayılır.
+- **Çıkış trafiği…** yığının internette ve ağınızda nereye bağlanabileceğini sınırlar: [Çıkış trafiği](uygulamalar.md#çıkış-trafiği).
 - **Güncellemeleri indir ve uygula…** yalnız imajı değişen kapsayıcıları yeniden oluşturur.
 - **Durdur…** kapsayıcıları kaldırır; dosya ve birimler kalır, **Başlat…** ile geri gelir. **Sil…** dosyayı da kaldırır. Birimlerdeki veriler ancak ayrıca seçerseniz silinir.
 

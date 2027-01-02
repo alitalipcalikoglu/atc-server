@@ -46,6 +46,7 @@ export const dependencyRoles: Record<DependencyId, () => string> = {
 	fuse3: m.deps_role_fuse3,
 	'wireguard-tools': m.deps_role_wireguard_tools,
 	'dnsmasq-base': m.deps_role_dnsmasq_base,
+	nftables: m.deps_role_nftables,
 	quota: m.deps_role_quota,
 	'git-lfs': m.deps_role_git_lfs,
 	'python3-systemd': m.deps_role_python3_systemd,

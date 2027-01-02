@@ -166,6 +166,7 @@ Son sürümlerdeki hataların çoğu, aynı şey üzerinde aynı anda yapılan i
 | Caddy'nin dosyaları ve yapılandırması | `caddyTurn` (`caddy/load.ts`) | bekler | **çağrılmaz** |
 | Sertifika isteme | `certTurn` (`sites/certs.ts`) | bekler | **çağrılmaz** |
 | Güvenlik duvarı ve VPN | `firewallTurn` (`security/security.ts`) | bekler | **çağrılmaz** |
+| Uygulamaların çıkış trafiği | `inTurn` (`walls/egress.ts`) | bekler | **çağrılmaz** |
 | Kapsayıcı kayıt hesapları | `accountsTurn` (`docker/registry-accounts.ts`) | bekler | **çağrılmaz** |
 | Zamanlanmış görevde değişiklik | `turns` (`host/task-actions.ts`) | bekler | **çağrılmaz** |
 | Görevlerin zamanlayıcılarının yazılması | `turns` (`host/tasks.ts`, `syncTasks` içinde) | bekler | **çağrılmaz** |

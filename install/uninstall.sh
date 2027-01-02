@@ -119,6 +119,16 @@ keep_site_passwords() {
 	tell "  Yanlış denemeleri sınırlayan ve adresi kilitleyen panel artık yok." "  The panel, which limited wrong attempts and locked addresses, is gone."
 }
 
+# What limited where the apps connect to. The agent followed the addresses of the names in it: left
+# behind, the rules would cut an app off as soon as one of them moved.
+drop_walls() {
+	[ -e "$UNITS/atc-walls.service" ] || [ -d "$ROOT/var/lib/atc-walls" ] || return 0
+	drop_unit atc-walls.service
+	nft delete table inet atc_walls >/dev/null 2>&1 || true
+	rm -rf -- "$ROOT/var/lib/atc-walls"
+	tell "Uygulamaların çıkış trafiği sınırı kalktı: izin verilen adları panel izliyordu. Uygulamalar artık her yere bağlanabilir." "The limit on the outgoing traffic of the apps is gone: the panel followed the allowed names. The apps can connect anywhere now."
+}
+
 hosting="" yes=""
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -158,6 +168,7 @@ rm -rf -- "${UNITS:?}/atc-panel.service.d"
 rm -f -- "${UNITS:?}"/*.d/atc-memory.conf
 keep_pending_changes
 keep_vpn_guards
+drop_walls
 [ -n "$hosting" ] || keep_site_passwords
 
 if [ -n "$hosting" ]; then

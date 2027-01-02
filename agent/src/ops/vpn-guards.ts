@@ -253,11 +253,14 @@ export function keepDockerGuards(
 		socketPath?: string;
 		apply?: () => Promise<GuardsNow>;
 		backoffMs?: [number, number];
+		/** What of Docker is watched. With `event`, each such event applies again as well. */
+		watch?: { type: string[]; event?: string[] };
 	} = {}
 ): { stop: () => void } {
 	if (keeper && !o.apply) return keeper;
 	const socketPath = o.socketPath ?? DOCKER_SOCKET;
 	const apply = o.apply ?? reapplyDockerGuards;
+	const watch = o.watch ?? { type: ['daemon'] };
 	const [first, max] = o.backoffMs ?? [1000, 30_000];
 	let wait = first;
 	let retryWait = first;
@@ -298,14 +301,14 @@ export function keepDockerGuards(
 			});
 	};
 	const connect = () => {
-		const filters = encodeURIComponent(JSON.stringify({ type: ['daemon'] }));
+		const filters = encodeURIComponent(JSON.stringify(watch));
 		req = http.request({ socketPath, path: `/events?filters=${filters}`, method: 'GET' }, (res) => {
 			if (res.statusCode !== 200) {
 				res.resume();
 				res.on('end', again);
 				return;
 			}
-			res.on('data', () => undefined);
+			res.on('data', () => watch.event && settle());
 			res.on('close', again);
 			settle();
 		});

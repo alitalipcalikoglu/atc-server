@@ -600,6 +600,44 @@ ownTest('restarts and stops a running app after a confirm', async ({ own }, t) =
 });
 
 ownTest(
+	'the outgoing traffic of an app is limited to what is written',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = await createApp(page, `Egress ${project(t)}`);
+		await page.goto(`/apps/${id}?tab=settings`);
+		const form = page.getByTestId('egress');
+		const only = form.getByRole('switch', { name: 'Yalnız yazdığım adreslere bağlansın' });
+		const list = form.getByLabel('İzin verilen adresler');
+		const apply = form.getByRole('button', { name: 'Uygula', exact: true });
+		await expect(list).toHaveCount(0);
+		await only.click();
+		await list.fill('api.example.test:443\nhttps://example.test/a');
+		await apply.click();
+		await expect(
+			form.getByText('Anlaşılmayan satır: https://example.test/a').first()
+		).toBeVisible();
+		await list.fill('api.example.test:443\nunknown.example.test');
+		await apply.click();
+		await expect(page.getByText('Çıkış trafiği sınırlandı')).toBeVisible();
+		await expect(form.getByText(/^unknown\.example\.test: şu an/)).toBeVisible();
+		// what was refused is one click away from the list
+		await form.getByRole('button', { name: '198.51.100.20:443 adresini listeye ekle' }).click();
+		await expect(list).toHaveValue(/\n198\.51\.100\.20:443$/);
+		await expectNoOverflow(page);
+		await apply.click();
+		await expect(form.getByTestId('egress-refused')).toHaveCount(0);
+		await page.reload();
+		await expect(list).toHaveValue('api.example.test:443\nunknown.example.test\n198.51.100.20:443');
+		await only.click();
+		await apply.click();
+		await expect(page.getByText('Çıkış trafiği serbest')).toBeVisible();
+		await page.reload();
+		await expect(only).not.toBeChecked();
+	}
+);
+
+ownTest(
 	'settings save, offer cluster mode and the app can be deleted',
 	{ tag: '@phone' },
 	async ({ own }, t) => {

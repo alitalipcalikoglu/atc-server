@@ -43,6 +43,7 @@ export const ON_DEMAND_PACKAGE_IDS = [
 	'fuse3',
 	'wireguard-tools',
 	'dnsmasq-base',
+	'nftables',
 	'quota',
 	'python3-systemd',
 	'git-lfs',

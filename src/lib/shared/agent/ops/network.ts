@@ -1,9 +1,68 @@
 // What the agent can be asked about disk limits and the VPN. Part of ops.ts, which everything imports.
 import { z } from 'zod';
-import { nonNeg, ipAddress, fail2banConfig, pm2Name, unixName } from './schemas.ts';
+import {
+	nonNeg,
+	ipAddress,
+	fail2banConfig,
+	pm2Name,
+	unixName,
+	dockerName,
+	tcpPort
+} from './schemas.ts';
+import { MAX_DESTINATIONS, WALL_KINDS } from '../../walls.ts';
 import { ipv4, peerStatus, VPN_MAX_DEVICES, vpnSubnet, wgKey } from '../../vpn.ts';
 
+/** An app under rules: where it may go. `target` is an account or a compose project. */
+const walled = z
+	.object({
+		kind: z.enum(WALL_KINDS),
+		target: dockerName,
+		allow: z
+			.array(z.object({ host: z.string().min(1).max(253), port: tcpPort.nullable() }).strict())
+			.max(MAX_DESTINATIONS)
+	})
+	.strict();
+
 export const networkOps = {
+	// ---- what an app may reach ---------------------------------------------------------------
+	/**
+	 * Every app that is held to written destinations, all of them at once. An app that is not named
+	 * goes where it likes. The agent keeps the list and sets the rules again after a start of the
+	 * server, of Docker or of a container.
+	 */
+	'walls.apply': {
+		params: z.object({ targets: z.array(walled).max(500) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'walls.status': {
+		params: z.object({}).strict(),
+		result: z.object({
+			/** `off`: nobody is held; `failed`: the rules are wanted and are not in force. */
+			state: z.enum(['off', 'on', 'failed']),
+			error: z.string().nullable(),
+			/** Written names that have no address now. */
+			unknown: z.array(z.string()),
+			/** Containers the rules cannot hold, and why: on the network of the server, in that of a container of another app, on a network that is no bridge. */
+			problems: z.array(
+				z.object({
+					kind: z.enum(WALL_KINDS),
+					target: z.string(),
+					container: z.string(),
+					reason: z.enum(['host', 'shared', 'driver'])
+				})
+			),
+			/** What was refused in the last day. */
+			refused: z.array(
+				z.object({
+					kind: z.enum(WALL_KINDS),
+					target: z.string(),
+					address: z.string(),
+					port: z.number().int(),
+					proto: z.enum(['tcp', 'udp'])
+				})
+			)
+		})
+	},
 	/**
 	 * Who listens on a TCP port of this server: how many sockets, and the accounts of those that no
 	 * pm2 process of these names, nor what it started, holds.
