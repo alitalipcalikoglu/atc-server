@@ -189,6 +189,18 @@ describe('updating the panels of several servers', { timeout: 20_000 }, () => {
 		expect([a.s.started, b.s.started, c.s.started]).toEqual([0, 0, 0]);
 	});
 
+	// regression: a first one with nothing to do counted as tried, and one that was ahead ended it all
+	it('tries one alone even when the first has the version, and passes one that got it meanwhile', async () => {
+		const [a, b, c, d] = [await panel('a'), await panel('b'), await panel('c'), await panel('d')];
+		a.s.version = a.s.newest;
+		d.s.version = d.s.newest;
+		d.s.newest = '1.2.0';
+		expect(await ended(updateServers(ids(a, b, c, d), 2))).toBeNull();
+		expect(a.s.started).toBe(0);
+		expect(c.s.started).toBeGreaterThan(b.s.ended);
+		expect(d.s.started).toBe(0);
+	});
+
 	it('does not touch another machine at the address, and begins no other once it is stopped', async () => {
 		const [a, b] = [await panel('a', [() => undefined]), await panel('b')];
 		pace.idleMs = 5000;

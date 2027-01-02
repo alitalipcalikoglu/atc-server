@@ -51,8 +51,11 @@ export type DatabaseRewind = {
 	mark(row: Names, secrets: Secrets): Command;
 	/** Ends with an error when the log is not being written; not there: the server itself stops then. */
 	watch?: (row: Names, secrets: Secrets) => Command;
-	/** It goes on without its log when that cannot be written: what was changed then is nowhere. */
-	logGaps?: boolean;
+	/**
+	 * What `watch` ends with when the server goes on without its log: what was changed then is
+	 * nowhere. Any other failure (a server that starts) says nothing about the log.
+	 */
+	logGap?: number;
 	/** Writes a packed copy of the whole server to its standard output. */
 	base(row: Names, secrets: Secrets): Command & { ext: string };
 	/** Removes the logs that ended before this moment, in the running container. */

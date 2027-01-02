@@ -49,7 +49,11 @@ export const updateOut = z.object({
 			id: z.string().max(100),
 			version: z.string().max(40),
 			status: z.enum(RUN_STATUSES),
-			error: z.string().nullable()
+			// words of another server: as much as a line of a log
+			error: z
+				.string()
+				.nullable()
+				.transform((s) => s && s.slice(0, 1000))
 		})
 		.nullable()
 });

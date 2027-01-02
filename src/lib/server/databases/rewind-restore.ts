@@ -25,7 +25,7 @@ import {
 	restoreJobKind,
 	shareDatabase
 } from '#lib/server/databases/holds.js';
-import { RESTORING_LABEL } from '#lib/server/databases/load.js';
+import { RESTORING_LABEL, sweepRdbRestores } from '#lib/server/databases/load.js';
 import {
 	baseFor,
 	listBases,
@@ -50,7 +50,7 @@ import { database } from '#lib/server/db/schema.js';
 import { stopAndRemove } from '#lib/server/docker/container-ops.js';
 import { swapContainer } from '#lib/server/docker/container-swap.js';
 import { imageAsRun } from '#lib/server/docker/image-local.js';
-import { follow, type Job } from '#lib/server/platform/jobs.js';
+import { follow, type Job, runningJob } from '#lib/server/platform/jobs.js';
 import { formatDateTime } from '#lib/format.js';
 import { notThere } from '#lib/shared/agent/protocol.js';
 import { errMessage } from '#lib/shared/error-message.js';
@@ -85,9 +85,12 @@ async function imageOf({ a, base, emit }: Work): Promise<string> {
 
 /**
  * What was written a moment ago is in the log too. False when nobody can say so: a database that is
- * down may have kept its newest changes to itself.
+ * down may have kept its newest changes to itself. The log of a volume that is not in use any more
+ * ended with it.
  */
-async function closeLog({ a, row, emit }: Work): Promise<boolean> {
+async function closeLog({ a, row, base, emit }: Work): Promise<boolean> {
+	// the log of this copy ended before: what is written now is not read
+	if (base.closedAt !== null) return true;
 	if ((await containerNamed(a, row.containerName))?.state !== 'running') return false;
 	emit('== everything until now is written to the log');
 	await runIn(a, row.containerName, 'close the log', rewindOf(row).mark(row, secretsOf(row)));
@@ -139,8 +142,7 @@ async function fill(
 			until,
 			emit,
 			ready: up,
-			// the log of a volume that is not in use any more ended with it
-			complete: logClosed || base.closedAt !== null,
+			complete: logClosed,
 			binlogEnd: (from) =>
 				a.call(
 					'rewind.binlogEnd',
@@ -251,7 +253,9 @@ export function rewindToNew(
 					deleteDatabaseRow(target.id, db);
 					throw e;
 				}
-				await follow(provisionDatabase(target, deps), emit);
+				// its data is whole from here on: a start that fails is tried again on it
+				db.update(database).set({ made: true }).where(eq(database.id, target.id)).run();
+				await follow(provisionDatabase({ ...target, made: true }, deps), emit);
 				return { ok: true };
 			},
 			{ exclusive: true }
@@ -268,12 +272,11 @@ export function rewindToNew(
  * would be an empty server under the name of the old data. Their volume has a name of its own.
  */
 export async function sweepRewinds(a: AgentLike = agent, db: Db = getDb()): Promise<number> {
-	let removed = 0;
+	// the helpers first, with their volumes: both ways back leave the same kind
+	let removed = await sweepRdbRestores(a);
 	for (const row of listDatabases(db)) {
-		if (row.made || row.volume === volumeFor(row.id)) continue;
+		if (row.made || row.volume === volumeFor(row.id) || runningJob(copyJobKind(row.id))) continue;
 		if (await containerNamed(a, row.containerName)) continue;
-		const helper = restoringName(row);
-		if (await containerNamed(a, helper)) await stopAndRemove(a, helper, () => undefined);
 		await a
 			.call('docker.volume.remove', { name: row.volume }, { timeoutMs: 60_000 })
 			.catch((e: unknown) => {

@@ -362,12 +362,12 @@ async function tend(row: DatabaseRow, deps: RewindDeps): Promise<void> {
 	const c = await containerNamed(a, row.containerName);
 	if (c?.state !== 'running') return;
 	if (!hasLog(c.mounts, row)) throw new Error(m.rewind_error_no_log());
-	const { watch, logGaps } = rewindOf(row);
+	const { watch, logGap } = rewindOf(row);
 	if (watch)
 		await runIn(a, row.containerName, 'log', watch(row, secretsOf(row)), {}, 60_000).catch(
 			(e: unknown) => {
 				// what was changed since is in no log: a later moment needs a copy from after that
-				if (logGaps)
+				if (logGap && errMessage(e).endsWith(`exited with ${logGap}`))
 					db.update(dbBase)
 						.set({ closedAt: new Date(now.getTime() - LOOK_MS).toISOString() })
 						.where(and(eq(dbBase.databaseId, row.id), isNull(dbBase.closedAt)))

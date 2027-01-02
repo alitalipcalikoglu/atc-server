@@ -6293,6 +6293,8 @@
 	"servers_rollout_at_once": "Aynı anda kaç sunucu",
 	"servers_rollout_at_once_help": "İlk sunucu her zaman tek başına güncellenir.",
 	"servers_rollout_nothing": "Buradan güncellenebilecek sunucu yok.",
+	"servers_rollout_old": "Bu sunucuların paneli buradan güncellenemeyecek kadar eski: {names}. Önce kendi panellerinde Ayarlar › Güncellemeler sekmesinden güncelleyin, sonra orada Sunucu bölümüne yazma izni olan bir anahtar oluşturun.",
+	"servers_parts_old": "Öteki sunucunun paneli buradan yönetilemeyecek kadar eski. Önce onu güncelleyin.",
 	"servers_rollout_locked": "Yeni sürüm bekliyor ama şu anda buradan güncellenemez: {names}. Sunucu yanıt vermeli ve anahtarında Sunucu bölümü için yazma izni olmalıdır.",
 	"servers_update_none": "En az bir sunucu seçin.",
 	"servers_update_busy": "Bir toplu güncelleme zaten sürüyor.",

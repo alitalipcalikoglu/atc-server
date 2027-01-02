@@ -37,6 +37,23 @@ describe('how long a service action is waited for', () => {
 	});
 });
 
+// regression: a call meant for services could turn the server off or stop the panel
+describe('what a service action never reaches', () => {
+	it.each([
+		['poweroff.target', 'restart'],
+		['backup.timer', 'stop'],
+		['systemd-poweroff.service', 'start'],
+		['systemd-reboot', 'start'],
+		['rescue.service', 'restart'],
+		['atc-panel', 'stop'],
+		['atc-agent.service', 'disable']
+	] as const)('refuses %s (%s)', async (name, action) => {
+		await expect(callOp('service.action', { name, action })).rejects.toMatchObject({
+			code: expect.stringMatching(/^(forbidden|bad_request)$/) as string
+		});
+	});
+});
+
 describe('services parsers', () => {
 	it('merges list-units with unit-file states and drops templates', () => {
 		const units = [

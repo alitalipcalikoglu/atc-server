@@ -257,12 +257,24 @@ describe('turning it on and off', { timeout: 30_000 }, () => {
 	// regression: MariaDB turns its log off when the disk is full, and what came after was lost in silence
 	it('notices a MariaDB without its log, and begins with a new copy after that', async () => {
 		let off = false;
-		const s = setup('mariadb', (cmd) => (off && cmd.includes('SHOW MASTER STATUS') ? 1 : 0));
+		let code = 1;
+		const s = setup('mariadb', (cmd) => (off && cmd.includes('SHOW MASTER STATUS') ? code : 0));
 		await follow(setRewind(s.row(), 3, s.deps), quiet);
 		off = true;
+		// a server that is only starting says nothing about its log
 		await expect(tendRewinds(s.deps)).rejects.toThrow('log: exited with 1');
+		expect(listBases(s.id, s.db)[0].closedAt).toBeNull();
+		code = 9;
+		await expect(tendRewinds(s.deps)).rejects.toThrow('log: exited with 9');
 		const [first] = listBases(s.id, s.db);
 		expect(Date.parse(first.closedAt!)).toBeLessThan(Date.now() - 9 * 60_000);
+		// a moment from before that is still there, whatever the log does now
+		const before = new Date(Date.now() - 20 * 60_000);
+		s.db
+			.update(dbBase)
+			.set({ finishedAt: new Date(before.getTime() - 1000).toISOString() })
+			.run();
+		await follow(rewindToNew(s.row(), before, 'Shop eski', s.deps).job, quiet);
 		off = false;
 		await tendRewinds(s.deps);
 		expect(listBases(s.id, s.db).at(-1)).toMatchObject({ status: 'ok', closedAt: null });
@@ -435,18 +447,28 @@ describe('going back', { timeout: 30_000 }, () => {
 			.run();
 		const call = (s.deps.agent as { call: (...a: unknown[]) => Promise<object> }).call;
 		const agent = {
-			call: (op: string, p: { id?: string }, o: unknown) =>
-				op === 'docker.container.inspect' && p.id === half.containerName
+			call: (op: string, p: { id?: string }, o: unknown) => {
+				// the helper is gone already, whoever removed it
+				if (op === 'docker.containers') return Promise.resolve({ containers: [] });
+				return op === 'docker.container.inspect' && p.id === half.containerName
 					? Promise.reject(new AgentError('not_found', 'no such container'))
-					: call(op, p, o)
+					: call(op, p, o);
+			}
 		} as never;
+		// one whose data is whole and only did not start is kept: it is started again from its page
+		const whole = createDatabase(databaseInput.parse({ name: 'Tam', engine: 'postgres' }), s.db);
+		s.db
+			.update(database)
+			.set({ volume: `${whole.volume}-x`, made: true })
+			.where(eq(database.id, whole.id))
+			.run();
 		expect(await containerNamed(agent, half.containerName)).toBeNull();
 		expect(await sweepRewinds(agent, s.db)).toBe(1);
 		expect(
 			listDatabases(s.db)
 				.map((d) => d.id)
 				.sort()
-		).toEqual([s.id, plain.id].sort());
+		).toEqual([s.id, plain.id, whole.id].sort());
 		expect(s.calls.at(-1)).toMatchObject({ op: 'docker.volume.remove', id: `${half.volume}-x` });
 	});
 

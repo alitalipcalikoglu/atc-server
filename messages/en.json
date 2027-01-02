@@ -7894,6 +7894,8 @@
 	"servers_rollout_at_once": "Servers at the same time",
 	"servers_rollout_at_once_help": "The first server is always updated on its own.",
 	"servers_rollout_nothing": "There is no server that can be updated from here.",
+	"servers_rollout_old": "The panels of these servers are too old to be updated from here: {names}. Update them first in Settings › Updates of their own panel, then create a key there with the write permission for the Server section.",
+	"servers_parts_old": "The panel of the other server is too old to be managed from here. Update it first.",
 	"servers_rollout_locked": "These have an update but cannot be updated from here now: {names}. The server must answer, and its key needs the write permission for the Server section.",
 	"servers_update_none": "Choose at least one server.",
 	"servers_update_busy": "Such an update is already running.",

@@ -84,15 +84,22 @@ async function untilDone(
 	}
 }
 
-/** Updates one server and looks whether it is well afterwards; answers with its version. */
+/**
+ * Updates one server and looks whether it is well afterwards. `updated`: false when it had the
+ * version already.
+ */
 async function updateOne(
 	row: ServerRow,
 	wanted: string | null,
 	say: Said,
 	signal: AbortSignal
-): Promise<string> {
+): Promise<{ version: string; updated: boolean }> {
 	const first = await ask(row);
 	const was = await look(row, signal);
+	if (wanted && was.version === wanted) {
+		say(m.servers_update_current({ version: wanted }));
+		return { version: wanted, updated: false };
+	}
 	try {
 		await callServer(row.url, keyOf(row), '/server/update', started, {
 			body: wanted ? { version: wanted } : {},
@@ -103,10 +110,9 @@ async function updateOne(
 		if (!(e instanceof Declined) || e.status !== 409) throw e;
 		if (e.said === 'other_version') throw new Error(m.servers_update_other_version(), { cause: e });
 		if (e.said !== 'up_to_date') throw e;
-		if (wanted && was.version !== wanted)
-			throw new Error(m.servers_update_other_version(), { cause: e });
+		if (wanted) throw new Error(m.servers_update_other_version(), { cause: e });
 		say(m.servers_update_current({ version: was.version }));
-		return was.version;
+		return { version: was.version, updated: false };
 	}
 	// what it found newest is known only now: the question before this one may have been a day old
 	const target = wanted ?? (await look(row, signal).catch(() => was)).available ?? was.available;
@@ -121,7 +127,7 @@ async function updateOne(
 	const known = critical(first);
 	const fresh = [...critical(after)].filter((title) => !known.has(title));
 	if (fresh.length) throw new Error(m.servers_update_alert({ alert: fresh.join('; ') }));
-	return target;
+	return { version: target, updated: true };
 }
 
 /** `ids` in the order they are to be updated in. */
@@ -133,14 +139,18 @@ export function updateServers(ids: readonly string[], atOnce: number, db: Db = g
 			const done: string[] = [];
 			const failed: string[] = [];
 			let version: string | null = null;
+			/** One of them was updated and is well: the next ones may go side by side. */
+			let tried = false;
 			const one = async (id: string): Promise<void> => {
 				const row = getServer(id, db);
 				if (!row) return;
 				const say = (line: string) => emit(`${row.name}: ${line}`);
 				try {
-					version = await updateOne(row, version, say, signal);
+					const end = await updateOne(row, version, say, signal);
+					version = end.version;
+					tried ||= end.updated;
 					done.push(row.name);
-					say(m.servers_update_well({ version }));
+					if (end.updated) say(m.servers_update_well({ version }));
 				} catch (e) {
 					const why = signal.aborted ? m.servers_update_left() : (callText(e) ?? errText(e));
 					failed.push(`${row.name}: ${why}`);
@@ -150,7 +160,7 @@ export function updateServers(ids: readonly string[], atOnce: number, db: Db = g
 				publishScopes(['servers']);
 			};
 			while (left.length && !failed.length && !signal.aborted)
-				await Promise.all(left.splice(0, done.length ? atOnce : 1).map(one));
+				await Promise.all(left.splice(0, tried ? atOnce : 1).map(one));
 			const rest = left.flatMap((id) => getServer(id, db)?.name ?? []);
 			if (done.length) emit(m.servers_update_sum_done({ names: done.join(', ') }));
 			if (rest.length) emit(m.servers_update_sum_rest({ names: rest.join(', ') }));

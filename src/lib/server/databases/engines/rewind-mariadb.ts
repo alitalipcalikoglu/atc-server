@@ -12,7 +12,7 @@ const sql = (secrets: Secrets, text: string): Command => ({
 
 /** With a full disk it turns its log off and goes on; nothing is named then until it starts again. */
 const LOGS =
-	's=$(mariadb -uroot -N -e "SHOW MASTER STATUS") || exit 1; [ -n "$s" ] || { echo "the log of changes is off since it could not be written" >&2; exit 1; }';
+	's=$(mariadb -uroot -N -e "SHOW MASTER STATUS") || exit 1; [ -n "$s" ] || { echo "the log of changes is off since it could not be written" >&2; exit 9; }';
 
 /** It says hundreds of lines; of a copy that failed the last ones are told. */
 const BASE =
@@ -64,7 +64,7 @@ export const mariadbRewind: DatabaseRewind = {
 		env: asRoot(secrets)
 	}),
 	watch: (_, secrets) => ({ cmd: bash(LOGS), env: asRoot(secrets) }),
-	logGaps: true,
+	logGap: 9,
 	base: (_, secrets) => ({ cmd: bash(BASE), env: asRoot(secrets), ext: 'mbstream.gz' }),
 	purge: (before, secrets) => sql(secrets, purgeBefore(before)),
 	helper: WAITING,

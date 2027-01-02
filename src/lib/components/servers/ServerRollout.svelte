@@ -23,7 +23,10 @@
 	const inGroup = $derived(servers.filter((s) => group === ALL || s.group === group));
 	const ready = $derived(inGroup.filter(updatable));
 	/** With an update waiting, and a key that may not start it. */
-	const locked = $derived(inGroup.filter((s) => s.id && s.figures?.panelUpdate && !updatable(s)));
+	const waiting = $derived(inGroup.filter((s) => s.id && s.figures?.panelUpdate && !updatable(s)));
+	/** Of these no key can do it: their panel does not know the right yet. */
+	const old = $derived(waiting.filter((s) => s.state === 'up' && !s.figures?.scopes));
+	const locked = $derived(waiting.filter((s) => !old.includes(s)));
 	const groups = $derived(groupsOf(servers));
 	const all = (): void => void (selected = ready.flatMap((s) => s.id ?? []));
 	whenOpened(
@@ -90,6 +93,11 @@
 		/>
 	{:else}
 		<Notice tone="info">{m.servers_rollout_nothing()}</Notice>
+	{/if}
+	{#if old.length}
+		<Notice tone="warn">
+			{m.servers_rollout_old({ names: old.map((s) => s.name).join(', ') })}
+		</Notice>
 	{/if}
 	{#if locked.length}
 		<Notice tone="warn">

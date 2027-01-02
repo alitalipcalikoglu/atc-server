@@ -134,7 +134,9 @@
 		</div>
 		{#if problem}<Notice tone="err">{problem}</Notice>{/if}
 		{#if shown}
-			{#if !may && mayChange()}<Notice tone="info">{m.servers_parts_read_only()}</Notice>{/if}
+			{#if !may && mayChange()}<Notice tone="info">
+					{server?.figures?.scopes ? m.servers_parts_read_only() : m.servers_parts_old()}
+				</Notice>{/if}
 			<RecordTable
 				label={kinds[shown.kind]()}
 				items={shown.parts}

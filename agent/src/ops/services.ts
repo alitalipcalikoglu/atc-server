@@ -149,14 +149,26 @@ async function getService(name: string) {
 
 defineOp('service.get', ({ name }) => getService(name));
 
+/** Services by name only: what they start is the end of the server, or a part of it nobody reaches. */
+const ENDS_SERVER =
+	/^(systemd-(poweroff|reboot|halt|kexec|soft-reboot|suspend|hibernate|hybrid-sleep|suspend-then-hibernate)|rescue|emergency|initrd-.*)\.service$/;
 const PROTECTED_UNITS = new Set(['atc-agent.service', 'atc-panel.service']);
+
+/** Refuses what no action from here may reach. */
+function mayAct(unit: string, action: string): void {
+	if (ENDS_SERVER.test(unit)) throw new AgentError('forbidden', `${unit} ends the server itself`);
+	if (PROTECTED_UNITS.has(unit) && action !== 'restart')
+		throw new AgentError('forbidden', `${unit} cannot be ${action}ed from the panel`);
+}
 
 defineOp('service.action', async ({ name, action }) => {
 	const unit = unitSuffix(name);
 	// a target could turn the server off, and it is no service
 	if (!unit.endsWith('.service')) throw new AgentError('bad_request', `${unit} is no service`);
-	if (PROTECTED_UNITS.has(unit) && action !== 'restart')
-		throw new AgentError('forbidden', `${unit} cannot be ${action}ed from the panel`);
+	mayAct(unit, action);
+	// by another name of it (an alias) as little
+	const { Id } = await showUnit(unit, 'Id');
+	if (Id) mayAct(Id, action);
 	if (action === 'enable' || action === 'disable') {
 		// starts nothing: only what happens at the next boot changes
 		const atBoot = action;
