@@ -1,7 +1,7 @@
 // Where the hosted apps may connect to, on the real nftables and the real Docker: an "internet" of
 // two addresses in a network namespace of its own, an app's account and containers that try both.
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import '../agent/src/ops/all.js';
 import { prepareWorkers } from '../agent/src/worker-process.js';
@@ -166,6 +166,26 @@ describe.skipIf(!ready)('apps under rules', () => {
 		} finally {
 			local.kill();
 		}
+	}, 60_000);
+
+	// regression: the list put back after a failed write was taken for the one in force
+	it('goes back to the list of before when the new one cannot be written', async () => {
+		const strict = [{ kind: 'app' as const, target: user, allow: [] }];
+		const rules = '/var/lib/atc-walls/rules.nft';
+		await apply(strict);
+		rmSync(rules);
+		mkdirSync(rules);
+		try {
+			const loose = [{ kind: 'app' as const, target: user, allow: [{ host: ONE, port: null }] }];
+			await expect(apply(loose)).rejects.toThrow();
+			await apply(strict).catch(() => undefined);
+			expect(asApp(ONE)).toBe('no');
+			expect((await status()).state).toBe('failed');
+		} finally {
+			rmSync(rules, { recursive: true });
+		}
+		await apply(strict);
+		expect((await status()).state).toBe('on');
 	}, 60_000);
 
 	it('a name leads to its address; one without any is told', async () => {

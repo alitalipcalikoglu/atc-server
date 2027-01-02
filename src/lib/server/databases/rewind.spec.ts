@@ -321,6 +321,22 @@ describe('turning it on and off', { timeout: 30_000 }, () => {
 		]);
 	});
 
+	// regression: turned on again before that, a copy from before the time without a log was offered
+	it('begins anew when it is turned on again after a cut', async () => {
+		const s = setup();
+		await follow(setRewind(s.row(), 3, s.deps), quiet);
+		const old = listBases(s.id, s.db)[0];
+		s.db
+			.update(dbBase)
+			.set({ path: `${old.path}x` })
+			.run();
+		s.files.get(baseFolder(s.id))!.add(`${old.path.split('/').at(-1)}x`);
+		s.db.update(database).set({ rewindDays: null }).run();
+		await follow(setRewind(s.row(), 3, s.deps), quiet);
+		expect(listBases(s.id, s.db).map((b) => b.path)).not.toContain(`${old.path}x`);
+		expect(listBases(s.id, s.db)).toHaveLength(1);
+	});
+
 	// regression: the log filled the disk between two copies
 	it('gives the older days up when the disk gets full between two copies', async () => {
 		const s = setup();

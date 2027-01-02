@@ -348,6 +348,8 @@ export function setRewind(row: DatabaseRow, days: number | null, deps: RewindDep
 						throw new Error(m.rewind_error_image({ image: row.image }), { cause: e });
 					}
 				);
+			// what a cut "off" left knows nothing of the time without a log
+			if (days !== null) await clearOff(db, a, row.id);
 			// turned on, the record comes first: a log that grows while the panel says "off" has nobody
 			if (days !== null) setDays(db, row.id, days);
 			try {

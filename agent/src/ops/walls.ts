@@ -274,6 +274,8 @@ async function setRules(): Promise<void> {
 	if (!containerNames.size) containerNames = made.names;
 	await takeRefused();
 	containerNames = made.names;
+	// unknown until all of it is written: the list of before, put back after a failure, is loaded too
+	current = '';
 	await load(script);
 	listed = targets.map(({ kind, target }) => ({ kind, target }));
 	// the addresses of containers are another app's after a start of the server: nobody on those
@@ -288,7 +290,6 @@ async function setRules(): Promise<void> {
 	};
 	await writeDurable(RULES, wallScript(atBoot), { mode: 0o600 });
 	await keepState();
-	// only now: what could not be written is tried again at the next look
 	current = script;
 	freeGroup = group;
 }
