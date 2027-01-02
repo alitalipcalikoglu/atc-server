@@ -280,4 +280,4 @@
 | 268 | Veritabanını istenen ana döndürme | bitti (2027-01-02) |
 | 269 | Merkezi çoklu sunucu yönetimi | bitti (2027-01-02) |
 | 270 | Veritabanı kümesi ve otomatik devralma | bitti (2027-01-02, 1.96.0), yalnız PostgreSQL |
-| 271 | Bağımsız tarama ve canlı deneme | sürüyor |
+| 271 | Bağımsız tarama ve canlı deneme | bitti (2027-01-02, 1.96.1): 16 bulgu ele alındı; iki gerçek panelle devralma, sıralı güncelleme ve verisi duran sunucuya kurulum denendi |
