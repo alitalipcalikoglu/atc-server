@@ -1,6 +1,7 @@
 // MySQL.
 import { MYSQL_LOAD } from '#lib/server/databases/db-load.js';
 import { dbOf, LIVING, myFamily, ownRights, rootPassword, userOf } from './my-family.js';
+import { mysqlRewind } from './rewind-mysql.js';
 import type { DatabaseEngine } from './types.js';
 
 /**
@@ -30,9 +31,12 @@ const MYSQL_DUMP = [
 	])
 ].join('\n');
 
+const rewind = mysqlRewind(MYSQL_DUMP);
+
 export const mysql: DatabaseEngine = {
 	...myFamily('mysql', { dump: MYSQL_DUMP, load: MYSQL_LOAD }),
-	container: (row, secrets) => ({
+	rewind,
+	container: (row, secrets, opts) => ({
 		env: {
 			MYSQL_ROOT_PASSWORD: rootPassword(secrets),
 			// from inside its container only
@@ -43,9 +47,9 @@ export const mysql: DatabaseEngine = {
 		},
 		cmd: [
 			'mysqld',
-			// Written for replicas, of which there are none, and kept for 30 days; with it an app
-			// could make no trigger and no function either.
-			'--disable-log-bin',
+			// Written for replicas, of which there are none, and kept for 30 days: only for a
+			// database that is to go back to any moment.
+			...(opts?.log ? rewind.args : ['--disable-log-bin']),
 			// measures the server itself, for about as much memory as everything else takes
 			'--performance-schema=OFF'
 		],

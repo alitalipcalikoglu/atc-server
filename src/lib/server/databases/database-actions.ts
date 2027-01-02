@@ -50,8 +50,8 @@ import { runningJob } from '#lib/server/platform/jobs.js';
 import { ENGINES, IMAGE_TAG, imageVersion, nameProblem } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
 
-const AREA = 'databases';
-const idSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+export const AREA = 'databases';
+export const idSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 
 /** The database a form names; an unknown id sends the user back to the list. */
 export function ownDatabase(id: string | undefined): DatabaseRow {

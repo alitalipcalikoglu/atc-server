@@ -77,7 +77,7 @@ export function applyPatch(
 }
 
 /** Runs the steps inside the container of the database, in order; the first that fails ends them. */
-async function runSteps(
+export async function runSteps(
 	a: AgentLike,
 	row: Pick<DatabaseRow, 'containerName'>,
 	steps: readonly DbStep[],

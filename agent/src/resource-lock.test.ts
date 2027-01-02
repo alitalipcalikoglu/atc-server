@@ -342,6 +342,7 @@ const HOLD_NOTHING: Record<string, string> = {
 	remotedisk: 'apply reconnect remove status',
 	restic:
 		'backup cache check dump forget-snapshots init install open repair restore snapshot snapshot-list stats status unlock wipe',
+	rewind: 'binlogEnd',
 	runtime: 'install list remove resolve',
 	service: 'get list',
 	sqlite: 'copies putBack',

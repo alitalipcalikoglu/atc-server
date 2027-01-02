@@ -179,6 +179,7 @@ export function createDatabase(
 		memoryMb: null,
 		replicaSet: input.engine === 'mongodb',
 		made: false,
+		rewindDays: null,
 		createdAt: now,
 		updatedAt: now
 	};

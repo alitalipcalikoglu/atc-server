@@ -1,0 +1,369 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
+import * as m from '#lib/paraglide/messages.js';
+import { engineOf } from '#lib/server/databases/engines/index.js';
+import { LOG_DIR } from '#lib/server/databases/engines/rewind-parts.js';
+import {
+	baseDue,
+	baseFor,
+	baseJob,
+	basesToDrop,
+	listBases,
+	rewindView,
+	setRewind,
+	tendRewinds
+} from '#lib/server/databases/rewind.js';
+import { baseFolder, logFolder, rewindFolder } from '#lib/server/databases/rewind-files.js';
+import { momentProblem, rewindInPlace, rewindToNew } from '#lib/server/databases/rewind-restore.js';
+import {
+	createDatabase,
+	databaseInput,
+	getDatabase,
+	listDatabases
+} from '#lib/server/databases/rows.js';
+import type { BaseRow, Engine } from '#lib/server/databases/types.js';
+import { testDb } from '#lib/server/db/db-testing.js';
+import { database, dbBase } from '#lib/server/db/schema.js';
+import { follow, resetJobs } from '#lib/server/platform/jobs.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+import { ENGINE_IDS } from '#lib/databases.js';
+
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
+/** Noon on this machine: a copy that is only a little late waits for the night. */
+const NOW = new Date(2027, 0, 20, 12);
+const ago = (ms: number): string => new Date(NOW.getTime() - ms).toISOString();
+
+const base = (id: number, ended: number, more: Partial<BaseRow> = {}): BaseRow => ({
+	id,
+	databaseId: 'shop',
+	volume: 'v1',
+	image: 'postgres:18',
+	imageId: 'i1',
+	dbName: 'shop',
+	dbUser: 'shop',
+	path: `/var/lib/atc-rewind/shop/base/${id}`,
+	size: 1,
+	status: 'ok',
+	error: null,
+	startedAt: ago(ended + 60_000),
+	finishedAt: ago(ended),
+	closedAt: null,
+	...more
+});
+
+describe('the copies a database goes back with', () => {
+	it('takes the newest copy from before the moment whose log reaches it', () => {
+		const all = [
+			base(1, 5 * DAY, { closedAt: ago(3 * DAY) }),
+			base(2, 2 * DAY, { volume: 'v2' }),
+			base(3, DAY, { volume: 'v2', status: 'failed' })
+		];
+		const at = (ms: number) => baseFor(all, new Date(NOW.getTime() - ms))?.id ?? null;
+		expect([at(6 * DAY), at(4 * DAY), at(2.5 * DAY), at(HOUR)]).toEqual([null, 1, null, 2]);
+	});
+
+	it('keeps one copy from before the window, and only the newest on a tight disk', () => {
+		const all = [base(1, 9 * DAY), base(2, 8 * DAY), base(3, 3 * DAY), base(4, HOUR)];
+		const gone = (days: number, tight = false) =>
+			basesToDrop(all, days, NOW, tight).map((b) => b.id);
+		expect(gone(7)).toEqual([1]);
+		expect(gone(30)).toEqual([]);
+		expect(gone(7, true)).toEqual([1, 2, 3]);
+	});
+
+	it('is due for another volume, name or image, at night when it is old, and not right after a failure', () => {
+		const row = { volume: 'v1', dbName: 'shop', dbUser: 'shop', rewindDays: 7 };
+		const due = (b: BaseRow[], change = {}, image = 'i1', now = NOW) =>
+			baseDue({ ...row, ...change }, b, image, now);
+		expect(due([])).toBe(true);
+		expect(due([base(1, HOUR)])).toBe(false);
+		expect(due([base(1, HOUR)], { volume: 'v2' })).toBe(true);
+		expect(due([base(1, HOUR)], { dbUser: 'owner' })).toBe(true);
+		expect(due([base(1, HOUR)], {}, 'i2')).toBe(true);
+		// seven days: every 42 hours, in the night after that
+		const night = new Date(2027, 0, 20, 2);
+		expect(due([base(1, 2.2 * DAY)])).toBe(false);
+		expect(due([base(1, 2.2 * DAY)], {}, 'i1', night)).toBe(true);
+		expect(due([base(1, 3 * DAY)])).toBe(true);
+		const failed = (ms: number) => base(2, ms, { status: 'failed' });
+		expect(due([base(1, 3 * DAY), failed(10 * 60_000)])).toBe(false);
+		expect(due([base(1, 3 * DAY), failed(2 * HOUR)])).toBe(true);
+	});
+});
+
+describe('what the engines are started with', () => {
+	it('writes a log only when it is asked to, and can for three engines', () => {
+		const names = { dbName: 'shop', dbUser: 'shop' };
+		const secrets = { password: 'pw', rootPassword: 'root' };
+		const cmd = (engine: Engine, log: boolean) =>
+			(engineOf({ engine }).container(names, secrets, { log }).cmd ?? []).join(' ');
+		const able = ENGINE_IDS.filter((engine) => engineOf({ engine }).rewind);
+		expect(able).toEqual(['postgres', 'mysql', 'mariadb']);
+		for (const engine of able) {
+			expect(cmd(engine, true)).toContain(LOG_DIR);
+			expect(cmd(engine, false)).not.toContain(LOG_DIR);
+		}
+		expect(cmd('mysql', true)).not.toContain('--disable-log-bin');
+		expect(cmd('mysql', false)).toContain('--disable-log-bin');
+		// the same dump as by hand, which also says where it stands in the log
+		const dump = engineOf({ engine: 'mysql' }).rewind!.base(names, secrets).cmd.join(' ');
+		expect(dump).toContain('mysqldump -uroot --source-data=2 --single-transaction');
+	});
+});
+
+/** A server of one database: its container, what is in its folders, and every command it was given. */
+function setup(engine: Engine = 'postgres', answer: (cmd: string) => number | string[] = () => 0) {
+	const db = testDb();
+	const made = createDatabase(databaseInput.parse({ name: 'Shop', engine }), db);
+	db.update(database).set({ made: true }).run();
+	const files = new Map<string, Set<string>>();
+	const calls: { op: string; id?: string; cmd?: string; params: Record<string, unknown> }[] = [];
+	const binds = new Map<string, { source: string; target: string }[]>();
+	const call = vi.fn((op: string, p: Record<string, unknown>, opts?: { onEvent?: Say }) => {
+		const cmd = (p.cmd as string[] | undefined)?.join(' ');
+		calls.push({ op, id: (p.id ?? p.name) as string, cmd, params: p });
+		if (op === 'docker.container.create')
+			binds.set(p.name as string, p.binds as { source: string; target: string }[]);
+		if (op === 'docker.container.inspect')
+			return Promise.resolve({
+				state: 'running',
+				health: 'healthy',
+				imageId: 'i1',
+				imageEnv: [],
+				mounts: [
+					{
+						type: 'volume',
+						source: getDatabase(made.id, db)!.volume,
+						destination: '/var/lib/postgresql'
+					},
+					...(binds.get(p.id as string) ?? []).map((b) => ({
+						type: 'bind',
+						source: b.source,
+						destination: b.target
+					}))
+				]
+			});
+		if (op === 'docker.image.config') return Promise.resolve({ id: 'i1', env: [] });
+		if (op === 'docker.volumes') return Promise.resolve({ volumes: [] });
+		if (op === 'fs.list')
+			return Promise.resolve({
+				entries: [...(files.get(p.path as string) ?? [])].map((name) => ({ name }))
+			});
+		if (op === 'fs.delete') {
+			for (const path of p.paths as string[]) {
+				const cut = path.lastIndexOf('/');
+				files.get(path.slice(0, cut))?.delete(path.slice(cut + 1));
+			}
+			return Promise.resolve({ ok: true });
+		}
+		if (op === 'fs.du') return Promise.resolve({ bytes: 4096, files: 0 });
+		if (op === 'docker.exec') {
+			const said = answer(cmd!);
+			if (Array.isArray(said))
+				for (const line of said) opts?.onEvent?.('log', { stream: 'out', line });
+			const out = p.stdoutFile as string | undefined;
+			if (out) {
+				const cut = out.lastIndexOf('/');
+				const folder = out.slice(0, cut);
+				files.set(folder, (files.get(folder) ?? new Set()).add(out.slice(cut + 1)));
+			}
+			return Promise.resolve({ exitCode: typeof said === 'number' ? said : 0, bytes: 99 });
+		}
+		return Promise.resolve({ ok: true, id: 'c1' });
+	});
+	const deps = { db, agent: { call } as never, waitMs: 0, room: () => Promise.resolve(null) };
+	const row = () => getDatabase(made.id, db)!;
+	return { db, deps, files, calls, row, id: made.id };
+}
+type Say = (event: string, data: unknown) => void;
+const quiet = () => undefined;
+
+describe('turning it on and off', { timeout: 30_000 }, () => {
+	afterEach(resetJobs);
+
+	it('starts the database with its log, takes a copy, and removes all of it again', async () => {
+		const s = setup();
+		await follow(setRewind(s.row(), 3, s.deps), quiet);
+		expect(s.row().rewindDays).toBe(3);
+		const created = s.calls.find((c) => c.op === 'docker.container.create')!;
+		expect(created.params.binds).toEqual([
+			{ source: logFolder(s.row()), target: LOG_DIR, readOnly: false }
+		]);
+		expect(created.cmd).toContain('archive_mode=on');
+		expect(listBases(s.id, s.db)).toMatchObject([{ status: 'ok', size: 99, imageId: 'i1' }]);
+		expect(await rewindView(s.row(), s.deps)).toMatchObject({
+			days: 3,
+			bytes: 4096,
+			last: { status: 'ok' }
+		});
+		// another number of days restarts nothing
+		const before = s.calls.length;
+		await follow(setRewind(s.row(), 5, s.deps), quiet);
+		expect(s.row().rewindDays).toBe(5);
+		expect(s.calls.slice(before).map((c) => c.op)).not.toContain('docker.container.create');
+
+		await follow(setRewind(s.row(), null, s.deps), quiet);
+		expect(s.row().rewindDays).toBeNull();
+		expect(listBases(s.id, s.db)).toEqual([]);
+		expect(s.calls.at(-1)!.params).toEqual({ paths: [rewindFolder(s.id)], recursive: true });
+	});
+
+	it('changes nothing when the image cannot do it', async () => {
+		const s = setup('postgres', (cmd) => (cmd.includes('--no-manifest') ? 1 : 0));
+		await expect(follow(setRewind(s.row(), 3, s.deps), quiet)).rejects.toThrow(
+			m.rewind_error_image({ image: s.row().image })
+		);
+		expect(s.row().rewindDays).toBeNull();
+		expect(s.calls.map((c) => c.op)).not.toContain('docker.container.rename');
+	});
+
+	it('tells of a copy that fails and of a log that is not written, and leaves no half file', async () => {
+		let broken = '';
+		const s = setup('postgres', (cmd) => (broken && cmd.includes(broken) ? 1 : 0));
+		await follow(setRewind(s.row(), 3, s.deps), quiet);
+		broken = 'exec pg_basebackup';
+		await expect(follow(baseJob(s.row(), s.deps), quiet)).rejects.toThrow('exited with 1');
+		expect(listBases(s.id, s.db).map((b) => b.status)).toEqual(['ok', 'failed']);
+		expect(s.files.get(baseFolder(s.id))!.size).toBe(1);
+		broken = 'pg_stat_archiver';
+		await expect(tendRewinds(s.deps)).rejects.toThrow('Shop: log: exited with 1');
+	});
+
+	it('takes a copy at the next look when the files of the ones it knows are not on this server', async () => {
+		const s = setup();
+		await follow(setRewind(s.row(), 3, s.deps), quiet);
+		const [known] = listBases(s.id, s.db);
+		await tendRewinds(s.deps);
+		expect(listBases(s.id, s.db)).toEqual([known]);
+		s.files.clear();
+		await tendRewinds(s.deps);
+		const left = listBases(s.id, s.db);
+		expect(left).toHaveLength(1);
+		expect(s.files.get(baseFolder(s.id))).toEqual(new Set([left[0].path.split('/').at(-1)]));
+		expect(s.calls.filter((c) => c.cmd?.includes('exec pg_basebackup'))).toHaveLength(2);
+	});
+
+	it('takes what a cut copy left and records without a file away with the next copy', async () => {
+		const s = setup();
+		await follow(setRewind(s.row(), 3, s.deps), quiet);
+		s.files.get(baseFolder(s.id))!.add('half.tar.gz');
+		s.db
+			.insert(dbBase)
+			.values({ ...base(50, 0), databaseId: s.id, status: 'running' })
+			.run();
+		s.db
+			.insert(dbBase)
+			.values({ ...base(51, 0), databaseId: s.id, volume: s.row().volume })
+			.run();
+		const later = { ...s.deps, now: () => new Date(Date.now() + 1000) };
+		await follow(baseJob(s.row(), later), quiet);
+		const left = listBases(s.id, s.db);
+		expect(left).toHaveLength(2);
+		expect([...s.files.get(baseFolder(s.id))!].sort()).toEqual(
+			left.map((b) => b.path.slice(b.path.lastIndexOf('/') + 1)).sort()
+		);
+	});
+});
+
+describe('going back', { timeout: 30_000 }, () => {
+	afterEach(resetJobs);
+
+	async function kept(answer?: (cmd: string) => number | string[]) {
+		const s = setup('postgres', answer);
+		await follow(setRewind(s.row(), 3, s.deps), quiet);
+		// the copy ended a minute ago
+		s.db
+			.update(dbBase)
+			.set({ finishedAt: new Date(Date.now() - 60_000).toISOString() })
+			.run();
+		s.calls.length = 0;
+		return s;
+	}
+	const at = () => new Date(Date.now() - 30_000);
+
+	it('makes a new one from the copy and the log, and leaves the one in use alone', async () => {
+		const s = await kept();
+		expect(momentProblem(s.row(), new Date(Date.now() + HOUR), s.deps)).toBe(
+			m.rewind_error_future()
+		);
+		expect(momentProblem(s.row(), new Date(Date.now() - HOUR), s.deps)).toBe(
+			m.rewind_error_no_copy()
+		);
+		const { row, job } = rewindToNew(s.row(), at(), 'Shop eski', s.deps);
+		await follow(job, quiet);
+		const made = getDatabase(row.id, s.db)!;
+		expect(made).toMatchObject({ made: true, rewindDays: null, dbName: 'shop' });
+		const own = s.calls.filter((c) => c.id === s.row().containerName).map((c) => c.op);
+		expect(own).not.toContain('docker.container.action');
+		// read only, both of them
+		const helper = s.calls.find((c) => c.op === 'docker.container.create')!;
+		expect(helper.id).toBe(`${made.containerName}-restoring`);
+		expect((helper.params.binds as { readOnly: boolean }[]).map((b) => b.readOnly)).toEqual([
+			true,
+			true
+		]);
+		// it has a password of its own
+		expect(s.calls.some((c) => c.cmd?.includes('ALTER ROLE "shop" PASSWORD'))).toBe(true);
+	});
+
+	it('plays the whole log when nothing was changed after the moment', async () => {
+		const s = await kept();
+		let tries = 0;
+		const call = (s.deps.agent as { call: (...a: unknown[]) => Promise<unknown> }).call;
+		const agent = {
+			call: (op: string, p: { cmd?: string[] }, o: unknown) =>
+				op === 'docker.exec' && p.cmd?.[2]?.includes('pg_ctl') && p.cmd.at(-1) !== ''
+					? (tries++, Promise.resolve({ exitCode: 3, bytes: 0 }))
+					: call(op, p, o)
+		} as never;
+		const { job } = rewindToNew(s.row(), at(), 'Shop eski', { ...s.deps, agent });
+		await follow(job, quiet);
+		expect(tries).toBe(1);
+	});
+
+	it('leaves nothing of a new one that failed', async () => {
+		const s = await kept((cmd) => (cmd.includes('tar -xf') ? 1 : 0));
+		const { job } = rewindToNew(s.row(), at(), 'Shop eski', s.deps);
+		await expect(follow(job, quiet)).rejects.toThrow('exited with 1');
+		expect(listDatabases(s.db).map((d) => d.name)).toEqual(['Shop']);
+		expect(s.calls.at(-1)!.op).toBe('docker.volume.remove');
+	});
+
+	it('takes the place of the database, keeps its data of now, and begins a new log', async () => {
+		const s = await kept();
+		const before = s.row();
+		const r = (await follow(rewindInPlace(before, at(), s.deps), quiet)) as { keptAs: string };
+		expect(s.row().volume).not.toBe(before.volume);
+		expect(s.row()).toMatchObject({ port: before.port, passwordEnc: before.passwordEnc });
+		expect(getDatabase(r.keptAs, s.db)).toMatchObject({ volume: before.volume, rewindDays: null });
+		const [old, next] = listBases(s.id, s.db);
+		expect(old.volume).toBe(before.volume);
+		expect(old.closedAt).not.toBeNull();
+		expect(next).toMatchObject({ volume: s.row().volume, closedAt: null });
+	});
+
+	it('stays as it is when the log cannot be played', async () => {
+		const s = await kept((cmd) => (cmd.includes('pg_ctl') ? 1 : 0));
+		const before = s.row();
+		await expect(follow(rewindInPlace(before, at(), s.deps), quiet)).rejects.toThrow();
+		expect(s.row()).toEqual(before);
+		expect(s.calls.map((c) => c.op)).not.toContain('docker.container.rename');
+		expect(
+			s.db.select().from(dbBase).where(eq(dbBase.databaseId, s.id)).all()[0].closedAt
+		).toBeNull();
+	});
+
+	it('goes on when the engine has lost the image of the copy', async () => {
+		const s = await kept();
+		const call = (s.deps.agent as { call: (...a: unknown[]) => Promise<unknown> }).call;
+		const agent = {
+			call: (op: string, p: { image?: string }, o: unknown) =>
+				op === 'docker.image.config' && p.image === 'i1'
+					? Promise.reject(new AgentError('not_found', 'no such image'))
+					: call(op, p, o)
+		} as never;
+		await follow(rewindToNew(s.row(), at(), 'Shop eski', { ...s.deps, agent }).job, quiet);
+		expect(s.calls.map((c) => c.op)).toContain('docker.image.pull');
+	});
+});

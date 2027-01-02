@@ -118,6 +118,9 @@ export type DatabaseSummary = {
 	replicaSet?: boolean;
 };
 
+/** How many days back a database that keeps every change can go. */
+export const REWIND_DAYS = { min: 1, max: 30, normal: 7 } as const;
+
 /** The account a load into a MongoDB works with while it runs (`mongo-load.ts`). */
 export const MONGO_LOADER = 'atc_load';
 

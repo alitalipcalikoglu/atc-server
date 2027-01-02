@@ -2,6 +2,7 @@
 import { pgMark } from '#lib/shared/db-data-marks.js';
 import { pgLoadCommand } from '#lib/server/databases/db-load.js';
 import type { DbStep } from '#lib/server/databases/types.js';
+import { postgresRewind } from './rewind-postgres.js';
 import type { Command, DatabaseEngine, Names } from './types.js';
 
 /**
@@ -50,13 +51,14 @@ export const postgres: DatabaseEngine = {
 	rootAccount: false,
 	filesOfMajor: true,
 	names: (row) => ({ user: userOf(row), dbName: dbOf(row) }),
-	container: (row, secrets) => ({
+	container: (row, secrets, opts) => ({
 		env: {
 			POSTGRES_PASSWORD: secrets.password,
 			POSTGRES_USER: userOf(row),
 			POSTGRES_DB: dbOf(row),
 			POSTGRES_INITDB_ARGS: '--data-checksums'
 		},
+		...(opts?.log ? { cmd: ['postgres', ...postgresRewind.args] } : {}),
 		healthcheck: {
 			// over TCP: while the image sets the data directory up, it answers on its socket only;
 			// without -d pg_isready connects to a database named after the user, which logs a FATAL every 10 s
@@ -147,5 +149,6 @@ export const postgres: DatabaseEngine = {
 		],
 		env: [`PGPASSWORD=${secrets.password}`]
 	}),
+	rewind: postgresRewind,
 	dataMark: pgMark
 };

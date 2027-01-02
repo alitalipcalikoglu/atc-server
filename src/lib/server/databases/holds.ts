@@ -9,6 +9,7 @@ export const dumpJobKind = (id: string): JobKind => `db.dump:${id}`;
 export const restoreJobKind = (id: string): JobKind => `db.restore:${id}`;
 export const provisionJobKind = (id: string): JobKind => `db.provision:${id}`;
 export const updateJobKind = (id: string): JobKind => `db.update:${id}`;
+export const baseJobKind = (id: string): JobKind => `db.base:${id}`;
 export const passwordJobKind = (id: string): JobKind => `db.password:${id}`;
 
 // A restore, a change of settings, a new password, an update and a removal each stop, replace or

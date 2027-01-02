@@ -73,9 +73,9 @@ export function formatInstant(iso: string, prefs: DateTimePrefs, opts: FormatOpt
 	return opts.zoneName ? `${out} ${get('timeZoneName')}` : out;
 }
 
-/** The instant a day (`2026-12-28`) begins in a zone; an unknown zone counts as UTC. */
-export function dayStart(day: string, zone: string): Date {
-	const wall = Date.parse(`${day}T00:00:00.000Z`);
+/** The instant a clock on the wall of a zone shows `2026-12-28T13:05:30`; an unknown zone counts as UTC. */
+export function wallInstant(text: string, zone: string): Date {
+	const wall = Date.parse(`${text}Z`);
 	const timeZone = validZone(zone) ? zone : 'UTC';
 	const clock = new Intl.DateTimeFormat('en-US', {
 		timeZone,
@@ -84,14 +84,23 @@ export function dayStart(day: string, zone: string): Date {
 		month: 'numeric',
 		day: 'numeric',
 		hour: 'numeric',
-		minute: 'numeric'
+		minute: 'numeric',
+		second: 'numeric'
 	});
-	const offset = (at: number): number => {
+	const shown = (at: number): number => {
 		const part = Object.fromEntries(
 			clock.formatToParts(at).map((p) => [p.type, Number(p.value)])
-		) as Record<'year' | 'month' | 'day' | 'hour' | 'minute', number>;
-		return Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute) - at;
+		) as Record<'year' | 'month' | 'day' | 'hour' | 'minute' | 'second', number>;
+		return Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute, part.second);
 	};
-	// twice: the clocks may change between that midnight and the first guess
+	const offset = (at: number): number => shown(at) - at;
+	// twice: the clocks may change between that moment and the first guess
 	return new Date(wall - offset(wall - offset(wall)));
+}
+/** The instant a day (`2026-12-28`) begins in a zone. */
+export const dayStart = (day: string, zone: string): Date => wallInstant(`${day}T00:00:00`, zone);
+/** What a clock on the wall of a zone shows, as a date and time field takes it. */
+export function wallText(at: Date, zone: string): string {
+	const timeZone = validZone(zone) ? zone : 'UTC';
+	return at.toLocaleString('sv-SE', { timeZone }).replace(' ', 'T');
 }

@@ -202,6 +202,7 @@ describe('changes while old workers run', () => {
 			remote: 'check hostKeys install pair unpair',
 			remotedisk: 'apply reconnect status',
 			restic: 'install open snapshot snapshot-list stats status',
+			rewind: 'binlogEnd',
 			runtime: 'list resolve',
 			service: 'action get list',
 			ssh: 'config config.set keys.add keys.list keys.remove',

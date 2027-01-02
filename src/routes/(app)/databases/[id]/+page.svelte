@@ -9,6 +9,7 @@
 	import DatabaseDialogs from '../DatabaseDialogs.svelte';
 	import DataTab from './data/DataTab.svelte';
 	import DumpsTab from './DumpsTab.svelte';
+	import RewindCard from './RewindCard.svelte';
 	import OverviewTab from './OverviewTab.svelte';
 	import SettingsTab from './SettingsTab.svelte';
 	import type { PageProps } from './$types';
@@ -69,6 +70,7 @@
 			{:else if t === 'data'}
 				{#if data.data}<DataTab database={d} data={data.data} />{/if}
 			{:else if t === 'dumps'}
+				{#if data.rewind}<RewindCard database={d} rewind={data.rewind} />{/if}
 				<DumpsTab database={d} dumps={data.dumps} total={data.dumpsTotal} />
 			{:else}
 				<SettingsTab database={d} memorySuggestMb={data.memorySuggestMb} bind:active />

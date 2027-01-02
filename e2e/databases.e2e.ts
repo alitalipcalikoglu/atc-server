@@ -324,6 +324,76 @@ ownTest(
 	}
 );
 
+ownTest(
+	'keeps every change, goes back to a moment beside it and in place, and turns it off',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		await page.goto(`/databases/${idOf(t)}?tab=dumps`);
+		const window = page.getByRole('dialog').or(page.getByRole('alertdialog'));
+		const job = page.getByTestId('job-dialog');
+		const finish = async () => {
+			await expect(job).toContainText('Tamamlandı');
+			await job.getByRole('button', { name: 'Kapat', exact: true }).click();
+			await expect(job).toHaveCount(0);
+		};
+		const open = async (button: string) => {
+			await page.getByRole('button', { name: button, exact: true }).click();
+			await expect(window).toBeVisible();
+			await expectNoOverflow(page);
+		};
+
+		await open('Aç…');
+		await expect(window).toContainText('yeniden başlatılır');
+		await expect(window.getByLabel('Kaç gün geriye')).toHaveValue('7');
+		await window.getByRole('button', { name: 'Aç ve yeniden başlat' }).click();
+		await expect(job).toContainText('a copy of the whole database');
+		await finish();
+		await expect(page.getByText('7 gün', { exact: true })).toBeVisible();
+
+		await open('Süreyi değiştir…');
+		await window.getByLabel('Kaç gün geriye').fill('3');
+		await window.getByRole('button', { name: 'Kaydet' }).click();
+		await finish();
+		await expect(page.getByText('3 gün', { exact: true })).toBeVisible();
+
+		await open('Bir ana dön…');
+		await window.getByLabel(/^An \(/).evaluate((input: HTMLInputElement) => {
+			input.removeAttribute('min');
+			input.value = '2020-01-01T00:00:00';
+		});
+		await window.getByRole('button', { name: 'Dön', exact: true }).click();
+		await expect(window).toContainText('Bu andan önce alınmış bir kopya yok');
+		await page.keyboard.press('Escape');
+		await expect(window).toHaveCount(0);
+
+		await open('Bir ana dön…');
+		await expect(window).toContainText('dokunulmaz');
+		await expect(window.getByRole('textbox', { name: 'Ad' })).toHaveValue(/ \(geçmiş\)$/);
+		await window.getByRole('button', { name: 'Dön', exact: true }).click();
+		await expect(job).toContainText('play the log');
+		await finish();
+
+		await page.goto(`/databases/${idOf(t)}?tab=dumps`);
+		await open('Bir ana dön…');
+		await window.getByRole('combobox', { name: 'Nereye' }).click();
+		await page.getByRole('option', { name: 'Bu veritabanının yerine' }).click();
+		await expect(window).toContainText('Şimdiki veriler silinmez');
+		await expect(window.getByRole('textbox', { name: 'Ad' })).toHaveCount(0);
+		await window.getByRole('button', { name: 'Dön', exact: true }).click();
+		await expect(job).toContainText('the data of before is kept as');
+		await finish();
+
+		await open('Kapat…');
+		await window.getByRole('button', { name: 'Kapat ve sil' }).click();
+		await finish();
+		await expect(page.getByRole('button', { name: 'Aç…', exact: true })).toBeVisible();
+		expect(auditActions()).toEqual(
+			expect.arrayContaining(['databases.rewind.set', 'databases.rewind'])
+		);
+	}
+);
+
 ownTest('changes the database settings and rebuilds the container', async ({ own }, t) => {
 	const { page } = own;
 	await page.goto(`/databases/${idOf(t)}?tab=settings`);

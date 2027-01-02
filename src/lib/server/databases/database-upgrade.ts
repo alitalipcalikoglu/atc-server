@@ -6,7 +6,7 @@ import { stopAndRemove } from '#lib/server/docker/container-ops.js';
 import { imageAsRun } from '#lib/server/docker/image-local.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { errMessage } from '#lib/shared/error-message.js';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { encryptSecret } from '#lib/server/crypto.js';
 import {
 	endSwap,
@@ -29,7 +29,7 @@ import { restoreDatabase } from '#lib/server/databases/load.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
-import { database, dbDump } from '#lib/server/db/schema.js';
+import { database, dbBase, dbDump } from '#lib/server/db/schema.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { follow, type Job } from '#lib/server/platform/jobs.js';
 import { dataPathOf, engineRepo, imageVersion, pgMajorOf } from '#lib/databases.js';
@@ -39,12 +39,10 @@ import { log } from '#lib/server/log.js';
 type Deps = { db?: Db; agent?: AgentLike; waitMs?: number };
 
 /** The old data as a database in the panel: same engine, names and password, no port, stopped. */
-function keepOld(row: DatabaseRow, volume: string, db: DbOrTx): DatabaseRow {
+function keepOld(row: DatabaseRow, volume: string, name: string, db: DbOrTx): DatabaseRow {
 	const made = createDatabase(
 		{
-			name: m
-				.db_upgraded_old_name({ name: row.name, version: imageVersion(row.image) })
-				.slice(0, 80),
+			name: name.slice(0, 80),
 			engine: row.engine,
 			dbName: row.dbName ?? undefined,
 			dbUser: row.dbUser ?? undefined,
@@ -65,10 +63,22 @@ function keepOld(row: DatabaseRow, volume: string, db: DbOrTx): DatabaseRow {
 	return { ...made, ...own };
 }
 
-/** The row names the new version and volume; the old data becomes a database of its own. */
-function saveUpgrade(row: DatabaseRow, u: Upgrade, db: Db): DatabaseRow {
+/**
+ * The row names the new version and volume; the old data becomes a database of its own, and the log
+ * of its changes ends here.
+ */
+function saveUpgrade(
+	row: DatabaseRow,
+	u: Upgrade,
+	db: Db,
+	name: string = m.db_upgraded_old_name({ name: row.name, version: imageVersion(row.image) })
+): DatabaseRow {
 	return db.transaction((tx) => {
-		const old = keepOld(row, u.oldVolume, tx);
+		const old = keepOld(row, u.oldVolume, name, tx);
+		tx.update(dbBase)
+			.set({ closedAt: new Date().toISOString() })
+			.where(and(eq(dbBase.databaseId, row.id), isNull(dbBase.closedAt)))
+			.run();
 		tx.update(database)
 			.set({ image: u.image, volume: u.volume, updatedAt: new Date().toISOString() })
 			.where(eq(database.id, row.id))
@@ -150,7 +160,13 @@ async function moveData(ctx: Move): Promise<{ id: string }> {
 	const { a, db, row, next, emit } = ctx;
 	const secrets = secretsOf(row);
 	const from = { ...row, containerName: row.containerName + UPGRADE_FROM, port: null };
-	const to = { ...next, containerName: row.containerName + UPGRADE_TO, port: null };
+	const to = {
+		...next,
+		containerName: row.containerName + UPGRADE_TO,
+		port: null,
+		// what is loaded is in the first copy that is taken afterwards
+		rewindDays: null
+	};
 	// a clean end: the next container reads the same files
 	const halt = (id: string) => stopAndRemove(a, id);
 	const started = async (r: DatabaseRow, path: string, image?: string) => {
@@ -178,6 +194,22 @@ async function moveData(ctx: Move): Promise<{ id: string }> {
 			await halt(name).catch(() => undefined);
 		throw e;
 	}
+}
+
+/** After the swap: the row follows, and the old data gets a container to look at it with. */
+export async function keepAside(
+	{ a, db, row, oldPath, oldImage, emit }: Omit<Move, 'next' | 'path' | 'state' | 'oldVolume'>,
+	upgrade: Upgrade,
+	name?: string
+): Promise<DatabaseRow> {
+	const old = saveUpgrade(row, upgrade, db, name);
+	// the row is saved: a stop of the panel from here on has nothing to put right
+	await endSwap(row.containerName, db);
+	// only there to be started when somebody wants to look at it; it can be made again
+	await createContainerOf(a, old, secretsOf(row), oldPath, { start: false, image: oldImage }).catch(
+		(e: unknown) => emit(`${old.containerName}: ${errMessage(e)}`)
+	);
+	return old;
 }
 
 export function changeVersion(row: DatabaseRow, version: string, deps: Deps = {}): Job {
@@ -218,14 +250,7 @@ export function changeVersion(row: DatabaseRow, version: string, deps: Deps = {}
 				emit('== the database runs as it did');
 				throw e;
 			});
-			const old = saveUpgrade(row, upgrade, db);
-			// the row is saved: a stop of the panel from here on has nothing to put right
-			await endSwap(row.containerName, db);
-			// only there to be started when somebody wants to look at it; it can be made again
-			await createContainerOf(a, old, secretsOf(row), move.oldPath, {
-				start: false,
-				image: move.oldImage
-			}).catch((e: unknown) => emit(`${old.containerName}: ${errMessage(e)}`));
+			const old = await keepAside(move, upgrade);
 			emit(`== done; the old data is kept as ${old.name}`);
 			return { ok: true, keptAs: old.id };
 		},

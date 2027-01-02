@@ -144,6 +144,7 @@ export const JOB_KINDS = {
 	'dns.cert': { label: () => m.jobkind_dns_cert(), area: 'sites' },
 	'db.provision': { label: () => m.jobkind_db_provision(), area: 'databases', next: toDatabase },
 	'db.dump': { label: () => m.jobkind_db_dump(), area: 'databases', heavy: true, next: toDumps },
+	'db.base': { label: () => m.jobkind_db_base(), area: 'databases', heavy: true, next: toDumps },
 	'db.restore': {
 		label: () => m.jobkind_db_restore(),
 		area: 'databases',

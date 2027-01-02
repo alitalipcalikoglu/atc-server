@@ -60,6 +60,29 @@ What happens when a load is cut off halfway depends on the engine: [Loading a da
 
 Of **the database backups that the panel takes by itself**, the last 5 for each database are kept. Those taken before a deploy (`deploy-…`) and those taken before a load that cannot be undone (`load-…`) are counted separately. The files that you took by hand, that you uploaded and that you extracted from a backup are not counted and are not deleted.
 
+## Going back to any moment
+
+A backup returns the database to the moment the backup was taken. The **Going back to any moment** card in the **Backups** tab keeps every change instead: a table dropped by mistake or a wrong update can be taken back, to the second you choose. It is not on by itself. It works with PostgreSQL 13, MySQL 8.0.26, MariaDB 10.6 and newer.
+
+- **Turn on…** restarts the database with its log (a short outage) and takes the first full copy. You choose how many days back it can go (1–30 days, 7 is suggested).
+- The panel takes the next full copies itself: every night for up to four days, and every quarter of the time when it is longer. Copies and logs that are too old are deleted by themselves.
+- **Go back to a moment…** asks for a date and a time. Everything done up to that second comes back, nothing after it.
+
+| Where | What happens |
+| --- | --- |
+| **Into a new database** | The running database is not touched. The earlier data comes into a new database beside it. It is the way to get a few deleted records back. |
+| **In place of this database** | The name, port and password stay the same. The earlier state is prepared apart, and the database stops for a short time only while they are exchanged. The data of now is not deleted: it stays as a separate, stopped database with "(before …)" after its name. If the preparation fails, nothing changes. |
+
+What you should know:
+
+- The copies and logs are on the **same disk** as the database (`/var/lib/atc-rewind`, readable by root only, not encrypted). They do not protect against a broken disk or a lost server, and they are not part of the nightly backup. A [backup repository](backups.md) is there for that.
+- The room they take grows with what is written: every change and a few compressed full copies are kept. The card shows the room they take. When the disk runs short, only the last copy is kept.
+- The database that comes back runs the image of that day. If you go back to a moment before a change of version, the old version comes back.
+- For MySQL and MariaDB, writing the log makes every write a little slower. For MySQL, playing a long log can take minutes.
+- What counts is when a change was written to the log. On a server whose clock was set back, the result can be off.
+- When the log cannot be written (a full disk, for example), the panel sends the **Scheduled task failed** notification. PostgreSQL gathers its log in its own volume meanwhile.
+- **Turn off…** deletes the copies and logs that are kept.
+
 ## Changing the version
 
 - **The current image of the same version**: a backup is taken first, then the database restarts with the same data.

@@ -700,9 +700,38 @@ export const database = sqliteTable('database', {
 	 * for until then: an image that did not come can be asked for again.
 	 */
 	made: integer('made', { mode: 'boolean' }).notNull().default(true),
+	/** It can be put back to any moment of this many days (databases/rewind.ts); null: to its dumps only. */
+	rewindDays: integer('rewind_days'),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });
+
+/** Copies of a whole database from which its log of changes is played on, under REWIND_DIR. */
+export const dbBase = sqliteTable(
+	'db_base',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		databaseId: text('database_id')
+			.notNull()
+			.references(() => database.id, { onDelete: 'cascade' }),
+		/** The volume its data was in, which names the folder of the log. */
+		volume: text('volume').notNull(),
+		image: text('image').notNull(),
+		/** The image it ran: the tag may name another one by now. */
+		imageId: text('image_id'),
+		dbName: text('db_name'),
+		dbUser: text('db_user'),
+		path: text('path').notNull(),
+		size: integer('size').notNull().default(0),
+		status: text('status', { enum: ['running', 'ok', 'failed'] }).notNull(),
+		error: text('error'),
+		startedAt: text('started_at').notNull(),
+		finishedAt: text('finished_at'),
+		/** When the database left the volume: its log ends there. */
+		closedAt: text('closed_at')
+	},
+	(t) => [index('db_base_database_idx').on(t.databaseId, t.id)]
+);
 
 /** Dumps taken from a managed database, stored under DATA_DIR/dumps/<database id>/. */
 export const dbDump = sqliteTable(

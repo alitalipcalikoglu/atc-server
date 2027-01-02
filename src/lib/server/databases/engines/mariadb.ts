@@ -1,6 +1,7 @@
 // MariaDB.
 import { MARIA_LOAD } from '#lib/server/databases/db-load.js';
 import { dbOf, LIVING, myFamily, ownRights, rootPassword, userOf } from './my-family.js';
+import { mariadbRewind } from './rewind-mariadb.js';
 import type { DatabaseEngine } from './types.js';
 
 /** Every database but the server's own, and the accounts somebody made beside the app's. */
@@ -28,7 +29,8 @@ const MARIADB_DUMP = [
 
 export const mariadb: DatabaseEngine = {
 	...myFamily('mariadb', { dump: MARIADB_DUMP, load: MARIA_LOAD }),
-	container: (row, secrets) => ({
+	rewind: mariadbRewind,
+	container: (row, secrets, opts) => ({
 		env: {
 			MARIADB_ROOT_PASSWORD: rootPassword(secrets),
 			MARIADB_DATABASE: dbOf(row),
@@ -36,6 +38,7 @@ export const mariadb: DatabaseEngine = {
 			MARIADB_PASSWORD: secrets.password,
 			MARIADB_AUTO_UPGRADE: '1'
 		},
+		...(opts?.log ? { cmd: ['mariadbd', ...mariadbRewind.args] } : {}),
 		healthcheck: {
 			test: ['healthcheck.sh', '--connect', '--innodb_initialized'],
 			intervalSec: 10,

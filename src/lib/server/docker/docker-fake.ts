@@ -402,11 +402,18 @@ function inspect(id: string): OpResult<'docker.container.inspect'> {
 		cmd: [],
 		labels: c.labels,
 		ports: c.ports,
-		mounts: (mounted.get(c.name) ?? []).map((source) => ({
-			type: 'volume',
-			source,
-			destination: made?.volumes?.[0]?.path ?? '/var/lib/postgresql'
-		})),
+		mounts: [
+			...(mounted.get(c.name) ?? []).map((source) => ({
+				type: 'volume',
+				source,
+				destination: made?.volumes?.[0]?.path ?? '/var/lib/postgresql'
+			})),
+			...(made?.binds ?? []).map((b) => ({
+				type: 'bind',
+				source: b.source,
+				destination: b.target
+			}))
+		],
 		networks: made?.network ? [made.network, ...(made.extraNetworks ?? [])] : ['atc'],
 		memoryBytes: made?.memoryBytes,
 		nanoCpus: made?.nanoCpus,

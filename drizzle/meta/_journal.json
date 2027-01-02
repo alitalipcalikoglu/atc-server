@@ -673,6 +673,13 @@
       "when": 1798857853783,
       "tag": "0095_walls",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "6",
+      "when": 1798862544699,
+      "tag": "0096_rewind",
+      "breakpoints": true
     }
   ]
 }

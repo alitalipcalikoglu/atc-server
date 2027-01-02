@@ -146,6 +146,12 @@ export const SHOTS = [
 	['veritabani-ayarlar', 'Veritabanı › Ayarlar', '/databases/blog-verisi?tab=settings'],
 	['veritabani-yedekler', 'Veritabanı › Yedekler', '/databases/blog-verisi?tab=dumps'],
 	[
+		'veritabani-istenen-ana-donme',
+		'Veritabanı › Yedekler › İstenen ana dönme',
+		'/databases/blog-verisi?tab=dumps',
+		'Aç…'
+	],
+	[
 		'veritabani-geri-yukle',
 		'Veritabanı › Geri yükle',
 		'/databases/blog-verisi?tab=dumps',

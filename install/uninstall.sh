@@ -204,6 +204,7 @@ else
 	tell "  /opt/atc-server       program dosyaları" "  /opt/atc-server       program files"
 	tell "  /etc/atc-server       ayarlar ve şifreleme anahtarı" "  /etc/atc-server       settings and the encryption key"
 	tell "  /var/lib/atc-server   veritabanı: kullanıcılar, kayıtlı parolalar" "  /var/lib/atc-server   database: users, stored passwords"
+	tell "  /var/lib/atc-rewind   veritabanlarının saklanan değişiklikleri ve tam kopyaları" "  /var/lib/atc-rewind   kept changes and full copies of the databases"
 	tell "  /srv/apps, /srv/sites uygulama ve site dosyaları" "  /srv/apps, /srv/sites files of apps and sites"
 	tell "  /srv/site-builds      sunucuda derlenen sitelerin çalışma klasörleri" "  /srv/site-builds      working folders of the sites built on the server"
 	tell "  /srv/stacks           Docker yığınlarının dosyaları; kapsayıcıları çalışmaya devam eder" "  /srv/stacks           files of the Docker stacks; their containers go on running"

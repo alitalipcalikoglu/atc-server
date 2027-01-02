@@ -17,6 +17,9 @@
 		required,
 		autocomplete,
 		type = 'text',
+		step,
+		min,
+		max,
 		inputmode,
 		maxlength,
 		readonly,
@@ -31,7 +34,11 @@
 		onkeydown?: (event: KeyboardEvent) => void;
 		/** One icon button beside the field (a picker that fills it). */
 		action?: Snippet;
-		type?: 'text' | 'password' | 'date';
+		type?: 'text' | 'password' | 'date' | 'datetime-local';
+		/** Of a date and time: 1 lets the seconds be chosen too. */
+		step?: number;
+		min?: string;
+		max?: string;
 		inputmode?: HTMLInputAttributes['inputmode'];
 		maxlength?: number;
 		readonly?: boolean;
@@ -79,6 +86,9 @@
 				{required}
 				{autocomplete}
 				{type}
+				{step}
+				{min}
+				{max}
 				{inputmode}
 				{maxlength}
 				{readonly}

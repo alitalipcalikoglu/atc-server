@@ -64,6 +64,7 @@ export async function tryLoad(
 		containerName: name,
 		volume: name,
 		port: null,
+		rewindDays: null,
 		memoryMb: Math.min(of.memoryMb ?? TRIAL_MEMORY_MB, TRIAL_MEMORY_MB),
 		passwordEnc: encryptSecret(randomBytes(18).toString('hex')),
 		rootPasswordEnc: of.rootPasswordEnc && encryptSecret(randomBytes(18).toString('hex'))

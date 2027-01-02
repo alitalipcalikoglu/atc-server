@@ -28,11 +28,7 @@ import {
 } from '#lib/server/databases/rows.js';
 import { dumpDatabase, listDumps } from '#lib/server/databases/dumps.js';
 import { provisionDatabase, rebuildDatabase } from '#lib/server/databases/containers.js';
-import {
-	RDB_RESTORE_LABEL,
-	restoreDatabase,
-	sweepRdbRestores
-} from '#lib/server/databases/load.js';
+import { RESTORING_LABEL, restoreDatabase, sweepRdbRestores } from '#lib/server/databases/load.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
@@ -309,7 +305,7 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 		// (the port of the record is a demo database's on this machine)
 		const row = { ...listDatabases(db).find((r) => r.engine === 'valkey')!, port: null };
 		const copies = () =>
-			docker('ps', '-a', '--filter', `label=${RDB_RESTORE_LABEL}`, '--format', '{{.Names}}').trim();
+			docker('ps', '-a', '--filter', `label=${RESTORING_LABEL}`, '--format', '{{.Names}}').trim();
 		const volumes = () =>
 			docker('volume', 'ls', '-q')
 				.split('\n')
@@ -351,7 +347,7 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 			'--name',
 			`${row.containerName}-restoring`,
 			'--label',
-			`${RDB_RESTORE_LABEL}=${row.id}`,
+			`${RESTORING_LABEL}=${row.id}`,
 			'-v',
 			`${volumeFor(row.id)}-cut:/data`,
 			now.image

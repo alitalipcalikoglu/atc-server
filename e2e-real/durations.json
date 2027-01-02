@@ -7,6 +7,7 @@
 	"compose-rules.real.spec.ts": 18,
 	"container-swap.real.spec.ts": 70,
 	"database-load.real.spec.ts": 71,
+	"database-rewind.real.spec.ts": 325,
 	"database-version.real.spec.ts": 140,
 	"detached.real.spec.ts": 4,
 	"disk-full.real.spec.ts": 21,

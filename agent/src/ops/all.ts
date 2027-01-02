@@ -54,6 +54,7 @@ import './remote-server.ts';
 import './restic.ts';
 import './restic-cache.ts';
 import './restic-install.ts';
+import './rewind.ts';
 import './runtime.ts';
 import './services.ts';
 import './sqlite.ts';

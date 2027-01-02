@@ -17,6 +17,48 @@ export type ContainerSpec = {
 	healthcheck: NonNullable<OpParams<'docker.container.create'>['healthcheck']>;
 };
 
+/** What a recovery works with. Every command runs in a container of its own, on the new volume. */
+export type RewindWork = {
+	/** The names and secrets the database had when the copy was taken. */
+	row: Names;
+	secrets: Secrets;
+	/** The file of the copy in `BASE_DIR`. */
+	base: string;
+	/** The last second that is to be there. */
+	until: Date;
+	/** Runs a command and gives the lines it wrote; `stdin`: reads the unpacked copy. Throws when it fails. */
+	run: (label: string, command: Command, stdin?: 'base') => Promise<string[]>;
+	/** Waits until the server in the container answers. */
+	ready: () => Promise<void>;
+	/** Where the replay of MySQL's logs ends (agent/src/ops/rewind.ts). */
+	binlogEnd: (from: string) => Promise<{ file: string; position: number }>;
+	emit: (line: string) => void;
+};
+
+/**
+ * Keeps every change of a database and puts it back to a chosen moment: a copy of the whole from
+ * before that moment, and the log of changes played on it. The log is written to `LOG_DIR` in the
+ * container (`rewind-files.ts`).
+ */
+export type DatabaseRewind = {
+	/** Ends with an error when the image lacks a program it takes. */
+	able: string[];
+	/** What the server is started with so that it writes its log. */
+	args: string[];
+	/** Everything done until now is in the log once it ends; also run before a copy. */
+	mark(row: Names, secrets: Secrets): Command;
+	/** Ends with an error when the log is not being written; not there: the server itself stops then. */
+	watch?(row: Names, secrets: Secrets): Command;
+	/** Writes a packed copy of the whole server to its standard output. */
+	base(row: Names, secrets: Secrets): Command & { ext: string };
+	/** Removes the logs that ended before this moment, in the running container. */
+	purge(before: Date, secrets: Secrets, now?: Date): Command;
+	/** What the container runs the copy is put into. */
+	helper: string[];
+	/** Puts the copy on the new volume and plays the log until the moment; no server runs at its end. */
+	recover(work: RewindWork): Promise<void>;
+};
+
 export type DatabaseEngine = {
 	/** The scheme of its connection address. */
 	scheme: string;
@@ -34,8 +76,11 @@ export type DatabaseEngine = {
 	container(
 		row: Names & { memoryMb?: number | null; replicaSet?: boolean },
 		secrets: Secrets,
-		/** `appendonly: false` starts a key/value store without AOF so it reads dump.rdb. */
-		opts?: { appendonly?: boolean }
+		/**
+		 * `appendonly: false` starts a key/value store without AOF so it reads dump.rdb. `log`: every
+		 * change is written down (`rewind`).
+		 */
+		opts?: { appendonly?: boolean; log?: boolean }
 	): ContainerSpec;
 	/** Writes the dump to its standard output. */
 	dump(row: Names, secrets: Secrets): Command & { ext: string };
@@ -56,6 +101,8 @@ export type DatabaseEngine = {
 	 * A login over TCP with the user an app uses, so a wrong password fails as it would for the app.
 	 */
 	signIn(row: Names, secrets: Pick<Secrets, 'password'>): Command;
+	/** Not there: it goes back to its dumps only. */
+	rewind?: DatabaseRewind;
 	/** What every data directory of it has, below the volume; null when it can be empty. */
 	dataMark(path: string, major: string | null): string | null;
 };

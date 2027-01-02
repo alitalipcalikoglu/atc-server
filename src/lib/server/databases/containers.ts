@@ -8,6 +8,8 @@ import type { AgentLike } from '#lib/server/agent/client.js';
 import { removeGone } from '#lib/server/platform/remove-files.js';
 import { testConnection } from '#lib/server/databases/connection.js';
 import { deleteDump, dumpDatabase, DUMPS_DIR, listDumps } from '#lib/server/databases/dumps.js';
+import { LOG_DIR } from '#lib/server/databases/engines/rewind-parts.js';
+import { logFolder, makeLogFolder, rewindFolder } from '#lib/server/databases/rewind-files.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { databaseJob, provisionJobKind, updateJobKind } from '#lib/server/databases/holds.js';
 import {
@@ -42,7 +44,7 @@ export async function pullWithProgress(
 }
 
 /** Creates (and starts) the container of a database on its volume; `path` is where its data is. */
-export function createContainerOf(
+export async function createContainerOf(
 	a: AgentLike,
 	row: DatabaseRow,
 	secrets: { password: string; rootPassword: string | null },
@@ -53,9 +55,14 @@ export function createContainerOf(
 		start?: boolean;
 		labels?: Record<string, string>;
 		image?: string;
+		/** Runs this instead of the server as it usually is (a recovery, `rewind-restore.ts`). */
+		cmd?: string[];
+		binds?: { source: string; target: string; readOnly: boolean }[];
 	} = {}
 ): Promise<{ id: string }> {
-	const spec = engineOf(row).container(row, secrets, opts);
+	const log = !opts.cmd && row.rewindDays !== null && engineOf(row).rewind !== undefined;
+	if (log) await makeLogFolder(a, row);
+	const spec = engineOf(row).container(row, secrets, { ...opts, log });
 	return a.call(
 		'docker.container.create',
 		{
@@ -63,7 +70,7 @@ export function createContainerOf(
 			image: opts.image ?? row.image,
 			env: spec.env,
 			restartPolicy: 'unless-stopped',
-			cmd: spec.cmd,
+			cmd: opts.cmd ?? spec.cmd,
 			labels: {
 				...(opts.labels ?? { 'atc.database': row.id, 'atc.engine': row.engine }),
 				// the name the id stands for: the list shows it, and its newer copy as an update
@@ -73,7 +80,9 @@ export function createContainerOf(
 				? [{ container: ENGINES[row.engine].port, host: row.port, proto: 'tcp' }]
 				: [],
 			volumes: [{ name: row.volume, path }],
-			binds: [],
+			binds: log
+				? [{ source: logFolder(row), target: LOG_DIR, readOnly: false }]
+				: (opts.binds ?? []),
 			tmpfs: spec.scratch,
 			nofile: 65536,
 			...(row.memoryMb ? { memoryBytes: row.memoryMb * 1024 ** 2 } : {}),
@@ -528,6 +537,7 @@ export async function destroyDatabase(
 		.catch(failed);
 	if (opts.removeVolume)
 		await a.call('docker.volume.remove', { name: row.volume }, { timeoutMs: 60_000 }).catch(failed);
+	if (row.rewindDays !== null) await removeGone(a, rewindFolder(row.id), { recursive: true });
 	if (opts.dumps) {
 		for (const dump of listDumps(row.id, 10_000, db)) await deleteDump(dump, db, a);
 		await removeGone(a, `${DUMPS_DIR()}/${row.id}`, { recursive: true });

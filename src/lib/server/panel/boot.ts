@@ -54,6 +54,7 @@ import { onAloneDone } from '#lib/server/databases/holds.js';
 import { forgetStarted } from '#lib/server/databases/started-for-dump.js';
 import { getDatabase } from '#lib/server/databases/rows.js';
 import { settlePendingDatabases } from '#lib/server/databases/changes.js';
+import { registerRewinds } from '#lib/server/databases/rewind.js';
 import { sweepTrials } from '#lib/server/databases/trial-load.js';
 import { sweepRdbRestores } from '#lib/server/databases/load.js';
 import { deployHooks } from '#lib/server/apps/deploy-jobs.js';
@@ -289,6 +290,7 @@ export function startPanel(): void {
 	startNotifications();
 	startUpdateChecks();
 	registerMaintenance();
+	registerRewinds();
 	registerMissedPushes();
 	registerSkippedTasks();
 	// what was only counted for requests without a session is written before the panel stops

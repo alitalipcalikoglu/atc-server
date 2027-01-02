@@ -281,12 +281,12 @@ async function loadRdbInPlace(work: DbWork, dump: DumpRow): Promise<void> {
 	await recreateContainer(work);
 }
 
-/** Marks the copy a key/value store is loaded into before it takes the place of the one in use. */
-export const RDB_RESTORE_LABEL = 'atc.database.restoring';
+/** Marks the server a database is put together in before it takes the place of the one in use. */
+export const RESTORING_LABEL = 'atc.database.restoring';
 
 /**
- * Removes the copies a restore of a key/value store left when the panel ended in the middle of it,
- * with their volumes: the database in use was never touched by them. `id`: of one database only.
+ * Removes the copies a restore of a key/value store, or a way back to a moment (rewind-restore.ts),
+ * left when the panel ended in the middle of it, with their volumes: the database in use was never touched by them. `id`: of one database only.
  */
 export async function sweepRdbRestores(a: AgentLike = agent, id?: string): Promise<number> {
 	const { containers } = await a.call(
@@ -296,7 +296,7 @@ export async function sweepRdbRestores(a: AgentLike = agent, id?: string): Promi
 	);
 	let removed = 0;
 	for (const c of containers) {
-		const of = c.labels[RDB_RESTORE_LABEL];
+		const of = c.labels[RESTORING_LABEL];
 		if (!of || (id && of !== id)) continue;
 		const detail = await containerNamed(a, c.name);
 		await stopAndRemove(a, c.name, () => undefined).catch(() => undefined);
@@ -344,7 +344,7 @@ async function restoreRdb(work: DbWork, dump: DumpRow): Promise<void> {
 		await createContainerOf(a, copy, secrets, ENGINES[row.engine].dataPath, {
 			appendonly: false,
 			...(image === row.image ? {} : { image }),
-			labels: { [RDB_RESTORE_LABEL]: row.id }
+			labels: { [RESTORING_LABEL]: row.id }
 		});
 		await server.up('the copy of the server did not start');
 		await server.put(dump.path);

@@ -19,10 +19,12 @@ import {
 	upgradeAction,
 	versionAction
 } from '#lib/server/databases/database-actions.js';
+import { rewindAction, rewindSetAction } from '#lib/server/databases/rewind-actions.js';
 import { queryAction, removeRowAction, saveRowAction } from '#lib/server/databases/data-actions.js';
 import { dataPage } from '#lib/server/databases/data-view.js';
 import { connectionInfo } from '#lib/server/databases/connection.js';
 import { countDumps, listDumps } from '#lib/server/databases/dumps.js';
+import { rewindView } from '#lib/server/databases/rewind.js';
 import { provisionJobKind } from '#lib/server/databases/holds.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { secretsOf } from '#lib/server/databases/rows.js';
@@ -93,6 +95,7 @@ export const load: PageServerLoad = async (event) => {
 			tab === 'data'
 				? await dataPage(row, container?.state === 'running', event.url.searchParams)
 				: null,
+		rewind: tab === 'dumps' ? await rewindView(row) : null,
 		dumpsTotal: tab === 'dumps' ? countDumps(row.id) : 0,
 		dumps:
 			tab === 'dumps'
@@ -115,6 +118,8 @@ export const actions: Actions = {
 	restore: restoreAction,
 	restoreNew: restoreNewAction,
 	deleteDump: deleteDumpAction,
+	rewindSet: rewindSetAction,
+	rewind: rewindAction,
 	update: updateDatabaseAction,
 	upgrade: upgradeAction,
 	rebuild: rebuildAction,

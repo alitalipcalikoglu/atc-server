@@ -31,7 +31,7 @@ export const LIVING = [
 	`dead=$(echo "select concat(char(96), p.Db, char(96), '.', char(96), p.Table_name, char(96)) from mysql.tables_priv p left join information_schema.tables t on t.table_schema = p.Db and t.table_name = p.Table_name where t.table_name is null" | ask) || exit 1`,
 	'living() { if [ -n "$dead" ]; then grep -vF "$dead"; else cat; fi; }'
 ];
-const asRoot = (secrets: Secrets): string[] => [`MYSQL_PWD=${rootPassword(secrets)}`];
+export const asRoot = (secrets: Secrets): string[] => [`MYSQL_PWD=${rootPassword(secrets)}`];
 
 export const myFamily = (
 	client: 'mysql' | 'mariadb',
