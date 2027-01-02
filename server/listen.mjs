@@ -3,6 +3,7 @@
 // moment whenever the panel restarts, and a hosted app that waited for it got the panel's visitors,
 // their passwords with them.
 import { rmSync } from 'node:fs';
+import { Server as NetServer } from 'node:net';
 
 const TRY_AGAIN_MS = 30_000;
 
@@ -42,25 +43,49 @@ export function listen({
 	open();
 }
 
-/** How often a stopping server looks for connections whose answer is out. */
-const IDLE_LOOK_MS = 50;
-
 /**
- * Takes no new connection any more; resolves when the last answer is out. Node closes the idle
- * connections once, as it stops listening: one whose answer was still on its way then stayed open
- * after it, and the panel waited for it until its time was up.
- * @param {import('node:http').Server[]} servers
+ * The answers on their way, and the end of a server that waits for them and for nothing else. Node's
+ * own `close()` ends the connections that are idle at that moment. One whose answer was still going
+ * out stayed open after it, and a stopping panel waited for it until its time was up; and one whose
+ * answer was handed over counts as idle, so a slow reader lost the end of a download.
  */
-export const closeAll = (servers) =>
-	Promise.all(
-		servers.map(
-			(s) =>
-				new Promise((done) => {
-					const look = setInterval(() => s.closeIdleConnections(), IDLE_LOOK_MS);
-					s.close(() => {
-						clearInterval(look);
-						done(undefined);
-					});
-				})
-		)
-	);
+export function openAnswers() {
+	/** @type {Map<import('node:http').ServerResponse, import('node:net').Socket>} */
+	const open = new Map();
+	/** @type {import('node:http').Server[]} */
+	let stopping = [];
+	/** The last answer of its connection. */
+	const last = (res, socket) => {
+		if (!res.headersSent) res.setHeader('connection', 'close');
+		else res.once('finish', () => socket.destroySoon());
+	};
+	const closeIdle = () => {
+		for (const res of open.keys()) if (res.writableEnded) return;
+		for (const s of stopping) s.closeIdleConnections();
+	};
+	return {
+		/** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res */
+		watch(req, res) {
+			open.set(res, req.socket);
+			res.once('close', () => {
+				open.delete(res);
+				closeIdle();
+			});
+			if (stopping.length) last(res, req.socket);
+		},
+		/**
+		 * Takes no new connection any more; resolves when the last answer is out.
+		 * @param {import('node:http').Server[]} servers
+		 */
+		closeAll(servers) {
+			stopping = servers;
+			for (const [res, socket] of open) last(res, socket);
+			// the one of `net`: that of `http` ends the idle connections, the handed over ones with them
+			const closed = servers.map(
+				(s) => new Promise((done) => NetServer.prototype.close.call(s, () => done(undefined)))
+			);
+			closeIdle();
+			return Promise.all(closed);
+		}
+	};
+}

@@ -6,7 +6,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Düzeltmeler
 
-- **Panelin yeniden başlaması.** Panel durdurulduğu anda bir sayfanın yanıtı sürüyorsa kapanış on saniye uzuyor, açık sayfalar o kadar bekliyordu. Panel artık o yanıt bitince hemen kapanır. Düzeltme bu sürüm kurulduktan sonraki yeniden başlatmalarda görülür.
+- **Panelin yeniden başlaması.** Panel durdurulduğu anda bir sayfanın yanıtı sürüyorsa kapanış on saniye uzuyor, açık sayfalar o kadar bekliyordu. Panel artık o yanıt bitince hemen kapanır. Yavaş bağlantıda bitmek üzere olan bir indirmenin sonu da kesilebiliyordu; kapanan panel artık onu on saniyeye kadar bekler. Düzeltme bu sürüm kurulduktan sonraki yeniden başlatmalarda görülür.
 
 ## [1.95.3] - 2027-01-02
 

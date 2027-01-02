@@ -69,6 +69,11 @@ export const test = base.extend<{ page: Page; requestsFail: boolean }>({
 			if (leaving() && cutOff.test(e.message)) return;
 			problems.push(`pageerror: ${e.message}`);
 		});
+		// a part of the build that is not there is a fault on every page, the one being left included
+		page.on('response', (r) => {
+			if (r.status() >= 400 && r.url().includes('/_app/immutable/'))
+				problems.push(`${r.status()}: ${r.url()}`);
+		});
 		page.on('console', (msg) => {
 			if (msg.type() === 'error' && !EXPECTED_4XX.test(msg.text()))
 				problems.push(`console.error: ${msg.text()}`);

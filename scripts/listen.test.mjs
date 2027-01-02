@@ -6,7 +6,7 @@ import http from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { closeAll, listen } from '../server/listen.mjs';
+import { listen, openAnswers } from '../server/listen.mjs';
 import { askPanel, panelAt } from './lib/panel-http.mjs';
 
 const answering = (text) => http.createServer((req, res) => res.end(`${text} ${req.url}`));
@@ -35,45 +35,71 @@ test('a port another program took does not stop the panel or get its visitors', 
 		assert.equal((await askPanel(at, '/login')).text, 'panel /login');
 		// and it takes its port when the other one leaves
 		thief.closeAllConnections();
-		await closeAll([thief]);
+		await openAnswers().closeAll([thief]);
 		await until(() => lines.some((l) => l.startsWith('Listening on http')));
 		const tcp = panelAt(port, join(dir, 'none.sock'));
 		assert.equal((await askPanel(tcp, '/login')).text, 'panel /login');
 	} finally {
 		for (const s of servers) s.closeAllConnections();
-		await closeAll(servers);
+		await openAnswers().closeAll(servers);
 		rmSync(dir, { recursive: true });
 	}
 });
 
-// regression: a connection whose answer was on its way as the panel stopped stayed open after it, and
-// the restart took the ten seconds a stopping panel has
-test('a stopping panel gives the answers that are on their way and waits for nothing else', async () => {
+/** A server of its own, stopped as the panel is while its answer to one kept connection goes out. */
+async function stopped(give, read) {
+	const answers = openAnswers();
 	let asked = false;
 	const server = http.createServer((req, res) => {
+		answers.watch(req, res);
 		asked = true;
-		setTimeout(() => res.end('whole'), 200);
+		give(res);
 	});
 	await new Promise((done) => server.listen(0, '127.0.0.1', () => done()));
 	const agent = new http.Agent({ keepAlive: true });
 	try {
 		const answer = new Promise((done, fail) =>
 			http
-				.get({ agent, port: server.address().port, host: '127.0.0.1' }, (res) => {
-					let text = '';
-					res.on('data', (d) => (text += d));
-					res.on('end', () => done(text));
-				})
+				.get({ agent, port: server.address().port, host: '127.0.0.1' }, (res) => done(read(res)))
 				.on('error', fail)
 		);
+		answer.catch(() => {});
 		await until(() => asked);
-		const closed = closeAll([server]).then(() => 'closed');
-		assert.equal(await answer, 'whole');
-		assert.equal(await Promise.race([closed, sleep(2000, 'waits', { ref: false })]), 'closed');
+		await sleep(50);
+		const closed = answers.closeAll([server]).then(() => 'closed');
+		const bytes = await answer;
+		return [bytes, await Promise.race([closed, sleep(2000, 'waits', { ref: false })])];
 	} finally {
 		agent.destroy();
 		server.closeAllConnections();
 	}
+}
+const size = async (res, pause = 0) => {
+	let bytes = 0;
+	for await (const part of res) {
+		bytes += part.length;
+		if (pause) await sleep(pause);
+	}
+	return bytes;
+};
+
+// regression: a connection whose answer was on its way as the panel stopped stayed open after it, and
+// the restart took the ten seconds a stopping panel has
+test('a stopping panel gives the answers that are on their way and waits for nothing else', async () => {
+	const late = (res) => setTimeout(() => res.end('whole'), 200);
+	assert.deepEqual(await stopped(late, size), [5, 'closed']);
+	const begun = (res) => {
+		res.write('wh');
+		setTimeout(() => res.end('ole'), 200);
+	};
+	assert.deepEqual(await stopped(begun, size), [5, 'closed']);
+});
+
+// regression: the end of a download that was handed over but not read yet was cut off
+test('a slow reader gets the whole answer of a stopping panel', async () => {
+	const SIZE = 16 * 1024 * 1024;
+	const all = (res) => res.end(Buffer.alloc(SIZE));
+	assert.deepEqual(await stopped(all, (res) => size(res, 2)), [SIZE, 'closed']);
 });
 
 test('Caddy, the scripts and the unit mean the same socket, in a folder systemd makes', () => {

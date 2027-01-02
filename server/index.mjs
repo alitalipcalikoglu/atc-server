@@ -13,7 +13,7 @@ import { sessionWatch } from './session-watch.mjs';
 import { terminalUpgrade } from './upgrade.mjs';
 import { eventStreams } from './event-streams.mjs';
 import { guardProcess } from './process-guard.mjs';
-import { closeAll, listen } from './listen.mjs';
+import { listen, openAnswers } from './listen.mjs';
 import { sessionSecure } from '../scripts/lib/env.mjs';
 import { askPanel } from '../scripts/lib/panel-http.mjs';
 import {
@@ -55,10 +55,12 @@ const nextWorker =
 		: () => false;
 
 const streams = eventStreams();
+const answers = openAnswers();
 const answer = (req, res) => {
 	withClientAddress(req.headers, addressOf(req.socket), PROXY_TOKEN);
 	watchBody(req, res);
 	streams.watch(req, res);
+	answers.watch(req, res);
 	if (tooLarge(req, res) || nextWorker(req, res)) return;
 	handler(req, res);
 };
@@ -169,7 +171,7 @@ function shutdown(signal, code = 0) {
 	stopping = true;
 	console.log(`${signal}: shutting down`);
 	for (const ws of wss.clients) ws.close(1001, 'server restart');
-	void closeAll(servers).then(() => process.exit(code));
+	void answers.closeAll(servers).then(() => process.exit(code));
 	streams.end();
 	setTimeout(() => {
 		for (const s of servers) s.closeAllConnections();
