@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.95.4] - 2027-01-02
+
+### Düzeltmeler
+
+- **Panelin yeniden başlaması.** Panel durdurulduğu anda bir sayfanın yanıtı sürüyorsa kapanış on saniye uzuyor, açık sayfalar o kadar bekliyordu. Panel artık o yanıt bitince hemen kapanır. Düzeltme bu sürüm kurulduktan sonraki yeniden başlatmalarda görülür.
+
 ## [1.95.3] - 2027-01-02
 
 ### Eklenenler

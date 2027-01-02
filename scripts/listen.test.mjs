@@ -46,6 +46,36 @@ test('a port another program took does not stop the panel or get its visitors', 
 	}
 });
 
+// regression: a connection whose answer was on its way as the panel stopped stayed open after it, and
+// the restart took the ten seconds a stopping panel has
+test('a stopping panel gives the answers that are on their way and waits for nothing else', async () => {
+	let asked = false;
+	const server = http.createServer((req, res) => {
+		asked = true;
+		setTimeout(() => res.end('whole'), 200);
+	});
+	await new Promise((done) => server.listen(0, '127.0.0.1', () => done()));
+	const agent = new http.Agent({ keepAlive: true });
+	try {
+		const answer = new Promise((done, fail) =>
+			http
+				.get({ agent, port: server.address().port, host: '127.0.0.1' }, (res) => {
+					let text = '';
+					res.on('data', (d) => (text += d));
+					res.on('end', () => done(text));
+				})
+				.on('error', fail)
+		);
+		await until(() => asked);
+		const closed = closeAll([server]).then(() => 'closed');
+		assert.equal(await answer, 'whole');
+		assert.equal(await Promise.race([closed, sleep(2000, 'waits', { ref: false })]), 'closed');
+	} finally {
+		agent.destroy();
+		server.closeAllConnections();
+	}
+});
+
 test('Caddy, the scripts and the unit mean the same socket, in a folder systemd makes', () => {
 	const unit = readFileSync(new URL('../install/atc-panel.service', import.meta.url), 'utf8');
 	assert.match(unit, /^RuntimeDirectory=atc-panel$/m);

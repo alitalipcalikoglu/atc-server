@@ -42,9 +42,25 @@ export function listen({
 	open();
 }
 
+/** How often a stopping server looks for connections whose answer is out. */
+const IDLE_LOOK_MS = 50;
+
 /**
- * Takes no new connection any more; resolves when the last answer is out.
+ * Takes no new connection any more; resolves when the last answer is out. Node closes the idle
+ * connections once, as it stops listening: one whose answer was still on its way then stayed open
+ * after it, and the panel waited for it until its time was up.
  * @param {import('node:http').Server[]} servers
  */
 export const closeAll = (servers) =>
-	Promise.all(servers.map((s) => new Promise((done) => s.close(() => done(undefined)))));
+	Promise.all(
+		servers.map(
+			(s) =>
+				new Promise((done) => {
+					const look = setInterval(() => s.closeIdleConnections(), IDLE_LOOK_MS);
+					s.close(() => {
+						clearInterval(look);
+						done(undefined);
+					});
+				})
+		)
+	);
