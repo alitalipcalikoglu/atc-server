@@ -12,7 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { restGrowth } from '../lib/heap-floor.mjs';
 import { unitsGrown } from '../lib/held-memory.mjs';
 import { must, sh, until } from './kit.mjs';
-import { action, job, page, run, shows, upload } from './panel.mjs';
+import { action, job, page, run, shows, upload, backupJob } from './panel.mjs';
 import {
 	APP_P95_MS,
 	MB,
@@ -119,18 +119,6 @@ require('http').createServer((q, r) => r.end('hosted ' + require('crypto').creat
 };
 
 let rounds = 0;
-/** Work on the backups by hand: a long run meets the backup of the night, and the panel refuses a second. */
-async function backupJob(path, fields) {
-	for (let left = 60; ; left--) {
-		try {
-			return await job((await action(path, fields)).jobId);
-		} catch (e) {
-			if (left === 0 || !/"reason":"conflict"/.test(e.message)) throw e;
-			await sleep(5000);
-		}
-	}
-}
-
 async function round(repos) {
 	const listed = repos.map((r) =>
 		until(

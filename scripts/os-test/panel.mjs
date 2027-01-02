@@ -2,6 +2,7 @@
 // inside a throw-away system.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { must, until } from './kit.mjs';
 
 // (a CI runner is thrown away after its job like the containers are; `sudo` passes the name on
@@ -174,3 +175,17 @@ export async function run(steps, always = []) {
 /** A site with these fields, made on the page. */
 export const site = (name, fields) =>
 	action('/sites?/create', { name, domains: `${name}.test`, tls: 'none', ...fields });
+
+/** Work on the backups by hand: a run may meet the backup of the night, and the panel refuses a second. */
+export async function whenBackupsRest(work) {
+	for (let left = 60; ; left--) {
+		try {
+			return await work();
+		} catch (e) {
+			if (left === 0 || !/"reason":"conflict"/.test(e.message)) throw e;
+			await sleep(5000);
+		}
+	}
+}
+export const backupJob = (path, fields) =>
+	whenBackupsRest(async () => job((await action(path, fields)).jobId));

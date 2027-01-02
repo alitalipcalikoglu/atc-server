@@ -1,6 +1,6 @@
 // Before the restart: a backup, a restore in place, and who owns the programs.
 import { must, sh, until, zip } from '../kit.mjs';
-import { action, job, page, shows, upload } from '../panel.mjs';
+import { action, job, page, shows, upload, backupJob } from '../panel.mjs';
 import { data, answers, dumps, stackPage, notRoots } from './shared.mjs';
 
 export const backup = {
@@ -9,13 +9,13 @@ export const backup = {
 		const [repo] = (await page('/backups?tab=repository')).repos;
 		const pg = await data('os-postgres');
 		pg.write('in the backup');
-		await job((await action('/backups?/run', { repos: repo.id })).jobId);
+		await backupJob('/backups?/run', { repos: repo.id });
 		const { snapshots } = await until(async () => {
 			const p = await page('/backups?tab=snapshots');
 			return p.snapshots?.length >= 5 && p;
 		}, 'the files and four databases are not all in the repository');
 		const files = snapshots.find((s) => s.tags.includes('files'));
-		await job((await action('/backups?/restore', { repo: repo.id, snapshot: files.id })).jobId);
+		await backupJob('/backups?/restore', { repo: repo.id, snapshot: files.id });
 		const at = (await page('/backups?tab=snapshots')).restores[0].log.split('\n')[0];
 		sh(
 			`diff -r /etc/atc-server ${at}/etc/atc-server && cmp /etc/caddy/Caddyfile ${at}/etc/caddy/Caddyfile`

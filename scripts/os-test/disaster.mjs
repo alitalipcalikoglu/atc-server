@@ -1,7 +1,7 @@
 // The two halves of disaster.sh. `old`: the last backup of a server that will be lost, to a
 // repository of its own. `new`: on an empty server, everything out of that repository.
 import { call } from './agent.mjs';
-import { action, job, page, run, shows, site, upload } from './panel.mjs';
+import { action, job, page, run, shows, site, upload, backupJob } from './panel.mjs';
 import { must, sh, until, zip } from './kit.mjs';
 
 const DEPOT = '/mnt/depot/atc';
@@ -45,7 +45,7 @@ const old = {
 	'the last backup': async () => {
 		sh(`mkdir -p ${DEPOT}`);
 		const repo = await connect();
-		await job((await action('/backups?/run', { repos: repo.id })).jobId);
+		await backupJob('/backups?/run', { repos: repo.id });
 		return sh(`du -sh ${DEPOT} | cut -f1`);
 	}
 };
@@ -60,7 +60,7 @@ const fresh = {
 			return p.snapshots?.length > 0 && p;
 		}, 'no snapshots of the lost server');
 		const files = snapshots.find((s) => s.tags.includes('files'));
-		await job((await action('/backups?/restore', { repo: repo.id, snapshot: files.id })).jobId);
+		await backupJob('/backups?/restore', { repo: repo.id, snapshot: files.id });
 		const [opened] = (await page('/backups?tab=snapshots')).restores;
 		contents = `/backups/restores/${opened.id}`;
 	},
@@ -113,7 +113,7 @@ const fresh = {
 	'a new site and a backup of the new server': async () => {
 		await site('new-site', { kind: 'static' });
 		const { repos } = await page('/backups?tab=repository');
-		await job((await action('/backups?/run', { repos: repos.map((r) => r.id).join() })).jobId);
+		await backupJob('/backups?/run', { repos: repos.map((r) => r.id).join() });
 	}
 };
 

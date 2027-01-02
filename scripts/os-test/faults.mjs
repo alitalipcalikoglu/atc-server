@@ -7,7 +7,17 @@ import { createRequire } from 'node:module';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { call, guardPorts } from './agent.mjs';
 import { fromHere, fromOutside } from './outside.mjs';
-import { action, job, page, read, run, shows, visit } from './panel.mjs';
+import {
+	action,
+	job,
+	page,
+	read,
+	run,
+	shows,
+	visit,
+	backupJob,
+	whenBackupsRest
+} from './panel.mjs';
 import { must, sh, until } from './kit.mjs';
 
 const Database = createRequire('/opt/atc-server/current/')('better-sqlite3');
@@ -42,7 +52,8 @@ const agentBack = () =>
 	until(() => call('restic.status').then((s) => s.installed), 'the agent does not come back');
 const backup = async () => {
 	const { repos } = await page('/backups?tab=repository');
-	return (await action('/backups?/run', { repos: repos[0].id })).jobId;
+	const { jobId } = await whenBackupsRest(() => action('/backups?/run', { repos: repos[0].id }));
+	return jobId;
 };
 // what a killed panel left half done is put right at its start, and the next one waits for that
 const deploy = (id) =>
@@ -248,7 +259,7 @@ await run({
 			`not for want of room: ${end.error}`
 		);
 		await shows('git-express.test', EXPRESS);
-		await job((await action('/backups?/restore', { repo, snapshot })).jobId);
+		await backupJob('/backups?/restore', { repo, snapshot });
 		return (end.error ?? '').slice(0, 160);
 	},
 	'the repository goes away in the middle of a restore': async () => {
@@ -277,7 +288,7 @@ await run({
 		}
 		must(end.status === 'failed', `a restore without its repository ended as "${end.status}"`);
 		await shows('git-express.test', EXPRESS);
-		await job((await action('/backups?/restore', { repo, snapshot })).jobId);
+		await backupJob('/backups?/restore', { repo, snapshot });
 		return (end.error ?? '').slice(0, 160);
 	},
 	'the network is gone during a deploy': async () => {
